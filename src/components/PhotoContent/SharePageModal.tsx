@@ -61,7 +61,7 @@ const SharePageModal = ({
       setShortUrl('');
       setIsShortening(true);
 
-      shortenUrl(fullUrl)
+      shortenUrl({ fullUrl, sessionId, roleId: accessLevel })
         .then(setShortUrl)
         .catch(() => setShortUrl(fullUrl))
         .finally(() => setIsShortening(false));

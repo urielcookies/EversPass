@@ -1,0 +1,25 @@
+---
+const { code } = Astro.params;
+
+const BACKEND_API = import.meta.env.DEV
+  ? import.meta.env.PUBLIC_DEV_API
+  : import.meta.env.PUBLIC_RAILWAY_API;
+
+let fullUrl: string | null = null;
+
+try {
+  const res = await fetch(`${BACKEND_API}/resolve-short-code/${code}`);
+  if (res.ok) {
+    const data = await res.json();
+    fullUrl = data.fullUrl ?? null;
+  }
+} catch {
+  // fall through to 404
+}
+
+if (!fullUrl) {
+  return Astro.redirect('/404', 302);
+}
+
+return Astro.redirect(fullUrl, 302);
+---
