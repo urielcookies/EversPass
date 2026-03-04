@@ -37,7 +37,7 @@ const PhotoViewModal = ({
   roleId,
 }: PhotoViewModalProps) => {
   if (!isOpen || !activePhoto) return null;
-  const { id: photoId, image_url, thumbnail_800_url, originalFilename, media_type } = activePhoto;
+  const { id: photoId, image_url, video_thumbnail_url, originalFilename, media_type } = activePhoto;
 
   const [isDownloading, setIsDownloading] = useState(false);
 
@@ -101,7 +101,7 @@ const PhotoViewModal = ({
           {media_type === 'video' ? (
             <video
               src={image_url}
-              poster={thumbnail_800_url}
+              poster={video_thumbnail_url || ''}
               controls
               className="max-w-full max-h-full object-contain"
             />

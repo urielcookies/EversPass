@@ -247,6 +247,7 @@ export interface PhotoRecord {
   size: number;
   width?: number | null; // null for videos
   height?: number | null; // null for videos
+  video_thumbnail_url?: string | null;
 }
 
 interface PhotoGridProps {
@@ -367,7 +368,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
                 {photo.media_type === 'video' ? (
                   <video
                     src={photo.image_url}
-                    poster={photo.thumbnail_800_url}
+                    poster={photo.video_thumbnail_url || ''}
                     controls
                     className="max-w-full max-h-[80vh] object-contain"
                   />
@@ -454,8 +455,18 @@ const PhotoGrid = (props: PhotoGridProps) => {
               }}
               className="relative aspect-square cursor-pointer">
               {photo.media_type === 'video' ? (
-                <div className="absolute inset-0 bg-slate-800 flex items-center justify-center">
-                  <div className="bg-black/60 rounded-full p-3">
+                <div className="absolute inset-0 flex items-center justify-center">
+                  {photo.video_thumbnail_url ? (
+                    <img
+                      src={photo.video_thumbnail_url}
+                      alt={photo.originalFilename || 'Video thumbnail'}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 bg-slate-800" />
+                  )}
+                  <div className="absolute bg-black/60 rounded-full p-3">
                     <svg className="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
                       <path d="M8 5v14l11-7z" />
                     </svg>

@@ -15,6 +15,7 @@ interface PhotoRecord {
   size: number;
   width?: number | null;
   height?: number | null;
+  video_thumbnail_url?: string | null;
 }
 interface PagedPhotoResponse {
   page: number;
