@@ -54,6 +54,28 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (!isUploading) {
+      return;
+    }
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    let isReturning = false;
+    // The back button would open the last page and stop the upload, so this goes forward again
+    const handleBack = (event: Event) => {
+      event.preventDefault();
+      isReturning = !isReturning;
+      if (isReturning) {
+        window.history.forward();
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('everspass:back', handleBack);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('everspass:back', handleBack);
+    };
+  }, [isUploading]);
+
   // Clear selected files and quota errors when the modal opens or closes
   useEffect(() => {
     handleClearSelectedFiles();

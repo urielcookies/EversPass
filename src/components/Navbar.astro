@@ -141,6 +141,11 @@ const userButtonAppearanceConfig = {
       document.cookie = `${KEY}=${lang}; path=/; max-age=31536000; samesite=lax`;
     };
 
+    window.saveLanguage = (lang) => {
+      localStorage.setItem(KEY, lang);
+      saveCookie(lang);
+    };
+
     const openChosenLanguage = () => {
       const path = location.pathname.replace(/\/+$/, '') || '/';
       if (/^\/app(\/|$)/.test(path)) {
@@ -171,14 +176,28 @@ const userButtonAppearanceConfig = {
     document.addEventListener('click', (event) => {
       const link = event.target.closest?.('[data-lang-switch]');
       if (link) {
-        localStorage.setItem(KEY, link.dataset.langSwitch);
-        saveCookie(link.dataset.langSwitch);
+        window.saveLanguage(link.dataset.langSwitch);
         // Guest sessions are identified by the address, so switching must not drop it.
         link.search = location.search;
       }
     }, true);
     document.addEventListener('astro:after-swap', openChosenLanguage);
     openChosenLanguage();
+  })();
+</script>
+
+<script is:inline>
+  // Astro loads the page behind the back button. This listens first, so something half done can keep its page.
+  (() => {
+    if (window.backButtonReady) {
+      return;
+    }
+    window.backButtonReady = true;
+    window.addEventListener('popstate', (event) => {
+      if (!document.dispatchEvent(new Event('everspass:back', { cancelable: true }))) {
+        event.stopImmediatePropagation();
+      }
+    });
   })();
 </script>
 
@@ -328,6 +347,9 @@ const userButtonAppearanceConfig = {
 <script>
   import { $isLoadedStore, updateClerkOptions } from '@clerk/astro/client';
   import { runInjectionScript } from '@clerk/astro/internal';
+  import { initLanguageSwitch, LANGUAGE_EVENT } from '@/scripts/languageSwitch';
+
+  initLanguageSwitch();
 
   // Listeners are on the document, so they keep working after moving to another page.
   const setMenuOpen = (isOpen: boolean) => {
@@ -390,6 +412,7 @@ const userButtonAppearanceConfig = {
 
   $isLoadedStore.subscribe(() => void setLoginLanguage());
   document.addEventListener('astro:page-load', () => void setLoginLanguage());
+  document.addEventListener(LANGUAGE_EVENT, () => void setLoginLanguage());
 
   const watchLogin = async () => {
     // Clerk waits for the page's load event, but sometimes starts listening after it has passed.

@@ -2,7 +2,7 @@ import { ClerkProvider, useUser } from '@clerk/clerk-react'
 import { createRoute, createRootRoute, createRouter, RouterProvider, Outlet, useLocation, lazyRouteComponent } from '@tanstack/react-router';
 import NotFoundPage from '@/components/NotFound';
 import { useEffect, useState, type ComponentProps } from 'react';
-import { getPageLang } from '@/i18n/usePageText';
+import { usePageText } from '@/i18n/usePageText';
 import { SITE_URL } from '@/lib/constants';
 import { includes } from 'lodash-es';
 
@@ -102,13 +102,24 @@ if (!PUBLISHABLE_KEY) {
 }
 
 const App = () => {
+  const { lang } = usePageText();
   const [localization, setLocalization] = useState<ComponentProps<typeof ClerkProvider>['localization']>();
 
   useEffect(() => {
-    if (getPageLang() === 'es') {
-      void import('@clerk/localizations/es-MX').then(({ esMX }) => setLocalization(esMX));
+    if (lang === 'en') {
+      setLocalization(undefined);
+      return;
     }
-  }, []);
+    let isCurrent = true;
+    void import('@clerk/localizations/es-MX').then(({ esMX }) => {
+      if (isCurrent) {
+        setLocalization(esMX);
+      }
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [lang]);
 
   return (
     <ClerkProvider publishableKey={PUBLISHABLE_KEY} localization={localization}>

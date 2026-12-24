@@ -22,7 +22,8 @@ import ToolRail, { type Tool } from '@/components/Editor/ToolRail';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
 import { Button } from '@/components/ui/button';
-import { usePageText, type Translate } from '@/i18n/usePageText';
+import { localizePath } from '@/i18n';
+import { getPageLang, usePageText, type Translate } from '@/i18n/usePageText';
 import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/lib/editor/crop';
 import { downloadBlob, getEditedName } from '@/lib/editor/download';
 import { createThumbnail, decodePhoto, exportPhoto } from '@/lib/editor/exportImage';
@@ -88,6 +89,7 @@ import { createZip } from '@/lib/editor/zip';
 import { cn } from '@/lib/utils';
 
 const SAVE_DELAY_MS = 400;
+const OPEN_PHOTO_KEY = 'everspass-open-photo';
 // Phones hold the whole file in memory, so large sets are split into several downloads.
 const MAX_ZIP_BYTES = 400_000_000;
 const NO_MASKS: Mask[] = [];
@@ -107,6 +109,14 @@ interface OpenPhoto {
   preview: EditorImage;
   lensFix: LensFix | null;
   size: Size;
+}
+
+/** Remembered in this tab, so a reload can go back to the same place. */
+interface LastOpen {
+  id: string;
+  tool: Tool;
+  /** Changes the browser may not have finished saving when the page closed. */
+  edits?: Edits;
 }
 
 interface PendingSave {
@@ -156,6 +166,42 @@ const getStartEdits = (file: File): Edits =>
 
 const createId = (time = Date.now()): string => `${time}-${Math.random().toString(36).slice(2)}`;
 
+/** Forgets it too, so a photo that crashes the page isn't opened over and over. */
+const takeLastOpen = (): LastOpen | null => {
+  try {
+    const saved = sessionStorage.getItem(OPEN_PHOTO_KEY);
+    sessionStorage.removeItem(OPEN_PHOTO_KEY);
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+};
+
+const rememberOpen = (open: LastOpen | null): void => {
+  try {
+    if (open) {
+      sessionStorage.setItem(OPEN_PHOTO_KEY, JSON.stringify(open));
+    } else {
+      sessionStorage.removeItem(OPEN_PHOTO_KEY);
+    }
+  } catch {
+    // The photo is still saved. It just won't open by itself.
+  }
+};
+
+/** An open photo has its own step in the browser's history, so the back button closes it. */
+const isPhotoStep = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && 'isEditorPhoto' in state && state.isEditorPhoto === true;
+
+/** The routers on this page replace these methods, and would load the page again. */
+const setHistoryStep = (method: 'pushState' | 'replaceState', isPhoto: boolean): void =>
+  History.prototype[method].call(
+    window.history,
+    { ...window.history.state, isEditorPhoto: isPhoto },
+    '',
+    localizePath('/editor', getPageLang()) + window.location.search,
+  );
+
 /** Reads what older photos were saved without. */
 const measureProject = async ({ id, thumbnail }: EditorProject): Promise<PhotoDetails> => {
   const [file, picture] = await Promise.all([loadPhoto(id), createImageBitmap(thumbnail)]);
@@ -203,6 +249,11 @@ const Editor = () => {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [hasLoadedSaved, setHasLoadedSaved] = useState(false);
+  const [lastOpen] = useState(takeLastOpen);
+  /** Until the photo from before a reload is open again. */
+  const [isReturning, setIsReturning] = useState(lastOpen !== null);
+  /** What to do if they choose to leave something unfinished. */
+  const [leave, setLeave] = useState<(() => void) | null>(null);
 
   const history = useEditHistory(photo !== null && cropDraft === null);
   const { edits } = history;
@@ -211,6 +262,7 @@ const Editor = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingSaveRef = useRef<PendingSave | null>(null);
+  const openRef = useRef<LastOpen | null>(null);
   const saveTimerRef = useRef<number | undefined>(undefined);
   const lastQueuedRef = useRef<Edits>(DEFAULT_EDITS);
   const strokeRef = useRef<BrushStroke | null>(null);
@@ -260,26 +312,80 @@ const Editor = () => {
     void refreshSaved();
   }, [refreshSaved]);
 
+  const isUnfinished = progress !== null || cropDraft !== null;
+  const isUnfinishedRef = useRef(isUnfinished);
+  isUnfinishedRef.current = isUnfinished;
+  /** They already chose to leave, so the browser doesn't need to ask again. */
+  const isLeavingRef = useRef(false);
+
   useEffect(() => {
-    const handlePageHide = () => void flushSave();
+    if (!isUnfinished) {
+      setLeave(null);
+      return;
+    }
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (isUnfinishedRef.current && !isLeavingRef.current) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isUnfinished]);
+
+  useEffect(() => {
+    const handlePageHide = () => {
+      const open = openRef.current;
+      const pending = pendingSaveRef.current;
+      if (open && pending?.id === open.id) {
+        rememberOpen({ ...open, edits: pending.edits });
+      }
+      void flushSave();
+    };
+    // Browsers can bring the same page back, where the save did finish
+    const handlePageShow = ({ persisted }: PageTransitionEvent) => {
+      if (persisted) {
+        rememberOpen(openRef.current);
+      }
+    };
     window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
     return () => {
       window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
       void flushSave();
     };
   }, [flushSave]);
 
   // Browsers can drop a save that starts while the page is closing, so links wait for it first.
+  // They also ask before stopping something unfinished.
   useEffect(() => {
     const handleLinkClick = (event: MouseEvent) => {
       const link = event.target instanceof Element ? event.target.closest('a') : null;
       const isNewTab = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link?.target === '_blank';
-      if (!link?.href || link.hasAttribute('download') || isNewTab || !pendingSaveRef.current) {
+      if (!link?.href || link.hasAttribute('download') || isNewTab || link.hasAttribute('data-lang-switch')) {
+        return;
+      }
+      const isUpdate = link.hasAttribute('data-update-now');
+      const follow = () => {
+        isLeavingRef.current = true;
+        if (!isUpdate) {
+          rememberOpen(null);
+        }
+        void flushSave().then(() => window.location.assign(link.href));
+      };
+      if (!isUnfinishedRef.current && !pendingSaveRef.current) {
+        if (!isUpdate) {
+          rememberOpen(null);
+        }
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      void flushSave().then(() => window.location.assign(link.href));
+      if (isUnfinishedRef.current) {
+        setLeave(() => follow);
+      } else {
+        follow();
+      }
     };
     document.addEventListener('click', handleLinkClick, true);
     return () => document.removeEventListener('click', handleLinkClick, true);
@@ -335,6 +441,7 @@ const Editor = () => {
     };
   }, [image, photo]);
 
+  const openPhotoId = photo?.id;
   const isPhotoOpen = photo !== null;
   useEffect(() => {
     const root = document.documentElement;
@@ -495,6 +602,43 @@ const Editor = () => {
       showPhoto({ id, name: project.name, file, preview, lensFix, size: { width, height } }, savedEdits);
       setMessage(notice);
     });
+
+  // Runs once the saved photos are known
+  const returnToPhoto = async ({ id, tool: lastTool, edits: unsaved }: LastOpen) => {
+    if (projects.some((project) => project.id === id)) {
+      setTool(lastTool);
+      if (unsaved) {
+        await saveEdits(id, unsaved).catch(() => undefined);
+      }
+      await openProject(id);
+    }
+    setIsReturning(false);
+  };
+  const returnToPhotoRef = useRef(returnToPhoto);
+  returnToPhotoRef.current = returnToPhoto;
+  useEffect(() => {
+    if (hasLoadedSaved && lastOpen) {
+      void returnToPhotoRef.current(lastOpen);
+    }
+  }, [hasLoadedSaved, lastOpen]);
+
+  useEffect(() => {
+    if (!isReturning) {
+      openRef.current = openPhotoId ? { id: openPhotoId, tool } : null;
+      rememberOpen(openRef.current);
+    }
+  }, [isReturning, openPhotoId, tool]);
+
+  useEffect(() => {
+    if (isReturning || isPhotoOpen === isPhotoStep(window.history.state)) {
+      return;
+    }
+    if (isPhotoOpen) {
+      setHistoryStep('pushState', true);
+    } else {
+      window.history.back();
+    }
+  }, [isPhotoOpen, isReturning]);
 
   const showAllPhotos = async () => {
     setMessage(null);
@@ -820,7 +964,7 @@ const Editor = () => {
   );
 
   useEffect(() => {
-    if (!cropDraft) {
+    if (!cropDraft || leave) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -833,7 +977,7 @@ const Editor = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cropDraft, finishCropping]);
+  }, [cropDraft, finishCropping, leave]);
 
   const chooseTool = (next: Tool) => {
     setIsPhoneCurveOpen(false);
@@ -1214,6 +1358,46 @@ const Editor = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [arePhotoKeysOn]);
 
+  /** The phone's back button closes what is on top, one thing at a time. */
+  const goBack = () => {
+    if (!photo) {
+      return;
+    }
+    if (leave || confirmation || folderDraft || sendTargets) {
+      setLeave(null);
+      setConfirmation(null);
+      setFolderDraft(null);
+      setSendTargets(null);
+    } else if (cropDraft) {
+      setLeave(() => () => {
+        setCropDraft(null);
+        void showAllPhotos();
+      });
+    } else {
+      void showAllPhotos();
+      return;
+    }
+    setHistoryStep('pushState', true);
+  };
+  const goBackRef = useRef(goBack);
+  goBackRef.current = goBack;
+
+  useEffect(() => {
+    const handleBack = (event: Event) => {
+      event.preventDefault();
+      if (isPhotoStep(window.history.state)) {
+        // Going forward to a closed photo has nothing to show
+        window.history.back();
+        return;
+      }
+      // The language can have changed since this step was made
+      setHistoryStep('replaceState', false);
+      goBackRef.current();
+    };
+    document.addEventListener('everspass:back', handleBack);
+    return () => document.removeEventListener('everspass:back', handleBack);
+  }, []);
+
   const toggleMarkingLost = () => setIsMarkingLost((current) => !current);
 
   const savedPhotosProps = {
@@ -1472,6 +1656,7 @@ const Editor = () => {
           </div>
         ) : (
           hasLoadedSaved &&
+          !isReturning &&
           (projects.length > 0 ? (
             <>
               <PhotoLibrary
@@ -1604,6 +1789,33 @@ const Editor = () => {
               }}
             >
               {confirmation.action}
+            </Button>
+          </div>
+        </EditorDialog>
+      )}
+      {leave && (
+        <EditorDialog
+          title={t('Leave before this is finished?')}
+          description={
+            cropDraft
+              ? t("Your crop hasn't been applied yet. Everything else is saved.")
+              : t('Your photos are still being prepared or sent. Leaving stops the ones that are left.')
+          }
+          onClose={() => setLeave(null)}
+        >
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              variant="ghost"
+              className="px-4"
+              onClick={() => {
+                setLeave(null);
+                leave();
+              }}
+            >
+              {t('Leave')}
+            </Button>
+            <Button className="px-4" onClick={() => setLeave(null)}>
+              {t('Stay')}
             </Button>
           </div>
         </EditorDialog>
