@@ -27,24 +27,24 @@ const SignInPage = () => {
         <SignIn 
           appearance={{
             variables: {
-              colorPrimary: '#0ea5e9',
-              colorBackground: isDarkMode ? '#020617' : '#ffffff',
-              colorInputBackground: isDarkMode ? '#1e293b' : '#f8fafc',
-              colorInputText: isDarkMode ? '#f1f5f9' : '#1e293b',
-              colorText: isDarkMode ? '#f1f5f9' : '#1e293b',
+              colorPrimary: '#2f6a48',
+              colorBackground: isDarkMode ? '#131613' : '#fcfcf8',
+              colorInputBackground: isDarkMode ? '#2a2f28' : '#f5f6f1',
+              colorInputText: isDarkMode ? '#f5f6f1' : '#2a2f28',
+              colorText: isDarkMode ? '#f5f6f1' : '#2a2f28',
               borderRadius: '0.5rem',
             },
             elements: {
               card: {
-                backgroundColor: isDarkMode ? '#0f172a' : '#ffffff',
+                backgroundColor: isDarkMode ? '#1c201b' : '#fcfcf8',
                 boxShadow: isDarkMode 
                   ? '0 10px 25px -3px rgba(0, 0, 0, 0.5)' 
                   : '0 10px 25px -3px rgba(0, 0, 0, 0.1)',
               },
               formButtonPrimary: {
-                backgroundColor: '#0ea5e9',
+                backgroundColor: '#2f6a48',
                 '&:hover': {
-                  backgroundColor: '#0284c7',
+                  backgroundColor: '#255539',
                 },
               },
             },

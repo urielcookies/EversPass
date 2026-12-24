@@ -1,0 +1,62 @@
+---
+/** Drawn around the middle of a head: big touching eyes and a small mouth. */
+export interface FaceProps {
+  eyes?: 'open' | 'shut' | 'happy' | 'worried' | 'shades' | 'none';
+  mouth?: 'smile' | 'grin' | 'oh' | 'wobble' | 'none';
+  look?: [number, number];
+  reading?: boolean;
+}
+
+type Props = FaceProps;
+
+const { eyes = 'open', mouth = 'smile', look = [0, 0], reading = false } = Astro.props;
+const [dx, dy] = look;
+const hasWhites = eyes === 'open' || eyes === 'worried';
+---
+
+{hasWhites && (
+  <g>
+    <g fill="#fcfcf8" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2">
+      <ellipse cx="-13.5" cy="0" rx="13" ry="16" transform="rotate(14 -13.5 0)" />
+      <ellipse cx="13.5" cy="0" rx="13" ry="16" transform="rotate(-14 13.5 0)" />
+    </g>
+    <g class:list={[{ reading }]} fill="#1c201b">
+      <circle cx={-7.5 + dx * 0.8} cy={0.5 + dy * 0.8} r="2.3" />
+      <circle cx={7.5 + dx * 0.8} cy={0.5 + dy * 0.8} r="2.3" />
+    </g>
+  </g>
+)}
+{eyes === 'worried' && <path d="M-26 -16 L-8 -23 M8 -23 L26 -16" stroke="#1c201b" stroke-width="2.6" stroke-linecap="round" />}
+{eyes === 'shut' && <path d="M-25 -3 L-4 2 M4 2 L25 -3" stroke="#1c201b" stroke-width="2.5" stroke-linecap="round" />}
+{eyes === 'happy' && <path d="M-25 3 Q-14 -11 -3 3 M3 3 Q14 -11 25 3" fill="none" stroke="#1c201b" stroke-width="2.5" stroke-linecap="round" />}
+{eyes === 'shades' && (
+  <g>
+    <path d="M-32 -12 H-2 V0 Q-17 16 -32 0 Z M2 -12 H32 V0 Q17 16 2 0 Z" fill="#1c201b" />
+    <path d="M-42 -10 H42" stroke="#1c201b" stroke-width="4" />
+    <path d="M-25 -6 L-17 -6 M9 -6 L17 -6" stroke="#fcfcf8" stroke-width="2.5" stroke-linecap="round" />
+  </g>
+)}
+
+{mouth === 'smile' && <path d="M-7 27 Q1 31 8 26" fill="none" stroke="#1c201b" stroke-width="1.8" stroke-linecap="round" />}
+{mouth === 'wobble' && <path d="M-9 29 Q-5 24 -1 28 T7 28 T12 26" fill="none" stroke="#1c201b" stroke-width="1.8" stroke-linecap="round" />}
+{mouth === 'oh' && <ellipse cx="0" cy="28" rx="3.8" ry="4.6" fill="#2b100c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" />}
+{mouth === 'grin' && (
+  <g transform="translate(0 5) scale(0.82)">
+    <path d="M-17 24 Q0 28 18 23 Q15 39 1 39 Q-14 39 -17 24 Z" fill="#2b100c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round" />
+    <path d="M-15.5 25 Q0 28.5 16.5 24 L15 29 Q0 32 -14 30 Z" fill="#fcfcf8" />
+    <path d="M-7 36.5 Q1 32.5 9 36 Q1 40 -7 36.5 Z" fill="#c24a3a" />
+  </g>
+)}
+
+<style>
+  @media (prefers-reduced-motion: no-preference) {
+    .reading {
+      animation: read 5s steps(4) infinite alternate;
+    }
+  }
+
+  @keyframes read {
+    0%, 30% { transform: translateX(-4px); }
+    70%, 100% { transform: translateX(4px); }
+  }
+</style>

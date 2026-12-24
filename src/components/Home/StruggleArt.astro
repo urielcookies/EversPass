@@ -1,0 +1,154 @@
+---
+import Kid from './Kid.astro';
+
+interface Props {
+  scene: 'account' | 'zip' | 'quality' | 'privacy';
+}
+
+const { scene } = Astro.props;
+
+const pixelColors: Record<string, string> = {
+  '.': '#82b391', P: '#ecc3b9', B: '#c24a3a', S: '#a86c49', D: '#8f5a3c', K: '#1c201b', G: '#2f6a48', W: '#fcfcf8',
+};
+const pixelRows = [
+  '....PP....',
+  '..BBBBBB..',
+  '.BBBBBBBB.',
+  '.PPPPPPPP.',
+  '.SWWWWWWS.',
+  '.SWKWWKWS.',
+  '.SWWWWWWS.',
+  '..SSSSSS..',
+  '..SSKKSS..',
+  '..GGGGGG..',
+];
+const pixels = pixelRows.flatMap((row, y) =>
+  [...row].map((key, x) => ({ x, y, fill: pixelColors[key], shade: ((x * 7 + y * 13) % 5) * 0.045 }))
+);
+
+const eyes = [
+  { x: 48, y: 52, s: 1.1 }, { x: 146, y: 34, s: 0.8 }, { x: 246, y: 60, s: 1.2 }, { x: 34, y: 152, s: 0.8 },
+  { x: 266, y: 162, s: 0.9 }, { x: 58, y: 256, s: 1.2 }, { x: 240, y: 258, s: 1 },
+];
+---
+
+<svg class="block h-auto w-full" viewBox="0 0 300 300" aria-hidden="true">
+  {scene === 'account' && (
+    <g>
+      <rect width="300" height="300" fill="#a9c9cf" />
+      <rect x="56" y="34" width="196" height="170" rx="8" fill="#1c201b" opacity="0.18" />
+      <rect x="50" y="28" width="196" height="170" rx="8" fill="#fcfcf8" />
+      <path d="M132 62 V52 Q132 38 148 38 Q164 38 164 52 V62" fill="none" stroke="#41473d" stroke-width="7" />
+      <rect x="123" y="60" width="50" height="36" rx="6" fill="#d9a93f" />
+      <circle cx="148" cy="77" r="6" fill="#5c3f10" />
+      <rect x="70" y="108" width="156" height="22" rx="4" fill="#eceee6" stroke="#9ca394" stroke-width="2" />
+      <rect x="70" y="138" width="156" height="22" rx="4" fill="#f6e1db" stroke="#c24a3a" stroke-width="3" />
+      <g fill="#1c201b">{[0, 1, 2, 3, 4, 5, 6].map((i) => <circle cx={84 + i * 13} cy="149" r="4" />)}</g>
+      <rect x="70" y="170" width="156" height="16" rx="4" fill="#9ca394" />
+      <g transform="translate(148 224) scale(1.2)">
+        <Kid who="round" eyes="worried" mouth="wobble" look={[0, -8]} />
+      </g>
+    </g>
+  )}
+
+  {scene === 'zip' && (
+    <g>
+      <rect width="300" height="300" fill="#e3bf66" />
+      <g transform="translate(86 122) rotate(-24)"><rect x="-30" y="-34" width="60" height="68" fill="#fcfcf8" /><use href="#party-mini" transform="translate(0 -6) scale(1.2)" /></g>
+      <g transform="translate(222 124) rotate(20)"><rect x="-30" y="-34" width="60" height="68" fill="#fcfcf8" /><use href="#party-mini" transform="translate(0 -6) scale(1.2)" /></g>
+      <g class="kick">
+        <path d="M104 150 L114 94 Q150 84 188 94 L198 150 Z" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" />
+        <path d="M118 96 L104 46 L132 40 L150 88 L164 34 L192 42 L184 96 Q150 86 118 96 Z" fill="#41473d" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M94 50 Q92 30 116 28 Q134 28 136 42 Z M160 36 Q164 18 184 20 Q202 24 200 44 Z" fill="#1c201b" />
+      </g>
+      <path d="M44 146 H118 L132 132 H256 V276 H44 Z" fill="#c08a22" />
+      <rect x="44" y="154" width="212" height="122" rx="6" fill="#f6e9c8" />
+      <path d="M150 154 V276" stroke="#41473d" stroke-width="22" />
+      <path d="M150 156 V276" stroke="#dcdfd4" stroke-width="16" stroke-dasharray="5 6" />
+      <rect x="138" y="196" width="24" height="18" rx="4" fill="#c24a3a" />
+      <rect x="144" y="212" width="12" height="34" rx="6" fill="#c24a3a" />
+    </g>
+  )}
+
+  {scene === 'quality' && (
+    <g shape-rendering="crispEdges">
+      {pixels.map(({ x, y, fill, shade }) => (
+        <g>
+          <rect x={x * 30} y={y * 30} width="30" height="30" fill={fill} />
+          <rect x={x * 30} y={y * 30} width="30" height="30" fill="#1c201b" opacity={shade} />
+        </g>
+      ))}
+    </g>
+  )}
+
+  {scene === 'privacy' && (
+    <g>
+      <rect width="300" height="300" fill="#2a2f28" />
+      <g transform="translate(150 152) rotate(-5)">
+        <rect x="-62" y="-62" width="124" height="142" fill="#fcfcf8" />
+        <use href="#party-mini" transform="translate(0 -4) scale(2.55)" />
+        <circle cy="-60" r="7" fill="#c24a3a" />
+      </g>
+      {eyes.map(({ x, y, s }, i) => (
+        <g transform={`translate(${x} ${y}) scale(${s})`}>
+          <g class="peek" style={`animation-delay:${-i * 0.9}s`}>
+            <ellipse cx="-13" rx="11" ry="13" fill="#fbf5e6" /><ellipse cx="13" rx="11" ry="13" fill="#fbf5e6" />
+            <circle cx={-13 + (150 - x) / 26} cy={(150 - y) / 22} r="5" fill="#1c201b" />
+            <circle cx={13 + (150 - x) / 26} cy={(150 - y) / 22} r="5" fill="#1c201b" />
+          </g>
+        </g>
+      ))}
+    </g>
+  )}
+
+  <g fill="none" stroke="#c24a3a" stroke-width="7" stroke-linecap="round">
+    <path class="cross" pathLength="1" d="M34 40 Q120 118 158 160 T270 262"></path>
+    <path class="cross cross-second" pathLength="1" d="M266 30 Q190 116 142 158 T30 268"></path>
+  </g>
+</svg>
+
+<style>
+  .cross {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .peek {
+      animation: peek 6s linear infinite;
+    }
+
+    .kick {
+      transform-origin: 150px 150px;
+      animation: kick 0.7s steps(1, end) infinite;
+    }
+
+    @supports (animation-timeline: view()) {
+      .cross {
+        animation: draw linear both;
+        animation-timeline: view();
+        animation-range: entry 90% cover 38%;
+      }
+
+      .cross-second {
+        animation-range: cover 34% cover 46%;
+      }
+    }
+  }
+
+  @keyframes draw {
+    from { stroke-dashoffset: 1; opacity: 0; }
+    1% { opacity: 1; }
+    to { stroke-dashoffset: 0; opacity: 1; }
+  }
+
+  @keyframes peek {
+    0%, 46%, 50%, 100% { transform: scaleY(1); }
+    48% { transform: scaleY(0.06); }
+  }
+
+  @keyframes kick {
+    0% { transform: rotate(-4deg); }
+    50% { transform: rotate(5deg); }
+  }
+</style>

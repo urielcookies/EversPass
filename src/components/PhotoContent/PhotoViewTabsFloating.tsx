@@ -11,7 +11,7 @@ interface PhotoViewTabsFloating {
 
 const PhotoViewTabsFloating = ({ viewState }: PhotoViewTabsFloating) => (
   <div className="fixed bottom-4 left-1/2 -translate-x-1/2 sm:hidden z-40">
-    <div className="flex items-center space-x-2 p-2 rounded-full shadow-lg bg-gradient-to-r from-sky-500 to-blue-600">
+    <div className="flex items-center space-x-2 p-2 rounded-full shadow-lg bg-sky-700">
       <Button
         variant="ghost"
         size="icon"

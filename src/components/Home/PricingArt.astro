@@ -1,0 +1,79 @@
+---
+import Film from './Film.astro';
+import Kid, { type Guest } from './Kid.astro';
+import type { Curve } from './filmPath';
+
+interface Props {
+  scene: 'tug' | 'crowd';
+}
+
+const { scene } = Astro.props;
+
+const film: Curve[] = [[[170, 208], [270, 130], [330, 352], [462, 326]]];
+
+const guests: { who: Guest; x: number; y: number; s: number }[] = [
+  { who: 'braids', x: 62, y: 112, s: 0.82 }, { who: 'tall', x: 160, y: 104, s: 0.82 }, { who: 'glasses', x: 258, y: 108, s: 0.82 },
+  { who: 'small', x: 358, y: 108, s: 0.8 }, { who: 'cap', x: 458, y: 106, s: 0.82 }, { who: 'spiky', x: 556, y: 110, s: 0.82 },
+  { who: 'cap', x: 96, y: 206, s: 1 }, { who: 'scarf', x: 206, y: 204, s: 1 }, { who: 'round', x: 318, y: 206, s: 1 },
+  { who: 'spiky', x: 428, y: 208, s: 1 }, { who: 'braids', x: 534, y: 204, s: 1 },
+];
+---
+
+{scene === 'tug' && (
+  <svg class="block h-auto w-full overflow-visible" viewBox="0 30 748 430" aria-hidden="true">
+    <ellipse cx="380" cy="440" rx="355" ry="14" fill="#2b100c" opacity="0.35" />
+    <Film curves={film} width={118} />
+    <g>
+      <rect x="66" y="66" width="60" height="40" rx="6" fill="#0b0d0b" />
+      <rect x="28" y="92" width="136" height="30" rx="8" fill="#1c201b" />
+      <rect x="36" y="118" width="120" height="296" fill="#e3bf66" />
+      <rect x="150" y="136" width="30" height="262" rx="4" fill="#c08a22" />
+      <rect x="36" y="250" width="120" height="22" fill="#2f6a48" />
+      <rect x="36" y="272" width="120" height="22" fill="#fcfcf8" />
+      <rect x="36" y="294" width="120" height="22" fill="#c24a3a" />
+      <text x="96" y="212" text-anchor="middle" fill="#1c201b" style="font-size:66px;font-weight:800;font-stretch:122%;letter-spacing:-3px">24</text>
+      <rect x="28" y="410" width="136" height="30" rx="8" fill="#1c201b" />
+    </g>
+    <g class="tug"><g transform="translate(600 440) scale(-1.7 1.7)"><use href="#cast-dog" /></g></g>
+  </svg>
+)}
+
+{scene === 'crowd' && (
+  <svg class="block h-auto w-full" viewBox="0 0 620 290" aria-hidden="true">
+    {guests.map(({ who, x, y, s }, i) => (
+      <g class="bob" style={`animation-delay:${-i * 0.37}s`}>
+        <g transform={`translate(${x} ${y}) scale(${s})`}>
+          <Kid who={who} coat={i > 5 && ['cap', 'spiky', 'braids'].includes(who) ? ['#4f828c', '#ecc3b9', '#2f6a48'][i % 3] : undefined} mouth={i % 2 ? 'grin' : 'smile'} eyes={i % 5 === 3 ? 'happy' : 'open'} look={[(i % 3) * 3 - 3, 0]} />
+        </g>
+      </g>
+    ))}
+  </svg>
+)}
+
+<style>
+  @media (prefers-reduced-motion: no-preference) {
+    .tug {
+      animation: tug 0.7s steps(1, end) infinite;
+    }
+
+    .bob {
+      transform-box: fill-box;
+      transform-origin: 50% 100%;
+      animation: bob 0.8s steps(1, end) infinite;
+    }
+  }
+
+  /* Held poses instead of smooth motion, like paper moved by hand. */
+  @keyframes tug {
+    0% { transform: translateX(-4px); }
+    33% { transform: translateX(3px) rotate(0.6deg); }
+    66% { transform: translateX(9px); }
+  }
+
+  @keyframes bob {
+    0% { transform: rotate(-3deg); }
+    25% { transform: translateY(-5px); }
+    50% { transform: rotate(3deg); }
+    75% { transform: translateY(-5px); }
+  }
+</style>

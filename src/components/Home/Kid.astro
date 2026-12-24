@@ -1,0 +1,60 @@
+---
+import Face, { type FaceProps } from './Face.astro';
+
+export type Guest = 'tall' | 'round' | 'small' | 'braids' | 'glasses' | 'scarf' | 'spiky' | 'cap';
+
+/** One party guest, cut from paper. The middle of the head sits at 0, 0 and the feet at 0, 102. */
+interface Props extends FaceProps {
+  who: Guest;
+  coat?: string;
+  headOnly?: boolean;
+  /** Arms to leave out, so a scene can draw its own. */
+  arms?: 'both' | 'left' | 'none' | 'up';
+}
+
+const defaults: Record<Guest, string> = {
+  tall: '#2f6a48', round: '#c24a3a', small: '#4f828c', braids: '#d9a93f', glasses: '#4f828c', scarf: '#c24a3a', spiky: '#e3bf66', cap: '#fcfcf8',
+};
+const mittens: Record<Guest, string> = {
+  tall: '#c24a3a', round: '#4f828c', small: '#c24a3a', braids: '#c24a3a', glasses: '#e3bf66', scarf: '#1f442f', spiky: '#2f6a48', cap: '#c24a3a',
+};
+const pants: Record<Guest, string> = {
+  tall: '#8a3025', round: '#744f0f', small: '#41473d', braids: '#255539', glasses: '#5c3f10', scarf: '#41473d', spiky: '#4b1d17', cap: '#4f828c',
+};
+
+const { who, coat = defaults[Astro.props.who], headOnly = false, arms = 'both', ...face } = Astro.props;
+const wide = who === 'round' ? 1.2 : 1;
+const sides = arms === 'none' ? [] : arms === 'left' ? [-1] : [-1, 1];
+const torso = 'M-32 28 Q-44 40 -45 88 Q0 92 45 88 Q44 40 32 28 Z';
+---
+
+{!headOnly && (
+  <g stroke-linejoin="round">
+    <g transform={`scale(${wide} 1)`}>
+      <path d="M-38 84 H38 V97 H-38 Z" fill={pants[who]} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" />
+      <path d="M-42 102 Q-42 94 -21 94 Q0 94 0 102 Z M42 102 Q42 94 21 94 Q0 94 0 102 Z" fill="#1c201b" />
+      <path d={torso} fill="#1c201b" opacity="0.2" transform="translate(2.5 3)" />
+      <path d={torso} fill={coat} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" />
+      {who === 'tall' && <path d="M-42 58 Q0 62 42 58 M-44 74 Q0 78 44 74" fill="none" stroke="#fcfcf8" stroke-opacity="0.6" stroke-width="7" />}
+      {who === 'round' && <g fill="#fcfcf8" opacity="0.85"><circle cx="-18" cy="58" r="3.6" /><circle cx="3" cy="66" r="3.6" /><circle cx="19" cy="55" r="3.6" /><circle cx="-10" cy="79" r="3.6" /><circle cx="19" cy="77" r="3.6" /></g>}
+      {['small', 'glasses', 'scarf'].includes(who) && <g><path d="M0 40 V90" stroke="#1c201b" stroke-width="1.2" /><g fill="#1c201b"><circle cx="5" cy="58" r="2" /><circle cx="5" cy="72" r="2" /></g></g>}
+      <path d={torso} fill="url(#paper)" />
+    </g>
+    {sides.map((side) => (
+      arms === 'up' ? (
+        <g transform={`scale(${side} 1)`}>
+          <circle cx={56 * wide} cy="18" r="10" fill={mittens[who]} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" /><circle cx={46 * wide} cy="14" r="4.5" fill={mittens[who]} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" />
+          <path d={`M${24 * wide} 44 L${47 * wide} 18 L${60 * wide} 30 L${34 * wide} 64 Z`} fill={coat} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" />
+        </g>
+      ) : (
+        <g transform={`scale(${side} 1)`}>
+          <circle cx={51 * wide} cy="81" r="9" fill={mittens[who]} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" /><circle cx={43 * wide} cy="77" r="4" fill={mittens[who]} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" />
+          <path d={`M${30 * wide} 30 Q${54 * wide} 40 ${59 * wide} 72 Q${51 * wide} 78 ${42 * wide} 75 Q${41 * wide} 60 ${35 * wide} 52 Z`} fill={coat} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" />
+        </g>
+      )
+    ))}
+  </g>
+)}
+<use href={`#cast-${who}`}></use>
+<Face {...face} />
+{who === 'glasses' && <path d="M-29 -15 H-2 V14 Q-15 20 -29 14 Z M2 -15 H29 V14 Q15 20 2 14 Z M-2 -4 H2 M-29 -6 L-49 -9 M29 -6 L49 -9" fill="none" stroke="#1c201b" stroke-width="3" stroke-linejoin="round" />}

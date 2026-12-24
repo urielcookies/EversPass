@@ -1,0 +1,94 @@
+---
+import Kid from './Kid.astro';
+---
+
+<svg class="closing block h-auto w-full" viewBox="0 0 640 400" aria-hidden="true">
+  <g class="rise">
+    <g class="waddle">
+      <g transform="translate(120 206) scale(2.1)"><Kid who="tall" arms="left" /></g>
+      <path d="M168 282 L206 132 L250 146 L200 330 Z" fill="#2f6a48" stroke="#1c201b" stroke-opacity="0.28" stroke-width="2.5" stroke-linejoin="round"></path>
+      <g transform="translate(240 74) rotate(6)">
+        <rect x="-31" y="-52" width="62" height="104" rx="9" fill="#1c201b" stroke="#9ca394" stroke-width="2"></rect>
+        <circle cx="-15" cy="-36" r="7" fill="#6a7163"></circle>
+        <circle class="snap" cx="7" cy="-36" r="5" fill="#fbf5e6"></circle>
+      </g>
+      <circle cx="232" cy="124" r="23" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="2.5"></circle>
+      <circle cx="214" cy="110" r="10" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="2.5"></circle>
+    </g>
+  </g>
+  <g class="snap-burst" transform="translate(250 40)"><path class="burst" d="M0 -54 L9 -16 L42 -36 L20 -6 L56 4 L20 12 L36 44 L8 22 L-2 56 L-10 22 L-42 38 L-20 10 L-56 0 L-20 -8 L-36 -40 L-9 -17 Z" fill="#fbf5e6"></path></g>
+
+  <g class="rise rise-last">
+    <g class="waddle waddle-last"><g transform="translate(528 216) scale(1.95)"><Kid who="small" arms="up" mouth="grin" look={[-3, -2]} /></g></g>
+  </g>
+
+  <g class="rise rise-late">
+    <g class="waddle waddle-late"><g transform="translate(346 232) scale(2.05)"><Kid who="round" mouth="grin" look={[-4, -7]} /></g></g>
+  </g>
+</svg>
+
+<style>
+  @media (prefers-reduced-motion: no-preference) {
+    .burst,
+    .snap {
+      animation: snap 5s linear infinite;
+    }
+
+    .waddle {
+      transform-origin: 50% 100%;
+      transform-box: fill-box;
+      animation: waddle 0.9s steps(1, end) infinite;
+    }
+
+    .waddle-late {
+      animation-delay: -0.3s;
+    }
+
+    .waddle-last {
+      animation-delay: -0.6s;
+    }
+
+    @supports (animation-timeline: view()) {
+      .rise {
+        animation: rise cubic-bezier(0.16, 1, 0.3, 1) both;
+        animation-timeline: view();
+        animation-range: entry 10% entry 75%;
+      }
+
+      .rise-late {
+        animation-range: entry 25% entry 90%;
+      }
+
+      .rise-last {
+        animation-range: entry 40% entry 100%;
+      }
+    }
+  }
+
+  .closing {
+    overflow: visible;
+  }
+
+  .burst {
+    opacity: 0;
+  }
+
+  /* Held poses instead of smooth motion, like paper moved by hand. */
+  @keyframes waddle {
+    0% { transform: rotate(-1.4deg); }
+    25% { transform: translateY(-5px); }
+    50% { transform: rotate(1.4deg); }
+    75% { transform: translateY(-5px); }
+  }
+
+  @keyframes rise {
+    from { transform: translateY(330px); }
+    to { transform: translateY(0); }
+  }
+
+  @keyframes snap {
+    0%, 58% { opacity: 0; transform: scale(0.3); }
+    59%, 61% { opacity: 1; transform: scale(1); }
+    66%, 100% { opacity: 0; transform: scale(1.15); }
+  }
+</style>

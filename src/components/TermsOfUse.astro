@@ -3,30 +3,23 @@ const lastUpdated = 'February 27, 2026';
 ---
 
 <!-- Hero Section -->
-<section class="relative overflow-hidden py-24 sm:py-32">
-  <div class="absolute inset-0 bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/30 dark:from-slate-900 dark:via-slate-900/80 dark:to-slate-900/50"></div>
-  <div class="absolute inset-0">
-    <div class="absolute top-10 left-10 w-72 h-72 bg-sky-200/20 dark:bg-sky-400/10 rounded-full blur-3xl animate-pulse"></div>
-    <div class="absolute bottom-10 right-10 w-96 h-96 bg-purple-200/20 dark:bg-purple-400/10 rounded-full blur-3xl animate-pulse"></div>
-  </div>
+<section class="relative pt-20 pb-16 sm:pt-28 sm:pb-20">
 
-  <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-    <div class="inline-flex items-center px-4 py-2 rounded-full bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300 text-sm font-medium mb-8">
-      <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-      </svg>
+  <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="mb-5 text-sm font-medium text-sky-700 dark:text-sky-400">
       Clear terms, plain language
     </div>
 
-    <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+    <h1 class="text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight text-slate-900 dark:text-white leading-[1.05] max-w-4xl">
       Terms of
-      <span class="bg-gradient-to-r from-sky-600 via-blue-600 to-purple-600 bg-clip-text text-transparent">Use</span>
+      <span>Use</span>
     </h1>
-    <p class="mt-6 max-w-2xl mx-auto text-xl text-slate-600 dark:text-slate-400 leading-relaxed">
+    <p class="mt-6 max-w-2xl text-xl text-slate-600 dark:text-slate-400 leading-relaxed">
       The rules of the road for using EversPass. We've kept them as simple and fair as possible.
     </p>
     <p class="mt-4 text-sm text-slate-500 dark:text-slate-400">Last updated: {lastUpdated}</p>
   </div>
+  <div class="lab-stripe absolute inset-x-0 bottom-0" aria-hidden="true"></div>
 </section>
 
 <!-- Terms Content -->
@@ -34,13 +27,8 @@ const lastUpdated = 'February 27, 2026';
   <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
 
     <!-- Intro card -->
-    <div class="bg-sky-50 dark:bg-sky-900/20 border border-sky-200 dark:border-sky-800/50 rounded-2xl p-6 mb-12">
+    <div class="mb-12 text-lg">
       <div class="flex items-start gap-4">
-        <div class="p-2 bg-sky-100 dark:bg-sky-900/50 rounded-lg flex-shrink-0">
-          <svg class="w-6 h-6 text-sky-600 dark:text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-          </svg>
-        </div>
         <p class="text-slate-700 dark:text-slate-300">
           These Terms of Use ("Terms") govern your use of EversPass, operated by urielcookies Technologies ("we," "us," or "our"). By creating an account or using EversPass, you agree to these Terms. If you don't agree, please don't use the service.
         </p>
@@ -51,12 +39,12 @@ const lastUpdated = 'February 27, 2026';
     <div class="space-y-12">
 
       <!-- Section 1 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">1</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>1</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Description of Service</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Description of Service</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -66,12 +54,12 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Section 2 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">2</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>2</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">User Accounts</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">User Accounts</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -107,12 +95,12 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Section 3 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">3</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>3</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Acceptable Use</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Acceptable Use</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -134,7 +122,7 @@ const lastUpdated = 'February 27, 2026';
               <svg class="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
               </svg>
-              <span>Contains sexually explicit material involving minors (CSAM) — zero tolerance, will be reported to authorities</span>
+              <span>Contains sexually explicit material involving minors (CSAM). Zero tolerance, will be reported to authorities</span>
             </li>
             <li class="flex items-start gap-2">
               <svg class="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -154,12 +142,12 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Section 4 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">4</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>4</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Intellectual Property</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Intellectual Property</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -169,12 +157,12 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Section 5 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-orange-500 to-red-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">5</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>5</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Billing & Payments</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Billing & Payments</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -185,12 +173,12 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Section 6 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">6</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>6</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Disclaimer of Warranties</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Disclaimer of Warranties</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -200,12 +188,12 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Section 7 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">7</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>7</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Limitation of Liability</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Limitation of Liability</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -215,12 +203,12 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Section 8 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">8</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>8</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Termination</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Termination</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -230,12 +218,12 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Section 9 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">9</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>9</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Governing Law</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Governing Law</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -244,12 +232,12 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Section 10 -->
-      <div class="bg-white dark:bg-slate-900/80 rounded-2xl shadow-lg border border-slate-200/80 dark:border-slate-800/80 p-8">
+      <div class="border-t border-slate-300 dark:border-slate-700 pt-8">
         <div class="flex items-center gap-3 mb-6">
-          <div class="flex-shrink-0 h-10 w-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center">
-            <span class="text-sm font-bold text-white">10</span>
+          <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            <span>10</span>
           </div>
-          <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Changes to These Terms</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Changes to These Terms</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
@@ -259,10 +247,10 @@ const lastUpdated = 'February 27, 2026';
       </div>
 
       <!-- Contact -->
-      <div class="bg-gradient-to-br from-sky-50 to-purple-50 dark:from-sky-900/20 dark:to-purple-900/20 border border-sky-200 dark:border-sky-800/50 rounded-2xl p-8 text-center">
-        <h2 class="text-2xl font-bold text-slate-900 dark:text-white mb-4">Questions About These Terms?</h2>
+      <div class="rounded-md bg-slate-100 dark:bg-slate-900 p-8">
+        <h2 class="text-2xl font-semibold text-slate-900 dark:text-white mb-4">Questions About These Terms?</h2>
         <p class="text-slate-600 dark:text-slate-400 mb-6">Reach out and we'll clarify anything that's unclear. We want you to feel confident about using EversPass.</p>
-        <a href="mailto:support@everspass.com" class="inline-flex items-center gap-2 bg-gradient-to-r from-sky-600 to-blue-600 text-white font-semibold py-3 px-6 rounded-xl hover:from-sky-700 hover:to-blue-700 transition-all duration-300 transform hover:scale-105">
+        <a href="mailto:support@everspass.com" class="group inline-flex items-center justify-center bg-sky-600 text-white font-semibold py-3.5 px-7 rounded-md hover:bg-sky-700 transition-colors gap-2">
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
             <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"></path>
             <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"></path>

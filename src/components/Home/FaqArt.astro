@@ -1,0 +1,118 @@
+---
+import Film from './Film.astro';
+import Kid from './Kid.astro';
+import type { Curve } from './filmPath';
+
+interface Props {
+  scene: 'question' | 'general' | 'sessions' | 'privacy' | 'billing';
+}
+
+const { scene } = Astro.props;
+
+const mark: Curve[] = [
+  [[158, 178], [150, 20], [430, 10], [424, 176]],
+  [[424, 176], [420, 268], [296, 262], [292, 384]],
+];
+const loose: Curve[] = [[[196, 150], [236, 150], [230, 226], [330, 214]]];
+---
+
+{scene === 'question' && (
+  <svg class="block h-auto w-full overflow-visible" viewBox="0 0 580 540" aria-hidden="true">
+    <Film curves={mark} width={104} />
+    <g class="sniff"><g transform="translate(286 524) scale(1.3)"><use href="#cast-dog" /></g></g>
+  </svg>
+)}
+
+{scene === 'general' && (
+  <svg class="block h-auto w-full" viewBox="0 0 320 220" aria-hidden="true">
+    <rect width="320" height="220" fill="#e3bf66" />
+    <g transform="translate(60 130) scale(1.08)"><Kid who="tall" eyes="happy" /></g>
+    <g transform="translate(262 134) scale(1.02)"><Kid who="small" mouth="grin" look={[-4, 0]} /></g>
+    <g transform="translate(162 142) scale(1.08)"><Kid who="round" mouth="oh" look={[0, -9]} /></g>
+  </svg>
+)}
+
+{scene === 'sessions' && (
+  <svg class="block h-auto w-full" viewBox="0 0 360 250" aria-hidden="true">
+    <rect width="360" height="250" fill="#2f6a48" />
+    <Film curves={loose} width={74} />
+    <rect x="98" y="34" width="34" height="22" rx="5" fill="#0b0d0b" /><rect x="58" y="48" width="114" height="24" rx="7" fill="#1c201b" />
+    <rect x="66" y="70" width="98" height="136" fill="#e3bf66" /><rect x="160" y="84" width="20" height="110" rx="3" fill="#c08a22" />
+    <rect x="66" y="126" width="98" height="11" fill="#c24a3a" /><rect x="66" y="137" width="98" height="11" fill="#fcfcf8" /><rect x="66" y="148" width="98" height="11" fill="#4f828c" />
+    <rect x="58" y="204" width="114" height="24" rx="7" fill="#1c201b" />
+    <circle cx="280" cy="86" r="52" fill="#fcfcf8" stroke="#c24a3a" stroke-width="12" /><path d="M280 86 L298 96" stroke="#1c201b" stroke-width="8" stroke-linecap="round" /><path class="hand" d="M280 86 V54" stroke="#c24a3a" stroke-width="6" stroke-linecap="round" />
+  </svg>
+)}
+
+{scene === 'privacy' && (
+  <svg class="block h-auto w-full" viewBox="0 0 360 250" aria-hidden="true">
+    <rect width="360" height="250" fill="#2b100c" />
+    <path d="M196 98 V74 Q196 28 242 28 Q288 28 288 74 V98" fill="none" stroke="#dcdfd4" stroke-width="18" />
+    <rect x="166" y="94" width="152" height="124" rx="12" fill="#d9a93f" />
+    <rect x="198" y="112" width="88" height="88" fill="#fcfcf8" /><use href="#party-mini" transform="translate(242 156) scale(2)" />
+    <g transform="translate(96 222) scale(1.05)"><use href="#cast-dog" /></g>
+    <rect y="218" width="360" height="32" fill="#5f1f18" />
+    <g class="peek"><ellipse cx="44" cy="62" rx="11" ry="13" fill="#fbf5e6" /><ellipse cx="70" cy="62" rx="11" ry="13" fill="#fbf5e6" /><circle cx="49" cy="66" r="5" fill="#1c201b" /><circle cx="75" cy="66" r="5" fill="#1c201b" /></g>
+  </svg>
+)}
+
+{scene === 'billing' && (
+  <svg class="block h-auto w-full" viewBox="0 0 360 250" aria-hidden="true">
+    <rect width="360" height="250" fill="#a9c9cf" />
+    <path d="M84 84 L112 54 H262 L234 84 Z" fill="#edd596" /><path d="M234 84 L262 54 V184 L234 218 Z" fill="#c08a22" /><rect x="84" y="84" width="150" height="134" fill="#e3bf66" />
+    <rect x="84" y="156" width="150" height="13" fill="#2f6a48" /><rect x="84" y="169" width="150" height="13" fill="#fcfcf8" /><rect x="84" y="182" width="150" height="13" fill="#c24a3a" />
+    <use href="#party-mini" transform="translate(122 120) scale(1.2)" />
+    <g class="tag"><path d="M234 100 Q262 96 276 118" fill="none" stroke="#1c201b" stroke-width="4" /><g transform="translate(290 158) rotate(12)"><path d="M-32 -26 L0 -52 L32 -26 V50 H-32 Z" fill="#fcfcf8" /><circle cy="-30" r="6" fill="#a9c9cf" /><text y="28" text-anchor="middle" fill="#c24a3a" style="font-size:48px;font-weight:800">$</text></g></g>
+  </svg>
+)}
+
+<style>
+  .hand {
+    transform-origin: 280px 86px;
+  }
+
+  .peek {
+    transform-origin: 57px 62px;
+  }
+
+  .tag {
+    transform-origin: 234px 100px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sniff {
+      animation: sniff 1.4s steps(4) infinite alternate;
+    }
+
+    .hand {
+      animation: tick 12s steps(12) infinite;
+    }
+
+    .peek {
+      animation: peek 5s linear infinite;
+    }
+
+    .tag {
+      animation: swing 2.4s ease-in-out infinite alternate;
+    }
+  }
+
+  @keyframes sniff {
+    from { transform: translateX(-10px); }
+    to { transform: translateX(10px); }
+  }
+
+  @keyframes tick {
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes peek {
+    0%, 46%, 50%, 100% { transform: scaleY(1); }
+    48% { transform: scaleY(0.06); }
+  }
+
+  @keyframes swing {
+    from { transform: rotate(-4deg); }
+    to { transform: rotate(4deg); }
+  }
+</style>

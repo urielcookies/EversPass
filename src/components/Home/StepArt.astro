@@ -1,0 +1,103 @@
+---
+import QRCode from 'qrcode';
+import Kid from './Kid.astro';
+
+interface Props {
+  step: 1 | 2 | 3;
+}
+
+const { step } = Astro.props;
+const { modules } = QRCode.create('https://everspass.com', { errorCorrectionLevel: 'M' });
+const qrPath = Array.from({ length: modules.size * modules.size }, (_, i) => i)
+  .filter((i) => modules.data[i])
+  .map((i) => `M${i % modules.size} ${Math.floor(i / modules.size)}h1v1h-1z`)
+  .join('');
+---
+
+<svg class="block h-auto w-full" viewBox="0 0 320 260" aria-hidden="true">
+  {step === 1 && (
+    <g>
+      <rect width="320" height="260" fill="#e3bf66" />
+      <circle cx="160" cy="260" r="150" fill="#edd596" />
+      <g transform="translate(112 150) rotate(-14)"><rect x="-32" y="-46" width="64" height="76" fill="#fcfcf8" /><use href="#party-mini" transform="translate(0 -14) scale(1.3)" /></g>
+      <g transform="translate(206 146) rotate(12)"><rect x="-32" y="-46" width="64" height="76" fill="#fcfcf8" /><use href="#party-mini" transform="translate(0 -14) scale(1.3)" /></g>
+      <rect x="52" y="166" width="216" height="100" fill="#f6e9c8" />
+      <rect x="52" y="166" width="216" height="9" fill="#edd596" />
+      <rect x="52" y="192" width="216" height="11" fill="#2f6a48" />
+      <rect x="52" y="203" width="216" height="11" fill="#d9a93f" />
+      <rect x="52" y="214" width="216" height="11" fill="#c24a3a" />
+      <circle cx="160" cy="209" r="29" fill="#fcfcf8" />
+      <circle cx="160" cy="209" r="22" fill="#1c201b" />
+      <circle cx="160" cy="209" r="12" fill="#4f828c" />
+      <circle cx="155" cy="204" r="4" fill="#fcfcf8" />
+      <g class="drop">
+        <path d="M-20 0 L58 48 L42 78 L-20 44 Z" fill="#2f6a48" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
+        <g transform="translate(92 86) rotate(16)"><rect x="-28" y="-28" width="56" height="64" fill="#fcfcf8" /><use href="#party-mini" transform="scale(1.15)" /></g>
+        <circle cx="60" cy="70" r="16" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" /><ellipse cx="76" cy="66" rx="10" ry="7" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
+      </g>
+      <g class="drop drop-late">
+        <path d="M340 -8 L262 36 L278 66 L340 34 Z" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
+        <g transform="translate(230 76) rotate(-14)"><rect x="-28" y="-28" width="56" height="64" fill="#fcfcf8" /><use href="#party-mini" transform="scale(1.15)" /></g>
+        <circle cx="262" cy="58" r="16" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" /><ellipse cx="246" cy="55" rx="10" ry="7" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
+      </g>
+    </g>
+  )}
+
+  {step === 2 && (
+    <g>
+      <rect width="320" height="260" fill="#a9c9cf" />
+      <path d="M0 214 Q80 196 170 212 T320 206 V260 H0 Z" fill="#f5f0e2" />
+      <g transform="translate(92 242) scale(1.05)"><use href="#cast-dog" /></g>
+      <g transform="translate(22 -26) scale(0.92)">
+        <rect x="126" y="54" width="122" height="122" rx="3" fill="#fcfcf8" transform="rotate(4 187 115)" />
+        <g transform="rotate(4 187 115) translate(135 63)"><g transform={`scale(${104 / modules.size})`}><path d={qrPath} fill="#1c201b" shape-rendering="crispEdges" /></g></g>
+        <path d="M118 80 V46 H152 M222 46 H258 V80 M258 152 V186 H222" fill="none" stroke="#c24a3a" stroke-width="7" />
+      </g>
+      <path d="M268 204 L302 196 L326 270 H284 Z" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
+      <circle cx="284" cy="190" r="19" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
+      <g transform="translate(276 146) rotate(-12)"><rect x="-26" y="-46" width="52" height="92" rx="8" fill="#2a2f28" /><rect x="-20" y="-38" width="40" height="76" rx="3" fill="#b7d2be" /><path d="M-12 -14 V-24 H-2 M4 -24 H13 V-14 M13 6 V16 H4 M-2 16 H-12 V6" fill="none" stroke="#1c201b" stroke-width="4" /></g>
+      <ellipse cx="270" cy="178" rx="13" ry="9" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" transform="rotate(-14 270 178)" />
+    </g>
+  )}
+
+  {step === 3 && (
+    <g>
+      <rect width="320" height="260" fill="#b7d2be" />
+      <circle cx="160" cy="150" r="122" fill="#d9e8dc" />
+      <g transform="translate(156 106) scale(1.5)">
+        <Kid who="round" eyes="happy" mouth="grin" arms="none" />
+      </g>
+      <g class="hug">
+        <g transform="translate(158 214) rotate(-4) scale(0.72)"><rect x="-56" y="-52" width="112" height="124" fill="#fcfcf8" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.6" /><use href="#party-mini" transform="scale(2.35)" /></g>
+        <path d="M100 166 L74 214 L108 238 L120 214 Z M212 166 L240 212 L206 238 L194 214 Z" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
+        <g fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8"><circle cx="118" cy="226" r="14" /><circle cx="126" cy="214" r="6.5" /><circle cx="196" cy="224" r="14" /><circle cx="188" cy="212" r="6.5" /></g>
+      </g>
+      <g transform="translate(272 54)"><circle r="30" fill="#fcfcf8" stroke="#1c201b" stroke-width="6" /><path class="hand" d="M0 0 V-19" stroke="#c24a3a" stroke-width="5" stroke-linecap="round" /><path d="M0 0 L11 7" stroke="#1c201b" stroke-width="5" stroke-linecap="round" /></g>
+    </g>
+  )}
+</svg>
+
+<style>
+  @media (prefers-reduced-motion: no-preference) {
+    .drop {
+      animation: drop 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate;
+    }
+
+    .drop-late {
+      animation-delay: -1.6s;
+    }
+
+    .hand {
+      animation: tick 12s steps(12) infinite;
+    }
+  }
+
+  @keyframes drop {
+    from { transform: translateY(-14px); }
+    to { transform: translateY(12px); }
+  }
+
+  @keyframes tick {
+    to { transform: rotate(360deg); }
+  }
+</style>

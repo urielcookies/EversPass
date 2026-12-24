@@ -1,0 +1,24 @@
+---
+import { framesAlong, toPath, type Curve } from './filmPath';
+
+interface Props {
+  curves: Curve[];
+  width: number;
+  /** Turns the pictures inside the film, for film that runs downwards. */
+  turn?: number;
+}
+
+const { curves, width, turn = 0 } = Astro.props;
+const path = toPath(curves);
+const scale = (width * 0.56) / 40;
+const frames = framesAlong(curves, width * 0.7);
+---
+
+<g fill="none">
+  <path d={path} stroke="#0b0d0b" stroke-width={width}></path>
+  <path d={path} stroke="#fbf5e6" stroke-width={width * 0.86} stroke-dasharray={`${width * 0.09} ${width * 0.11}`}></path>
+  <path d={path} stroke="#0b0d0b" stroke-width={width * 0.66}></path>
+  {frames.map(({ x, y, angle }) => (
+    <use href="#party-mini" transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(angle + turn).toFixed(1)}) scale(${scale.toFixed(2)})`} />
+  ))}
+</g>
