@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { isEqual } from 'lodash-es';
 import { BACKEND_API } from '@/lib/constants';
 import { fetchPhotoSession } from '@/stores/photoSessionStore';
+import { usePageText } from '@/i18n/usePageText';
 // import { toast } from 'sonner';
 
 export interface NewlyCreated {
@@ -29,6 +30,7 @@ declare global {
 }
 
 const useSessionSubscription = (sessionId: string) => {
+  const { t } = usePageText();
   const [newlyCreated, setNewlyCreated] = useState<NewlyCreated | null>(null);
   useEffect(() => {
     if (!sessionId) return;
@@ -64,8 +66,8 @@ const useSessionSubscription = (sessionId: string) => {
         //   position,
         // });
         window.showLimitedToast?.({
-          title: 'Uploaded',
-          message: `Uploaded ${record.originalFilename}`,
+          title: t('Uploaded'),
+          message: t('Uploaded {name}', { name: record.originalFilename }),
           position,
           color: 'green',
         });
@@ -81,8 +83,8 @@ const useSessionSubscription = (sessionId: string) => {
         //   position,
         // });
         window.showLimitedToast?.({
-          title: 'Deleted',
-          message: `Photo deleted ${record.originalFilename}`,
+          title: t('Deleted'),
+          message: t('Photo deleted {name}', { name: record.originalFilename }),
           position,
           color: 'red',
         });

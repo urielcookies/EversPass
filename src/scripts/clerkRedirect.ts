@@ -1,8 +1,18 @@
+import { getBasePath } from '@/i18n';
+
 declare global {
   interface Window {
     processURLDataAndSave?: () => boolean;
   }
 }
+
+const OPEN_PAGES = ['/', '/pricing', '/how-to-use', '/faq', '/privacy', '/terms', '/editor'];
+
+/** Pages that work the same with or without an account, so logged-in visitors can stay on them. */
+const isOpenPage = (): boolean => {
+  const path = getBasePath(window.location.pathname).replace(/(.)\/+$/, '$1');
+  return !window.location.hostname.startsWith('app.') && OPEN_PAGES.includes(path);
+};
 
 function waitForClerkFullyLoaded(callback: () => void, maxWait: number = 10000): void {
   const startTime = Date.now();
@@ -80,6 +90,10 @@ function handleAuthenticatedUser(): void {
     return;
   }
   
+  if (isOpenPage()) {
+    return;
+  }
+  
   // For all other authenticated cases, redirect to /app
   console.log('Redirecting authenticated user to /app');
   window.location.href = '/app';
@@ -88,4 +102,6 @@ function handleAuthenticatedUser(): void {
 export function initClerkRedirect(): void {
   // Wait for Clerk to be truly ready (including the dev warning you see)
   waitForClerkFullyLoaded(checkUserAndRedirect);
+  // Moving between pages doesn't run this script again
+  document.addEventListener('astro:after-swap', checkUserAndRedirect);
 }

@@ -71,7 +71,7 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
 
 {scene === 'badge' && (
   <svg class="block h-auto w-full" viewBox="0 0 320 260" aria-hidden="true">
-    <rect width="320" height="260" fill="#a9c9cf" />
+    <rect width="320" height="260" class="art-blue" />
     <rect x="68" y="30" width="196" height="212" rx="10" fill="#1c201b" opacity="0.16" /><rect x="62" y="24" width="196" height="212" rx="10" fill="#fcfcf8" />
     <clipPath id="avatar"><circle cx="160" cy="72" r="30" /></clipPath><g clip-path="url(#avatar)"><EventPhoto name="sparklers" x={130} y={42} width={60} /></g>
     <g fill="none" stroke="#c3c8b9" stroke-width="2.5"><rect x="82" y="116" width="156" height="28" rx="5" /><rect x="82" y="152" width="156" height="28" rx="5" /></g>
@@ -85,7 +85,7 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
 {scene === 'label' && (
   <svg class="block h-auto w-full" viewBox="0 0 320 260" aria-hidden="true">
     <defs><clipPath id="session-name"><rect class="type" x="58" y="160" width="190" height="44" /></clipPath></defs>
-    <rect width="320" height="260" fill="#c24a3a" />
+    <rect width="320" height="260" class="art-red" />
     <rect x="42" y="30" width="248" height="212" rx="10" fill="#1c201b" opacity="0.2" /><rect x="36" y="24" width="248" height="212" rx="10" fill="#fcfcf8" />
     <EventPhoto name="cake" x={48} y={36} width={224} height={108} />
     <rect x="48" y="158" width="224" height="48" rx="6" fill="none" stroke="#2f6a48" stroke-width="3" />
@@ -97,7 +97,7 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
 
 {scene === 'relax' && (
   <svg class="block h-auto w-full" viewBox="0 0 320 260" aria-hidden="true">
-    <rect width="320" height="260" fill="#e3bf66" />
+    <rect width="320" height="260" class="art-gold" />
     <rect x="28" y="30" width="272" height="212" rx="10" fill="#1c201b" opacity="0.16" /><rect x="22" y="24" width="272" height="212" rx="10" fill="#fcfcf8" />
     {names.map((photo, i) => (
       <g transform={`translate(${36 + (i % 3) * 83} ${38 + Math.floor(i / 3) * 95})`}>

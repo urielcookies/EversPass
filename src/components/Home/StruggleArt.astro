@@ -50,7 +50,7 @@ const counts = ['3', '48', '912', '7,204'];
 
   {scene === 'zip' && (
     <g>
-      <rect width="300" height="300" fill="#4f828c" />
+      <rect width="300" height="300" class="art-teal" />
       {files.map(({ x, y, turn, photo }, i) => (
         <g transform={`translate(${x} ${y}) rotate(${turn})`}>
           <g class="spill" style={`--i:${i}`}>
@@ -81,7 +81,7 @@ const counts = ['3', '48', '912', '7,204'];
 
   {scene === 'privacy' && (
     <g>
-      <rect width="300" height="300" fill="#26382f" />
+      <rect width="300" height="300" class="art-moss" />
       <rect x="83" y="72" width="140" height="164" fill="#0f1713" opacity="0.4" />
       <rect x="78" y="66" width="140" height="164" rx="3" fill="#fcfcf8" />
       <EventPhoto name="family" x={88} y={76} width={120} />

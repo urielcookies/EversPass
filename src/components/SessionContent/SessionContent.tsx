@@ -4,6 +4,7 @@ import { useStore } from '@nanostores/react';
 import { $sessions } from '@/stores/sessionsStore';
 import useRealtimeSessions from '@/hooks/useRealtimeSessions';
 import usePurgeExpiredLocalSessionData from '@/hooks/usePurgeExpiredLocalSessionData';
+import { usePageText } from '@/i18n/usePageText';
 import type { User } from '@/types/user';
 
 
@@ -12,6 +13,7 @@ interface SessionContentProps {
 }
 
 const SessionContent = ({ user = null }: SessionContentProps) => {
+  const { t } = usePageText();
   const { sessions } = useStore($sessions);
   const {
     deviceId,
@@ -25,7 +27,7 @@ const SessionContent = ({ user = null }: SessionContentProps) => {
   if (isLoading) {
     return (
       <div className="text-center py-20">
-        <p className="text-slate-600 dark:text-slate-400">Loading Sessions...</p>
+        <p className="text-slate-600 dark:text-slate-400">{t('Loading Sessions...')}</p>
       </div>
     );
   }

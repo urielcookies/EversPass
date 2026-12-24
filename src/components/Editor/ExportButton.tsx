@@ -1,35 +1,27 @@
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { downloadBlob, getEditedName } from '@/lib/editor/download';
 import { exportPhoto } from '@/lib/editor/exportImage';
-import type { Adjustments } from '@/lib/editor/types';
+import type { Edits } from '@/lib/editor/types';
 
 interface ExportButtonProps {
   file: Blob;
   name: string;
-  adjustments: Adjustments;
+  edits: Edits;
+  isDisabled: boolean;
   onMessage: (message: string | null) => void;
 }
 
-const downloadBlob = (blob: Blob, filename: string): void => {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  // Safari starts the download after the click returns, so the URL has to outlive it.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-};
-
-const ExportButton = ({ file, name, adjustments, onMessage }: ExportButtonProps) => {
+const ExportButton = ({ file, name, edits, isDisabled, onMessage }: ExportButtonProps) => {
   const [isExporting, setIsExporting] = useState(false);
 
   const handleExport = async () => {
     setIsExporting(true);
     onMessage(null);
     try {
-      const result = await exportPhoto(file, adjustments);
-      downloadBlob(result.blob, `${name.replace(/\.[^.]+$/, '')}-edited.jpg`);
+      const result = await exportPhoto(file, edits);
+      downloadBlob(result.blob, getEditedName(name));
       if (result.wasDownscaled) {
         onMessage(
           `This photo was too large for this device at full size, so it was saved at ${result.width} × ${result.height}.`,
@@ -48,6 +40,7 @@ const ExportButton = ({ file, name, adjustments, onMessage }: ExportButtonProps)
       className="w-9 px-0 lg:w-auto lg:px-4"
       onClick={handleExport}
       loading={isExporting}
+      disabled={isDisabled}
       aria-label="Download"
       title="Download"
     >

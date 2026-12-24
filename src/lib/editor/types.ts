@@ -11,6 +11,25 @@ export interface Adjustments {
   saturation: number;
 }
 
+/** Sizes and positions are shares of the photo, so one crop fits the preview and the full photo alike. */
+export interface Crop {
+  /** Quarter turns clockwise. */
+  turns: 0 | 1 | 2 | 3;
+  /** Extra tilt in degrees, clockwise. */
+  angle: number;
+  /** Middle of the crop on the photo as it was taken, from 0 to 1. */
+  centerX: number;
+  centerY: number;
+  /** Share of the photo's width and height after the quarter turns. */
+  width: number;
+  height: number;
+}
+
+export interface Edits {
+  adjustments: Adjustments;
+  crop: Crop;
+}
+
 export type AdjustmentKey = keyof Adjustments;
 
 export interface SliderConfig {
@@ -38,6 +57,10 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   vibrance: 0,
   saturation: 0,
 };
+
+export const FULL_CROP: Crop = { turns: 0, angle: 0, centerX: 0.5, centerY: 0.5, width: 1, height: 1 };
+
+export const DEFAULT_EDITS: Edits = { adjustments: DEFAULT_ADJUSTMENTS, crop: FULL_CROP };
 
 const percentSlider = (key: AdjustmentKey, label: string): SliderConfig => ({
   key,

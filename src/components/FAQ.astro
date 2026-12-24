@@ -1,18 +1,18 @@
 ---
 import FaqArt from './Home/FaqArt.astro';
 import ClosingParty from './Home/ClosingParty.astro';
-import { getLang, useTranslations } from '@/i18n';
+import { getLang, localizePath, useTranslations } from '@/i18n';
 
 const lang = getLang(Astro.url.pathname);
 const t = useTranslations(lang);
 ---
 
 <!-- Hero Section -->
-<section class="relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24 text-slate-950" style="background-color: #ecc3b9">
+<section class="tone tone-pink relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24">
 
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-[1.05fr_1fr] gap-12 lg:gap-6 items-center">
     <div>
-    <div class="mb-5 text-base font-semibold text-slate-800">
+    <div class="mb-5 text-base font-semibold tone-soft">
       {t("Got questions? We've got answers.")}
     </div>
 
@@ -20,13 +20,13 @@ const t = useTranslations(lang);
       {t("Frequently Asked")}
       <span class="block">{t("Questions")}</span>
     </h1>
-    <p class="mt-6 max-w-lg text-lg sm:text-xl text-slate-800 leading-relaxed">
+    <p class="mt-6 max-w-lg text-lg sm:text-xl tone-soft leading-relaxed">
       {t("Everything you need to know about EversPass: how it works, privacy, and more.")}
-      <span class="font-semibold text-slate-950"> {t("Can't find your answer? Reach out anytime.")}</span>
+      <span class="font-semibold tone-ink"> {t("Can't find your answer? Reach out anytime.")}</span>
     </p>
 
     <div class="mt-10 flex flex-col sm:flex-row gap-4">
-      <a href="#faq" class="group inline-flex items-center justify-center bg-slate-900 text-white hover:bg-sky-700 font-semibold text-lg py-4 px-8 rounded-md transition-colors">
+      <a href="#faq" class="group inline-flex items-center justify-center tone-button font-semibold text-lg py-4 px-8 rounded-md transition-colors">
         <span class="flex items-center justify-center gap-2">
           {t("Browse Questions")}
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
@@ -34,7 +34,7 @@ const t = useTranslations(lang);
           </svg>
         </span>
       </a>
-      <a href="mailto:support@everspass.com" class="inline-flex items-center justify-center border-2 border-slate-900 text-slate-900 font-semibold text-lg py-4 px-8 rounded-md hover:bg-slate-900 hover:text-white transition-colors">
+      <a href="mailto:support@everspass.com" class="inline-flex items-center justify-center tone-button-line font-semibold text-lg py-4 px-8 rounded-md transition-colors">
         {t("Contact Support")}
       </a>
     </div>
@@ -120,70 +120,70 @@ const t = useTranslations(lang);
 </section>
 
 <!-- Sessions & Storage -->
-<section class="py-24 sm:py-32 bg-[#a9c9cf]">
+<section class="tone tone-blue py-24 sm:py-32">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
     <div class="self-start lg:sticky lg:top-28">
-      <h2 class="display section-title text-slate-950 mb-6">
+      <h2 class="display section-title tone-ink mb-6">
         {t("Sessions &")}
         <span>{t("Storage")}</span>
       </h2>
-      <p class="max-w-md text-xl text-slate-800">{t("How sessions work and what happens to your photos.")}</p>
+      <p class="max-w-md text-xl tone-soft">{t("How sessions work and what happens to your photos.")}</p>
       <div class="mt-10 max-w-sm">
         <FaqArt scene="sessions" />
       </div>
     </div>
 
     <div class="grid gap-9">
-      <div class="border-t-2 border-slate-900/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("How long do sessions last?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Free plan sessions automatically expire after 24 hours. After expiration, photos are permanently deleted from our servers. Sessions of up to 7 days are coming soon with the Standard plan.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("How long do sessions last?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Free plan sessions automatically expire after 24 hours. After expiration, photos are permanently deleted from our servers. Sessions of up to 7 days are coming soon with the Standard plan.")}</p>
           </div>
         </div>
       </div>
 
-      <div class="border-t-2 border-slate-900/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("What happens when a session expires?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("All photos in the session are permanently and automatically deleted from our servers. The gallery link becomes inactive. This is by design: your privacy is guaranteed without any manual cleanup.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("What happens when a session expires?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("All photos in the session are permanently and automatically deleted from our servers. The gallery link becomes inactive. This is by design: your privacy is guaranteed without any manual cleanup.")}</p>
           </div>
         </div>
       </div>
 
-      <div class="border-t-2 border-slate-900/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("Can I delete a session early?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Yes, as the session host you can manually delete a session at any time from your dashboard. All photos will be immediately and permanently removed.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("Can I delete a session early?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Yes, as the session host you can manually delete a session at any time from your dashboard. All photos will be immediately and permanently removed.")}</p>
           </div>
         </div>
       </div>
 
-      <div class="border-t-2 border-slate-900/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("How much storage do I get?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Free plan includes 1GB per session (~300 high-res photos). Storage resets when sessions expire. The Standard plan, coming soon, will include 100GB, enough for roughly 10,000 photos or 100+ videos.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("How much storage do I get?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Free plan includes 1GB per session (~300 high-res photos). Storage resets when sessions expire. The Standard plan, coming soon, will include 100GB, enough for roughly 10,000 photos or 100+ videos.")}</p>
           </div>
         </div>
       </div>
 
-      <div class="border-t-2 border-slate-900/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("How many active sessions can I have?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Free plan allows 3 active sessions simultaneously. The Standard plan, coming soon, will give you unlimited concurrent sessions, so you can run as many events as you want at the same time.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("How many active sessions can I have?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Free plan allows 3 active sessions simultaneously. The Standard plan, coming soon, will give you unlimited concurrent sessions, so you can run as many events as you want at the same time.")}</p>
           </div>
         </div>
       </div>
 
-      <div class="border-t-2 border-slate-900/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("Is photo quality preserved?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Yes, always. Unlike texting or social media, EversPass never compresses your photos. Guests download the exact original files you uploaded: pixel-perfect, full resolution.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("Is photo quality preserved?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Yes, always. Unlike texting or social media, EversPass never compresses your photos. Guests download the exact original files you uploaded: pixel-perfect, full resolution.")}</p>
           </div>
         </div>
       </div>
@@ -192,52 +192,52 @@ const t = useTranslations(lang);
 </section>
 
 <!-- Privacy & Security -->
-<section class="py-24 sm:py-32 bg-red-800">
+<section class="tone tone-red py-24 sm:py-32">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
     <div class="self-start lg:sticky lg:top-28">
-      <h2 class="display section-title text-white mb-6">
+      <h2 class="display section-title tone-ink mb-6">
         {t("Privacy &")}
         <span>{t("Security")}</span>
       </h2>
-      <p class="max-w-md text-xl text-red-50">{t("Your photos, your data, your control.")}</p>
+      <p class="max-w-md text-xl tone-soft">{t("Your photos, your data, your control.")}</p>
       <div class="mt-10 max-w-sm">
         <FaqArt scene="privacy" />
       </div>
     </div>
 
     <div class="grid gap-9">
-      <div class="border-t-2 border-white/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-white mb-3">{t("Who can see my photos?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-red-50">{t("Only people you share the link or QR code with can access your session. Sessions are not publicly listed or searchable. Your gallery is private by default and only accessible via your unique link.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("Who can see my photos?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Only people you share the link or QR code with can access your session. Sessions are not publicly listed or searchable. Your gallery is private by default and only accessible via your unique link.")}</p>
           </div>
         </div>
       </div>
 
-      <div class="border-t-2 border-white/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-white mb-3">{t("Is my data secure?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-red-50">{t("All data is transmitted over HTTPS with encryption. We do not sell your data to third parties. Photos are stored securely and automatically deleted at session expiry. We never retain them longer than needed.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("Is my data secure?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("All data is transmitted over HTTPS with encryption. We do not sell your data to third parties. Photos are stored securely and automatically deleted at session expiry. We never retain them longer than needed.")}</p>
           </div>
         </div>
       </div>
 
-      <div class="border-t-2 border-white/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-white mb-3">{t("Does EversPass use my photos for anything?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-red-50">{t("Never. Your photos are stored solely for the purpose of sharing them within your session. We do not analyze, train AI models on, or use your photos in any way. They're deleted at expiry.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("Does EversPass use my photos for anything?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Never. Your photos are stored solely for the purpose of sharing them within your session. We do not analyze, train AI models on, or use your photos in any way. They're deleted at expiry.")}</p>
           </div>
         </div>
       </div>
 
-      <div class="border-t-2 border-white/30 pt-6">
+      <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-white mb-3">{t("Can I request deletion of my account data?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-red-50">{t("Yes. You can delete your account at any time from settings, which will permanently remove all your sessions, photos, and account information. You can also email us at privacy@everspass.com for data requests.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("Can I request deletion of my account data?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Yes. You can delete your account at any time from settings, which will permanently remove all your sessions, photos, and account information. You can also email us at privacy@everspass.com for data requests.")}</p>
           </div>
         </div>
       </div>
@@ -246,26 +246,26 @@ const t = useTranslations(lang);
 </section>
 
 <!-- CTA Section -->
-<section class="overflow-hidden bg-sky-800 pt-24 sm:pt-32">
+<section class="tone tone-green overflow-hidden pt-24 sm:pt-32">
 
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    <h2 class="display closing-title text-white">
+    <h2 class="display closing-title tone-ink">
       {t("Still Have Questions?")}
     </h2>
 
     <div class="mt-10 grid items-end gap-12 lg:grid-cols-[1fr_1.35fr]">
     <div class="lg:pb-24">
-    <p class="max-w-md text-xl text-sky-100 mb-8 leading-relaxed">
+    <p class="max-w-md text-xl tone-soft mb-8 leading-relaxed">
       {t("Our support team is here to help. Reach out and we'll get back to you quickly.")}
     </p>
     <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-4">
-      <a href="/sessions" class="group inline-flex items-center justify-center gap-3 bg-white text-sky-800 font-semibold py-4 px-7 rounded-md hover:bg-amber-300 transition-colors">
+      <a href={localizePath('/sessions', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-7 rounded-md transition-colors">
         <span class="text-lg">{t("Start for Free")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>
         </svg>
       </a>
-      <a href="mailto:support@everspass.com" class="group inline-flex items-center justify-center gap-3 border-2 border-white/50 text-white font-semibold py-4 px-7 rounded-md hover:bg-white/10 transition-colors">
+      <a href="mailto:support@everspass.com" class="group inline-flex items-center justify-center gap-3 tone-button-line font-semibold py-4 px-7 rounded-md transition-colors">
         <span class="text-lg">{t("Email Support")}</span>
         <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
           <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"></path>

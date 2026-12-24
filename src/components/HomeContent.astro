@@ -6,14 +6,14 @@ import StepArt from './Home/StepArt.astro';
 import ClosingParty from './Home/ClosingParty.astro';
 import desktopGallery from '../assets/Desktop1.png';
 import mobileShare from '../assets/mobileShare2.png';
-import { getLang, useTranslations } from '@/i18n';
+import { getLang, localizePath, useTranslations } from '@/i18n';
 
 const lang = getLang(Astro.url.pathname);
 const t = useTranslations(lang);
 ---
 
 <!-- Hero Section - Full Viewport Height -->
-<section class="hero relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24">
+<section class="tone tone-gold relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24">
 
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-[1.05fr_1fr] gap-12 lg:gap-4 items-center">
     <div>
@@ -28,14 +28,14 @@ const t = useTranslations(lang);
       </div>
     
       <div>
-        <p class="mt-6 max-w-lg text-lg sm:text-xl text-slate-800 leading-relaxed">
+        <p class="mt-6 max-w-lg text-lg sm:text-xl tone-soft leading-relaxed">
           {t("No zip files. No email threads. No compression. Create a temporary, private photo-sharing page. Guests scan a QR code and download originals in seconds.")}
-          <span class="font-semibold text-slate-950">{t("No accounts, no hassle.")}</span>
+          <span class="font-semibold tone-ink">{t("No accounts, no hassle.")}</span>
         </p>
       </div>
     
       <div class="mt-8 flex flex-col sm:flex-row gap-4">
-        <a href="/sessions" class="group inline-flex items-center justify-center bg-slate-900 text-white font-semibold text-lg py-4 px-8 rounded-md hover:bg-sky-700 transition-colors">
+        <a href={localizePath('/sessions', lang)} class="group inline-flex items-center justify-center tone-button font-semibold text-lg py-4 px-8 rounded-md transition-colors">
           <span class="flex items-center justify-center gap-2">
             {t("Get Started")}
             <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
@@ -43,7 +43,7 @@ const t = useTranslations(lang);
             </svg>
           </span>
         </a>
-        <a href="#how-it-works" class="inline-flex items-center justify-center border-2 border-slate-900 text-slate-900 font-semibold text-lg py-4 px-8 rounded-md hover:bg-slate-900 hover:text-white transition-colors">
+        <a href="#how-it-works" class="inline-flex items-center justify-center tone-button-line font-semibold text-lg py-4 px-8 rounded-md transition-colors">
           {t("How It Works")}
         </a>
       </div>
@@ -115,7 +115,7 @@ const t = useTranslations(lang);
         {t("Simple, Private,")}
         <span>{t("Built for the Moment")}</span>
       </h2>
-      <p class="mt-6 max-w-xl text-xl text-red-100">
+      <p class="mt-6 max-w-xl text-xl text-red-50">
         {t("EversPass is designed for speed and simplicity, both for you and your guests.")}
       </p>
     </div>
@@ -125,31 +125,31 @@ const t = useTranslations(lang);
         <!-- Step 1 -->
         <div class="print print-1">
           <StepArt step={1} />
-          <div class="display mt-5 text-6xl text-red-500">
+          <div class="display mt-5 text-6xl text-red-500 dark:text-red-400">
             <span>1</span>
           </div>
-          <h3 class="mt-2 text-2xl font-bold text-slate-900">{t("Upload Your Photos")}</h3>
-          <p class="mt-2 text-slate-700">{t("Add photos from any device: phone, tablet, or computer. Multiple people can contribute to the same session.")}</p>
+          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Upload Your Photos")}</h3>
+          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Add photos from any device: phone, tablet, or computer. Multiple people can contribute to the same session.")}</p>
         </div>
 
         <!-- Step 2 -->
         <div class="print print-2">
           <StepArt step={2} />
-          <div class="display mt-5 text-6xl text-red-500">
+          <div class="display mt-5 text-6xl text-red-500 dark:text-red-400">
             <span>2</span>
           </div>
-          <h3 class="mt-2 text-2xl font-bold text-slate-900">{t("Share the QR or Link")}</h3>
-          <p class="mt-2 text-slate-700">{t("Guests scan a code or tap a link. No app download, no sign-up. Works instantly across iOS, Android, and desktop.")}</p>
+          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Share the QR or Link")}</h3>
+          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Guests scan a code or tap a link. No app download, no sign-up. Works instantly across iOS, Android, and desktop.")}</p>
         </div>
 
         <!-- Step 3 -->
         <div class="print print-3">
           <StepArt step={3} />
-          <div class="display mt-5 text-6xl text-red-500">
+          <div class="display mt-5 text-6xl text-red-500 dark:text-red-400">
             <span>3</span>
           </div>
-          <h3 class="mt-2 text-2xl font-bold text-slate-900">{t("Everyone Downloads & Keeps")}</h3>
-          <p class="mt-2 text-slate-700">{t("Guests pick their favorites and save originals in full quality. The session auto-deletes after 24 hours, so there's nothing to clean up.")}</p>
+          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Everyone Downloads & Keeps")}</h3>
+          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Guests pick their favorites and save originals in full quality. The session auto-deletes after 24 hours, so there's nothing to clean up.")}</p>
         </div>
       </div>
 
@@ -185,13 +185,13 @@ const t = useTranslations(lang);
 </section>
 
 <!-- Product Preview Section -->
-<section class="preview overflow-x-clip py-24 sm:py-32">
+<section class="tone tone-blue overflow-x-clip py-24 sm:py-32">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <div class="max-w-5xl mb-14">
-      <h2 class="display section-title text-slate-900">
+      <h2 class="display section-title tone-ink">
         {t("What Your Guests See")}
       </h2>
-      <p class="mt-6 max-w-xl text-xl text-slate-800">
+      <p class="mt-6 max-w-xl text-xl tone-soft">
         {t("A polished gallery that works on any device. No instructions needed.")}
       </p>
     </div>
@@ -199,7 +199,7 @@ const t = useTranslations(lang);
     <!-- Desktop: layered mockup. Mobile: phone screenshot only. -->
     <div class="relative md:pb-28">
       <!-- Desktop screenshot — hidden on mobile -->
-      <div class="hidden md:block rounded-md overflow-hidden shadow-2xl border-[14px] border-white">
+      <div class="hidden md:block rounded-md overflow-hidden shadow-2xl border-[14px] border-white dark:border-slate-900">
         <Image
           src={desktopGallery}
           alt={t("EversPass photo gallery on desktop")}
@@ -209,7 +209,7 @@ const t = useTranslations(lang);
       </div>
 
       <!-- Phone screenshot: overlay (desktop) or standalone (mobile) -->
-      <div class="phone-shot mx-auto w-64 md:absolute md:bottom-0 md:-right-2 md:w-64 lg:w-72 rounded-[2.5rem] overflow-hidden shadow-2xl border-8 border-white">
+      <div class="phone-shot mx-auto w-64 md:absolute md:bottom-0 md:-right-2 md:w-64 lg:w-72 rounded-[2.5rem] overflow-hidden shadow-2xl border-8 border-white dark:border-slate-900">
         <Image
           src={mobileShare}
           alt={t("EversPass share page with QR code on mobile")}
@@ -222,24 +222,24 @@ const t = useTranslations(lang);
 </section>
 
 <!-- CTA Section - Full Width with Gradient Background -->
-<section id="get-started" class="closing-section overflow-hidden bg-sky-800 pt-24 sm:pt-32">
+<section id="get-started" class="tone tone-green closing-section overflow-hidden pt-24 sm:pt-32">
   
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    <h2 class="display closing-title text-white">
+    <h2 class="display closing-title tone-ink">
       {t("Ready to Simplify Your Photo Sharing?")}
     </h2>
 
     <div class="mt-10 grid items-end gap-12 lg:grid-cols-[1fr_1.35fr]">
     <div class="lg:pb-24">
     <div>
-      <p class="max-w-md text-xl text-sky-100 mb-8 leading-relaxed">
+      <p class="max-w-md text-xl tone-soft mb-8 leading-relaxed">
         {t("Create a session in seconds, share a link, and let everyone grab their photos.")}
-        <span class="font-semibold text-white">{t("No setup. No sign-up. Just works.")}</span>
+        <span class="font-semibold tone-ink">{t("No setup. No sign-up. Just works.")}</span>
       </p>
     </div>
     
     <div>
-      <a href="/sessions" class="group inline-flex items-center justify-center gap-3 bg-white text-sky-800 font-semibold py-4 px-8 rounded-md hover:bg-amber-300 transition-colors">
+      <a href={localizePath('/sessions', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-8 rounded-md transition-colors">
         <span class="text-lg">{t("Try It Now")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>
@@ -247,7 +247,7 @@ const t = useTranslations(lang);
       </a>
     </div>
     
-    <div class="mt-8 flex flex-wrap items-center gap-6 text-sky-200 text-sm">
+    <div class="mt-8 flex flex-wrap items-center gap-6 tone-soft text-sm">
       <span class="flex items-center gap-1.5">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path>
@@ -275,15 +275,10 @@ const t = useTranslations(lang);
 </section>
 
 <style>
-  .hero {
-    background-color: theme('colors.amber.300');
-    color: theme('colors.slate.950');
-  }
-
   .hero-kicker {
     font-size: 0.42em;
     letter-spacing: -0.02em;
-    color: theme('colors.red.700');
+    color: var(--tone-accent);
   }
 
   /* On phones the frames stay one strip of film that you swipe. */
@@ -336,7 +331,11 @@ const t = useTranslations(lang);
 
   /* A safelight, the red lamp used while printing film. */
   .darkroom {
-    background: radial-gradient(ellipse 70% 60% at 50% 34%, theme('colors.red.600'), theme('colors.red.900') 100%);
+    background: radial-gradient(ellipse 70% 60% at 50% 34%, #b8412f, theme('colors.red.600') 100%);
+  }
+
+  :global(.dark) .darkroom {
+    background: radial-gradient(ellipse 70% 60% at 50% 34%, theme('colors.red.800'), theme('colors.red.950') 100%);
   }
 
   .print {
@@ -345,6 +344,10 @@ const t = useTranslations(lang);
     background-color: theme('colors.white');
     box-shadow: 0 18px 40px rgb(43 16 12 / 0.45);
     transform-origin: 50% -30px;
+  }
+
+  :global(.dark) .print {
+    background-color: theme('colors.slate.800');
   }
 
   .print::before {
@@ -377,10 +380,6 @@ const t = useTranslations(lang);
       height: 3px;
       background-color: theme('colors.red.100');
     }
-  }
-
-  .preview {
-    background-color: #a9c9cf;
   }
 
   @media (prefers-reduced-motion: no-preference) {

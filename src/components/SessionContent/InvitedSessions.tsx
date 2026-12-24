@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 
 import { Button } from "@/components/ui/button";
+import { usePageText } from "@/i18n/usePageText";
 import type { User } from "@/types/user";
 
 type SessionData = {
@@ -29,6 +30,7 @@ type InvitedSessionsGridProps = {
 
 const InvitedSessionsGrid: React.FC<InvitedSessionsGridProps> = (props) => {
   const { invitedSessions, setKey, user } = props;
+  const { lang, t, localize } = usePageText();
 
   const handleInvitedSession = (sessionId: string) => {
     const data = getDataParam("useLocalStorage");
@@ -60,7 +62,7 @@ const InvitedSessionsGrid: React.FC<InvitedSessionsGridProps> = (props) => {
 
     if (encryptedValue) {
       if (user) navigate(`/app/sessions/invited?data=${encryptedValue}`);
-      else navigate(`/sessions/photos?data=${encryptedValue}`);
+      else navigate(`${localize('/sessions/photos')}?data=${encryptedValue}`);
 
     } else {
       console.error("Failed to encrypt data param");
@@ -73,10 +75,10 @@ const InvitedSessionsGrid: React.FC<InvitedSessionsGridProps> = (props) => {
     <div className="space-y-8">
       <header className="pb-6 border-b border-slate-200 dark:border-slate-800">
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Invited Sessions
+          {t('Invited Sessions')}
         </h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-          Sessions you've been invited to view or edit by other users.
+          {t("Sessions you've been invited to view or edit by other users.")}
         </p>
       </header>
 
@@ -97,18 +99,18 @@ const InvitedSessionsGrid: React.FC<InvitedSessionsGridProps> = (props) => {
                       handleInvitedSession(sessionId);
                     }}
                     className="text-slate-400 hover:text-red-500 transition-colors duration-200"
-                    aria-label="Remove session">
+                    aria-label={t('Remove session')}>
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
                 <CardDescription className="text-sm text-slate-500 dark:text-slate-400">
-                  Invited Session
+                  {t('Invited Session')}
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-2">
                 <div>
                   <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                    Role:
+                    {t('Role:')}
                   </p>
                   <p
                     className={`text-base font-semibold ${
@@ -118,15 +120,15 @@ const InvitedSessionsGrid: React.FC<InvitedSessionsGridProps> = (props) => {
                         ? "text-blue-600 dark:text-blue-400"
                         : "text-green-600 dark:text-green-400"
                     }`}>
-                    {sessionData.roleId}
+                    {t(sessionData.roleId)}
                   </p>
                 </div>
                 <div>
                   <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                    Expires:
+                    {t('Expires:')}
                   </p>
                   <p className="text-sm text-slate-600 dark:text-slate-300">
-                    {new Date(sessionData.expire_at).toLocaleString()}
+                    {new Date(sessionData.expire_at).toLocaleString(lang === 'es' ? 'es' : undefined)}
                   </p>
                 </div>
               </CardContent>
@@ -142,7 +144,7 @@ const InvitedSessionsGrid: React.FC<InvitedSessionsGridProps> = (props) => {
                   variant="primary-cta"
                   className="w-full"
                 >
-                  View Session
+                  {t('View Session')}
                 </Button>
               </CardFooter>
             </Card>
@@ -150,9 +152,9 @@ const InvitedSessionsGrid: React.FC<InvitedSessionsGridProps> = (props) => {
         </div>
       ) : (
         <div className="flex flex-col items-center justify-center h-48 border border-dashed rounded-lg p-6 text-center text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/20">
-          <p className="text-lg font-medium mb-2">No Invited Sessions Yet</p>
+          <p className="text-lg font-medium mb-2">{t('No Invited Sessions Yet')}</p>
           <p className="text-sm">
-            This section will show sessions you've been invited to by other users.
+            {t("This section will show sessions you've been invited to by other users.")}
           </p>
         </div>
       )}

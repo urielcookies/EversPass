@@ -18,6 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { APP_SITE_URL } from "@/lib/constants";
+import { usePageText } from '@/i18n/usePageText';
 import type { User } from '@/types/user';
 
 
@@ -28,26 +29,23 @@ interface SessionsTableProps {
   user: User | null;
 }
 
-// Helper: format ms to "Xd Xh Xm Xs"
+// Helper: format ms to "Xd Xh Xm"
 const formatDuration = (ms: number) => {
-  if (ms <= 0) return "Expired";
-
   const totalSeconds = Math.floor(ms / 1000);
   const days = Math.floor(totalSeconds / (3600 * 24));
   const hours = Math.floor((totalSeconds % (3600 * 24)) / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
 
   const parts = [];
   if (days > 0) parts.push(`${days}d`);
   if (hours > 0) parts.push(`${hours}h`);
   if (minutes > 0) parts.push(`${minutes}m`);
-  if (parts.length < 3) parts.push(`${seconds}s`); // only show seconds if not showing days, hours, and minutes
 
-  return parts.join(' ');
+  return parts.join(' ') || "< 1m";
 };
 
 const TimeRemaining = ({ expiresAt }: { expiresAt: string }) => {
+  const { t } = usePageText();
   const [timeLeft, setTimeLeft] = useState(() => {
     const diff = new Date(expiresAt).getTime() - Date.now();
     return diff;
@@ -62,7 +60,7 @@ const TimeRemaining = ({ expiresAt }: { expiresAt: string }) => {
     return () => clearInterval(interval);
   }, [expiresAt]);
 
-  return <span className={cn(timeLeft <= 0 ? "text-red-500" : "text-slate-500 dark:text-slate-400")}>{formatDuration(timeLeft)}</span>;
+  return <span className={cn(timeLeft <= 0 ? "text-red-500" : "text-slate-500 dark:text-slate-400")}>{timeLeft <= 0 ? t('Expired') : formatDuration(timeLeft)}</span>;
 };
 
 const StatusBadge = ({ status }: { status: SessionRecord['status'] }) => {
@@ -83,6 +81,7 @@ const StatusBadge = ({ status }: { status: SessionRecord['status'] }) => {
 };
 
 const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: SessionsTableProps) => {
+  const { t, localize } = usePageText();
   const [isDesktop, setIsDesktop] = useState(false);
 
   useEffect(() => {
@@ -131,8 +130,8 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
         <svg className="mx-auto h-12 w-12 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
           <path vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 13h6m-3-3v6m-9 1V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
         </svg>
-        <h3 className="mt-2 text-sm font-semibold text-slate-900 dark:text-white">No active sessions</h3>
-        <p className="mt-1 text-sm text-slate-500">Get started by creating a new session.</p>
+        <h3 className="mt-2 text-sm font-semibold text-slate-900 dark:text-white">{t('No active sessions')}</h3>
+        <p className="mt-1 text-sm text-slate-500">{t('Get started by creating a new session.')}</p>
       </div>
     )
   }
@@ -153,7 +152,7 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
         }, 'useURL');
 
         if (encryptedValue) {
-          navigate(`/sessions/photos?data=${encryptedValue}`);
+          navigate(`${localize('/sessions/photos')}?data=${encryptedValue}`);
         } else {
           console.error('Failed to encrypt data param');
         }
@@ -172,11 +171,11 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
       <Table>
         <TableHeader>
           <TableRow className="bg-slate-50 dark:bg-slate-900/50 hover:bg-slate-50 dark:hover:bg-slate-900/50">
-            <TableHead className="w-[40%]">Name</TableHead>
-            <TableHead>Expires</TableHead>
-            <TableHead>Size</TableHead>
-            {isDesktop && <TableHead>Total Photos</TableHead>}
-            <TableHead className="text-right">Actions</TableHead>
+            <TableHead className="w-[40%]">{t('Name')}</TableHead>
+            <TableHead>{t('Expires')}</TableHead>
+            <TableHead>{t('Size')}</TableHead>
+            {isDesktop && <TableHead>{t('Total Photos')}</TableHead>}
+            <TableHead className="text-right">{t('Actions')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -203,7 +202,7 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
                     onDeleteSession(session);
                   }}>
                   <Trash2 className="h-4 w-4 text-red-600 hover:text-red-600" />
-                  <span className="sr-only">Delete session</span>
+                  <span className="sr-only">{t('Delete session')}</span>
                 </Button>
               </TableCell>
             </TableRow>
@@ -212,7 +211,7 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
           {isLoading && hasMore && (
             <TableRow>
               <TableCell colSpan={isDesktop ? 5 : 4} className="text-center py-4">
-                <span className="text-slate-500 dark:text-slate-400">Loading more sessions...</span>
+                <span className="text-slate-500 dark:text-slate-400">{t('Loading more sessions...')}</span>
               </TableCell>
             </TableRow>
           )}
@@ -220,7 +219,7 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
       </Table>
       {!hasMore && sessions.length > 0 && hasScrolled && (
         <div className="py-8 text-center text-gray-500 dark:text-gray-400 text-sm">
-          You've reached the end of the sessions.
+          {t("You've reached the end of the sessions.")}
         </div>
       )}
     </div>

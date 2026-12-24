@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, Columns2, Eye, ImagePlus, Redo2, RotateCcw, Undo2 } from 'lucide-react';
+import { ArrowLeft, Columns2, Crop, Eye, ImagePlus, Redo2, RotateCcw, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SITE_URL } from '@/lib/constants';
 
@@ -12,10 +12,12 @@ interface EditorToolbarProps {
   canReset: boolean;
   isComparing: boolean;
   isShowingOriginal: boolean;
+  isCropping: boolean;
   onOpen: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onReset: () => void;
+  onCrop: () => void;
   onToggleCompare: () => void;
   onShowOriginal: (isShowing: boolean) => void;
   exportButton: ReactNode;
@@ -29,10 +31,12 @@ const EditorToolbar = ({
   canReset,
   isComparing,
   isShowingOriginal,
+  isCropping,
   onOpen,
   onUndo,
   onRedo,
   onReset,
+  onCrop,
   onToggleCompare,
   onShowOriginal,
   exportButton,
@@ -42,7 +46,7 @@ const EditorToolbar = ({
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 border-b border-slate-200 px-2 dark:border-slate-800 lg:gap-2 lg:px-4">
       <Button asChild variant="ghost" size="icon" className="shrink-0">
-        <a href={SITE_URL} aria-label="Exit editor" title="Exit editor">
+        <a href={SITE_URL} data-astro-reload aria-label="Exit editor" title="Exit editor">
           <ArrowLeft />
         </a>
       </Button>
@@ -57,7 +61,7 @@ const EditorToolbar = ({
             variant="ghost"
             size="icon"
             onClick={onUndo}
-            disabled={!canUndo}
+            disabled={!canUndo || isCropping}
             aria-label="Undo"
             title="Undo"
           >
@@ -67,11 +71,22 @@ const EditorToolbar = ({
             variant="ghost"
             size="icon"
             onClick={onRedo}
-            disabled={!canRedo}
+            disabled={!canRedo || isCropping}
             aria-label="Redo"
             title="Redo"
           >
             <Redo2 />
+          </Button>
+          {/* Phones reach this from the tabs below the photo. */}
+          <Button
+            variant={isCropping ? 'primary-cta' : 'ghost'}
+            className="hidden lg:inline-flex lg:px-3"
+            aria-pressed={isCropping}
+            title="Crop, rotate and straighten"
+            onClick={onCrop}
+          >
+            <Crop />
+            Crop
           </Button>
           <Button
             variant={isComparing ? 'primary-cta' : 'ghost'}
@@ -80,6 +95,7 @@ const EditorToolbar = ({
             aria-pressed={isComparing}
             title="Compare before and after"
             onClick={onToggleCompare}
+            disabled={isCropping}
           >
             <Columns2 />
             <span className="hidden lg:inline">Compare</span>
@@ -91,6 +107,7 @@ const EditorToolbar = ({
             aria-label="Hold to see original"
             aria-pressed={isShowingOriginal}
             title="Hold to see original"
+            disabled={isCropping}
             onPointerDown={() => onShowOriginal(true)}
             onPointerUp={hideOriginal}
             onPointerLeave={hideOriginal}
@@ -110,7 +127,7 @@ const EditorToolbar = ({
             variant="ghost"
             className="w-9 px-0 lg:w-auto lg:px-3"
             onClick={onReset}
-            disabled={!canReset}
+            disabled={!canReset || isCropping}
             aria-label="Reset"
             title="Reset all edits"
           >
@@ -126,11 +143,11 @@ const EditorToolbar = ({
           className={photoName === null ? undefined : 'w-9 px-0 lg:w-auto lg:px-4'}
           onClick={onOpen}
           loading={isOpening}
-          aria-label="Open photo"
-          title="Open photo"
+          aria-label="Open photos"
+          title="Open one or more photos"
         >
           <ImagePlus />
-          <span className={photoName === null ? undefined : 'hidden lg:inline'}>Open photo</span>
+          <span className={photoName === null ? undefined : 'hidden lg:inline'}>Open photos</span>
         </Button>
         {exportButton}
       </div>

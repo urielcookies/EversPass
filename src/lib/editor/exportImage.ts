@@ -1,12 +1,16 @@
+import { isEqual } from 'lodash-es';
+import { applyCropTransform, getOutputSize, getPhotoBounds, type Dimensions } from './crop';
 import { decodeRaw, isRawFile, isRawImage, reduceRaw, type EditorImage, type RawDecodeResult } from './rawDecoder';
 import { createRenderer } from './renderer';
-import { DEFAULT_ADJUSTMENTS, type Adjustments } from './types';
+import { DEFAULT_EDITS, type Adjustments, type Edits } from './types';
 
 const PREVIEW_MAX_EDGE = 2048;
 const RAW_PREVIEW_MAX_EDGE = 3000;
 const THUMBNAIL_MAX_EDGE = 240;
 const LOOK_QUALITY = 0.8;
 const TILE_SIZE = 2048;
+// Tiles share a few pixels so their softened edges don't leave lines across a tilted photo.
+const TILE_OVERLAP = 4;
 const JPEG_QUALITY = 0.92;
 const EXPORT_SCALES = [1, 0.75, 0.5, 0.35, 0.25];
 // RAW shrinks by whole-number steps so it can stay 16-bit.
@@ -88,19 +92,30 @@ const createOutputCanvas = (
   return null;
 };
 
+/** Draws the edited photo, cropped to fill the canvas. */
 const renderTiles = async (
   image: EditorImage,
-  adjustments: Adjustments,
+  { adjustments, crop }: Edits,
   context: CanvasRenderingContext2D,
 ): Promise<void> => {
+  const bounds = getPhotoBounds(crop, image);
+  applyCropTransform(context, crop, image);
   const tileCanvas = document.createElement('canvas');
   const renderer = createRenderer(tileCanvas);
 
   try {
     for (let y = 0; y < image.height; y += TILE_SIZE) {
       for (let x = 0; x < image.width; x += TILE_SIZE) {
-        const width = Math.min(TILE_SIZE, image.width - x);
-        const height = Math.min(TILE_SIZE, image.height - y);
+        const width = Math.min(TILE_SIZE + TILE_OVERLAP, image.width - x);
+        const height = Math.min(TILE_SIZE + TILE_OVERLAP, image.height - y);
+        const isOutside =
+          x > bounds.right * image.width + TILE_OVERLAP ||
+          x + width < bounds.left * image.width - TILE_OVERLAP ||
+          y > bounds.bottom * image.height + TILE_OVERLAP ||
+          y + height < bounds.top * image.height - TILE_OVERLAP;
+        if (isOutside) {
+          continue;
+        }
         if (isRawImage(image)) {
           renderer.setImage(image, { x, y, width, height });
         } else {
@@ -127,7 +142,7 @@ const createThumbnail = async (image: EditorImage): Promise<Blob> => {
   }
 
   try {
-    await renderTiles(small, DEFAULT_ADJUSTMENTS, output.context);
+    await renderTiles(small, DEFAULT_EDITS, output.context);
     const blob = await toJpeg(output.canvas);
     if (!blob) {
       throw new Error('Could not create a thumbnail.');
@@ -139,6 +154,35 @@ const createThumbnail = async (image: EditorImage): Promise<Blob> => {
       small.close();
     }
   }
+};
+
+// One at a time, because browsers only allow a few GPU canvases before dropping the main one.
+let thumbnailQueue: Promise<unknown> = Promise.resolve();
+
+/** Redraws a saved thumbnail with a photo's edits. */
+export const renderThumbnail = (thumbnail: Blob, edits: Edits): Promise<Blob> => {
+  if (isEqual(edits, DEFAULT_EDITS)) {
+    return Promise.resolve(thumbnail);
+  }
+  const result = thumbnailQueue.then(async () => {
+    const image = await createImageBitmap(thumbnail);
+    const { width, height } = getOutputSize(edits.crop, image);
+    const output = createOutputCanvas(width, height);
+    try {
+      if (!output) {
+        return thumbnail;
+      }
+      await renderTiles(image, edits, output.context);
+      return (await toJpeg(output.canvas)) ?? thumbnail;
+    } finally {
+      image.close();
+      if (output) {
+        releaseCanvas(output.canvas);
+      }
+    }
+  });
+  thumbnailQueue = result.catch(() => undefined);
+  return result;
 };
 
 export const decodePhoto = async (file: Blob): Promise<DecodedPhoto> => {
@@ -181,11 +225,14 @@ export const renderLooks = async (image: EditorImage, looks: Adjustments[]): Pro
 const exportAtScale = async (
   full: EditorImage,
   scale: number,
-  adjustments: Adjustments,
+  edits: Edits,
 ): Promise<ExportResult | null> => {
   const measure = isRawImage(full) ? Math.floor : Math.round;
-  const width = Math.max(1, measure(full.width * scale));
-  const height = Math.max(1, measure(full.height * scale));
+  const scaled: Dimensions = {
+    width: Math.max(1, measure(full.width * scale)),
+    height: Math.max(1, measure(full.height * scale)),
+  };
+  const { width, height } = getOutputSize(edits.crop, scaled);
   const output = createOutputCanvas(width, height);
   if (!output) {
     return null;
@@ -193,7 +240,7 @@ const exportAtScale = async (
 
   const image = scale === 1 ? full : await resize(full, scale);
   try {
-    await renderTiles(image, adjustments, output.context);
+    await renderTiles(image, edits, output.context);
     const blob = await toJpeg(output.canvas);
     return blob ? { blob, width, height, wasDownscaled: scale < 1 } : null;
   } finally {
@@ -204,11 +251,11 @@ const exportAtScale = async (
   }
 };
 
-export const exportPhoto = async (file: Blob, adjustments: Adjustments): Promise<ExportResult> => {
+export const exportPhoto = async (file: Blob, edits: Edits): Promise<ExportResult> => {
   const { image: full } = await decode(file, false);
   try {
     for (const scale of isRawImage(full) ? RAW_EXPORT_SCALES : EXPORT_SCALES) {
-      const result = await exportAtScale(full, scale, adjustments);
+      const result = await exportAtScale(full, scale, edits);
       if (result) {
         return result;
       }

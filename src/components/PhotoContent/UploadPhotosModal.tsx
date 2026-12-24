@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { type SessionRecord } from '@/stores/sessionsStore';
 import { uploadPhotosForSession, type UploadResponse, type FileUploadResult } from '@/services/upload-photos';
+import { usePageText } from '@/i18n/usePageText';
 import { storageLimitGB } from '@/lib/constants';
 import type { NewlyCreated } from '@/hooks/usePhotoSessionSubscription';
 
@@ -40,6 +41,7 @@ interface UploadPhotosModalProps {
 }
 
 const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdRecordsState }: UploadPhotosModalProps) => {
+  const { t } = usePageText();
   const [selectedFiles, setSelectedFiles] = useState<FileWithPreview[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
@@ -66,7 +68,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
       const validFiles = files.filter(file => {
         const isValid = file.size <= MAX_FILE_SIZE_MB * 1024 * 1024;
         if (!isValid) {
-          window.showToast(`"${file.name}" exceeds 20MB`, 'error');
+          window.showToast(t('"{name}" exceeds 20MB', { name: file.name }), 'error');
         }
         return isValid;
       });
@@ -124,7 +126,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
     setQuotaFailedFiles([]);
 
     if (!session?.id || selectedFiles.length === 0) {
-      alert('Error: Session not found or no files selected.');
+      alert(t('Error: Session not found or no files selected.'));
       setIsUploading(false);
       return;
     }
@@ -145,11 +147,11 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
           onClose();
         }
       } else {
-        alert('Upload failed: No response received from server.');
+        alert(t('Upload failed: No response received from server.'));
       }
     } catch (error: any) {
       console.error('Error during photo upload:', error);
-      alert(error.message || 'Failed to upload photos. Please try again.');
+      alert(error.message || t('Failed to upload photos. Please try again.'));
     } finally {
       handleClearSelectedFiles();
       totalFilesSelectedRef.current = 0;
@@ -188,9 +190,9 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
           else onClose();
         }}>
         <DialogHeader className="flex-shrink-0">
-          <DialogTitle>Upload to {session?.name || 'Session'}</DialogTitle>
+          <DialogTitle>{t('Upload to {name}', { name: session?.name || t('Session') })}</DialogTitle>
           <DialogDescription>
-            Select photos or videos from your device to upload to this session.
+            {t('Select photos or videos from your device to upload to this session.')}
           </DialogDescription>
         </DialogHeader>
 
@@ -198,12 +200,12 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
         {isStorageFull ? (
           <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm">
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>Storage full. Upgrade your plan to upload more.</span>
+            <span>{t('Storage full. Upgrade your plan to upload more.')}</span>
           </div>
         ) : storageUsedPercent >= 80 ? (
           <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-sm">
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>You're almost out of storage ({storageUsedPercent}% used).</span>
+            <span>{t("You're almost out of storage ({percent}% used).", { percent: storageUsedPercent })}</span>
           </div>
         ) : null}
 
@@ -212,7 +214,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
           <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm">
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">Not enough storage space. Upgrade your plan to upload more.</p>
+              <p className="font-medium">{t('Not enough storage space. Upgrade your plan to upload more.')}</p>
               <ul className="mt-1 list-disc list-inside space-y-0.5">
                 {quotaFailedFiles.map(name => (
                   <li key={name} className="truncate">{name}</li>
@@ -236,7 +238,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
               onClick={() => fileInputRef.current?.click()}
               variant="primary-cta"
               disabled={isUploading}>
-              <Upload className="mr-2 h-4 w-4" /> Select Photos & Videos
+              <Upload className="mr-2 h-4 w-4" /> {t('Select Photos & Videos')}
             </Button>
           </div>
 
@@ -272,7 +274,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
                           const target = e.target as HTMLImageElement;
                           target.onerror = null;
                           target.src = 'https://placehold.co/150x150/CCCCCC/000000?text=Error';
-                          target.alt = `Could not load ${file.name}`;
+                          target.alt = t('Could not load {name}', { name: file.name });
                         }}
                       />
                     )}
@@ -284,7 +286,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
                       onClick={() => handleRemoveFile(file.name)}
                       disabled={isUploading}>
                       <XCircle className="h-4 w-4" />
-                      <span className="sr-only">Remove photo</span>
+                      <span className="sr-only">{t('Remove photo')}</span>
                     </Button>
                   </div>
                 ))}
@@ -292,7 +294,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
             </div>
           ) : (
             <div className="text-center py-10 px-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 flex-grow flex items-center justify-center">
-              No photos selected yet.
+              {t('No photos selected yet.')}
             </div>
           )}
 
@@ -303,7 +305,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
                 variant="outline"
                 onClick={onClose}
                 disabled={isUploading}>
-                Cancel
+                {t('Cancel')}
               </Button>
             </DialogClose>
 
@@ -313,12 +315,12 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
               variant="primary-cta">
               {isUploading ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Uploading...
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('Uploading...')}
                 </>
               ) : (
-                `Confirm Upload (${selectedFiles.length} ${
-                  selectedFiles.length === 1 ? 'file' : 'files'
-                })`
+                t(selectedFiles.length === 1 ? 'Confirm Upload ({count} file)' : 'Confirm Upload ({count} files)', {
+                  count: selectedFiles.length,
+                })
               )}
             </Button>
           </DialogFooter>

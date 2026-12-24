@@ -16,6 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { isEmpty, isEqual } from 'lodash-es';
 import { setDataParam, setEncryptedParam } from '@/lib/encryptRole';
 import { SITE_URL } from '@/lib/constants';
+import { usePageText } from '@/i18n/usePageText';
 import { shortenUrl } from '@/services/shortenUrl';
 
 interface SharePageModalProps {
@@ -38,6 +39,7 @@ const SharePageModal = ({
   roleId,
   deviceId
 }: SharePageModalProps) => {
+  const { t } = usePageText();
   const [shareUrl, setShareUrl] = useState('');
   const [shortUrl, setShortUrl] = useState('');
   const [isShortening, setIsShortening] = useState(false);
@@ -110,15 +112,15 @@ const SharePageModal = ({
         setIsCopied(true);
         setTimeout(() => setIsCopied(false), 2000);
       } catch {
-        alert('Failed to copy URL. Please try manually.');
+        alert(t('Failed to copy URL. Please try manually.'));
       }
     }
   };
 
   const accessMessages: Record<string, string> = {
-    VIEWER: 'can view photos but not upload or delete.',
-    EDITOR: 'can view, upload and delete photos.',
-    OWNER: 'full control, including managing both related sessions and photos.',
+    VIEWER: t('can view photos but not upload or delete.'),
+    EDITOR: t('can view, upload and delete photos.'),
+    OWNER: t('full control, including managing both related sessions and photos.'),
   };
 
   const setAccessRoleHandler = (value: 'VIEWER' | 'EDITOR' | 'OWNER') => {
@@ -131,37 +133,37 @@ const SharePageModal = ({
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Share This Page</DialogTitle>
+          <DialogTitle>{t('Share This Page')}</DialogTitle>
           <DialogDescription>
-            Scan the QR code or copy the link to share the current page.
+            {t('Scan the QR code or copy the link to share the current page.')}
           </DialogDescription>
         </DialogHeader>
 
         {/* Access Level Toggle + Description (MOVED TO TOP) */}
         {isEqual(roleId, 'OWNER') && (
           <div className="flex flex-col items-center gap-2 py-4">
-            <p className="text-sm font-medium text-muted-foreground">Grant access as:</p>
+            <p className="text-sm font-medium text-muted-foreground">{t('Grant access as:')}</p>
             <ToggleGroup
               type="single"
               value={accessLevel}
               onValueChange={setAccessRoleHandler}
-              aria-label="Select access level"
+              aria-label={t('Select access level')}
               className="flex-wrap justify-center">
-              <ToggleGroupItem value="VIEWER" aria-label="Viewer access">
-                Viewer
+              <ToggleGroupItem value="VIEWER" aria-label={t('Viewer access')}>
+                {t('Viewer')}
               </ToggleGroupItem>
-              <ToggleGroupItem value="EDITOR" aria-label="Editor access">
-                Editor
+              <ToggleGroupItem value="EDITOR" aria-label={t('Editor access')}>
+                {t('Editor')}
               </ToggleGroupItem>
-              <ToggleGroupItem value="OWNER" aria-label="Owner access">
-                Owner
+              <ToggleGroupItem value="OWNER" aria-label={t('Owner access')}>
+                {t('Owner')}
               </ToggleGroupItem>
             </ToggleGroup>
 
             <p className="mt-2 text-xs text-center text-slate-500 dark:text-slate-400 max-w-xs leading-snug">
               {accessMessages[accessLevel]}
               {isEqual(accessLevel, 'OWNER') && (
-                <span className="text-red-500"> Share with caution.</span>
+                <span className="text-red-500"> {t('Share with caution.')}</span>
               )}
             </p>
           </div>
@@ -171,14 +173,14 @@ const SharePageModal = ({
           {qrCodeDataUrl ? (
             <img
               src={qrCodeDataUrl}
-              alt="QR Code for current page"
+              alt={t('QR Code for current page')}
               width={200}
               height={200}
               className="rounded-md"
             />
           ) : (
             <div className="w-[200px] h-[200px] bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-sm text-slate-500 rounded-md">
-              Loading QR...
+              {t('Loading QR...')}
             </div>
           )}
         </div>
@@ -188,7 +190,7 @@ const SharePageModal = ({
           <Input
             id="share-link"
             value={isShortening ? '' : (shortUrl || shareUrl)}
-            placeholder={isShortening ? 'Shortening...' : ''}
+            placeholder={isShortening ? t('Shortening...') : ''}
             disabled
             autoComplete="off"
             className="text-xs"
@@ -199,14 +201,14 @@ const SharePageModal = ({
                 isCopied ? 'scale-125 text-green-500' : ''
               }`}
             />
-            <span className="sr-only">Copy link</span>
+            <span className="sr-only">{t('Copy link')}</span>
           </Button>
         </div>
 
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" type="button">
-              Close
+              {t('Close')}
             </Button>
           </DialogClose>
         </DialogFooter>

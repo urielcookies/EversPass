@@ -1,26 +1,26 @@
 import { useCallback, useEffect, useReducer } from 'react';
 import { isEqual } from 'lodash-es';
-import { DEFAULT_ADJUSTMENTS, type Adjustments } from '@/lib/editor/types';
+import { DEFAULT_EDITS, type Edits } from '@/lib/editor/types';
 
 const MAX_HISTORY = 100;
 
 interface HistoryState {
-  present: Adjustments;
-  past: Adjustments[];
-  future: Adjustments[];
+  present: Edits;
+  past: Edits[];
+  future: Edits[];
   /** Changes that share a group, such as one slider drag, become a single undo step. */
   group: string | null;
 }
 
 type HistoryAction =
-  | { type: 'change'; update: (current: Adjustments) => Adjustments; group: string | null }
+  | { type: 'change'; update: (current: Edits) => Edits; group: string | null }
   | { type: 'endStep' }
   | { type: 'undo' }
   | { type: 'redo' }
-  | { type: 'reset'; adjustments: Adjustments };
+  | { type: 'reset'; edits: Edits };
 
-const createState = (adjustments: Adjustments): HistoryState => ({
-  present: adjustments,
+const createState = (edits: Edits): HistoryState => ({
+  present: edits,
   past: [],
   future: [],
   group: null,
@@ -56,7 +56,7 @@ const reducer = (state: HistoryState, action: HistoryAction): HistoryState => {
       return next ? { present: next, past: [...past, present], future: rest, group: null } : state;
     }
     case 'reset':
-      return createState(action.adjustments);
+      return createState(action.edits);
   }
 };
 
@@ -64,10 +64,10 @@ export const isTyping = (target: EventTarget | null): boolean =>
   target instanceof HTMLInputElement && target.type !== 'range';
 
 export const useEditHistory = (isEnabled: boolean) => {
-  const [state, dispatch] = useReducer(reducer, DEFAULT_ADJUSTMENTS, createState);
+  const [state, dispatch] = useReducer(reducer, DEFAULT_EDITS, createState);
 
   const change = useCallback(
-    (update: (current: Adjustments) => Adjustments, group: string | null = null) =>
+    (update: (current: Edits) => Edits, group: string | null = null) =>
       dispatch({ type: 'change', update, group }),
     [],
   );
@@ -75,7 +75,7 @@ export const useEditHistory = (isEnabled: boolean) => {
   const undo = useCallback(() => dispatch({ type: 'undo' }), []);
   const redo = useCallback(() => dispatch({ type: 'redo' }), []);
   const reset = useCallback(
-    (adjustments: Adjustments) => dispatch({ type: 'reset', adjustments }),
+    (edits: Edits) => dispatch({ type: 'reset', edits }),
     [],
   );
 
@@ -102,7 +102,7 @@ export const useEditHistory = (isEnabled: boolean) => {
   }, [isEnabled, redo, undo]);
 
   return {
-    adjustments: state.present,
+    edits: state.present,
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
     change,

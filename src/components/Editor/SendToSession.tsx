@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useClerk, useUser } from '@clerk/clerk-react';
+import { reject, sumBy } from 'lodash-es';
+import EditorDialog from '@/components/Editor/EditorDialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { maxSessions, storageLimitGB } from '@/lib/constants';
+import {
+  getLocalDeviceId,
+  getSessionUrl,
+  loadChoices,
+  loadLinkedChoices,
+  readSessionLink,
+  saveLocalDeviceId,
+  type SessionChoice,
+  type SessionOwner,
+} from '@/lib/editor/session';
+import { createSession } from '@/services/createSession';
+
+interface SendToSessionProps {
+  count: number;
+  onSend: (choice: SessionChoice) => void;
+  onClose: () => void;
+}
+
+const MB = 1024 ** 2;
+const noteClass = 'text-sm text-slate-600 dark:text-slate-400';
+const linkButtonClass = 'font-medium underline underline-offset-2';
+
+const signInAppearance = {
+  variables: {
+    colorPrimary: '#2f6a48',
+    colorBackground: 'var(--clerk-bg)',
+    colorInputBackground: 'var(--clerk-input-bg)',
+    colorInputText: 'var(--clerk-text)',
+    colorText: 'var(--clerk-text)',
+    borderRadius: '0.5rem',
+  },
+};
+
+/** Kept until the page is reloaded, so a link is only pasted once. */
+let rememberedLink: SessionOwner | null = null;
+
+const describe = ({ session: { total_photos: total }, isShared }: SessionChoice): string =>
+  `${isShared ? 'Shared with you, ' : ''}${total === 1 ? '1 photo' : `${total} photos`}`;
+
+const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
+  const { openSignIn } = useClerk();
+  const { isLoaded, user } = useUser();
+  const [choices, setChoices] = useState<SessionChoice[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
+  const [linked, setLinked] = useState(rememberedLink);
+  const [isAskingLink, setIsAskingLink] = useState(false);
+  const [link, setLink] = useState('');
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [isReadingLink, setIsReadingLink] = useState(false);
+  const userId = user?.id;
+
+  const load = useCallback(async () => {
+    if (!isLoaded) {
+      return;
+    }
+    setError(null);
+    try {
+      setChoices(
+        linked ? await loadLinkedChoices(linked, userId) : await loadChoices(userId ?? getLocalDeviceId(), userId),
+      );
+    } catch {
+      setError("Your sessions couldn't be reached.");
+    }
+  }, [isLoaded, linked, userId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const changeLinked = (next: SessionOwner | null) => {
+    rememberedLink = next;
+    setChoices(null);
+    setLinked(next);
+    setIsAskingLink(false);
+    setLink('');
+  };
+
+  const handleLink = async (event: FormEvent) => {
+    event.preventDefault();
+    setIsReadingLink(true);
+    setLinkError(null);
+    try {
+      changeLinked(await readSessionLink(link));
+    } catch (failure) {
+      setLinkError(failure instanceof Error ? failure.message : "That link didn't work.");
+    } finally {
+      setIsReadingLink(false);
+    }
+  };
+
+  const handleCreate = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) {
+      return;
+    }
+    setIsCreating(true);
+    const deviceId = linked?.deviceId ?? userId ?? getLocalDeviceId() ?? crypto.randomUUID();
+    const response = await createSession({ device_id: deviceId, name: name.trim() });
+    setIsCreating(false);
+    if (!response) {
+      setError("The session couldn't be created.");
+      return;
+    }
+    if (!linked && !userId) {
+      saveLocalDeviceId(deviceId);
+    }
+    onSend({
+      session: response.data,
+      isShared: false,
+      url: getSessionUrl(response.data.id, { deviceId }, userId),
+    });
+  };
+
+  const handleSignIn = () => {
+    // This dialog blocks clicks outside of it, which would include the login window.
+    onClose();
+    openSignIn({ fallbackRedirectUrl: '/editor', signUpFallbackRedirectUrl: '/editor', appearance: signInAppearance });
+  };
+
+  const renderLink = () => {
+    if (linked) {
+      return (
+        <button type="button" className={`${noteClass} ${linkButtonClass}`} onClick={() => changeLinked(null)}>
+          Back to your sessions
+        </button>
+      );
+    }
+    if (!isAskingLink) {
+      return (
+        <p className={noteClass}>
+          <button type="button" className={linkButtonClass} onClick={() => setIsAskingLink(true)}>
+            Use a session link
+          </button>
+          {isLoaded && !user && (
+            <>
+              {' or '}
+              <button type="button" className={linkButtonClass} onClick={handleSignIn}>
+                sign in
+              </button>
+              {' to see the sessions in your account.'}
+            </>
+          )}
+        </p>
+      );
+    }
+    return (
+      <>
+        <form onSubmit={(event) => void handleLink(event)} className="flex gap-2">
+          <Input
+            autoFocus
+            value={link}
+            onChange={(event) => setLink(event.target.value)}
+            placeholder="Paste a session link"
+            aria-label="Session link"
+            autoComplete="off"
+          />
+          <Button type="submit" variant="secondary-cta" loading={isReadingLink} disabled={!link.trim()}>
+            Continue
+          </Button>
+        </form>
+        {linkError && (
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+            {linkError}
+          </p>
+        )}
+      </>
+    );
+  };
+
+  const renderChoices = () => {
+    if (error) {
+      return (
+        <>
+          <p role="alert" className={noteClass}>
+            {error}
+          </p>
+          <Button variant="secondary-cta" className="w-full" onClick={() => void load()}>
+            Try again
+          </Button>
+        </>
+      );
+    }
+    if (!choices) {
+      return <p className={noteClass}>Loading your sessions...</p>;
+    }
+
+    const own = reject(choices, 'isShared');
+    const usedBytes = sumBy(own, ({ session }) => session.total_photos_bytes);
+    const freeMB = Math.floor(Math.max(0, storageLimitGB * 1024 ** 3 - usedBytes) / MB);
+    const isSingle = Boolean(linked?.sessionId);
+    return (
+      <>
+        {choices.length > 0 ? (
+          <ul className="max-h-64 space-y-2 overflow-y-auto">
+            {choices.map((choice) => (
+              <li key={choice.session.id}>
+                <button
+                  type="button"
+                  onClick={() => onSend(choice)}
+                  className="flex w-full items-center justify-between gap-3 rounded-md border border-slate-300 px-3 py-2.5 text-left text-sm hover:border-sky-500 dark:border-slate-700"
+                >
+                  <span className="min-w-0 truncate font-medium">{choice.session.name}</span>
+                  <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">{describe(choice)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={noteClass}>
+            {isSingle
+              ? 'That session has expired or was deleted.'
+              : "You don't have a session yet. Name one and your photos go straight into it."}
+          </p>
+        )}
+        {!isSingle && own.length < maxSessions && (
+          <form onSubmit={(event) => void handleCreate(event)} className="flex gap-2">
+            <Input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={200}
+              placeholder="Session name"
+              aria-label="New session name"
+            />
+            <Button
+              type="submit"
+              variant={choices.length > 0 ? 'secondary-cta' : 'primary-cta'}
+              loading={isCreating}
+              disabled={!name.trim()}
+            >
+              Create and send
+            </Button>
+          </form>
+        )}
+        <p className="text-xs text-slate-600 dark:text-slate-400">
+          {isSingle ? '' : `About ${freeMB} MB of storage left. `}
+          Photos are sent at full size.
+        </p>
+      </>
+    );
+  };
+
+  return (
+    <EditorDialog
+      title="Send to session"
+      description={`${count === 1 ? 'Your edited photo' : `${count} edited photos`} will be added for everyone in it to see.`}
+      onClose={onClose}
+    >
+      {renderChoices()}
+      {renderLink()}
+    </EditorDialog>
+  );
+};
+
+export default SendToSession;

@@ -10,11 +10,11 @@ const t = useTranslations(lang);
 ---
 
 <!-- Hero Section -->
-<section class="relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24 text-slate-950" style="background-color: #a9c9cf">
+<section class="tone tone-blue relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24">
 
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-[1.05fr_1fr] gap-12 lg:gap-6 items-center">
     <div>
-    <div class="mb-5 text-base font-semibold text-slate-800">
+    <div class="mb-5 text-base font-semibold tone-soft">
       {t("Up and running in under 2 minutes")}
     </div>
 
@@ -22,13 +22,13 @@ const t = useTranslations(lang);
       {t("How to Use")}
       <span class="block">EversPass</span>
     </h1>
-    <p class="mt-6 max-w-lg text-lg sm:text-xl text-slate-800 leading-relaxed">
+    <p class="mt-6 max-w-lg text-lg sm:text-xl tone-soft leading-relaxed">
       {t("From creating your first session to sharing with guests, here's everything you need to know.")}
-      <span class="font-semibold text-slate-950"> {t("It really is this simple.")}</span>
+      <span class="font-semibold tone-ink"> {t("It really is this simple.")}</span>
     </p>
 
     <div class="mt-10 flex flex-col sm:flex-row gap-4">
-      <a href="#for-hosts" class="group inline-flex items-center justify-center bg-slate-900 text-white hover:bg-sky-700 font-semibold text-lg py-4 px-8 rounded-md transition-colors">
+      <a href="#for-hosts" class="group inline-flex items-center justify-center tone-button font-semibold text-lg py-4 px-8 rounded-md transition-colors">
         <span class="flex items-center justify-center gap-2">
           {t("I'm a Host")}
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
@@ -36,7 +36,7 @@ const t = useTranslations(lang);
           </svg>
         </span>
       </a>
-      <a href="#for-guests" class="inline-flex items-center justify-center border-2 border-slate-900 text-slate-900 font-semibold text-lg py-4 px-8 rounded-md hover:bg-slate-900 hover:text-white transition-colors">
+      <a href="#for-guests" class="inline-flex items-center justify-center tone-button-line font-semibold text-lg py-4 px-8 rounded-md transition-colors">
         {t("I'm a Guest")}
       </a>
     </div>
@@ -147,62 +147,62 @@ const t = useTranslations(lang);
 </section>
 
 <!-- For Guests -->
-<section id="for-guests" class="overflow-x-clip bg-amber-300 py-24 sm:py-32">
+<section id="for-guests" class="tone tone-gold overflow-x-clip py-24 sm:py-32">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <div class="max-w-5xl mb-12">
-      <h2 class="display section-title text-slate-950 mb-6">
+      <h2 class="display section-title tone-ink mb-6">
         {t("For")}
         <span> {t("Guests")}</span>
       </h2>
-      <p class="text-xl text-slate-800">{t("No account. No app. Just tap and get your photos.")}</p>
+      <p class="text-xl tone-soft">{t("No account. No app. Just tap and get your photos.")}</p>
     </div>
 
     <div class="walk grid grid-cols-1 md:grid-cols-3 gap-x-10 gap-y-14">
       <!-- Step 1 -->
       <div class="walk-step walk-step-1">
-        <div class="walk-phone mb-6 border-b-4 border-slate-900 px-6">
+        <div class="walk-phone mb-6 border-b-4 tone-edge px-6">
           <GuestPhone screen="scan" />
         </div>
         <div class="walk-text">
-        <div class="display text-6xl text-red-700">
+        <div class="display text-6xl tone-accent">
           <span>1</span>
         </div>
-        <h3 class="mt-2 text-2xl font-bold text-slate-950">{t("Scan or Tap the Link")}</h3>
-        <p class="mt-2 text-lg text-slate-800">{t("Your host will show you a QR code or send you a link. Scan it with your phone camera or tap the link. That's all. No app download needed.")}</p>
+        <h3 class="mt-2 text-2xl font-bold tone-ink">{t("Scan or Tap the Link")}</h3>
+        <p class="mt-2 text-lg tone-soft">{t("Your host will show you a QR code or send you a link. Scan it with your phone camera or tap the link. That's all. No app download needed.")}</p>
         </div>
       </div>
 
       <!-- Step 2 -->
       <div class="walk-step walk-step-2">
-        <div class="walk-phone mb-6 border-b-4 border-slate-900 px-6">
+        <div class="walk-phone mb-6 border-b-4 tone-edge px-6">
           <GuestPhone screen="browse" />
         </div>
         <div class="walk-text">
-        <div class="display text-6xl text-red-700">
+        <div class="display text-6xl tone-accent">
           <span>2</span>
         </div>
-        <h3 class="mt-2 text-2xl font-bold text-slate-950">{t("Browse the Gallery")}</h3>
-        <p class="mt-2 text-lg text-slate-800">{t("You'll instantly see the full gallery in your browser. Scroll through all the photos and tap any one to view it full-size.")}</p>
+        <h3 class="mt-2 text-2xl font-bold tone-ink">{t("Browse the Gallery")}</h3>
+        <p class="mt-2 text-lg tone-soft">{t("You'll instantly see the full gallery in your browser. Scroll through all the photos and tap any one to view it full-size.")}</p>
         </div>
       </div>
 
       <!-- Step 3 -->
       <div class="walk-step walk-step-3">
-        <div class="walk-phone mb-6 border-b-4 border-slate-900 px-6">
+        <div class="walk-phone mb-6 border-b-4 tone-edge px-6">
           <GuestPhone screen="save" />
         </div>
         <div class="walk-text">
-        <div class="display text-6xl text-red-700">
+        <div class="display text-6xl tone-accent">
           <span>3</span>
         </div>
-        <h3 class="mt-2 text-2xl font-bold text-slate-950">{t("Download Your Favorites")}</h3>
-        <p class="mt-2 text-lg text-slate-800">{t("Tap the download button on any photo or select multiple at once. Photos save directly to your camera roll in full, original quality.")}</p>
+        <h3 class="mt-2 text-2xl font-bold tone-ink">{t("Download Your Favorites")}</h3>
+        <p class="mt-2 text-lg tone-soft">{t("Tap the download button on any photo or select multiple at once. Photos save directly to your camera roll in full, original quality.")}</p>
         </div>
       </div>
     </div>
 
     <!-- Guest tip card -->
-    <div class="mt-20 bg-slate-900 p-7 sm:p-10 lg:ml-[16.666%] xl:-mr-10">
+    <div class="mt-20 bg-slate-900 dark:bg-amber-950 p-7 sm:p-10 lg:ml-[16.666%] xl:-mr-10">
       <div class="flex flex-col items-start gap-7 sm:flex-row sm:items-center">
         <div class="w-24 shrink-0 sm:w-32"><GuideArt scene="clock" /></div>
         <div>
@@ -269,31 +269,31 @@ const t = useTranslations(lang);
 </section>
 
 <!-- CTA Section -->
-<section class="overflow-hidden bg-sky-800 pt-24 sm:pt-32">
+<section class="tone tone-green overflow-hidden pt-24 sm:pt-32">
 
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    <h2 class="display closing-title text-white">
+    <h2 class="display closing-title tone-ink">
       {t("Ready to Try It?")}
     </h2>
 
     <div class="mt-10 grid items-end gap-12 lg:grid-cols-[1fr_1.35fr]">
     <div class="lg:pb-24">
-    <p class="max-w-md text-xl text-sky-100 mb-8 leading-relaxed">
+    <p class="max-w-md text-xl tone-soft mb-8 leading-relaxed">
       {t("Create your first session in seconds. No setup, no credit card, no hassle.")}
-      <span class="font-semibold text-white"> {t("Just works.")}</span>
+      <span class="font-semibold tone-ink"> {t("Just works.")}</span>
     </p>
     <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-4">
-      <a href="/sessions" class="group inline-flex items-center justify-center gap-3 bg-white text-sky-800 font-semibold py-4 px-7 rounded-md hover:bg-amber-300 transition-colors">
+      <a href={localizePath('/sessions', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-7 rounded-md transition-colors">
         <span class="text-lg">{t("Create a Session")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>
         </svg>
       </a>
-      <a href={localizePath('/faq', lang)} class="group inline-flex items-center justify-center gap-3 border-2 border-white/50 text-white font-semibold py-4 px-7 rounded-md hover:bg-white/10 transition-colors">
+      <a href={localizePath('/faq', lang)} class="group inline-flex items-center justify-center gap-3 tone-button-line font-semibold py-4 px-7 rounded-md transition-colors">
         <span class="text-lg">{t("Read the FAQ")}</span>
       </a>
     </div>
-    <div class="mt-8 flex flex-wrap items-center gap-6 text-sky-200 text-sm">
+    <div class="mt-8 flex flex-wrap items-center gap-6 tone-soft text-sm">
       <span class="flex items-center gap-1.5">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path>

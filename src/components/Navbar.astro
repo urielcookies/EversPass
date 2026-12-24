@@ -1,27 +1,44 @@
 ---
-import { SignInButton, SignUpButton, SignedIn } from "@clerk/astro/components";
+import { SignInButton, SignUpButton, UserButton } from "@clerk/astro/components";
 import Logo from '@/components/Logo.astro';
+import ThemeIcons from '@/components/ThemeIcons.astro';
 import { getBasePath, getLang, isTranslated, localizePath, useTranslations } from '@/i18n';
+import { SITE_URL } from '@/lib/constants';
 
-const { currentPage } = Astro.props;
+const { currentPage, isAppSubdomain } = Astro.props;
 
 const { pathname } = Astro.url;
 const lang = getLang(pathname);
 const t = useTranslations(lang);
 const otherLang = lang === 'es' ? 'en' : 'es';
+const basePath = getBasePath(pathname);
 const languageSwitch = isTranslated(pathname) && {
-  href: localizePath(getBasePath(pathname), otherLang),
+  href: localizePath(basePath, otherLang),
   label: otherLang === 'es' ? 'Ver en español' : 'View in English',
 };
-const languageSwitchClasses = "h-10 w-10 items-center justify-center rounded-full text-sm font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500";
 
-const linkClasses = "px-3 py-2 rounded-md text-sm font-medium transition-colors duration-300";
-const activeLinkClasses = "bg-slate-200 dark:bg-slate-700 text-sky-600 dark:text-sky-400";
-const inactiveLinkClasses = "text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-slate-100";
+const isAccountPage = /^\/app(\/|$)/.test(basePath);
+const isApp = isAppSubdomain || isAccountPage || /^\/sessions(\/|$)/.test(basePath);
 
-const authButtonClasses = "px-4 py-2 rounded-md text-sm font-medium transition-colors duration-300";
-const loginButtonClasses = "text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800";
-const signupButtonClasses = "bg-sky-600 text-white hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600";
+const links = isApp
+  ? [
+      { href: isAccountPage ? '/app' : localizePath('/sessions', lang), label: t('Sessions'), isActive: true },
+      // The editor has a router of its own, so it needs a full page load.
+      { href: '/editor', label: t('Photo Editor'), isActive: false, isFullLoad: true },
+    ]
+  : [
+      { href: localizePath('/how-to-use', lang), label: t('How to Use'), isActive: currentPage === '/how-to-use' },
+      { href: localizePath('/pricing', lang), label: t('Pricing', 'nav'), isActive: currentPage === '/pricing' },
+    ];
+
+const focusClasses = "focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500";
+const linkClasses = `rounded-md px-3 py-2 text-sm font-medium transition-colors ${focusClasses}`;
+const activeLinkClasses = "text-slate-950 dark:text-white underline decoration-2 decoration-sky-600 dark:decoration-sky-300 underline-offset-8";
+const inactiveLinkClasses = "text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white";
+const mobileLinkClasses = `block rounded-md px-3 py-3 text-lg font-semibold ${focusClasses}`;
+const iconButtonClasses = `h-10 w-10 items-center justify-center rounded-md text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 ${focusClasses}`;
+const mainButtonClasses = `inline-flex items-center whitespace-nowrap rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-sky-700 ${focusClasses}`;
+const quietButtonClasses = `whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${focusClasses}`;
 
 // Shared appearance config for all Clerk components
 const appearanceConfig = {
@@ -46,201 +63,194 @@ const appearanceConfig = {
     },
   },
 };
+
+// Enhanced appearance config for UserButton
+const userButtonAppearanceConfig = {
+  variables: {
+    colorPrimary: '#2f6a48',
+    colorBackground: 'var(--clerk-bg)',
+    colorInputBackground: 'var(--clerk-input-bg)', 
+    colorInputText: 'var(--clerk-text)',
+    colorText: 'var(--clerk-text)',
+    borderRadius: '0.5rem',
+    colorTextOnPrimaryBackground: '#fcfcf8',
+    colorTextSecondary: 'var(--clerk-text-secondary)',
+    colorNeutral: 'var(--clerk-neutral)',
+  },
+  elements: {
+    card: {
+      backgroundColor: 'var(--clerk-card-bg)',
+      boxShadow: 'var(--clerk-shadow)',
+      border: '1px solid var(--clerk-border)',
+    },
+    avatarBox: {
+      border: '2px solid var(--clerk-border)',
+    },
+    userButtonPopoverCard: {
+      backgroundColor: 'var(--clerk-card-bg)',
+      border: '1px solid var(--clerk-border)',
+    },
+    userButtonPopoverActionButton: {
+      color: 'var(--clerk-text)',
+      '&:hover': {
+        backgroundColor: 'var(--clerk-hover-bg)',
+        color: 'var(--clerk-text)',
+      },
+    },
+    userPreview: {
+      backgroundColor: 'var(--clerk-card-bg)',
+    },
+    userPreviewMainIdentifier: {
+      color: 'var(--clerk-text)',
+    },
+    userPreviewSecondaryIdentifier: {
+      color: 'var(--clerk-text-secondary)',
+    },
+    userButtonPopoverFooter: {
+      backgroundColor: 'var(--clerk-card-bg)',
+      borderTop: '1px solid var(--clerk-border)',
+    },
+  },
+};
 ---
 
-<nav id="main-nav" class="bg-white dark:bg-slate-950 sticky top-0 z-50 border-b border-slate-200 dark:border-slate-800">
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    <div class="flex items-center justify-between h-16 relative">
+<script is:inline>
+  // Clerk's cookie already says whether someone is logged in, so the right buttons show from the first paint.
+  (() => {
+    if (window.loginStateReady) {
+      return;
+    }
+    window.loginStateReady = true;
+    const showLoginState = () => {
+      const isSignedIn = window.Clerk?.loaded
+        ? Boolean(window.Clerk.user)
+        : /(?:^|; )__client_uat(?:_[^=]*)?=[1-9]/.test(document.cookie);
+      document.documentElement.toggleAttribute('data-signed-in', isSignedIn);
+    };
+    window.showLoginState = showLoginState;
+    document.addEventListener('astro:after-swap', showLoginState);
+    showLoginState();
+  })();
+</script>
 
-      {/* LEFT GROUP: Navigation Links (Desktop) + Theme Toggle (Mobile) */}
-      <div class="flex items-center flex-shrink-0">
-        {/* Theme Toggle for Mobile/Tablet - visible when hamburger menu is shown */}
-        <button id="theme-toggle-mobile" class="lg:hidden p-2 rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-50 dark:focus:ring-offset-slate-900 focus:ring-sky-500">
-          <span class="sr-only">{t('Toggle theme')}</span>
-          <svg id="theme-toggle-light-icon-mobile" class="h-6 w-6 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
-          <svg id="theme-toggle-dark-icon-mobile" class="h-6 w-6 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
-        </button>
-        {languageSwitch && (
-          <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} aria-label={languageSwitch.label} data-lang-switch={otherLang} class:list={["flex lg:hidden", languageSwitchClasses]}>{otherLang.toUpperCase()}</a>
+<nav id="main-nav" class="sticky top-0 z-50 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+  <div class="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8">
+    <a href={localizePath('/', lang)} aria-label={t('EversPass home')} class:list={["flex shrink-0 rounded-md max-[374px]:[&_span_span]:text-lg", focusClasses]}>
+      <Logo />
+    </a>
+
+    <div class="ml-6 hidden items-center gap-1 lg:flex">
+      {links.map(({ href, label, isActive, isFullLoad }) => (
+        <a href={href} data-astro-reload={isFullLoad} aria-current={isActive ? 'page' : undefined} class:list={[linkClasses, isActive ? activeLinkClasses : inactiveLinkClasses]}>{label}</a>
+      ))}
+    </div>
+
+    <div class="ml-auto flex items-center gap-2">
+      {languageSwitch && (
+        <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} aria-label={languageSwitch.label} data-lang-switch={otherLang} class:list={["hidden lg:flex", iconButtonClasses]}>{otherLang.toUpperCase()}</a>
+      )}
+      <button type="button" data-theme-toggle aria-label={t('Toggle theme')} class:list={["hidden lg:flex", iconButtonClasses]}>
+        <ThemeIcons />
+      </button>
+
+      <div data-when="signed-out" class="flex items-center gap-2">
+        <div class:list={[!isApp && 'hidden lg:block']}>
+          <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
+            <button type="button" class={isApp ? mainButtonClasses : quietButtonClasses}>{t('Login')}</button>
+          </SignInButton>
+        </div>
+        {!isApp && (
+          <a href={localizePath('/sessions', lang)} class:list={["max-[374px]:px-3 max-[339px]:hidden", mainButtonClasses]}>{t('Start a session')}</a>
         )}
-        
-        {/* Desktop Navigation Links - Only visible on large screens */}
-        <div class="hidden lg:flex items-center space-x-4">
-          <a href={localizePath('/', lang)} class:list={[linkClasses, currentPage === "/" ? activeLinkClasses : inactiveLinkClasses]}>{t('Home')}</a>
-          <a href="/sessions" class:list={[linkClasses, currentPage === "/sessions" ? activeLinkClasses : inactiveLinkClasses]}>{t('Sessions')}</a>
-          <a href={localizePath('/pricing', lang)} class:list={[linkClasses, currentPage === "/pricing" ? activeLinkClasses : inactiveLinkClasses]}>{t('Pricing', 'nav')}</a>
-        </div>
       </div>
 
-      {/* CENTER GROUP: EversPass Logo/Title */}
-      {/* Desktop Centered: Absolute positioning for precision, hidden on smaller screens */}
-      <div class="hidden lg:flex absolute left-1/2 transform -translate-x-1/2 pointer-events-none">
-        <Logo class="pointer-events-auto" />
-      </div>
-      {/* Mobile/Medium Centered: Simple flex-grow text-center, visible on smaller screens */}
-      <div class="flex lg:hidden flex-grow justify-center">
-        <Logo />
-      </div>
-
-      {/* RIGHT GROUP: Auth Buttons, Theme Toggle, Mobile Menu Toggle */}
-      <div class="flex items-center flex-shrink-0">
-        {/* Auth buttons for desktop - visible only on large screens */}
-        <div class="hidden lg:flex items-center space-x-3">
-            <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
-              <button id="login-button" class:list={[authButtonClasses, loginButtonClasses]}>{t('Login')}</button>
-            </SignInButton>
-            <SignUpButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
-              <button id="signup-button" class:list={[authButtonClasses, signupButtonClasses]}>{t('Sign Up')}</button>
-            </SignUpButton>
-        </div>
-
-        {/* Language switch, next to the theme toggle */}
-        {languageSwitch && (
-          <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} aria-label={languageSwitch.label} data-lang-switch={otherLang} class:list={["hidden lg:flex ml-3", languageSwitchClasses]}>{otherLang.toUpperCase()}</a>
+      <div data-when="signed-in" class="flex items-center gap-3">
+        {!isApp && (
+          <a href="/app" class:list={["hidden lg:inline-flex", mainButtonClasses.replace('inline-flex ', '')]}>{t('My sessions')}</a>
         )}
-
-        {/* Theme Toggle for Desktop - Universal (visible only on large screens) */}
-        <button id="theme-toggle" class="hidden lg:block p-2 rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-50 dark:focus:ring-offset-slate-900 focus:ring-sky-500 ml-1">
-          <span class="sr-only">{t('Toggle theme')}</span>
-          <svg id="theme-toggle-light-icon" class="h-6 w-6 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
-          <svg id="theme-toggle-dark-icon" class="h-6 w-6 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
-        </button>
-        
-        {/* Mobile Menu Toggle - Visible from md screens and below */}
-        <div class="flex lg:hidden ml-4">
-          <button id="menu-button" class="inline-flex items-center justify-center p-2 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none">
-            <span class="sr-only">{t('Open main menu')}</span>
-            <svg id="menu-open-icon" class="block h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
-            <svg id="menu-close-icon" class="hidden h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
-          </button>
+        <div class="flex h-8 w-8 items-center">
+          <UserButton afterSignOutUrl={SITE_URL} appearance={userButtonAppearanceConfig} showName={false} />
         </div>
       </div>
-      
+
+      <button type="button" data-menu-toggle aria-expanded="false" aria-controls="mobile-menu" aria-label={t('Open main menu')} class:list={["group flex lg:hidden", iconButtonClasses]}>
+        <svg class="h-6 w-6 group-aria-expanded:hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        <svg class="hidden h-6 w-6 group-aria-expanded:block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12" /></svg>
+      </button>
     </div>
   </div>
 
-  {/* MOBILE MENU DROPDOWN - Visible from md screens and below */}
-  <div id="mobile-menu" class="absolute top-16 left-0 right-0 z-40 bg-white dark:bg-slate-900 p-4 lg:hidden transition-all duration-300 ease-in-out transform origin-top opacity-0 scale-95 pointer-events-none">
-    <div class="space-y-1">
-      <a href={localizePath('/', lang)} class:list={["block", linkClasses, currentPage === "/" ? activeLinkClasses : inactiveLinkClasses]}>{t('Home')}</a>
-      <a href="/sessions" class:list={["block", linkClasses, currentPage === "/sessions" ? activeLinkClasses : inactiveLinkClasses]}>{t('Sessions')}</a>
-      <a href={localizePath('/pricing', lang)} class:list={["block", linkClasses, currentPage === "/pricing" ? activeLinkClasses : inactiveLinkClasses]}>{t('Pricing', 'nav')}</a>
-      <hr class="border-t border-slate-200 dark:border-slate-700 my-2" />
-      
-      {/* Auth buttons for mobile dropdown */}
-      <div class="pt-4 space-y-2">
+  <div id="mobile-menu" hidden class="absolute inset-x-0 top-full border-b border-slate-200 bg-white px-1 pb-5 pt-2 dark:border-slate-800 dark:bg-slate-950 sm:px-3 lg:hidden">
+    {!isApp && (
+      <a href="/app" data-when="signed-in" class:list={[mobileLinkClasses, inactiveLinkClasses]}>{t('My sessions')}</a>
+    )}
+    {links.map(({ href, label, isActive, isFullLoad }) => (
+      <a href={href} data-astro-reload={isFullLoad} aria-current={isActive ? 'page' : undefined} class:list={[mobileLinkClasses, isActive ? activeLinkClasses : inactiveLinkClasses]}>{label}</a>
+    ))}
+    {!isApp && (
+      <div data-when="signed-out">
         <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
-          <button id="mobile-login-button" class:list={["block w-full text-left", authButtonClasses, loginButtonClasses]}>{t('Login')}</button>
+          <button type="button" class:list={["w-full text-left", mobileLinkClasses, inactiveLinkClasses]}>{t('Login')}</button>
         </SignInButton>
-        <SignUpButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
-          <button id="mobile-signup-button" class:list={["block w-full text-left", authButtonClasses, signupButtonClasses]}>{t('Sign Up')}</button>
-        </SignUpButton>
       </div>
+    )}
+    <div class="mx-3 mt-3 flex gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+      {languageSwitch && (
+        <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} data-lang-switch={otherLang} class:list={["-ml-3", quietButtonClasses]}>{otherLang === 'es' ? 'Español' : 'English'}</a>
+      )}
+      <button type="button" data-theme-toggle class:list={["flex items-center gap-2", !languageSwitch && '-ml-3', quietButtonClasses]}>
+        <ThemeIcons />
+        <span class="dark:hidden">{t('Dark mode')}</span>
+        <span class="hidden dark:inline">{t('Light mode')}</span>
+      </button>
     </div>
   </div>
 </nav>
 
 <script>
-  // Theme logic - keep it simple and working
-  function initializeTheme() {
-    const nav = document.getElementById('main-nav');
-    if (!nav) return;
+  import { runInjectionScript } from '@clerk/astro/internal';
 
-    const themeToggleButton = nav.querySelector('#theme-toggle');
-    const themeToggleMobileButton = nav.querySelector('#theme-toggle-mobile');
-    const lightIcon = nav.querySelector('#theme-toggle-light-icon');
-    const darkIcon = nav.querySelector('#theme-toggle-dark-icon');
-    const lightIconMobile = nav.querySelector('#theme-toggle-light-icon-mobile');
-    const darkIconMobile = nav.querySelector('#theme-toggle-dark-icon-mobile');
-    
-    if (!themeToggleButton || !themeToggleMobileButton || !lightIcon || !darkIcon || !lightIconMobile || !darkIconMobile) {
-      return;
-    }
+  // Listeners are on the document, so they keep working after moving to another page.
+  const setMenuOpen = (isOpen: boolean) => {
+    document.querySelector('[data-menu-toggle]')?.setAttribute('aria-expanded', String(isOpen));
+    document.getElementById('mobile-menu')?.toggleAttribute('hidden', !isOpen);
+  };
 
-    const syncThemeIcon = () => {
-      const isDark = document.documentElement.classList.contains('dark');
-      if (isDark) {
-        lightIcon.classList.remove('hidden');
-        darkIcon.classList.add('hidden');
-        lightIconMobile.classList.remove('hidden');
-        darkIconMobile.classList.add('hidden');
-      } else {
-        lightIcon.classList.add('hidden');
-        darkIcon.classList.remove('hidden');
-        lightIconMobile.classList.add('hidden');
-        darkIconMobile.classList.remove('hidden');
-      }
-    };
-
-    const toggleTheme = () => {
+  document.addEventListener('click', (event) => {
+    const target = event.target as Element;
+    if (target.closest('[data-theme-toggle]')) {
       const isDark = document.documentElement.classList.toggle('dark');
+      document.documentElement.classList.toggle('light', !isDark);
       localStorage.setItem('theme', isDark ? 'dark' : 'light');
-      syncThemeIcon();
-    };
-
-    themeToggleButton.addEventListener('click', toggleTheme);
-    themeToggleMobileButton.addEventListener('click', toggleTheme);
-
-    syncThemeIcon();
-  }
-
-  // Mobile menu logic
-  function initializeMobileMenu() {
-    const nav = document.getElementById('main-nav');
-    const menuButton = document.getElementById('menu-button');
-    const mobileMenu = document.getElementById('mobile-menu');
-    const openIcon = document.getElementById('menu-open-icon');
-    const closeIcon = document.getElementById('menu-close-icon');
-    
-    if (!nav || !menuButton || !mobileMenu || !openIcon || !closeIcon) {
       return;
     }
-
-    function closeMobileMenu() {
-      if (mobileMenu.classList.contains('opacity-100')) {
-        mobileMenu.classList.add('opacity-0', 'scale-95', 'pointer-events-none');
-        mobileMenu.classList.remove('opacity-100', 'scale-100', 'pointer-events-auto');
-        openIcon.classList.remove('hidden');
-        closeIcon.classList.add('hidden');
-      }
+    const menuToggle = target.closest('[data-menu-toggle]');
+    if (menuToggle) {
+      setMenuOpen(menuToggle.getAttribute('aria-expanded') !== 'true');
+      return;
     }
+    if (!target.closest('#mobile-menu') || target.closest('#mobile-menu a, #mobile-menu button')) {
+      setMenuOpen(false);
+    }
+  });
 
-    const newMenuButton = menuButton.cloneNode(true);
-    menuButton.replaceWith(newMenuButton);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      setMenuOpen(false);
+    }
+  });
 
-    newMenuButton.addEventListener('click', (event) => {
-      event.stopPropagation();
-      const isMenuOpen = mobileMenu.classList.contains('opacity-100');
-      if (isMenuOpen) {
-        closeMobileMenu();
-      } else {
-        mobileMenu.classList.remove('opacity-0', 'scale-95', 'pointer-events-none');
-        mobileMenu.classList.add('opacity-100', 'scale-100', 'pointer-events-auto');
-        openIcon.classList.add('hidden');
-        closeIcon.classList.remove('hidden');
-      }
-    });
+  const watchLogin = async () => {
+    // Clerk waits for the page's load event, but sometimes starts listening after it has passed.
+    if (!window.Clerk) {
+      await runInjectionScript();
+    }
+    window.Clerk?.addListener(() => window.showLoginState?.());
+  };
 
-    document.removeEventListener('click', window.navClickHandler);
-    window.navClickHandler = (event) => {
-      const isMenuOpen = mobileMenu.classList.contains('opacity-100');
-      const isClickInsideNav = nav.contains(event.target);
-      if (isMenuOpen && !isClickInsideNav) {
-        closeMobileMenu();
-      }
-    };
-    document.addEventListener('click', window.navClickHandler);
-  }
-
-  function initializeBasicNavbar() {
-    initializeTheme();
-    initializeMobileMenu();
-  }
-
-  document.addEventListener('astro:page-load', initializeBasicNavbar);
-  document.addEventListener('DOMContentLoaded', initializeBasicNavbar);
-  
-  if (document.readyState !== 'loading') {
-    initializeBasicNavbar();
+  if (document.readyState === 'complete') {
+    setTimeout(watchLogin, 300);
+  } else {
+    window.addEventListener('load', () => setTimeout(watchLogin, 300), { once: true });
   }
 </script>

@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { isEmpty } from "lodash-es";
+import { usePageText } from "@/i18n/usePageText";
 
 type NewSessionDialogProps = {
   isOpen: boolean;
@@ -29,7 +30,10 @@ const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   setSessionName,
   isCreating,
   onSubmit,
-}) => (
+}) => {
+  const { t } = usePageText();
+
+  return (
   <Dialog open={isOpen} onOpenChange={setIsOpen}>
     <DialogContent
       hideClose={isCreating}
@@ -40,22 +44,22 @@ const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
       }}>
       <form autoComplete="off" onSubmit={onSubmit}>
         <DialogHeader>
-          <DialogTitle>Start New Session</DialogTitle>
+          <DialogTitle>{t('Start New Session')}</DialogTitle>
           <DialogDescription>
-            Enter the details for your new session here. Click save when you're done.
+            {t("Enter the details for your new session here. Click save when you're done.")}
           </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 py-4">
           <div className="grid grid-cols-4 items-center gap-4">
             <Label htmlFor="session-name" className="text-right">
-              Session Name
+              {t('Session Name')}
             </Label>
             <Input
               id="session-name"
               name="name"
               value={sessionName}
-              placeholder="Hiking Trip"
+              placeholder={t('Hiking Trip')}
               autoComplete="off"
               className="col-span-3"
               onChange={(e) => setSessionName(e.target.value)}
@@ -65,19 +69,20 @@ const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
 
         <DialogFooter className="flex-shrink-0 pt-4 flex gap-2 justify-end">
           <DialogClose asChild>
-            <Button variant="outline">Cancel</Button>
+            <Button variant="outline">{t('Cancel')}</Button>
           </DialogClose>
           <Button
             type="submit"
             variant="primary-cta"
             loading={isCreating}
             disabled={isEmpty(sessionName) || isCreating}>
-            Create Session
+            {t('Create Session')}
           </Button>
         </DialogFooter>
       </form>
     </DialogContent>
   </Dialog>
-);
+  );
+};
 
 export default NewSessionDialog;

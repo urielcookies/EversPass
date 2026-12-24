@@ -18,6 +18,7 @@ import {
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import { deletePhotoById } from '@/services/deletePhotoById';
 import { useState } from 'react';
+import { usePageText } from '@/i18n/usePageText';
 
 interface PhotoViewModalProps {
   isOpen: boolean;
@@ -36,6 +37,7 @@ const PhotoViewModal = ({
   getIsLiked,
   roleId,
 }: PhotoViewModalProps) => {
+  const { t } = usePageText();
   if (!isOpen || !activePhoto) return null;
   const { id: photoId, image_url, video_thumbnail_url, originalFilename, media_type } = activePhoto;
 
@@ -68,7 +70,7 @@ const PhotoViewModal = ({
         <DialogHeader className="flex-shrink-0 bg-gray-100 dark:bg-slate-900 text-gray-900 dark:text-white rounded-md px-4 py-3">
           <div className="flex items-center justify-between">
             <DialogTitle className="text-lg font-semibold">
-              {originalFilename || 'Photo View'}
+              {originalFilename || t('Photo View')}
             </DialogTitle>
 
             {(isEqual(roleId, 'EDITOR') || isEqual(roleId, 'OWNER')) && (
@@ -76,7 +78,7 @@ const PhotoViewModal = ({
                 <DropdownMenuTrigger asChild>
                   <button
                     className="ml-2 p-1 rounded hover:bg-gray-200 dark:hover:bg-slate-800"
-                    aria-label="Options">
+                    aria-label={t('Options')}>
                     <MoreVertical className="w-5 h-5" />
                   </button>
                 </DropdownMenuTrigger>
@@ -85,7 +87,7 @@ const PhotoViewModal = ({
                     onClick={() => handleDeletePhoto(photoId)}
                     className="text-red-600 focus:bg-red-50 dark:text-red-500 dark:focus:bg-red-900/30">
                     <Trash2 className="mr-2 h-4 w-4" />
-                    Delete
+                    {t('Delete')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -93,7 +95,7 @@ const PhotoViewModal = ({
           </div>
 
           <DialogDescription className="sr-only">
-            Large view of the selected photo.
+            {t('Large view of the selected photo.')}
           </DialogDescription>
         </DialogHeader>
 
@@ -108,7 +110,7 @@ const PhotoViewModal = ({
           ) : (
             <img
               src={image_url}
-              alt="Enlarged session photo"
+              alt={t('Enlarged session photo')}
               className="max-w-full max-h-full object-contain" />
           )}
         </div>
@@ -132,7 +134,7 @@ const PhotoViewModal = ({
 
           <div className="!flex !items-center !gap-2">
             <Button variant="outline" onClick={onClose} className="!px-4 !py-2">
-              <XCircle className="!mr-2 !h-4 !w-4" /> Close
+              <XCircle className="!mr-2 !h-4 !w-4" /> {t('Close')}
             </Button>
             <Button
               disabled={isDownloading}
@@ -142,7 +144,7 @@ const PhotoViewModal = ({
               {isDownloading
                 ? <Circle className="!mr-2 !h-4 !w-4" />
                 : <Download className="!mr-2 !h-4 !w-4" />
-              } Download
+              } {t('Download')}
             </Button>
           </div>
         </DialogFooter>

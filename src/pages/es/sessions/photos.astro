@@ -1,0 +1,7 @@
+---
+import Layout from '@/layouts/Layout.astro';
+import PhotoSessionContent from '@/components/PhotoContent/PhotoSessionContent';
+---
+<Layout title="Sesión de fotos" currentPage="/photos">
+  <PhotoSessionContent client:only="react" />
+</Layout>

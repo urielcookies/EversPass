@@ -146,3 +146,126 @@
     );
   }
 }
+
+@layer components {
+  /* Colored sections. Each color has a light and a dark version, and everything inside uses its shades. */
+  .tone {
+    background-color: var(--tone-bg);
+    color: var(--tone-ink);
+  }
+
+  .tone-gold {
+    --tone-bg: #e3bf66;
+    --tone-ink: #1c201b;
+    --tone-soft: #2a2f28;
+    --tone-accent: #8a3025;
+  }
+
+  .dark .tone-gold {
+    --tone-bg: #4a3510;
+    --tone-ink: #fbf5e6;
+    --tone-soft: #edd596;
+    --tone-accent: #e3bf66;
+  }
+
+  .tone-red {
+    --tone-bg: #b8412f;
+    --tone-ink: #fcfcf8;
+    --tone-soft: #fbf1ee;
+    --tone-accent: #fcfcf8;
+  }
+
+  .dark .tone-red {
+    --tone-bg: #4b1d17;
+    --tone-ink: #fbf1ee;
+    --tone-soft: #ecc3b9;
+    --tone-accent: #e2a193;
+  }
+
+  .tone-blue {
+    --tone-bg: #a9c9cf;
+    --tone-ink: #1c201b;
+    --tone-soft: #2a2f28;
+    --tone-accent: #8a3025;
+  }
+
+  .dark .tone-blue {
+    --tone-bg: #1c3d45;
+    --tone-ink: #eef5f6;
+    --tone-soft: #b9d3d8;
+    --tone-accent: #a9c9cf;
+  }
+
+  .tone-pink {
+    --tone-bg: #ecc3b9;
+    --tone-ink: #1c201b;
+    --tone-soft: #2a2f28;
+    --tone-accent: #8a3025;
+  }
+
+  .dark .tone-pink {
+    --tone-bg: #472430;
+    --tone-ink: #fbeef0;
+    --tone-soft: #e4bfc6;
+    --tone-accent: #ecc3b9;
+  }
+
+  .tone-green {
+    --tone-bg: #b7d2be;
+    --tone-ink: #0f2117;
+    --tone-soft: #1f3a29;
+    --tone-accent: #255539;
+  }
+
+  .dark .tone-green {
+    --tone-bg: #1a3626;
+    --tone-ink: #fcfcf8;
+    --tone-soft: #d9e8dc;
+    --tone-accent: #9cc4a8;
+  }
+
+  .tone-ink { color: var(--tone-ink); }
+  .tone-soft { color: var(--tone-soft); }
+  .tone-accent { color: var(--tone-accent); }
+  .tone-edge { border-color: var(--tone-ink); }
+  .tone-line { border-color: color-mix(in srgb, var(--tone-ink) 30%, transparent); }
+
+  .tone-button {
+    background-color: var(--tone-ink);
+    color: var(--tone-bg);
+  }
+
+  .tone-button:hover { background-color: color-mix(in srgb, var(--tone-ink) 82%, var(--tone-bg)); }
+
+  .tone-button-line {
+    border: 2px solid var(--tone-ink);
+    color: var(--tone-ink);
+  }
+
+  .tone-button-line:hover {
+    background-color: var(--tone-ink);
+    color: var(--tone-bg);
+  }
+
+  /* Backgrounds behind the drawings. */
+  .art-blue { fill: #a9c9cf; }
+  .dark .art-blue { fill: #27505a; }
+  .art-gold { fill: #e3bf66; }
+  .dark .art-gold { fill: #76561a; }
+  .art-green { fill: #5b9672; }
+  .dark .art-green { fill: #1f442f; }
+  .art-red { fill: #c24a3a; }
+  .dark .art-red { fill: #6d281f; }
+  .art-wine { fill: #8a3025; }
+  .dark .art-wine { fill: #35150f; }
+  .art-teal { fill: #6fa3ad; }
+  .dark .art-teal { fill: #2b525b; }
+  .art-moss { fill: #4c7a62; }
+  .dark .art-moss { fill: #22342b; }
+}
+
+/* The menu sets data-signed-in on the page. */
+html[data-signed-in] [data-when='signed-out'],
+html:not([data-signed-in]) [data-when='signed-in'] {
+  display: none !important;
+}

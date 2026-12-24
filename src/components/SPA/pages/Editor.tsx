@@ -1,35 +1,54 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { isEqual } from 'lodash-es';
-import { X } from 'lucide-react';
+import { Send, X } from 'lucide-react';
 import AdjustmentPanel from '@/components/Editor/AdjustmentPanel';
+import CropPanel from '@/components/Editor/CropPanel';
 import EditorCanvas from '@/components/Editor/EditorCanvas';
 import EditorToolbar from '@/components/Editor/EditorToolbar';
 import ExportButton from '@/components/Editor/ExportButton';
+import Histogram from '@/components/Editor/Histogram';
 import PhotoStrip from '@/components/Editor/PhotoStrip';
 import PresetStrip from '@/components/Editor/PresetStrip';
+import SendToSession from '@/components/Editor/SendToSession';
 import StartScreen from '@/components/Editor/StartScreen';
-import { useEditHistory } from '@/components/Editor/useEditHistory';
+import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
-import { decodePhoto } from '@/lib/editor/exportImage';
+import { startCropDraft, updateDraftCrop, type CropDraft } from '@/lib/editor/crop';
+import { downloadBlob, getEditedName } from '@/lib/editor/download';
+import { decodePhoto, exportPhoto } from '@/lib/editor/exportImage';
 import type { Preset } from '@/lib/editor/presets';
 import { PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
+import { getSessionFileName, sendToSession, type SessionChoice } from '@/lib/editor/session';
 import {
   createProject,
   deletePreset,
   deleteProject,
+  getEdits,
   listPresets,
   listProjects,
   loadPhoto,
-  saveAdjustments,
+  saveEdits,
+  saveLooks,
   savePreset,
   type EditorProject,
+  type Look,
   type SavedPreset,
 } from '@/lib/editor/storage';
-import { DEFAULT_ADJUSTMENTS, type AdjustmentKey, type Adjustments } from '@/lib/editor/types';
+import {
+  DEFAULT_ADJUSTMENTS,
+  DEFAULT_EDITS,
+  type AdjustmentKey,
+  type Adjustments,
+  type Edits,
+} from '@/lib/editor/types';
+import { createZip } from '@/lib/editor/zip';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 const SAVE_DELAY_MS = 400;
-const PHONE_TABS = ['Presets', 'Light', 'Color', 'Photos'] as const;
+// Phones hold the whole file in memory, so large sets are split into several downloads.
+const MAX_ZIP_BYTES = 400_000_000;
+const PHONE_TABS = ['Presets', 'Crop', 'Light', 'Color', 'Photos'] as const;
 
 type PhoneTab = (typeof PHONE_TABS)[number];
 
@@ -43,10 +62,31 @@ interface OpenPhoto {
 
 interface PendingSave {
   id: string;
-  adjustments: Adjustments;
+  edits: Edits;
 }
 
-const createId = (): string => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+interface Progress {
+  label: string;
+  done: number;
+  total: number;
+}
+
+interface SentNotice {
+  url: string;
+  sessionName: string;
+  sent: number;
+  alreadyThere: number;
+}
+
+const describeSent = ({ sent, alreadyThere, sessionName }: SentNotice): string => {
+  if (sent === 0) {
+    return `Already in ${sessionName}`;
+  }
+  const already = alreadyThere > 0 ? `, ${alreadyThere} already there` : '';
+  return `${sent} ${sent === 1 ? 'photo' : 'photos'} sent to ${sessionName}${already}`;
+};
+
+const createId = (time = Date.now()): string => `${time}-${Math.random().toString(36).slice(2)}`;
 
 const Editor = () => {
   const [projects, setProjects] = useState<EditorProject[]>([]);
@@ -55,17 +95,28 @@ const Editor = () => {
   const [phoneTab, setPhoneTab] = useState<PhoneTab>('Presets');
   const [isComparing, setIsComparing] = useState(false);
   const [isShowingOriginal, setIsShowingOriginal] = useState(false);
+  const [isMarkingLost, setIsMarkingLost] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [cropDraft, setCropDraft] = useState<CropDraft | null>(null);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string> | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  /** What photos looked like before the last "Apply look", to be able to undo it. */
+  const [replacedLooks, setReplacedLooks] = useState<Look[] | null>(null);
+  const [sendTargets, setSendTargets] = useState<EditorProject[] | null>(null);
+  const [sentNotice, setSentNotice] = useState<SentNotice | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const history = useEditHistory(photo !== null);
-  const { adjustments } = history;
+  const history = useEditHistory(photo !== null && cropDraft === null);
+  const { edits } = history;
+  const { adjustments } = edits;
+  const { change: changeEdits } = history;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingSaveRef = useRef<PendingSave | null>(null);
   const saveTimerRef = useRef<number | undefined>(undefined);
-  const lastQueuedRef = useRef<Adjustments>(DEFAULT_ADJUSTMENTS);
+  const lastQueuedRef = useRef<Edits>(DEFAULT_EDITS);
+  const isCancelledRef = useRef(false);
 
   const flushSave = useCallback(async () => {
     window.clearTimeout(saveTimerRef.current);
@@ -75,7 +126,12 @@ const Editor = () => {
       return;
     }
     try {
-      await saveAdjustments(pending.id, pending.adjustments);
+      await saveEdits(pending.id, pending.edits);
+      setProjects((current) =>
+        current.map((project) =>
+          project.id === pending.id ? { ...project, ...pending.edits } : project,
+        ),
+      );
     } catch {
       setMessage("Your latest edits couldn't be saved in this browser.");
     }
@@ -117,19 +173,22 @@ const Editor = () => {
   }, []);
 
   useEffect(() => {
-    if (!photo || adjustments === lastQueuedRef.current) {
+    if (!photo || edits === lastQueuedRef.current) {
       return;
     }
-    lastQueuedRef.current = adjustments;
-    pendingSaveRef.current = { id: photo.id, adjustments };
+    lastQueuedRef.current = edits;
+    pendingSaveRef.current = { id: photo.id, edits };
     window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => void flushSave(), SAVE_DELAY_MS);
-  }, [adjustments, flushSave, photo]);
+  }, [edits, flushSave, photo]);
 
-  const showPhoto = (next: OpenPhoto | null, nextAdjustments: Adjustments) => {
-    lastQueuedRef.current = nextAdjustments;
+  const showPhoto = (next: OpenPhoto | null, nextEdits: Edits) => {
+    lastQueuedRef.current = nextEdits;
     setPhoto(next);
-    history.reset(nextAdjustments);
+    setCropDraft(null);
+    setReplacedLooks(null);
+    setSentNotice(null);
+    history.reset(nextEdits);
   };
 
   const openWith = async (open: () => Promise<void>) => {
@@ -149,12 +208,12 @@ const Editor = () => {
     openWith(async () => {
       const { preview, width, height, thumbnail, notice } = await decodePhoto(file);
       const id = createId();
-      showPhoto({ id, name: file.name, file, preview, size: { width, height } }, DEFAULT_ADJUSTMENTS);
+      showPhoto({ id, name: file.name, file, preview, size: { width, height } }, DEFAULT_EDITS);
       setMessage(notice);
 
       try {
         await createProject(
-          { id, name: file.name, thumbnail, adjustments: DEFAULT_ADJUSTMENTS, updatedAt: Date.now() },
+          { id, name: file.name, thumbnail, ...DEFAULT_EDITS, updatedAt: Date.now() },
           file,
         );
       } catch {
@@ -163,6 +222,46 @@ const Editor = () => {
       }
       await refreshSaved();
     });
+
+  const openFiles = (files: File[]) => {
+    if (files.length === 1) {
+      return openFile(files[0]);
+    }
+    return openWith(async () => {
+      isCancelledRef.current = false;
+      const startedAt = Date.now();
+      let failed = 0;
+      let isFirst = true;
+      for (const [index, file] of files.entries()) {
+        if (isCancelledRef.current) {
+          break;
+        }
+        setProgress({ label: 'Adding photos', done: index, total: files.length });
+        try {
+          const { preview, width, height, thumbnail } = await decodePhoto(file);
+          // Times count down, so the newest-first list still shows a group in the order it was picked.
+          const id = createId(startedAt - index);
+          if (isFirst) {
+            isFirst = false;
+            showPhoto({ id, name: file.name, file, preview, size: { width, height } }, DEFAULT_EDITS);
+          } else {
+            preview.close();
+          }
+          const project = { id, name: file.name, thumbnail, ...DEFAULT_EDITS, updatedAt: Date.now() };
+          await createProject(project, file);
+        } catch {
+          failed += 1;
+        }
+      }
+      setProgress(null);
+      await refreshSaved();
+      if (failed > 0) {
+        setMessage(
+          `${failed} of ${files.length} photos couldn't be added. They may not be supported, or this browser may be out of space.`,
+        );
+      }
+    });
+  };
 
   const openProject = (id: string) =>
     openWith(async () => {
@@ -174,30 +273,194 @@ const Editor = () => {
       const { preview, width, height, notice } = await decodePhoto(file);
       showPhoto(
         { id, name: project.name, file, preview, size: { width, height } },
-        { ...DEFAULT_ADJUSTMENTS, ...project.adjustments },
+        getEdits(project),
       );
       setMessage(notice);
     });
 
-  const removeProject = async (project: EditorProject) => {
-    if (!window.confirm(`Remove "${project.name}" and its edits from this browser?`)) {
+  const removeProjects = async (targets: EditorProject[]) => {
+    const subject = targets.length === 1 ? `"${targets[0].name}" and its` : `${targets.length} photos and their`;
+    if (!window.confirm(`Remove ${subject} edits from this browser?`)) {
       return;
     }
-    if (pendingSaveRef.current?.id === project.id) {
+    const ids = targets.map(({ id }) => id);
+    if (pendingSaveRef.current && ids.includes(pendingSaveRef.current.id)) {
       window.clearTimeout(saveTimerRef.current);
       pendingSaveRef.current = null;
     }
     try {
-      await deleteProject(project.id);
+      await Promise.all(ids.map(deleteProject));
     } catch {
-      setMessage("That photo couldn't be removed.");
+      setMessage(targets.length === 1 ? "That photo couldn't be removed." : "Some photos couldn't be removed.");
+      await refreshSaved();
       return;
     }
-    if (photo?.id === project.id) {
-      showPhoto(null, DEFAULT_ADJUSTMENTS);
+    if (photo && ids.includes(photo.id)) {
+      showPhoto(null, DEFAULT_EDITS);
     }
+    setSelectedIds(null);
     await refreshSaved();
   };
+
+  const applyLook = async (targets: EditorProject[]) => {
+    setMessage(null);
+    try {
+      await saveLooks(targets.map(({ id }) => ({ id, adjustments })));
+    } catch {
+      setMessage("The look couldn't be applied in this browser.");
+      return;
+    }
+    setReplacedLooks(targets.map((project) => ({ id: project.id, adjustments: getEdits(project).adjustments })));
+    setSelectedIds(null);
+    await refreshSaved();
+  };
+
+  const undoLook = async (looks: Look[]) => {
+    try {
+      await saveLooks(looks);
+    } catch {
+      setMessage("The look couldn't be undone in this browser.");
+      return;
+    }
+    setReplacedLooks(null);
+    await refreshSaved();
+  };
+
+  /** Exports photos one at a time, until done or stopped. Returns how many failed. */
+  const exportEach = async (
+    targets: EditorProject[],
+    label: string,
+    handle: (project: EditorProject, blob: Blob) => Promise<void>,
+  ): Promise<number> => {
+    let failed = 0;
+    for (const [index, { id }] of targets.entries()) {
+      if (isCancelledRef.current) {
+        break;
+      }
+      setProgress({ label, done: index, total: targets.length });
+      try {
+        // Read again, because the last edit may have been saved a moment ago.
+        const [file, saved] = await Promise.all([loadPhoto(id), listProjects()]);
+        const project = saved.find((item) => item.id === id);
+        if (!file || !project) {
+          throw new Error('That photo is no longer saved in this browser.');
+        }
+        const { blob } = await exportPhoto(file, getEdits(project));
+        // Stop may have been pressed during a slow export.
+        if (isCancelledRef.current) {
+          break;
+        }
+        await handle(project, blob);
+      } catch {
+        failed += 1;
+      }
+    }
+    setProgress(null);
+    return failed;
+  };
+
+  const downloadMany = async (targets: EditorProject[]) => {
+    isCancelledRef.current = false;
+    setMessage(null);
+    setReplacedLooks(null);
+    await flushSave();
+
+    const names = new Map<string, number>();
+    let zip = createZip();
+    let zipCount = 0;
+    const saveZip = () => {
+      if (zip.count > 0) {
+        zipCount += 1;
+        downloadBlob(zip.finish(), zipCount === 1 ? 'edited-photos.zip' : `edited-photos-${zipCount}.zip`);
+        zip = createZip();
+      }
+    };
+
+    const failed = await exportEach(targets, 'Preparing photos', async (project, blob) => {
+      const name = getEditedName(project.name);
+      const uses = (names.get(name) ?? 0) + 1;
+      names.set(name, uses);
+      if (zip.size + blob.size > MAX_ZIP_BYTES) {
+        saveZip();
+      }
+      await zip.add(uses === 1 ? name : name.replace(/\.jpg$/, `-${uses}.jpg`), blob);
+    });
+
+    if (isCancelledRef.current) {
+      return;
+    }
+    saveZip();
+    setSelectedIds(null);
+    if (failed > 0) {
+      setMessage(`${failed} of ${targets.length} photos couldn't be exported.`);
+    }
+  };
+
+  const sendMany = async (targets: EditorProject[], { session, url }: SessionChoice) => {
+    setSendTargets(null);
+    isCancelledRef.current = false;
+    setMessage(null);
+    setReplacedLooks(null);
+    await flushSave();
+
+    let sent = 0;
+    let alreadyThere = 0;
+    let stopReason: string | null = null;
+    const failed = await exportEach(targets, 'Sending photos', async (project, blob) => {
+      const name = getSessionFileName(project.id, project.name, getEdits(project));
+      const result = await sendToSession(session.id, blob, name);
+      if (result === 'sent') {
+        sent += 1;
+      } else if (result === 'already-there') {
+        alreadyThere += 1;
+      } else if (result === 'failed') {
+        throw new Error('The photo could not be sent.');
+      } else {
+        stopReason = result === 'storage-full' ? 'Your storage is full.' : 'That session no longer exists.';
+        isCancelledRef.current = true;
+      }
+    });
+
+    setSelectedIds(null);
+    if (sent + alreadyThere > 0) {
+      setSentNotice({ url, sessionName: session.name, sent, alreadyThere });
+    }
+    const missing = targets.length - sent - alreadyThere;
+    if (stopReason) {
+      setMessage(`${stopReason} ${missing} of ${targets.length} photos weren't sent.`);
+    } else if (failed > 0) {
+      setMessage(`${failed} of ${targets.length} photos couldn't be sent. You can try again; nothing is sent twice.`);
+    }
+  };
+
+  const toggleCropping = () =>
+    setCropDraft((current) =>
+      current || !photo ? null : startCropDraft(edits.crop, photo.size),
+    );
+
+  const finishCropping = useCallback(
+    (draft: CropDraft) => {
+      changeEdits((current) => ({ ...current, crop: draft.crop }));
+      setCropDraft(null);
+    },
+    [changeEdits],
+  );
+
+  useEffect(() => {
+    if (!cropDraft) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const isOnButton = event.target instanceof HTMLButtonElement;
+      if (event.key === 'Escape' && !isTyping(event.target)) {
+        setCropDraft(null);
+      } else if (event.key === 'Enter' && !isTyping(event.target) && !isOnButton) {
+        finishCropping(cropDraft);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [cropDraft, finishCropping]);
 
   const addPreset = async (label: string) => {
     try {
@@ -223,11 +486,11 @@ const Editor = () => {
   };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const files = [...(event.target.files ?? [])];
     // Clearing the value lets the same file be picked again.
     event.target.value = '';
-    if (file) {
-      void openFile(file);
+    if (files.length > 0) {
+      void openFiles(files);
     }
   };
 
@@ -247,24 +510,47 @@ const Editor = () => {
   const handleDrop = (event: DragEvent) => {
     event.preventDefault();
     setIsDragging(false);
-    const file = event.dataTransfer.files[0];
-    if (file && !isOpening) {
-      void openFile(file);
+    const files = [...event.dataTransfer.files];
+    if (files.length > 0 && !isOpening && !progress) {
+      void openFiles(files);
     }
   };
 
+  const changeAdjustments = (
+    update: (current: Adjustments) => Adjustments,
+    group: string | null = null,
+  ) =>
+    changeEdits(
+      (current) => ({ ...current, adjustments: update(current.adjustments) }),
+      group,
+    );
+
   const handleSliderChange = (key: AdjustmentKey, value: number) =>
-    history.change((current) => ({ ...current, [key]: value }), key);
+    changeAdjustments((current) => ({ ...current, [key]: value }), key);
 
   const choosePhoto = () => fileInputRef.current?.click();
+
+  const startSending = (targets: EditorProject[]) => {
+    setSentNotice(null);
+    setSendTargets(targets);
+  };
+
+  const openedProject = projects.find(({ id }) => id === photo?.id);
+
+  const toggleMarkingLost = () => setIsMarkingLost((current) => !current);
 
   const photoStrip = (
     <PhotoStrip
       projects={projects}
       openId={photo?.id ?? null}
-      isDisabled={isOpening}
+      isDisabled={isOpening || progress !== null}
+      selectedIds={selectedIds}
+      onSelectedChange={setSelectedIds}
       onOpen={(id) => void openProject(id)}
-      onRemove={(project) => void removeProject(project)}
+      onRemove={(targets) => void removeProjects(targets)}
+      onApplyLook={photo ? (targets) => void applyLook(targets) : undefined}
+      onDownload={(targets) => void downloadMany(targets)}
+      onSend={startSending}
     />
   );
 
@@ -278,33 +564,50 @@ const Editor = () => {
       <input
         ref={fileInputRef}
         type="file"
+        multiple
         accept={PHOTO_ACCEPT}
         onChange={handleFileChange}
         className="hidden"
-        aria-label="Choose a photo"
+        aria-label="Choose photos"
       />
       <EditorToolbar
         photoName={photo?.name ?? null}
-        isOpening={isOpening}
+        isOpening={isOpening || progress !== null}
         canUndo={history.canUndo}
         canRedo={history.canRedo}
-        canReset={!isEqual(adjustments, DEFAULT_ADJUSTMENTS)}
+        canReset={!isEqual(edits, DEFAULT_EDITS)}
         isComparing={isComparing}
         isShowingOriginal={isShowingOriginal}
+        isCropping={cropDraft !== null}
         onOpen={choosePhoto}
         onUndo={history.undo}
         onRedo={history.redo}
-        onReset={() => history.change(() => DEFAULT_ADJUSTMENTS)}
+        onReset={() => changeEdits(() => DEFAULT_EDITS)}
+        onCrop={toggleCropping}
         onToggleCompare={() => setIsComparing((current) => !current)}
         onShowOriginal={setIsShowingOriginal}
         exportButton={
           photo && (
-            <ExportButton
-              file={photo.file}
-              name={photo.name}
-              adjustments={adjustments}
-              onMessage={setMessage}
-            />
+            <>
+              {/* Phones reach this from the Photos tab. */}
+              <Button
+                variant="secondary-cta"
+                className="hidden lg:inline-flex"
+                disabled={!openedProject || cropDraft !== null || progress !== null}
+                title="Add the edited photo to one of your sessions"
+                onClick={() => openedProject && startSending([openedProject])}
+              >
+                <Send />
+                Send to session
+              </Button>
+              <ExportButton
+                file={photo.file}
+                name={photo.name}
+                edits={edits}
+                isDisabled={cropDraft !== null || progress !== null}
+                onMessage={setMessage}
+              />
+            </>
           )
         }
       />
@@ -314,7 +617,7 @@ const Editor = () => {
           <div className="flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)_auto]">
             <div
               className={cn(
-                'min-h-0 flex-1 bg-slate-100 dark:bg-slate-900',
+                'relative min-h-0 flex-1 bg-slate-100 dark:bg-slate-900',
                 // Hidden rather than turned off, so the compare line keeps its position.
                 isShowingOriginal && '[&_[role=slider]]:invisible',
               )}
@@ -324,21 +627,38 @@ const Editor = () => {
                 image={photo.preview}
                 photoSize={photo.size}
                 adjustments={isShowingOriginal ? DEFAULT_ADJUSTMENTS : adjustments}
-                isComparing={isComparing}
+                crop={edits.crop}
+                cropDraft={cropDraft}
+                onCropChange={(crop) =>
+                  setCropDraft((current) => current && updateDraftCrop(current, crop))
+                }
+                isComparing={isComparing && cropDraft === null}
+                isMarkingLost={isMarkingLost && cropDraft === null}
                 onMessage={setMessage}
               />
+              {/* Phones only have room for it on top of the photo. */}
+              {(phoneTab === 'Light' || phoneTab === 'Color') && !cropDraft && (
+                <Histogram
+                  isMarkingLost={isMarkingLost}
+                  onToggle={toggleMarkingLost}
+                  className="absolute bottom-3 left-3 w-36 opacity-90 lg:hidden"
+                />
+              )}
             </div>
 
             <nav
               aria-label="Editing tools"
-              className="flex shrink-0 border-y border-slate-200 dark:border-slate-800 lg:hidden"
+              className={cn(
+                'flex shrink-0 border-y border-slate-200 dark:border-slate-800 lg:hidden',
+                cropDraft && 'hidden',
+              )}
             >
               {PHONE_TABS.map((tab) => (
                 <button
                   key={tab}
                   type="button"
                   aria-pressed={tab === phoneTab}
-                  onClick={() => setPhoneTab(tab)}
+                  onClick={() => (tab === 'Crop' ? toggleCropping() : setPhoneTab(tab))}
                   className={cn(
                     'h-11 flex-1 border-b-2 text-sm font-medium',
                     tab === phoneTab
@@ -354,21 +674,39 @@ const Editor = () => {
             <div
               className={cn(
                 'h-56 shrink-0 overflow-y-auto overscroll-contain px-4 py-3 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:h-auto lg:border-l lg:border-slate-200 lg:py-4 lg:dark:border-slate-800',
-                phoneTab !== 'Light' && phoneTab !== 'Color' && 'hidden',
+                phoneTab !== 'Light' && phoneTab !== 'Color' && !cropDraft && 'hidden',
               )}
             >
-              <AdjustmentPanel
-                adjustments={adjustments}
-                phoneGroup={phoneTab}
-                onChange={handleSliderChange}
-                onStepEnd={history.endStep}
-              />
+              {cropDraft ? (
+                <CropPanel
+                  draft={cropDraft}
+                  photo={photo.size}
+                  onChange={setCropDraft}
+                  onCancel={() => setCropDraft(null)}
+                  onDone={() => finishCropping(cropDraft)}
+                />
+              ) : (
+                <>
+                  <Histogram
+                    isMarkingLost={isMarkingLost}
+                    onToggle={toggleMarkingLost}
+                    className="mb-4 hidden w-full lg:block"
+                  />
+                  <AdjustmentPanel
+                    adjustments={adjustments}
+                    phoneGroup={phoneTab}
+                    onChange={handleSliderChange}
+                    onStepEnd={history.endStep}
+                  />
+                </>
+              )}
             </div>
 
             <div
               className={cn(
                 'h-56 shrink-0 px-4 py-3 lg:flex lg:h-auto lg:gap-4 lg:border-t lg:border-slate-200 lg:py-2 lg:dark:border-slate-800',
                 phoneTab !== 'Presets' && phoneTab !== 'Photos' && 'hidden',
+                cropDraft && 'hidden',
               )}
             >
               <div className={cn('min-w-0 flex-1 lg:block', phoneTab !== 'Presets' && 'hidden')}>
@@ -377,8 +715,8 @@ const Editor = () => {
                   image={photo.preview}
                   adjustments={adjustments}
                   savedPresets={savedPresets}
-                  onSelect={(next) => history.change(() => next)}
-                  onStrengthChange={(next) => history.change(() => next, 'strength')}
+                  onSelect={(next) => changeAdjustments(() => next)}
+                  onStrengthChange={(next) => changeAdjustments(() => next, 'strength')}
                   onStepEnd={history.endStep}
                   onSave={(name) => void addPreset(name)}
                   onRemove={(preset) => void removePreset(preset)}
@@ -386,7 +724,7 @@ const Editor = () => {
               </div>
               <div
                 className={cn(
-                  'min-w-0 lg:block lg:max-w-[35%] lg:border-l lg:border-slate-200 lg:pl-4 lg:pt-2 lg:dark:border-slate-800',
+                  'min-w-0 lg:block lg:max-w-[45%] lg:border-l lg:border-slate-200 lg:pl-4 lg:pt-2 lg:dark:border-slate-800',
                   phoneTab !== 'Photos' && 'hidden',
                 )}
               >
@@ -404,10 +742,59 @@ const Editor = () => {
         )}
 
         <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 px-4 lg:pr-[336px]">
-          {isOpening && (
+          {isOpening && !progress && (
             <p role="status" className="rounded-md bg-black/80 px-3 py-2 text-sm text-white">
               Opening photo. RAW files can take a few seconds.
             </p>
+          )}
+          {progress && (
+            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+              <p role="status">
+                {progress.label}: {progress.done + 1} of {progress.total}
+              </p>
+              <button
+                type="button"
+                className="font-medium underline underline-offset-2"
+                onClick={() => {
+                  isCancelledRef.current = true;
+                }}
+              >
+                Stop
+              </button>
+            </div>
+          )}
+          {replacedLooks && (
+            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+              <p role="status">
+                Look applied to {replacedLooks.length} {replacedLooks.length === 1 ? 'photo' : 'photos'}
+              </p>
+              <button
+                type="button"
+                className="font-medium underline underline-offset-2"
+                onClick={() => void undoLook(replacedLooks)}
+              >
+                Undo
+              </button>
+              <button type="button" onClick={() => setReplacedLooks(null)} aria-label="Dismiss">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          {sentNotice && (
+            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+              <p role="status">{describeSent(sentNotice)}</p>
+              <a
+                href={sentNotice.url}
+                target="_blank"
+                rel="noreferrer"
+                className="shrink-0 font-medium underline underline-offset-2"
+              >
+                Open
+              </a>
+              <button type="button" onClick={() => setSentNotice(null)} aria-label="Dismiss">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           )}
           {photo && isDragging && (
             <p className="rounded-md bg-sky-600 px-3 py-2 text-sm text-white">Drop to open</p>
@@ -422,6 +809,14 @@ const Editor = () => {
           )}
         </div>
       </div>
+
+      {sendTargets && (
+        <SendToSession
+          count={sendTargets.length}
+          onSend={(choice) => void sendMany(sendTargets, choice)}
+          onClose={() => setSendTargets(null)}
+        />
+      )}
     </div>
   );
 };

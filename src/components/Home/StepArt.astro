@@ -19,7 +19,7 @@ const slots = ['toast', 'family', 'concert', 'cake', 'lights', 'sparklers'] as c
 <svg class="block h-auto w-full" viewBox="0 0 320 260" aria-hidden="true">
   {step === 1 && (
     <g>
-      <rect width="320" height="260" fill="#a9c9cf" />
+      <rect width="320" height="260" class="art-blue" />
       <rect x="28" y="30" width="272" height="206" rx="10" fill="#1c201b" opacity="0.16" />
       <rect x="22" y="22" width="272" height="206" rx="10" fill="#fcfcf8" />
       <path d="M40 41 H112" stroke="#1c201b" stroke-width="8" stroke-linecap="round" />
@@ -36,7 +36,7 @@ const slots = ['toast', 'family', 'concert', 'cake', 'lights', 'sparklers'] as c
 
   {step === 2 && (
     <g>
-      <rect width="320" height="260" fill="#e3b04b" />
+      <rect width="320" height="260" class="art-gold" />
       <rect x="40" y="36" width="156" height="196" rx="4" fill="#1c201b" opacity="0.16" />
       <rect x="32" y="28" width="156" height="196" rx="4" fill="#fcfcf8" />
       <g transform={`translate(50 46) scale(${120 / modules.size})`}><path d={qrPath} fill="#1c201b" shape-rendering="crispEdges" /></g>
@@ -64,7 +64,7 @@ const slots = ['toast', 'family', 'concert', 'cake', 'lights', 'sparklers'] as c
 
   {step === 3 && (
     <g>
-      <rect width="320" height="260" fill="#2f6a48" />
+      <rect width="320" height="260" class="art-green" />
       <g transform="translate(116 138)">
         <rect x="-66" y="-108" width="146" height="260" rx="22" fill="#12201a" opacity="0.3" />
         <rect x="-74" y="-116" width="146" height="260" rx="22" fill="#1c201b" />

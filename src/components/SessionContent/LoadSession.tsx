@@ -23,6 +23,7 @@ import { maxSessions, storageLimitGB } from "@/lib/constants";
 import InvitedSessionsGrid from "./InvitedSessions";
 import NewSessionDialog from "./NewSessionDialog";
 import { navigate } from "astro:transitions/client";
+import { usePageText } from '@/i18n/usePageText';
 import type { User } from '@/types/user';
 
 
@@ -33,6 +34,7 @@ interface LoadSessionContentProps {
 }
 
 const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProps) => {
+  const { t, localize } = usePageText();
   const [showLimitAlert, setShowLimitAlert] = useState(false);
   const [isCreationLoading, setIsCreationLoading] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -116,7 +118,7 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
     <Tabs defaultValue={activeTab} className="w-full">
       <TabsList className="mb-6 w-full lg:w-1/2">
         <TabsTrigger value="my-sessions" className="flex-1">
-          My Sessions
+          {t('My Sessions')}
         </TabsTrigger>
         {/* Only show invited tab for anonymous users */}
         {/* {!user && (
@@ -126,7 +128,7 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
         )} */}
         {(
           <TabsTrigger value="invited" className="flex-1">
-            Invited
+            {t('Invited')}
           </TabsTrigger>
         )}
       </TabsList>
@@ -137,16 +139,16 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
           <div className="flex flex-col items-center sm:flex-row sm:items-start sm:justify-between gap-6">
             <div className="flex-grow text-center sm:text-left">
               <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-                Your Sessions
+                {t('Your Sessions')}
               </h1>
 
               <div className="mt-2 flex flex-col gap-1 text-sm text-slate-600 dark:text-slate-400">
                 <div className="flex items-start gap-1.5 justify-center sm:justify-normal">
                   <Folder className="h-4 w-4 shrink-0" />
                   <span>
-                    {sessions.length} sessions of {maxSessions} total
+                    {t('{count} sessions of {max} total', { count: sessions.length, max: maxSessions })}
                   </span>
-                  <span className="ml-1 whitespace-nowrap">({sessionsRemaining} remaining)</span>
+                  <span className="ml-1 whitespace-nowrap">({t('{count} remaining', { count: sessionsRemaining })})</span>
                 </div>
 
                 <div className="flex items-start gap-1.5 justify-center sm:justify-normal">
@@ -154,8 +156,8 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
                   <span className="font-semibold whitespace-nowrap">
                     {formatBytesToGB(allSessionsSize)} GB
                   </span>
-                  <span className="whitespace-nowrap"> of {storageLimitGB} GB used</span>
-                  <span className="ml-1 whitespace-nowrap">({remainingGB} GB remaining)</span>
+                  <span className="whitespace-nowrap"> {t('of {limit} GB used', { limit: storageLimitGB })}</span>
+                  <span className="ml-1 whitespace-nowrap">({t('{size} GB remaining', { size: remainingGB })})</span>
                 </div>
               </div>
 
@@ -177,7 +179,7 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
                   onClick={handleOpenCreateSessionDialog}
                   className="w-full">
                   <PlusCircle className="mr-2 h-5 w-5" />
-                  Create Session
+                  {t('Create Session')}
                 </Button>
               </div>
             </div>
@@ -201,21 +203,21 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
         <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+              <AlertDialogTitle>{t('Are you absolutely sure?')}</AlertDialogTitle>
               <AlertDialogDescription>
-                This action cannot be undone. This will permanently delete the session named{" "}
+                {t('This action cannot be undone. This will permanently delete the session named')}{" "}
                 <span className="font-semibold text-slate-900 dark:text-white">
                   "{sessionToDelete?.name}"
                 </span>{" "}
-                and all of its data.
+                {t('and all of its data.')}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={handleConfirmDelete}
                 className="bg-red-600 hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-800">
-                Continue
+                {t('Continue')}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -224,16 +226,16 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
         <AlertDialog open={showLimitAlert} onOpenChange={setShowLimitAlert}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Session Limit Reached</AlertDialogTitle>
+              <AlertDialogTitle>{t('Session Limit Reached')}</AlertDialogTitle>
               <AlertDialogDescription>
-                To have more than 3 sessions, you need to upgrade to a subscription plan.
+                {t('To have more than 3 sessions, you need to upgrade to a subscription plan.')}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Close</AlertDialogCancel>
+              <AlertDialogCancel>{t('Close')}</AlertDialogCancel>
               <AlertDialogAction asChild>
-                <Button variant="primary-cta" onClick={() => navigate('/pricing')}>
-                  Upgrade
+                <Button variant="primary-cta" onClick={() => navigate(localize('/pricing'))}>
+                  {t('Upgrade')}
                 </Button>
               </AlertDialogAction>
             </AlertDialogFooter>

@@ -2,18 +2,18 @@
 import PricingArt from './Home/PricingArt.astro';
 import FaqArt from './Home/FaqArt.astro';
 import ClosingParty from './Home/ClosingParty.astro';
-import { getLang, useTranslations } from '@/i18n';
+import { getLang, localizePath, useTranslations } from '@/i18n';
 
 const lang = getLang(Astro.url.pathname);
 const t = useTranslations(lang);
 ---
 
 <!-- Hero Section - Full Viewport Height -->
-<section class="relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24 text-white" style="background-color: #a83b2d">
+<section class="tone tone-red relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24">
 
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-[1.05fr_1fr] gap-12 lg:gap-6 items-center">
     <div>
-    <div class="mb-5 text-base font-semibold text-red-50">
+    <div class="mb-5 text-base font-semibold tone-soft">
       {t("Free plan available • No credit card required")}
     </div>
     
@@ -21,13 +21,13 @@ const t = useTranslations(lang);
       {t("Simple, Transparent")} 
       <span>{t("Pricing")}</span>
     </h1>
-    <p class="mt-6 max-w-lg text-lg sm:text-xl text-red-50 leading-relaxed">
+    <p class="mt-6 max-w-lg text-lg sm:text-xl tone-soft leading-relaxed">
       {t("Sharing your event memories shouldn't be complicated, and neither should our pricing.")} 
-      <span class="font-semibold text-white">{t("Choose the plan that fits your vibe.")}</span>
+      <span class="font-semibold tone-ink">{t("Choose the plan that fits your vibe.")}</span>
     </p>
     
     <div class="mt-10 flex flex-col sm:flex-row gap-4">
-      <a href="#pricing" class="group inline-flex items-center justify-center bg-white text-slate-900 hover:bg-amber-300 font-semibold text-lg py-4 px-8 rounded-md transition-colors">
+      <a href="#pricing" class="group inline-flex items-center justify-center tone-button font-semibold text-lg py-4 px-8 rounded-md transition-colors">
         <span class="flex items-center justify-center gap-2">
           {t("View Plans")}
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
@@ -89,135 +89,135 @@ const t = useTranslations(lang);
     
     <div class="grid grid-cols-1 lg:grid-cols-[1fr_1.45fr] gap-16 lg:gap-10 items-end">
       <!-- Free Plan -->
-      <div class="film-box film-box-small flex flex-col p-7 sm:p-9">
+      <div class="film-box film-box-small tone tone-green flex flex-col p-7 sm:p-9">
         
         <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
-          <h3 class="display text-3xl sm:text-4xl text-slate-950">{t("Free Starter")}</h3>
-          <div class="text-sm font-semibold text-slate-800">
+          <h3 class="display text-3xl sm:text-4xl tone-ink">{t("Free Starter")}</h3>
+          <div class="text-sm font-semibold tone-soft">
             {t("Personal")}
           </div>
         </div>
         
-        <p class="text-slate-800 mb-8 text-lg">{t("Perfect for trying out EversPass with small gatherings and personal events.")}</p>
+        <p class="tone-soft mb-8 text-lg">{t("Perfect for trying out EversPass with small gatherings and personal events.")}</p>
         
         <div class="film-box-price flex items-baseline mb-9">
-          <span class="display text-7xl sm:text-8xl text-slate-950">$0</span>
-          <span class="ml-3 text-xl font-semibold text-slate-800">{t("forever")}</span>
+          <span class="display text-7xl sm:text-8xl tone-ink">$0</span>
+          <span class="ml-3 text-xl font-semibold tone-soft">{t("forever")}</span>
         </div>
         
         <ul class="space-y-4 mb-10 flex-grow">
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("Photos Only")}</span>
-              <p class="text-sm text-slate-800">{t("High-quality photo sharing (no videos)")}</p>
+              <span class="font-bold text-lg tone-ink">{t("Photos Only")}</span>
+              <p class="text-sm tone-soft">{t("High-quality photo sharing (no videos)")}</p>
             </div>
           </li>
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("1GB Storage")}</span>
-              <p class="text-sm text-slate-800">{t("~300 high-res photos per session")}</p>
+              <span class="font-bold text-lg tone-ink">{t("1GB Storage")}</span>
+              <p class="text-sm tone-soft">{t("~300 high-res photos per session")}</p>
             </div>
           </li>
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("3 Active Sessions")}</span>
-              <p class="text-sm text-slate-800">{t("Perfect for occasional events")}</p>
+              <span class="font-bold text-lg tone-ink">{t("3 Active Sessions")}</span>
+              <p class="text-sm tone-soft">{t("Perfect for occasional events")}</p>
             </div>
           </li>
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("24-Hour Expiration")}</span>
-              <p class="text-sm text-slate-800">{t("Automatic privacy protection")}</p>
+              <span class="font-bold text-lg tone-ink">{t("24-Hour Expiration")}</span>
+              <p class="text-sm tone-soft">{t("Automatic privacy protection")}</p>
             </div>
           </li>
         </ul>
         
-        <a href="/sessions" class="block w-full bg-slate-900 text-white font-semibold text-lg py-4 px-6 rounded-md text-center hover:bg-sky-700 transition-colors mt-auto">
+        <a href={localizePath('/sessions', lang)} class="block w-full tone-button font-semibold text-lg py-4 px-6 rounded-md text-center transition-colors mt-auto">
           {t("Start Free Now")}
         </a>
       </div>
 
       <!-- Standard Plan -->
-      <div class="film-box film-box-large flex flex-col p-7 sm:p-10">
+      <div class="film-box film-box-large tone tone-gold flex flex-col p-7 sm:p-10">
         
         <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
-          <h3 class="display text-3xl sm:text-4xl text-slate-950">{t("Standard Monthly")}</h3>
+          <h3 class="display text-3xl sm:text-4xl tone-ink">{t("Standard Monthly")}</h3>
           <div class="bg-red-600 px-3 py-1 text-sm font-semibold text-white">
             {t("Recommended")}
           </div>
         </div>
         
-        <p class="text-slate-800 mb-8 text-lg">{t("Ideal for regular event hosts, small businesses, and anyone who wants the full EversPass experience.")}</p>
+        <p class="tone-soft mb-8 text-lg">{t("Ideal for regular event hosts, small businesses, and anyone who wants the full EversPass experience.")}</p>
         
         <div class="film-box-price flex items-baseline mb-9">
-          <span class="display text-[8.2vw] sm:text-6xl xl:text-7xl text-slate-950">{t("Coming Soon")}</span>
+          <span class="display text-[8.2vw] sm:text-6xl xl:text-7xl tone-ink">{t("Coming Soon")}</span>
         </div>
         
         <ul class="grid gap-x-8 gap-y-5 sm:grid-cols-2 flex-grow">
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("Photos + Videos")}</span>
-              <p class="text-sm text-slate-800">{t("Full media support with HD quality")}</p>
+              <span class="font-bold text-lg tone-ink">{t("Photos + Videos")}</span>
+              <p class="text-sm tone-soft">{t("Full media support with HD quality")}</p>
             </div>
           </li>
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("100GB Storage")}</span>
-              <p class="text-sm text-slate-800">{t("~10,000 photos or 100+ videos")}</p>
+              <span class="font-bold text-lg tone-ink">{t("100GB Storage")}</span>
+              <p class="text-sm tone-soft">{t("~10,000 photos or 100+ videos")}</p>
             </div>
           </li>
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("Unlimited Sessions")}</span>
-              <p class="text-sm text-slate-800">{t("Host as many events as you want")}</p>
+              <span class="font-bold text-lg tone-ink">{t("Unlimited Sessions")}</span>
+              <p class="text-sm tone-soft">{t("Host as many events as you want")}</p>
             </div>
           </li>
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("Up to 7-Day Expiration")}</span>
-              <p class="text-sm text-slate-800">{t("Flexible session duration")}</p>
+              <span class="font-bold text-lg tone-ink">{t("Up to 7-Day Expiration")}</span>
+              <p class="text-sm tone-soft">{t("Flexible session duration")}</p>
             </div>
           </li>
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("Analytics Dashboard")}</span>
-              <p class="text-sm text-slate-800">{t("Track views, downloads & engagement")}</p>
+              <span class="font-bold text-lg tone-ink">{t("Analytics Dashboard")}</span>
+              <p class="text-sm tone-soft">{t("Track views, downloads & engagement")}</p>
             </div>
           </li>
           <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">{t("Priority Support")}</span>
-              <p class="text-sm text-slate-800">{t("Fast response when you need help")}</p>
+              <span class="font-bold text-lg tone-ink">{t("Priority Support")}</span>
+              <p class="text-sm tone-soft">{t("Fast response when you need help")}</p>
             </div>
           </li>
         </ul>
@@ -226,11 +226,11 @@ const t = useTranslations(lang);
     
     <!-- Enterprise CTA -->
     <div class="mt-24">
-      <div class="grid items-end gap-x-10 overflow-hidden bg-red-600 lg:grid-cols-[1fr_1.15fr]">
+      <div class="grid items-end gap-x-10 tone tone-red overflow-hidden lg:grid-cols-[1fr_1.15fr]">
         <div class="p-8 sm:p-12">
-          <h3 class="display text-4xl sm:text-5xl text-white mb-5">{t("Need Something Bigger?")}</h3>
-          <p class="max-w-md text-lg text-red-50 mb-8">{t("Hosting a mega-event? Wedding with 500+ guests? We've got enterprise solutions.")}</p>
-          <a href="mailto:enterprise@everspass.com" class="group inline-flex items-center justify-center bg-white text-slate-900 font-semibold py-4 px-7 rounded-md hover:bg-amber-300 transition-colors gap-2">
+          <h3 class="display text-4xl sm:text-5xl tone-ink mb-5">{t("Need Something Bigger?")}</h3>
+          <p class="max-w-md text-lg tone-soft mb-8">{t("Hosting a mega-event? Wedding with 500+ guests? We've got enterprise solutions.")}</p>
+          <a href="mailto:enterprise@everspass.com" class="group inline-flex items-center justify-center tone-button font-semibold py-4 px-7 rounded-md transition-colors gap-2">
             {t("Contact Enterprise Sales")}
             <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
               <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"></path>
@@ -293,30 +293,30 @@ const t = useTranslations(lang);
 </section>
 
 <!-- CTA Section -->
-<section class="overflow-hidden bg-sky-800 pt-24 sm:pt-32">
+<section class="tone tone-green overflow-hidden pt-24 sm:pt-32">
   
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    <h2 class="display closing-title text-white">
+    <h2 class="display closing-title tone-ink">
       {t("Ready to Simplify Your Event Sharing?")}
     </h2>
 
     <div class="mt-10 grid items-end gap-12 lg:grid-cols-[1fr_1.35fr]">
     <div class="lg:pb-24">
     <div>
-      <p class="max-w-md text-xl text-sky-100 mb-8 leading-relaxed">
+      <p class="max-w-md text-xl tone-soft mb-8 leading-relaxed">
         {t("Join thousands of event hosts who've ditched the hassle of zip files and complicated galleries.")} 
-        <span class="font-semibold text-white">{t("Start your first session today!")}</span>
+        <span class="font-semibold tone-ink">{t("Start your first session today!")}</span>
       </p>
     </div>
     
     <div class="flex flex-col sm:flex-row lg:max-w-xs lg:flex-col gap-4">
-      <a href="/sessions" class="group inline-flex items-center justify-center gap-3 bg-white text-sky-800 font-semibold py-4 px-7 rounded-md hover:bg-amber-300 transition-colors">
+      <a href={localizePath('/sessions', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-7 rounded-md transition-colors">
         <span class="text-lg">{t("Start Free Session")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>
         </svg>
       </a>
-      <a href="mailto:support@everspass.com" class="group inline-flex items-center justify-center gap-3 border-2 border-white/50 text-white font-semibold py-4 px-7 rounded-md hover:bg-white/10 transition-colors">
+      <a href="mailto:support@everspass.com" class="group inline-flex items-center justify-center gap-3 tone-button-line font-semibold py-4 px-7 rounded-md transition-colors">
         <span class="text-lg">{t("Questions? Contact Us")}</span>
         <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
           <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"></path>
@@ -326,7 +326,7 @@ const t = useTranslations(lang);
     </div>
     
     <div class="mt-8">
-      <p class="text-sky-200 text-sm">
+      <p class="tone-soft text-sm">
         {t("No credit card required for free plan")}
       </p>
     </div>
@@ -342,7 +342,6 @@ const t = useTranslations(lang);
   .film-box {
     --lid: 34px;
     position: relative;
-    background-color: var(--face);
     box-shadow: 0 24px 40px -18px rgb(19 22 19 / 0.5);
   }
 
@@ -356,13 +355,19 @@ const t = useTranslations(lang);
   }
 
   .film-box-small {
-    --face: #b7d2be;
-    --top: #82b391;
+    --top: theme('colors.sky.400');
   }
 
   .film-box-large {
-    --face: theme('colors.amber.300');
     --top: theme('colors.amber.500');
+  }
+
+  :global(.dark) .film-box-small {
+    --top: theme('colors.sky.700');
+  }
+
+  :global(.dark) .film-box-large {
+    --top: theme('colors.amber.700');
   }
 
   .film-box-price {

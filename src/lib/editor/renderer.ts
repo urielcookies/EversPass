@@ -1,3 +1,4 @@
+import type { SplitLine } from './crop';
 import { isRawImage, type EditorImage } from './rawDecoder';
 import { VERTEX_SHADER, createFragmentShader } from './shaders';
 import { DEFAULT_ADJUSTMENTS, type AdjustmentKey, type Adjustments } from './types';
@@ -17,6 +18,7 @@ const UNIFORMS: Record<AdjustmentKey, { name: string; scale: number }> = {
 
 const UNIFORM_KEYS = Object.keys(UNIFORMS) as AdjustmentKey[];
 const POSITION = 0;
+const NO_SPLIT: SplitLine = { x: 0, y: 0, limit: 1 };
 
 export interface Region {
   x: number;
@@ -28,14 +30,16 @@ export interface Region {
 interface ImageProgram {
   program: WebGLProgram;
   gain: WebGLUniformLocation | null;
+  split: WebGLUniformLocation | null;
+  markLost: WebGLUniformLocation | null;
   adjustments: { key: AdjustmentKey; scale: number; location: WebGLUniformLocation | null }[];
 }
 
 export interface EditorRenderer {
   /** A region is only read from RAW images; crop bitmaps before passing them in. */
   setImage: (image: EditorImage, region?: Region) => void;
-  /** originalShare (0 to 1) is how much of the left side shows the unedited photo. */
-  render: (adjustments: Adjustments, originalShare?: number) => void;
+  /** With a split, the side of the line it keeps shows the unedited photo. */
+  render: (adjustments: Adjustments, split?: SplitLine | null, isMarkingLost?: boolean) => void;
   dispose: () => void;
 }
 
@@ -109,6 +113,8 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     const created: ImageProgram = {
       program,
       gain: gl.getUniformLocation(program, 'uGain'),
+      split: gl.getUniformLocation(program, 'uSplit'),
+      markLost: gl.getUniformLocation(program, 'uMarkLost'),
       adjustments: UNIFORM_KEYS.map((key) => ({
         key,
         scale: UNIFORMS[key].scale,
@@ -119,7 +125,9 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     return created;
   };
 
-  const draw = (adjustments: Adjustments): void => {
+  const draw = (adjustments: Adjustments, split: SplitLine, isMarkingLost = false): void => {
+    gl.uniform1i(active?.markLost ?? null, isMarkingLost ? 1 : 0);
+    gl.uniform3f(active?.split ?? null, split.x, split.y, split.limit);
     active?.adjustments.forEach(({ key, scale, location }) => {
       gl.uniform1f(location, adjustments[key] * scale);
     });
@@ -154,13 +162,10 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
       }
     },
-    render: (adjustments, originalShare = 0) => {
-      draw(adjustments);
-      if (originalShare > 0) {
-        gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(0, 0, Math.round(canvas.width * originalShare), canvas.height);
-        draw(DEFAULT_ADJUSTMENTS);
-        gl.disable(gl.SCISSOR_TEST);
+    render: (adjustments, split = null, isMarkingLost = false) => {
+      draw(adjustments, NO_SPLIT, isMarkingLost);
+      if (split) {
+        draw(DEFAULT_ADJUSTMENTS, split);
       }
     },
     dispose: () => {

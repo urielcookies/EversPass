@@ -3,7 +3,7 @@ import { clamp } from 'lodash-es';
 import type { SliderConfig } from '@/lib/editor/types';
 
 interface AdjustmentSliderProps {
-  config: SliderConfig;
+  config: Omit<SliderConfig, 'key'> & { key: string };
   value: number;
   onChange: (value: number) => void;
 }

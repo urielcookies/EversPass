@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select'
 import { cloneDeep, find, includes, isEmpty, isEqual, orderBy } from 'lodash-es';
 import { formatDistanceToNow, parseISO } from 'date-fns';
+import { es } from 'date-fns/locale/es';
 import { type PhotoRecord } from '@/services/fetchPhotosForSession';
 import { Button } from '@/components/ui/button';
 import { Progress } from "@/components/ui/progress"
@@ -37,6 +38,7 @@ import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
 import { navigate } from 'astro:transitions/client';
 import { encrypString, getDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 import { APP_SITE_URL, storageLimitGB } from '@/lib/constants';
+import { usePageText } from '@/i18n/usePageText';
 import type { User } from '@/types/user';
 
 
@@ -53,6 +55,7 @@ interface PhotoSessionContentProps {
 
 const PhotoSessionContent = (props: PhotoSessionContentProps) => {
   const {session, photoSession, isLoadingMore, totalPhotos, sessionSize, allSessionsSize, roleId, user } = props;
+  const { lang, t, localize } = usePageText();
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [oneView, setOneView] = useState(false);
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
@@ -66,7 +69,9 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
   const { createdRecordsState } = useSessionSubscription(session.id);
 
   const formatExpiration = (expiresAt: string) =>
-    `Expires in ${formatDistanceToNow(parseISO(expiresAt))}`;
+    t('Expires in {time}', {
+      time: formatDistanceToNow(parseISO(expiresAt), lang === 'es' ? { locale: es } : undefined),
+    });
 
   const handleOpenUploadModal = () => setIsUploadModalOpen(true);
   const handleCloseUploadModal = () => setIsUploadModalOpen(false);
@@ -190,7 +195,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
       });
 
       const encrypted = encodeURIComponent(encrypString(jsonString));
-      navigate(`/sessions?data=${encrypted}`);
+      navigate(`${localize('/sessions')}?data=${encrypted}`);
     }
   };
 
@@ -220,7 +225,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
           {/* Left Column */}
           <div className="flex-grow text-center sm:text-left">
             <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {session?.name || 'Session'}
+              {session?.name || t('Session')}
             </h1>
 
             <div className="mt-2 flex flex-col gap-1 text-sm text-slate-600 dark:text-slate-400">
@@ -233,7 +238,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
               <div className="flex items-center gap-1.5 justify-center sm:justify-normal">
                 <Camera className="h-4 w-4 shrink-0" /> {/* Camera icon for photos */}
                 <span className="whitespace-nowrap">
-                  {totalPhotos} Photos
+                  {t('{count} Photos', { count: totalPhotos })}
                   <span className="ml-1">({formatBytesToGB(sessionSize)} GB)</span>
                 </span>
               </div>
@@ -243,8 +248,8 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                 <CassetteTape className="h-4 w-4 shrink-0" /> {/* CassetteTape icon for storage */}
                 <span className="whitespace-nowrap">
                   <span className="font-semibold">{formatBytesToGB(allSessionsSize)} GB</span>
-                  <span> of {storageLimitGB} GB used</span>
-                  <span className="ml-1">({remainingGB} GB remaining)</span>
+                  <span> {t('of {limit} GB used', { limit: storageLimitGB })}</span>
+                  <span className="ml-1">({t('{size} GB remaining', { size: remainingGB })})</span>
                 </span>
               </div>
             </div>
@@ -273,7 +278,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                       variant="primary-cta"
                       className="w-full">
                       <Share2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">Share</span>
+                      <span className="truncate">{t('Share')}</span>
                     </Button>
 
                     {/* Sessions + Upload side-by-side */}
@@ -283,7 +288,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                         onClick={navigateToSessionsHandler}
                         className="w-full">
                         <Table2 className="mr-2 h-4 w-4" />
-                        <span className="truncate">Sessions</span>
+                        <span className="truncate">{t('Sessions')}</span>
                       </Button>
                       {progressBarValue < 100 && (
                         <Button
@@ -291,7 +296,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                           onClick={handleOpenUploadModal}
                           className="w-full">
                           <Upload className="mr-2 h-4 w-4" />
-                          <span className="truncate">Upload</span>
+                          <span className="truncate">{t('Upload')}</span>
                         </Button>
                       )}
                     </div>
@@ -305,7 +310,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                         variant="primary-cta"
                         className="w-full">
                         <Share2 className="mr-2 h-4 w-4" />
-                        <span className="truncate">Share</span>
+                        <span className="truncate">{t('Share')}</span>
                       </Button>
                       {progressBarValue < 100 && (
                         <Button
@@ -313,7 +318,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                           onClick={handleOpenUploadModal}
                           className="w-full">
                           <Upload className="mr-2 h-4 w-4" />
-                          <span className="truncate">Upload</span>
+                          <span className="truncate">{t('Upload')}</span>
                         </Button>
                       )}
                     </div>
@@ -328,7 +333,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                   variant="primary-cta"
                   className="w-full">
                   <Share2 className="mr-2 h-4 w-4" />
-                  <span className="truncate">Share</span>
+                  <span className="truncate">{t('Share')}</span>
                 </Button>
                 
                 {/* Sessions + Upload side-by-side */}
@@ -339,7 +344,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                       onClick={navigateToSessionsHandler}
                       className="w-full">
                       <Table2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">Sessions</span>
+                      <span className="truncate">{t('Sessions')}</span>
                     </Button>
                   )}
                   {progressBarValue < 100 && (
@@ -348,7 +353,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                       onClick={handleOpenUploadModal}
                       className="w-full">
                       <Upload className="mr-2 h-4 w-4" />
-                      <span className="truncate">Upload</span>
+                      <span className="truncate">{t('Upload')}</span>
                     </Button>
                   )}
                 </div>
@@ -363,7 +368,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                       onClick={navigateToSessionsHandler}
                       className="w-full">
                       <Table2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">Sessions</span>
+                      <span className="truncate">{t('Sessions')}</span>
                     </Button>
                     
                     <Button
@@ -371,7 +376,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                       variant="primary-cta"
                       className="w-full">
                       <Share2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">Share</span>
+                      <span className="truncate">{t('Share')}</span>
                     </Button>
                   </div>
                 ) : (
@@ -380,7 +385,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                     variant="primary-cta"
                     className="w-full">
                     <Share2 className="mr-2 h-4 w-4" />
-                    <span className="truncate">Share</span>
+                    <span className="truncate">{t('Share')}</span>
                   </Button>
                 )}
               </>
@@ -389,12 +394,12 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
             {/* Sort Dropdown */}
             <Select defaultValue="newest" onValueChange={(value) => setSortOption(value)}>
               <SelectTrigger className="w-full">
-                <SelectValue placeholder="More actions..." />
+                <SelectValue placeholder={t('More actions...')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="newest">Newest</SelectItem>
-                <SelectItem value="oldest">Oldest</SelectItem>
-                <SelectItem value="most-liked">Most Liked</SelectItem>
+                <SelectItem value="newest">{t('Newest')}</SelectItem>
+                <SelectItem value="oldest">{t('Oldest')}</SelectItem>
+                <SelectItem value="most-liked">{t('Most Liked')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -430,14 +435,14 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
               <div className="flex justify-center items-center py-8">
                 <Loader2 className="h-8 w-8 animate-spin text-blue-500 dark:text-blue-400" />
                 <p className="ml-4 text-lg text-gray-600 dark:text-gray-300">
-                  Loading more photos...
+                  {t('Loading more photos...')}
                 </p>
               </div>
             )}
 
             {!isLoadingMore && isEqual(photoSessionSorted().length, totalPhotos) && (
               <div className="py-8 text-center text-gray-500 dark:text-gray-400 text-sm">
-                You've reached the end of the session photos.
+                {t("You've reached the end of the session photos.")}
               </div>
             )}
           </>

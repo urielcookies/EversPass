@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 
 import { createSession, type SessionData } from '@/services/createSession';
+import { usePageText } from '@/i18n/usePageText';
 import NewSessionDialog from './NewSessionDialog';
 
 interface SessionContentProps {
@@ -24,6 +25,7 @@ interface SessionContentProps {
 }
 
 const SessionContent = ({ deviceId, setHasCreatedSessionTrueHandler }: SessionContentProps) => {
+  const { t } = usePageText();
   const [isCreationLoading, setIsCreationLoading] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [sessionName, setSessionName] = useState('');
@@ -56,15 +58,15 @@ const SessionContent = ({ deviceId, setHasCreatedSessionTrueHandler }: SessionCo
   return (
     <>
       <div className="text-center">
-        <h1 className="text-4xl font-bold">Create a New Session</h1>
-        <p className="mt-4 text-lg">Click the button below to begin.</p>
+        <h1 className="text-4xl font-bold">{t('Create a New Session')}</h1>
+        <p className="mt-4 text-lg">{t('Click the button below to begin.')}</p>
         <div className="mt-8">
           <Button
             variant="primary-cta"
             size="lg"
             rounded="lg"
             onClick={() => setIsDialogOpen(true)}>
-            Begin Session
+            {t('Begin Session')}
           </Button>
         </div>
       </div>

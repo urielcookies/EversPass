@@ -1,0 +1,13 @@
+---
+import Layout from '@/layouts/Layout.astro';
+import App from '@/components/SPA';
+import { SITE_URL } from '@/lib/constants';
+
+// The browser only shares saved guest sessions within one address, so the editor lives on the main site.
+if (Astro.url.hostname.startsWith('app.')) {
+  return Astro.redirect(`${SITE_URL}/editor`);
+}
+---
+<Layout title="Photo Editor">
+  <App client:only="react" />
+</Layout>

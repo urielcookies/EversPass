@@ -29,6 +29,8 @@ uniform float uTemperature;
 uniform float uTint;
 uniform float uVibrance;
 uniform float uSaturation;
+uniform vec3 uSplit;
+uniform bool uMarkLost;
 
 in vec2 vUv;
 out vec4 outColor;
@@ -122,12 +124,26 @@ vec3 readLinear() {
 }
 
 void main() {
+  if (dot(uSplit.xy, vUv) >= uSplit.z) {
+    discard;
+  }
+
   vec3 c = readLinear();
 
   c = whiteBalance(c) * exp2(uExposure);
   c = fitHighlights(applyTone(c));
   c = applySaturation(toSrgb(c));
 
-  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+  c = clamp(c, 0.0, 1.0);
+  if (uMarkLost) {
+    // The same pixels the histogram counts: every channel rounds to 255 or to 0.
+    if (min(c.r, min(c.g, c.b)) >= 254.5 / 255.0) {
+      c = vec3(0.9, 0.1, 0.1);
+    } else if (max(c.r, max(c.g, c.b)) < 0.5 / 255.0) {
+      c = vec3(0.15, 0.35, 1.0);
+    }
+  }
+
+  outColor = vec4(c, 1.0);
 }
 `;

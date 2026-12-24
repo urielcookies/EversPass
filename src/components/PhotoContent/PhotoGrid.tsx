@@ -223,6 +223,7 @@ import { Download, ExternalLink, Heart, MoreVertical, Trash2 } from 'lucide-reac
 import { Button } from '@/components/ui/button';
 // Updated PhotoRecord type to include new fields
 // import { type PhotoRecord } from '@/services/fetchPhotosForSession';
+import { usePageText } from '@/i18n/usePageText';
 import { deletePhotoById } from '@/services/deletePhotoById';
 import {
   DropdownMenu,
@@ -274,6 +275,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
     getIsLiked,
     roleId
   } = props;
+  const { t } = usePageText();
   const photoRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const gridContainerRef = useRef<HTMLDivElement>(null);
 
@@ -328,7 +330,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
               {/* Top */}
               <div className="flex items-center p-3 sm:p-4 bg-gray-100 text-gray-900 dark:bg-slate-900 dark:text-white">
                 <p className="text-sm font-semibold truncate flex-grow">
-                  {photo.originalFilename || 'Unnamed Photo'}
+                  {photo.originalFilename || t('Unnamed Photo')}
                 </p>
 
                 {/* Using direct comparison instead of isEqual */}
@@ -337,7 +339,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
                     <DropdownMenuTrigger asChild>
                       <button
                         className="ml-2 p-1 rounded hover:bg-gray-200 dark:hover:bg-slate-800"
-                        aria-label="Options">
+                        aria-label={t('Options')}>
                         <MoreVertical className="w-5 h-5" />
                       </button>
                     </DropdownMenuTrigger>
@@ -346,7 +348,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
                         onClick={() => handleDeletePhoto(photo.id)}
                         className="text-red-600 focus:bg-red-50 dark:text-red-500 dark:focus:bg-red-900/30">
                         <Trash2 className="mr-2 h-4 w-4" />
-                        Delete
+                        {t('Delete')}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -377,7 +379,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
                     srcSet={`${photo.thumbnail_800_url} 800w, ${photo.thumbnail_1200_url} 1200w, ${photo.image_url} ${photo.width || 2000}w`}
                     sizes="(max-width: 768px) 80vw, (max-width: 1200px) 70vw, 900px"
                     src={photo.thumbnail_800_url}
-                    alt={photo.originalFilename || 'Session photo'}
+                    alt={photo.originalFilename || t('Session photo')}
                     className="max-w-full max-h-[80vh] object-contain cursor-pointer"
                     fetchPriority={selectedPhotoId === photo.id ? 'high' : 'auto'}
                     width={photo.width ?? undefined}
@@ -425,7 +427,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
                     }}
                     className="text-gray-700 dark:text-white">
                     <ExternalLink className="!h-6 !w-6" />
-                    <span className="sr-only">Preview</span>
+                    <span className="sr-only">{t('Preview')}</span>
                   </Button>
 
                   <Button
@@ -438,7 +440,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
                     }}
                     className="text-gray-700 dark:text-white">
                     <Download className="!h-6 !w-6" />
-                    <span className="sr-only">Download</span>
+                    <span className="sr-only">{t('Download')}</span>
                   </Button>
                 </div>
               </div>
@@ -459,7 +461,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
                   {photo.video_thumbnail_url ? (
                     <img
                       src={photo.video_thumbnail_url}
-                      alt={photo.originalFilename || 'Video thumbnail'}
+                      alt={photo.originalFilename || t('Video thumbnail')}
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
@@ -475,7 +477,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
               ) : (
                 <img
                   src={photo.thumbnail_800_url}
-                  alt={photo.originalFilename || 'Session photo'}
+                  alt={photo.originalFilename || t('Session photo')}
                   className="w-full h-full object-cover"
                   loading="lazy"
                   width={photo.width ? Math.min(photo.width, 800) : 800}

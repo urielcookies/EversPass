@@ -10,6 +10,7 @@ import usePurgeExpiredLocalSessionData from '@/hooks/usePurgeExpiredLocalSession
 import findSession from '@/services/findSession';
 import { getDataParam, setDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 import { isEqual } from 'lodash-es';
+import { usePageText } from '@/i18n/usePageText';
 import type { User } from '@/types/user';
 
 interface PhotoSessionContentProps {
@@ -18,6 +19,7 @@ interface PhotoSessionContentProps {
 }
 
 const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
+  const { t, localize } = usePageText();
   const [isLoading, setIsLoading] = useState(false);
   const [session, setSession] = useState<SessionRecord | null>(null);
 
@@ -103,8 +105,8 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
         } else {
           // Session doesn't exist
           window.showLimitedToast?.({
-            title: 'Deleted',
-            message: 'Session does not exist',
+            title: t('Deleted'),
+            message: t('Session does not exist'),
             position: window.innerWidth <= 768 ? 'topCenter' : 'topRight',
             color: 'red',
           });
@@ -122,7 +124,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
 
           setTimeout(() => {
             if (user) navigate('/app');
-            else navigate('/sessions');
+            else navigate(localize('/sessions'));
           }, 1000);
           return;
         }

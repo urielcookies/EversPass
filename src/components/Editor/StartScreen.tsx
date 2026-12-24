@@ -21,10 +21,10 @@ const StartScreen = ({ isDragging, isOpening, onChoose }: StartScreenProps) => (
   >
     <ImagePlus className="h-8 w-8 text-slate-400" />
     <span className="mt-3 font-medium text-slate-900 dark:text-white">
-      {isDragging ? 'Drop to open' : 'Choose a photo, or drop one here'}
+      {isDragging ? 'Drop to open' : 'Choose photos, or drop them here'}
     </span>
     <span className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-      JPEG, PNG, WebP or camera RAW. Photos stay in this browser and are never uploaded.
+      JPEG, PNG, WebP or camera RAW. Photos stay in this browser until you choose to share them.
     </span>
   </button>
 );

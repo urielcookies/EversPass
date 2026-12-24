@@ -1,5 +1,5 @@
 import type { Preset } from './presets';
-import type { Adjustments } from './types';
+import { DEFAULT_ADJUSTMENTS, FULL_CROP, type Adjustments, type Crop, type Edits } from './types';
 
 // Uses its own IndexedDB database so it never touches the localStorage data sessions rely on.
 const DATABASE_NAME = 'everspass-editor';
@@ -14,7 +14,14 @@ export interface EditorProject {
   name: string;
   thumbnail: Blob;
   adjustments: Adjustments;
+  /** Missing on photos saved before cropping existed. */
+  crop?: Crop;
   updatedAt: number;
+}
+
+export interface Look {
+  id: string;
+  adjustments: Adjustments;
 }
 
 export interface SavedPreset extends Preset {
@@ -61,8 +68,14 @@ export const listProjects = async (): Promise<EditorProject[]> => {
   const projects = await runTransaction<EditorProject[]>('readonly', (transaction) =>
     transaction.objectStore(PROJECTS).getAll(),
   );
-  return (projects ?? []).sort((a, b) => b.updatedAt - a.updatedAt);
+  // Ids start with the time a photo was added, so photos keep their place while being edited.
+  return (projects ?? []).sort((a, b) => (a.id < b.id ? 1 : -1));
 };
+
+export const getEdits = (project: EditorProject): Edits => ({
+  adjustments: { ...DEFAULT_ADJUSTMENTS, ...project.adjustments },
+  crop: project.crop ?? FULL_CROP,
+});
 
 export const loadPhoto = async (id: string): Promise<Blob | null> => {
   const photo = await runTransaction<StoredPhoto | undefined>('readonly', (transaction) =>
@@ -78,16 +91,31 @@ export const createProject = async (project: EditorProject, file: Blob): Promise
   });
 };
 
-export const saveAdjustments = async (id: string, adjustments: Adjustments): Promise<void> => {
+export const saveEdits = async (id: string, edits: Edits): Promise<void> => {
   await runTransaction('readwrite', (transaction) => {
     const store = transaction.objectStore(PROJECTS);
     const request: IDBRequest<EditorProject | undefined> = store.get(id);
     request.onsuccess = () => {
       // A late save must not bring back a photo that was just removed.
       if (request.result) {
-        store.put({ ...request.result, adjustments, updatedAt: Date.now() });
+        store.put({ ...request.result, ...edits, updatedAt: Date.now() });
       }
     };
+  });
+};
+
+/** Changes light and color on many photos at once, leaving their crops alone. */
+export const saveLooks = async (looks: Look[]): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    const store = transaction.objectStore(PROJECTS);
+    looks.forEach(({ id, adjustments }) => {
+      const request: IDBRequest<EditorProject | undefined> = store.get(id);
+      request.onsuccess = () => {
+        if (request.result) {
+          store.put({ ...request.result, adjustments, updatedAt: Date.now() });
+        }
+      };
+    });
   });
 };
 

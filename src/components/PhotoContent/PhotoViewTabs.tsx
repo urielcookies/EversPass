@@ -1,6 +1,7 @@
 import { Grid3x3, Image as ImageIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import React from 'react'; // Import React
+import { usePageText } from '@/i18n/usePageText';
 
 interface PhotoViewTabsProps {
   oneView: boolean;
@@ -13,6 +14,7 @@ interface PhotoViewTabsProps {
 // Use React.forwardRef to allow the parent to pass a ref to this component's div
 const PhotoViewTabs = React.forwardRef<HTMLDivElement, PhotoViewTabsProps>(
   ({ oneView, setOneView }, ref) => {
+    const { t } = usePageText();
     return (
       <div
         ref={ref}
@@ -31,7 +33,7 @@ const PhotoViewTabs = React.forwardRef<HTMLDivElement, PhotoViewTabsProps>(
           {!oneView && (
             <span className="absolute bottom-0 left-0 w-full h-0.5 bg-blue-600 dark:bg-blue-400" />
           )}
-          <span className="sr-only">Grid View</span>
+          <span className="sr-only">{t('Grid View')}</span>
         </Button>
 
         {/* Single View Tab */}
@@ -48,7 +50,7 @@ const PhotoViewTabs = React.forwardRef<HTMLDivElement, PhotoViewTabsProps>(
           {oneView && (
             <span className="absolute bottom-0 left-0 w-full h-0.5 bg-blue-600 dark:bg-blue-400" />
           )}
-          <span className="sr-only">Single View</span>
+          <span className="sr-only">{t('Single View')}</span>
         </Button>
       </div>
     );
