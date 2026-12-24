@@ -7,6 +7,7 @@ import {
   SLIDER_GROUPS,
   type AdjustmentKey,
   type Adjustments,
+  type AdjustmentTool,
   type CurveChannel,
   type Curves,
   type MixerColor,
@@ -18,7 +19,7 @@ import ColorMixer, { getMixerSliders, isColorMixed, MixerSwatches } from './Colo
 import CurveEditor, { CurveChannels } from './CurveEditor';
 
 interface AdjustmentPanelProps {
-  tool: 'Light' | 'Color';
+  tool: AdjustmentTool;
   adjustments: Adjustments;
   curveChannel: CurveChannel;
   onCurveChannelChange: (channel: CurveChannel) => void;
@@ -107,7 +108,7 @@ const SettingPicker = ({
               />
             ) : (
               <span className={cn('text-xs leading-5 tabular-nums', valueClass(value !== 0))}>
-                {formatValue(value, slider.step)}
+                {formatValue(value, slider)}
               </span>
             )}
           </div>
@@ -155,6 +156,7 @@ const AdjustmentPanel = ({
 
   const { curves } = adjustments;
   const isLight = tool === 'Light';
+  const isColor = tool === 'Color';
   const sliders = SLIDER_GROUPS.find(({ title }) => title === tool)?.sliders ?? [];
   const mixerSliders = getMixerSliders(mixerColor);
   const getMixerName = ({ label }: SliderConfig) => `${upperFirst(mixerColor)} ${label.toLowerCase()}`;
@@ -182,6 +184,20 @@ const AdjustmentPanel = ({
     </p>
   );
 
+  const getPhoneExtra = (): SettingPickerProps['extra'] => {
+    if (isLight) {
+      return { label: 'Curve', isChanged: !isStraight(curves), onOpen: () => onPhoneCurveOpenChange(true) };
+    }
+    if (isColor) {
+      return {
+        label: 'Mixer',
+        isChanged: MIXER_COLORS.some((color) => isColorMixed(adjustments, color)),
+        onOpen: () => setIsPhoneMixerOpen(true),
+      };
+    }
+    return undefined;
+  };
+
   const renderPhone = () => {
     if (isLight && isPhoneCurveOpen) {
       return (
@@ -194,7 +210,7 @@ const AdjustmentPanel = ({
         </div>
       );
     }
-    if (!isLight && isPhoneMixerOpen) {
+    if (isColor && isPhoneMixerOpen) {
       return (
         <>
           <div className="px-3 pt-2">
@@ -222,15 +238,7 @@ const AdjustmentPanel = ({
         sliders={sliders}
         selected={sliders.find(({ key }) => key === selectedKeys[tool]) ?? sliders[0]}
         adjustments={adjustments}
-        extra={
-          isLight
-            ? { label: 'Curve', isChanged: !isStraight(curves), onOpen: () => onPhoneCurveOpenChange(true) }
-            : {
-                label: 'Mixer',
-                isChanged: MIXER_COLORS.some((color) => isColorMixed(adjustments, color)),
-                onOpen: () => setIsPhoneMixerOpen(true),
-              }
-        }
+        extra={getPhoneExtra()}
         onSelect={(key) => setSelectedKeys((current) => ({ ...current, [tool]: key }))}
         onChange={onChange}
       />
@@ -256,8 +264,8 @@ const AdjustmentPanel = ({
             onChange={(value) => onChange(config.key, value)}
           />
         ))}
-        <hr className="my-4 border-slate-200 dark:border-slate-800" />
-        {isLight ? (
+        {(isLight || isColor) && <hr className="my-4 border-slate-200 dark:border-slate-800" />}
+        {isLight && (
           <section aria-label="Curve">
             <div className="mb-2 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">Curve</h3>
@@ -266,13 +274,17 @@ const AdjustmentPanel = ({
             <CurveEditor curves={curves} channel={curveChannel} onChange={onCurvesChange} onStepEnd={onStepEnd} />
             {curveHint}
           </section>
-        ) : (
+        )}
+        {isColor && (
           <ColorMixer
             adjustments={adjustments}
             color={mixerColor}
             onColorChange={setMixerColor}
             onChange={onChange}
           />
+        )}
+        {tool === 'Detail' && (
+          <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">Zoom to 100% to see these clearly.</p>
         )}
       </div>
     </div>

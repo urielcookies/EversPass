@@ -632,12 +632,15 @@ const Editor = () => {
   if (isToolChanged(TOOL_KEYS.Color)) {
     changedTools.push('Color');
   }
+  if (isToolChanged(TOOL_KEYS.Detail)) {
+    changedTools.push('Detail');
+  }
   if (!isEqual(edits.crop, FULL_CROP)) {
     changedTools.push('Crop');
   }
 
   const activeTool = cropDraft ? 'Crop' : tool;
-  const isAdjusting = activeTool === 'Light' || activeTool === 'Color';
+  const isAdjusting = activeTool === 'Light' || activeTool === 'Color' || activeTool === 'Detail';
   const isCurveOnPhoto = isPhoneCurveOpen && activeTool === 'Light';
   const canReset = isAdjusting ? changedTools.includes(activeTool) : changedTools.length > 0;
 

@@ -1,7 +1,7 @@
-import { Blend, Crop, Images, SunMedium, SwatchBook, type LucideIcon } from 'lucide-react';
+import { Blend, Crop, Images, Sparkles, SunMedium, SwatchBook, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type Tool = 'Photos' | 'Presets' | 'Light' | 'Color' | 'Crop';
+export type Tool = 'Photos' | 'Presets' | 'Light' | 'Color' | 'Detail' | 'Crop';
 
 interface ToolRailProps {
   tool: Tool;
@@ -16,6 +16,7 @@ const TOOLS: { tool: Tool; icon: LucideIcon }[] = [
   { tool: 'Presets', icon: SwatchBook },
   { tool: 'Light', icon: SunMedium },
   { tool: 'Color', icon: Blend },
+  { tool: 'Detail', icon: Sparkles },
   { tool: 'Crop', icon: Crop },
 ];
 

@@ -1,7 +1,7 @@
 import { isEqual } from 'lodash-es';
 import { applyCropTransform, getOutputSize, getPhotoBounds, type Dimensions } from './crop';
 import { decodeRaw, isRawFile, isRawImage, reduceRaw, type EditorImage, type RawDecodeResult } from './rawDecoder';
-import { createRenderer } from './renderer';
+import { createRenderer, DETAIL_REACH, hasDetail } from './renderer';
 import { DEFAULT_EDITS, type Adjustments, type Edits } from './types';
 
 const PREVIEW_MAX_EDGE = 2048;
@@ -98,11 +98,15 @@ const renderTiles = async (
   image: EditorImage,
   { adjustments, crop }: Edits,
   context: CanvasRenderingContext2D,
+  /** Size compared with the full photo; 0 leaves out noise reduction and sharpening. */
+  photoScale: number,
 ): Promise<void> => {
   const bounds = getPhotoBounds(crop, image);
   applyCropTransform(context, crop, image);
   const tileCanvas = document.createElement('canvas');
   const renderer = createRenderer(tileCanvas);
+  // Those two look at the pixels around each pixel, so tiles bring some along that aren't drawn.
+  const reach = photoScale > 0 && hasDetail(adjustments) ? DETAIL_REACH : 0;
 
   try {
     for (let y = 0; y < image.height; y += TILE_SIZE) {
@@ -117,15 +121,23 @@ const renderTiles = async (
         if (isOutside) {
           continue;
         }
+        const left = Math.max(0, x - reach);
+        const top = Math.max(0, y - reach);
+        const region = {
+          x: left,
+          y: top,
+          width: Math.min(image.width, x + width + reach) - left,
+          height: Math.min(image.height, y + height + reach) - top,
+        };
         if (isRawImage(image)) {
-          renderer.setImage(image, { x, y, width, height });
+          renderer.setImage(image, photoScale, region);
         } else {
-          const tile = await createImageBitmap(image, x, y, width, height);
-          renderer.setImage(tile);
+          const tile = await createImageBitmap(image, region.x, region.y, region.width, region.height);
+          renderer.setImage(tile, photoScale);
           tile.close();
         }
         renderer.render(adjustments);
-        context.drawImage(tileCanvas, x, y);
+        context.drawImage(tileCanvas, x - left, y - top, width, height, x, y, width, height);
       }
     }
   } finally {
@@ -143,7 +155,7 @@ const createThumbnail = async (image: EditorImage): Promise<Blob> => {
   }
 
   try {
-    await renderTiles(small, DEFAULT_EDITS, output.context);
+    await renderTiles(small, DEFAULT_EDITS, output.context, 0);
     const blob = await toJpeg(output.canvas);
     if (!blob) {
       throw new Error('Could not create a thumbnail.');
@@ -173,7 +185,8 @@ export const renderThumbnail = (thumbnail: Blob, edits: Edits): Promise<Blob> =>
       if (!output) {
         return thumbnail;
       }
-      await renderTiles(image, edits, output.context);
+      // Too small to show noise or sharpness.
+      await renderTiles(image, edits, output.context, 0);
       return (await toJpeg(output.canvas)) ?? thumbnail;
     } finally {
       image.close();
@@ -208,7 +221,7 @@ export const renderLooks = async (image: EditorImage, looks: Adjustments[]): Pro
   const canvas = document.createElement('canvas');
   const renderer = createRenderer(canvas);
   try {
-    renderer.setImage(small);
+    renderer.setImage(small, 0);
     return looks.map((look) => {
       renderer.render(look);
       return canvas.toDataURL('image/jpeg', LOOK_QUALITY);
@@ -241,7 +254,7 @@ const exportAtScale = async (
 
   const image = scale === 1 ? full : await resize(full, scale);
   try {
-    await renderTiles(image, edits, output.context);
+    await renderTiles(image, edits, output.context, scale);
     const blob = await toJpeg(output.canvas);
     return blob ? { blob, width, height, wasDownscaled: scale < 1 } : null;
   } finally {

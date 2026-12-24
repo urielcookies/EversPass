@@ -208,7 +208,7 @@ const EditorCanvas = ({
 
     try {
       const renderer = createRenderer(canvas);
-      renderer.setImage(image);
+      renderer.setImage(image, image.width / photoSize.width);
       rendererRef.current = renderer;
     } catch (error) {
       onMessage(error instanceof Error ? error.message : 'The editor could not start.');
@@ -218,7 +218,7 @@ const EditorCanvas = ({
       rendererRef.current?.dispose();
       rendererRef.current = null;
     };
-  }, [image, contextVersion, onMessage]);
+  }, [image, photoSize, contextVersion, onMessage]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -376,10 +376,10 @@ const EditorCanvas = ({
       }
 
       if (part) {
-        detailRendererRef.current.setImage(part);
+        detailRendererRef.current.setImage(part, 1);
         part.close();
       } else if (isRawImage(full)) {
-        detailRendererRef.current.setImage(full, region);
+        detailRendererRef.current.setImage(full, 1, region);
       }
       detailRegionRef.current = region;
       renderDetailRef.current();

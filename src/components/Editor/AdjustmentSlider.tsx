@@ -25,9 +25,9 @@ interface DragAnchor {
 
 const FINE_SPEED = 0.1;
 
-export const formatValue = (value: number, step: number): string => {
+export const formatValue = (value: number, { min, step }: Pick<SliderConfig, 'min' | 'step'>): string => {
   const text = step < 1 ? value.toFixed(2) : String(Math.round(value));
-  return Number(text) > 0 ? `+${text}` : text;
+  return min < 0 && Number(text) > 0 ? `+${text}` : text;
 };
 
 const roundToStep = (value: number, step: number): number =>
@@ -57,10 +57,10 @@ export const AdjustmentValue = ({ config, value, name, onChange, className }: Ad
   return (
     <input
       type="text"
-      value={draft ?? formatValue(value, step)}
+      value={draft ?? formatValue(value, config)}
       aria-label={`${name ?? label} value`}
       onFocus={(event) => {
-        setDraft(formatValue(value, step));
+        setDraft(formatValue(value, config));
         event.target.select();
       }}
       onChange={(event) => setDraft(event.target.value)}
@@ -128,10 +128,12 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
             style={{ left: `${Math.min(zero, position)}%`, width: `${Math.abs(position - zero)}%` }}
           />
         )}
-        <div
-          className={cn('absolute -inset-y-1 w-px -translate-x-1/2', track ? 'bg-slate-500' : 'bg-slate-400 dark:bg-slate-500')}
-          style={{ left: `${zero}%` }}
-        />
+        {min < 0 && (
+          <div
+            className={cn('absolute -inset-y-1 w-px -translate-x-1/2', track ? 'bg-slate-500' : 'bg-slate-400 dark:bg-slate-500')}
+            style={{ left: `${zero}%` }}
+          />
+        )}
       </div>
       <input
         id={inputId}

@@ -27,6 +27,9 @@ interface BasicAdjustments {
   tint: number;
   vibrance: number;
   saturation: number;
+  sharpness: number;
+  noiseReduction: number;
+  colorNoiseReduction: number;
 }
 
 export type AdjustmentKey = keyof BasicAdjustments | MixerKey;
@@ -65,7 +68,7 @@ export interface SliderConfig {
 }
 
 export interface SliderGroup {
-  title: string;
+  title: AdjustmentTool;
   sliders: SliderConfig[];
 }
 
@@ -92,6 +95,9 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   tint: 0,
   vibrance: 0,
   saturation: 0,
+  sharpness: 0,
+  noiseReduction: 0,
+  colorNoiseReduction: 0,
   ...(Object.fromEntries(MIXER_KEYS.map((key) => [key, 0])) as Record<MixerKey, number>),
   curves: DEFAULT_CURVES,
 };
@@ -113,10 +119,17 @@ export const percentSlider = (key: AdjustmentKey, label: string, track?: string)
   track,
 });
 
-/** Everything the Light and Color tools change, for resetting one without the other. */
-export const TOOL_KEYS: Record<'Light' | 'Color', (keyof Adjustments)[]> = {
+/** Needs the pixels around each pixel, unlike everything else, so it is worked out in its own step. */
+export const DETAIL_KEYS = ['sharpness', 'noiseReduction', 'colorNoiseReduction'] as const;
+
+export type DetailKey = (typeof DETAIL_KEYS)[number];
+export type AdjustmentTool = 'Light' | 'Color' | 'Detail';
+
+/** Everything each tool changes, for resetting one without the others. */
+export const TOOL_KEYS: Record<AdjustmentTool, (keyof Adjustments)[]> = {
   Light: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'curves'],
   Color: ['temperature', 'tint', 'vibrance', 'saturation', ...MIXER_KEYS],
+  Detail: [...DETAIL_KEYS],
 };
 
 export const SLIDER_GROUPS: SliderGroup[] = [
@@ -138,6 +151,14 @@ export const SLIDER_GROUPS: SliderGroup[] = [
       percentSlider('tint', 'Tint', 'linear-gradient(90deg, #5f9a5c, #8a9086, #bf5f95)'),
       percentSlider('vibrance', 'Vibrance'),
       percentSlider('saturation', 'Saturation'),
+    ],
+  },
+  {
+    title: 'Detail',
+    sliders: [
+      { ...percentSlider('sharpness', 'Sharpen'), min: 0 },
+      { ...percentSlider('noiseReduction', 'Noise'), min: 0 },
+      { ...percentSlider('colorNoiseReduction', 'Color noise'), min: 0 },
     ],
   },
 ];

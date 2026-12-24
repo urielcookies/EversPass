@@ -1,18 +1,27 @@
 import type { SplitLine } from './crop';
 import { isRawImage, type EditorImage } from './rawDecoder';
-import { VERTEX_SHADER, createFragmentShader } from './shaders';
+import {
+  createDetailLoadShader,
+  createFragmentShader,
+  DETAIL_DENOISE_SHADER,
+  DETAIL_FINISH_SHADER,
+  VERTEX_SHADER,
+  type PhotoSource,
+} from './shaders';
 import { bakeCurves, isStraight } from './curve';
 import {
   DEFAULT_ADJUSTMENTS,
+  DETAIL_KEYS,
   getMixerKeys,
   MIXER_COLORS,
   type AdjustmentKey,
   type Adjustments,
   type Curves,
+  type DetailKey,
   type MixerKey,
 } from './types';
 
-const UNIFORMS: Record<Exclude<AdjustmentKey, MixerKey>, { name: string; scale: number }> = {
+const UNIFORMS: Record<Exclude<AdjustmentKey, MixerKey | DetailKey>, { name: string; scale: number }> = {
   exposure: { name: 'uExposure', scale: 1 },
   contrast: { name: 'uContrast', scale: 0.01 },
   highlights: { name: 'uHighlights', scale: 0.01 },
@@ -28,6 +37,26 @@ const UNIFORMS: Record<Exclude<AdjustmentKey, MixerKey>, { name: string; scale: 
 const UNIFORM_KEYS = Object.keys(UNIFORMS) as (keyof typeof UNIFORMS)[];
 const MIXER_KEYS = MIXER_COLORS.flatMap(getMixerKeys);
 const CURVE_UNIT = 1;
+const DETAIL_UNIT = 2;
+const SMOOTH_UNIT = 3;
+const KEPT_UNIT = 4;
+
+/** How far, in pixels, the detail step looks around each pixel. Pieces of a photo need this much extra on each side. */
+export const DETAIL_REACH = 40;
+// Worked out in pieces, so the extra memory stays small even for a large photo.
+const DETAIL_TILE = 1024;
+const WORK_SIZE = DETAIL_TILE + DETAIL_REACH * 2;
+/** How strong noise still is at each level, compared with the photo's own. Color noise comes in larger blotches. */
+const NOISE_LEVELS = [
+  { brightness: 0.8, color: 0.8 },
+  { brightness: 0.55, color: 0.8 },
+  { brightness: 0.35, color: 0.7 },
+  { brightness: 0.2, color: 0.6 },
+  { brightness: 0.1, color: 0.5 },
+];
+const MAX_NOISE = 0.14;
+const MAX_COLOR_NOISE = 0.22;
+const MAX_SHARPNESS = 2.5;
 const POSITION = 0;
 const NO_SPLIT: SplitLine = { x: 0, y: 0, limit: 1 };
 
@@ -36,6 +65,12 @@ export interface Region {
   y: number;
   width: number;
   height: number;
+}
+
+interface WorkTarget {
+  framebuffer: WebGLFramebuffer;
+  smooth: WebGLTexture;
+  kept: WebGLTexture;
 }
 
 interface ImageProgram {
@@ -50,8 +85,12 @@ interface ImageProgram {
 }
 
 export interface EditorRenderer {
-  /** A region is only read from RAW images; crop bitmaps before passing them in. */
-  setImage: (image: EditorImage, region?: Region) => void;
+  /**
+   * A region is only read from RAW images; crop bitmaps before passing them in.
+   * Scale is the size of these pixels compared with the full photo's, so noise reduction and
+   * sharpening look the same at any size. At 0 they are left out.
+   */
+  setImage: (image: EditorImage, scale: number, region?: Region) => void;
   /** With a split, the side of the line it keeps shows the unedited photo. */
   render: (adjustments: Adjustments, split?: SplitLine | null, isMarkingLost?: boolean) => void;
   dispose: () => void;
@@ -73,14 +112,16 @@ const compileShader = (gl: WebGL2RenderingContext, type: GLenum, source: string)
   return shader;
 };
 
-const createProgram = (gl: WebGL2RenderingContext, isRaw: boolean): WebGLProgram => {
+export const hasDetail = (adjustments: Adjustments): boolean => DETAIL_KEYS.some((key) => adjustments[key] > 0);
+
+const createProgram = (gl: WebGL2RenderingContext, source: string): WebGLProgram => {
   const program = gl.createProgram();
   if (!program) {
     throw new Error('Could not create a shader program.');
   }
 
   const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, createFragmentShader(isRaw));
+  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, source);
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.bindAttribLocation(program, POSITION, 'aPosition');
@@ -95,11 +136,142 @@ const createProgram = (gl: WebGL2RenderingContext, isRaw: boolean): WebGLProgram
   return program;
 };
 
+const createTexture = (gl: WebGL2RenderingContext, unit: number): WebGLTexture => {
+  const texture = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE0);
+  return texture;
+};
+
+/** Reduces noise and sharpens before any other step. The result only changes with its own sliders. */
+const createDetailStep = (gl: WebGL2RenderingContext, isRaw: boolean) => {
+  const createStep = (source: string) => {
+    const program = createProgram(gl, source);
+    const find = (name: string) => gl.getUniformLocation(program, name);
+    gl.useProgram(program);
+    gl.uniform1i(find('uImage'), 0);
+    gl.uniform1i(find('uSmooth'), SMOOTH_UNIT);
+    gl.uniform1i(find('uKept'), KEPT_UNIT);
+    return { program, find };
+  };
+  const load = createStep(createDetailLoadShader(isRaw));
+  const denoise = createStep(DETAIL_DENOISE_SHADER);
+  const finish = createStep(DETAIL_FINISH_SHADER);
+
+  const createWorkTexture = (attachment: GLenum): WebGLTexture => {
+    const texture = createTexture(gl, SMOOTH_UNIT);
+    gl.activeTexture(gl.TEXTURE0 + SMOOTH_UNIT);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, WORK_SIZE, WORK_SIZE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, attachment, gl.TEXTURE_2D, texture, 0);
+    return texture;
+  };
+  const targets = [0, 1].map((): WorkTarget => {
+    const framebuffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    const smooth = createWorkTexture(gl.COLOR_ATTACHMENT0);
+    const kept = createWorkTexture(gl.COLOR_ATTACHMENT1);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    return { framebuffer, smooth, kept };
+  });
+
+  const result = createTexture(gl, DETAIL_UNIT);
+  const resultFramebuffer = gl.createFramebuffer();
+  let resultSize = { width: 0, height: 0 };
+
+  const drawInto = (target: WorkTarget): void => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    gl.viewport(0, 0, WORK_SIZE, WORK_SIZE);
+  };
+  const readFrom = (target: WorkTarget): void => {
+    gl.activeTexture(gl.TEXTURE0 + SMOOTH_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, target.smooth);
+    gl.activeTexture(gl.TEXTURE0 + KEPT_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, target.kept);
+  };
+
+  return {
+    render: (adjustments: Adjustments, gain: number, scale: number, width: number, height: number): void => {
+      // Levels smaller than one of these pixels were already averaged away when the photo was shrunk.
+      const levels = NOISE_LEVELS.map((level, index) => ({ ...level, step: 2 ** index * scale })).filter(
+        ({ step }) => step >= 0.7,
+      );
+      const noise = (adjustments.noiseReduction / 100) ** 1.5 * MAX_NOISE;
+      const colorNoise = (adjustments.colorNoiseReduction / 100) ** 1.5 * MAX_COLOR_NOISE;
+      const isDenoising = noise > 0 || colorNoise > 0;
+
+      gl.activeTexture(gl.TEXTURE0 + DETAIL_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, result);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, resultFramebuffer);
+      if (resultSize.width !== width || resultSize.height !== height) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, result, 0);
+        resultSize = { width, height };
+      }
+
+      for (let top = 0; top < height; top += DETAIL_TILE) {
+        for (let left = 0; left < width; left += DETAIL_TILE) {
+          let [source, target] = targets;
+          drawInto(source);
+          gl.useProgram(load.program);
+          gl.uniform1f(load.find('uGain'), gain);
+          gl.uniform2i(load.find('uOrigin'), left - DETAIL_REACH, top - DETAIL_REACH);
+          gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
+          // The shader only fills the first of the two textures.
+          gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+
+          if (isDenoising) {
+            gl.useProgram(denoise.program);
+            levels.forEach(({ step, brightness, color }) => {
+              readFrom(source);
+              drawInto(target);
+              gl.uniform1i(denoise.find('uStep'), Math.max(1, Math.round(step)));
+              gl.uniform2f(denoise.find('uNoise'), noise * brightness, colorNoise * color);
+              gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+              [source, target] = [target, source];
+            });
+          }
+
+          readFrom(source);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, resultFramebuffer);
+          gl.viewport(left, top, Math.min(DETAIL_TILE, width - left), Math.min(DETAIL_TILE, height - top));
+          gl.useProgram(finish.program);
+          gl.uniform2i(finish.find('uOffset'), DETAIL_REACH - left, DETAIL_REACH - top);
+          gl.uniform1f(finish.find('uSharpness'), (adjustments.sharpness / 100) * MAX_SHARPNESS);
+          gl.uniform1f(finish.find('uRadius'), Math.max(scale, 0.05));
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    },
+    dispose: (): void => {
+      targets.forEach(({ framebuffer, smooth, kept }) => {
+        gl.deleteFramebuffer(framebuffer);
+        gl.deleteTexture(smooth);
+        gl.deleteTexture(kept);
+      });
+      gl.deleteFramebuffer(resultFramebuffer);
+      gl.deleteTexture(result);
+      [load, denoise, finish].forEach(({ program }) => gl.deleteProgram(program));
+    },
+  };
+};
+
 export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
   if (!gl) {
     throw new Error('This browser does not support WebGL2, which the editor needs.');
   }
+  // Lets the detail step keep more precision than a screen does.
+  const canUseDetail =
+    gl.getExtension('EXT_color_buffer_float') !== null || gl.getExtension('EXT_color_buffer_half_float') !== null;
 
   const vertices = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
@@ -108,19 +280,8 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   gl.enableVertexAttribArray(POSITION);
   gl.vertexAttribPointer(POSITION, 2, gl.FLOAT, false, 0, 0);
 
-  const texture = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-
-  const curveTexture = gl.createTexture();
-  gl.activeTexture(gl.TEXTURE0 + CURVE_UNIT);
-  gl.bindTexture(gl.TEXTURE_2D, curveTexture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.activeTexture(gl.TEXTURE0);
+  const texture = createTexture(gl, 0);
+  const curveTexture = createTexture(gl, CURVE_UNIT);
   let loadedCurves: Curves | null = null;
 
   const loadCurves = (curves: Curves): void => {
@@ -134,16 +295,22 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     loadedCurves = curves;
   };
 
-  const programs = new Map<boolean, ImageProgram>();
-  let active: ImageProgram | null = null;
+  const programs = new Map<PhotoSource, ImageProgram>();
+  const detailSteps = new Map<boolean, ReturnType<typeof createDetailStep>>();
+  let isRaw = false;
+  let gain = 1;
+  let photoScale = 0;
+  /** The detail settings the kept result was made with; null when the photo has changed since. */
+  let detailKey: string | null = null;
 
-  const getProgram = (isRaw: boolean): ImageProgram => {
-    const existing = programs.get(isRaw);
+  const getProgram = (source: PhotoSource): ImageProgram => {
+    const existing = programs.get(source);
     if (existing) {
       return existing;
     }
-    const program = createProgram(gl, isRaw);
+    const program = createProgram(gl, createFragmentShader(source));
     gl.useProgram(program);
+    gl.uniform1i(gl.getUniformLocation(program, 'uImage'), source.startsWith('detail') ? DETAIL_UNIT : 0);
     gl.uniform1i(gl.getUniformLocation(program, 'uCurve'), CURVE_UNIT);
     const created: ImageProgram = {
       program,
@@ -159,24 +326,43 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
         location: gl.getUniformLocation(program, UNIFORMS[key].name),
       })),
     };
-    programs.set(isRaw, created);
+    programs.set(source, created);
     return created;
   };
 
+  const prepareDetail = (adjustments: Adjustments): boolean => {
+    if (!canUseDetail || photoScale <= 0 || !hasDetail(adjustments)) {
+      return false;
+    }
+    const key = DETAIL_KEYS.map((item) => adjustments[item]).join();
+    if (key !== detailKey) {
+      const step = detailSteps.get(isRaw) ?? createDetailStep(gl, isRaw);
+      detailSteps.set(isRaw, step);
+      step.render(adjustments, gain, photoScale, canvas.width, canvas.height);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      detailKey = key;
+    }
+    return true;
+  };
+
   const draw = (adjustments: Adjustments, split: SplitLine, isMarkingLost = false): void => {
-    gl.uniform1i(active?.markLost ?? null, isMarkingLost ? 1 : 0);
-    gl.uniform3f(active?.split ?? null, split.x, split.y, split.limit);
-    active?.adjustments.forEach(({ key, scale, location }) => {
+    const source = isRaw ? 'raw' : 'bitmap';
+    const active = getProgram(prepareDetail(adjustments) ? `detail-${source}` : source);
+    gl.useProgram(active.program);
+    gl.uniform1f(active.gain, gain);
+    gl.uniform1i(active.markLost, isMarkingLost ? 1 : 0);
+    gl.uniform3f(active.split, split.x, split.y, split.limit);
+    active.adjustments.forEach(({ key, scale, location }) => {
       gl.uniform1f(location, adjustments[key] * scale);
     });
     // Skipped when unused, so untouched photos stay exact and phones do less work.
     const hasMixer = MIXER_KEYS.some((key) => adjustments[key] !== 0);
-    gl.uniform1i(active?.hasMixer ?? null, hasMixer ? 1 : 0);
+    gl.uniform1i(active.hasMixer, hasMixer ? 1 : 0);
     if (hasMixer) {
-      gl.uniform3fv(active?.mixer ?? null, MIXER_KEYS.map((key) => adjustments[key] / 100));
+      gl.uniform3fv(active.mixer, MIXER_KEYS.map((key) => adjustments[key] / 100));
     }
     const hasCurve = !isStraight(adjustments.curves);
-    gl.uniform1i(active?.hasCurve ?? null, hasCurve ? 1 : 0);
+    gl.uniform1i(active.hasCurve, hasCurve ? 1 : 0);
     if (hasCurve) {
       loadCurves(adjustments.curves);
     }
@@ -184,17 +370,19 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   };
 
   return {
-    setImage: (image, region) => {
+    setImage: (image, scale, region) => {
       const { x, y, width, height } = region ?? { x: 0, y: 0, width: image.width, height: image.height };
       canvas.width = width;
       canvas.height = height;
       gl.viewport(0, 0, width, height);
 
-      active = getProgram(isRawImage(image));
-      gl.useProgram(active.program);
+      isRaw = isRawImage(image);
+      photoScale = Math.min(1, scale);
+      detailKey = null;
+      gl.activeTexture(gl.TEXTURE0);
 
       if (isRawImage(image)) {
-        gl.uniform1f(active.gain, image.gain);
+        gain = image.gain;
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
         gl.pixelStorei(gl.UNPACK_ROW_LENGTH, image.width);
         gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x);
@@ -222,6 +410,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       gl.deleteTexture(curveTexture);
       gl.deleteBuffer(vertices);
       programs.forEach(({ program }) => gl.deleteProgram(program));
+      detailSteps.forEach((step) => step.dispose());
     },
   };
 };

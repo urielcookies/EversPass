@@ -8,12 +8,27 @@ void main() {
 }
 `;
 
+/** Where a shader reads the photo from: a normal picture, RAW sensor data, or what the detail step made of either. */
+export type PhotoSource = 'bitmap' | 'raw' | 'detail-bitmap' | 'detail-raw';
+
+const getSourceDefines = (source: PhotoSource): string =>
+  [
+    source === 'raw' || source === 'detail-raw' ? '#define RAW' : '',
+    source === 'detail-bitmap' || source === 'detail-raw' ? '#define DETAIL' : '',
+  ].join('\n');
+
+const TO_LINEAR = `
+vec3 toLinear(vec3 c) {
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+`;
+
 // Every step reads only its own pixel, which is what lets export run in tiles without seams.
-export const createFragmentShader = (isRaw: boolean): string => `#version 300 es
-${isRaw ? '#define RAW' : ''}
+export const createFragmentShader = (source: PhotoSource): string => `#version 300 es
+${getSourceDefines(source)}
 precision highp float;
 
-#ifdef RAW
+#if defined(RAW) && !defined(DETAIL)
 uniform highp usampler2D uImage;
 uniform float uGain;
 #else
@@ -41,10 +56,7 @@ out vec4 outColor;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
-vec3 toLinear(vec3 c) {
-  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
-}
-
+${TO_LINEAR}
 vec3 toSrgb(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
@@ -220,7 +232,9 @@ float readCurve(float value, int channel) {
 }
 
 vec3 readLinear() {
-#ifdef RAW
+#if defined(DETAIL)
+  return texture(uImage, vUv).rgb;
+#elif defined(RAW)
   return vec3(texture(uImage, vUv).rgb) / 65535.0 * uGain;
 #else
   vec4 texel = texture(uImage, vUv);
@@ -257,5 +271,123 @@ void main() {
   }
 
   outColor = vec4(c, 1.0);
+}
+`;
+
+// The detail step works on a separate brightness (x) and two color channels (yz), all gamma-encoded.
+// There, sensor noise is about equally strong in dark and bright areas, and can be told apart from color.
+
+/** Copies a piece of the photo, repeating its edge pixels outside of it. */
+export const createDetailLoadShader = (isRaw: boolean): string => `#version 300 es
+precision highp float;
+${isRaw ? 'uniform highp usampler2D uImage;' : 'uniform sampler2D uImage;'}
+uniform float uGain;
+uniform ivec2 uOrigin;
+out vec4 outColor;
+${TO_LINEAR}
+void main() {
+  ivec2 position = clamp(ivec2(gl_FragCoord.xy) + uOrigin, ivec2(0), textureSize(uImage, 0) - 1);
+${
+  isRaw
+    ? '  vec3 c = vec3(texelFetch(uImage, position, 0).rgb) / 65535.0 * uGain;'
+    : '  vec4 texel = texelFetch(uImage, position, 0);\n  vec3 c = toLinear(texel.rgb + (1.0 - texel.a));'
+}
+  c = pow(max(c, 0.0), vec3(1.0 / 2.2));
+  outColor = vec4(dot(c, vec3(0.25, 0.5, 0.25)), c.r - c.b, c.g - 0.5 * (c.r + c.b), 1.0);
+}
+`;
+
+/**
+ * One level of noise reduction. Splits the photo into a smoother copy and the fine detail that was
+ * lost, then keeps only the part of that detail too strong to be noise. Each level looks further out.
+ */
+export const DETAIL_DENOISE_SHADER = `#version 300 es
+precision highp float;
+uniform sampler2D uSmooth;
+uniform sampler2D uKept;
+uniform int uStep;
+/** How strong noise is expected to be at this level: brightness, then color. */
+uniform vec2 uNoise;
+layout(location = 0) out vec4 outSmooth;
+layout(location = 1) out vec4 outKept;
+
+void main() {
+  ivec2 position = ivec2(gl_FragCoord.xy);
+  ivec2 last = textureSize(uSmooth, 0) - 1;
+  vec3 center = texelFetch(uSmooth, position, 0).xyz;
+  // Dark areas are noisier than the encoding accounts for.
+  vec2 noise = uNoise * mix(1.5, 1.0, smoothstep(0.05, 0.35, center.x));
+  vec3 range = 1.0 / max(vec3(noise.x, noise.y, noise.y) * 3.5, 1e-4);
+
+  vec3 total = vec3(0.0);
+  vec2 weights = vec2(0.0);
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec3 near = texelFetch(uSmooth, clamp(position + ivec2(x, y) * uStep, ivec2(0), last), 0).xyz;
+      float spread = float((2 - abs(x)) * (2 - abs(y)));
+      vec3 change = (near - center) * range;
+      // Pixels across an edge are left out, so edges stay sharp and colors don't bleed over them.
+      // Color also stops at brightness edges, which are easier to find under heavy color noise.
+      float edge = (near.x - center.x) / 0.15;
+      vec2 weight = spread * exp(-0.5 * vec2(change.x * change.x, dot(change.yz, change.yz) + edge * edge));
+      total += near * weight.xyy;
+      weights += weight;
+    }
+  }
+  vec3 smoothed = total / weights.xyy;
+  vec3 detail = center - smoothed;
+  vec2 size = vec2(abs(detail.x), length(detail.yz));
+  vec2 keep = max(size - noise, 0.0) / max(size, 1e-6);
+  outSmooth = vec4(smoothed, 1.0);
+  outKept = vec4(texelFetch(uKept, position, 0).xyz + detail * keep.xyy, 1.0);
+}
+`;
+
+/** Adds the kept detail back, sharpens, and returns to the linear colors every other step uses. */
+export const DETAIL_FINISH_SHADER = `#version 300 es
+precision highp float;
+uniform sampler2D uSmooth;
+uniform sampler2D uKept;
+uniform ivec2 uOffset;
+uniform float uSharpness;
+uniform float uRadius;
+out vec4 outColor;
+
+vec3 read(ivec2 position) {
+  return texelFetch(uSmooth, position, 0).xyz + texelFetch(uKept, position, 0).xyz;
+}
+
+void main() {
+  ivec2 position = ivec2(gl_FragCoord.xy) + uOffset;
+  vec3 c = read(position);
+
+  if (uSharpness > 0.0) {
+    float blurred = 0.0;
+    float weights = 0.0;
+    float low = c.x;
+    float high = c.x;
+    for (int y = -2; y <= 2; y++) {
+      for (int x = -2; x <= 2; x++) {
+        float near = read(position + ivec2(x, y)).x;
+        float weight = exp(-0.5 * float(x * x + y * y) / (uRadius * uRadius));
+        blurred += near * weight;
+        weights += weight;
+        if (abs(x) <= 1 && abs(y) <= 1) {
+          low = min(low, near);
+          high = max(high, near);
+        }
+      }
+    }
+    float contrast = high - low;
+    // Flat areas like skin and sky only hold noise, so they are left alone.
+    float amount = uSharpness * smoothstep(0.012, 0.07, contrast);
+    float sharpened = c.x + (c.x - blurred / weights) * amount;
+    // Staying close to the tones already there is what prevents bright outlines.
+    c.x = clamp(sharpened, low - contrast * 0.12, high + contrast * 0.12);
+  }
+
+  float blue = c.x - c.z * 0.5 - c.y * 0.5;
+  vec3 encoded = vec3(blue + c.y, c.x + c.z * 0.5, blue);
+  outColor = vec4(pow(max(encoded, 0.0), vec3(2.2)), 1.0);
 }
 `;
