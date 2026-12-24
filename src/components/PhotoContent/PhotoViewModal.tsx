@@ -38,10 +38,9 @@ const PhotoViewModal = ({
   roleId,
 }: PhotoViewModalProps) => {
   const { t } = usePageText();
+  const [isDownloading, setIsDownloading] = useState(false);
   if (!isOpen || !activePhoto) return null;
   const { id: photoId, image_url, video_thumbnail_url, originalFilename, media_type } = activePhoto;
-
-  const [isDownloading, setIsDownloading] = useState(false);
 
   const handleDeletePhoto = async(photoId: string) => {
     await deletePhotoById(photoId);
