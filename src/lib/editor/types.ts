@@ -1,4 +1,22 @@
-export interface Adjustments {
+export const MIXER_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'] as const;
+export const MIXER_CHANNELS = ['Hue', 'Saturation', 'Brightness'] as const;
+export const CURVE_CHANNELS = ['all', 'red', 'green', 'blue'] as const;
+
+export type MixerColor = (typeof MIXER_COLORS)[number];
+export type MixerChannel = (typeof MIXER_CHANNELS)[number];
+export type MixerKey = `${MixerColor}${MixerChannel}`;
+export type CurveChannel = (typeof CURVE_CHANNELS)[number];
+
+/** Both from 0 (black) to 1 (white): how bright a tone was, and how bright it becomes. */
+export interface CurvePoint {
+  x: number;
+  y: number;
+}
+
+/** Ordered from dark to bright. The first point is always at x 0 and the last at x 1. */
+export type Curves = Record<CurveChannel, CurvePoint[]>;
+
+interface BasicAdjustments {
   exposure: number;
   contrast: number;
   highlights: number;
@@ -9,6 +27,12 @@ export interface Adjustments {
   tint: number;
   vibrance: number;
   saturation: number;
+}
+
+export type AdjustmentKey = keyof BasicAdjustments | MixerKey;
+
+export interface Adjustments extends Record<AdjustmentKey, number> {
+  curves: Curves;
 }
 
 /** Sizes and positions are shares of the photo, so one crop fits the preview and the full photo alike. */
@@ -30,20 +54,32 @@ export interface Edits {
   crop: Crop;
 }
 
-export type AdjustmentKey = keyof Adjustments;
-
 export interface SliderConfig {
   key: AdjustmentKey;
   label: string;
   min: number;
   max: number;
   step: number;
+  /** CSS background that shows what each end of the slider does. */
+  track?: string;
 }
 
 export interface SliderGroup {
   title: string;
   sliders: SliderConfig[];
 }
+
+export const getMixerKeys = (color: MixerColor): MixerKey[] =>
+  MIXER_CHANNELS.map((channel): MixerKey => `${color}${channel}`);
+
+const MIXER_KEYS = MIXER_COLORS.flatMap(getMixerKeys);
+
+const STRAIGHT: CurvePoint[] = [
+  { x: 0, y: 0 },
+  { x: 1, y: 1 },
+];
+
+export const DEFAULT_CURVES: Curves = { all: STRAIGHT, red: STRAIGHT, green: STRAIGHT, blue: STRAIGHT };
 
 export const DEFAULT_ADJUSTMENTS: Adjustments = {
   exposure: 0,
@@ -56,19 +92,32 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   tint: 0,
   vibrance: 0,
   saturation: 0,
+  ...(Object.fromEntries(MIXER_KEYS.map((key) => [key, 0])) as Record<MixerKey, number>),
+  curves: DEFAULT_CURVES,
 };
+
+export const ADJUSTMENT_KEYS = Object.keys(DEFAULT_ADJUSTMENTS).filter(
+  (key): key is AdjustmentKey => key !== 'curves',
+);
 
 export const FULL_CROP: Crop = { turns: 0, angle: 0, centerX: 0.5, centerY: 0.5, width: 1, height: 1 };
 
 export const DEFAULT_EDITS: Edits = { adjustments: DEFAULT_ADJUSTMENTS, crop: FULL_CROP };
 
-const percentSlider = (key: AdjustmentKey, label: string): SliderConfig => ({
+export const percentSlider = (key: AdjustmentKey, label: string, track?: string): SliderConfig => ({
   key,
   label,
   min: -100,
   max: 100,
   step: 1,
+  track,
 });
+
+/** Everything the Light and Color tools change, for resetting one without the other. */
+export const TOOL_KEYS: Record<'Light' | 'Color', (keyof Adjustments)[]> = {
+  Light: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'curves'],
+  Color: ['temperature', 'tint', 'vibrance', 'saturation', ...MIXER_KEYS],
+};
 
 export const SLIDER_GROUPS: SliderGroup[] = [
   {
@@ -85,8 +134,8 @@ export const SLIDER_GROUPS: SliderGroup[] = [
   {
     title: 'Color',
     sliders: [
-      percentSlider('temperature', 'Temperature'),
-      percentSlider('tint', 'Tint'),
+      percentSlider('temperature', 'Temperature', 'linear-gradient(90deg, #4b83c0, #8a9086, #d9a93f)'),
+      percentSlider('tint', 'Tint', 'linear-gradient(90deg, #5f9a5c, #8a9086, #bf5f95)'),
       percentSlider('vibrance', 'Vibrance'),
       percentSlider('saturation', 'Saturation'),
     ],

@@ -36,8 +36,7 @@ const ASPECTS: { key: AspectKey; label: string }[] = [
 const STRAIGHTEN = { key: 'straighten', label: 'Straighten', min: -MAX_ANGLE, max: MAX_ANGLE, step: 0.1 };
 
 const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps) => (
-  <section aria-label="Crop" className="space-y-2 lg:space-y-5">
-    <h2 className="hidden text-sm font-semibold text-slate-900 dark:text-slate-100 lg:block">Crop</h2>
+  <section aria-label="Crop" className="space-y-2 px-4 py-3 lg:space-y-5 lg:p-0">
     <div className="flex gap-1.5 overflow-x-auto lg:grid lg:grid-cols-3">
       {ASPECTS.map(({ key, label }) => (
         <button
@@ -46,10 +45,10 @@ const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps)
           aria-pressed={draft.aspect === key}
           onClick={() => onChange(setDraftAspect(draft, photo, key))}
           className={cn(
-            'h-9 shrink-0 rounded-md border px-3 text-sm',
+            'h-9 shrink-0 rounded-md px-3 text-sm',
             draft.aspect === key
-              ? 'border-sky-500 text-slate-900 dark:text-white'
-              : 'border-slate-300 text-slate-600 hover:border-slate-400 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-500',
+              ? 'bg-slate-900 font-medium text-white dark:bg-slate-100 dark:text-slate-900'
+              : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800',
           )}
         >
           {label}

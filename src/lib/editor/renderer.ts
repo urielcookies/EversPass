@@ -1,9 +1,18 @@
 import type { SplitLine } from './crop';
 import { isRawImage, type EditorImage } from './rawDecoder';
 import { VERTEX_SHADER, createFragmentShader } from './shaders';
-import { DEFAULT_ADJUSTMENTS, type AdjustmentKey, type Adjustments } from './types';
+import { bakeCurves, isStraight } from './curve';
+import {
+  DEFAULT_ADJUSTMENTS,
+  getMixerKeys,
+  MIXER_COLORS,
+  type AdjustmentKey,
+  type Adjustments,
+  type Curves,
+  type MixerKey,
+} from './types';
 
-const UNIFORMS: Record<AdjustmentKey, { name: string; scale: number }> = {
+const UNIFORMS: Record<Exclude<AdjustmentKey, MixerKey>, { name: string; scale: number }> = {
   exposure: { name: 'uExposure', scale: 1 },
   contrast: { name: 'uContrast', scale: 0.01 },
   highlights: { name: 'uHighlights', scale: 0.01 },
@@ -16,7 +25,9 @@ const UNIFORMS: Record<AdjustmentKey, { name: string; scale: number }> = {
   saturation: { name: 'uSaturation', scale: 0.01 },
 };
 
-const UNIFORM_KEYS = Object.keys(UNIFORMS) as AdjustmentKey[];
+const UNIFORM_KEYS = Object.keys(UNIFORMS) as (keyof typeof UNIFORMS)[];
+const MIXER_KEYS = MIXER_COLORS.flatMap(getMixerKeys);
+const CURVE_UNIT = 1;
 const POSITION = 0;
 const NO_SPLIT: SplitLine = { x: 0, y: 0, limit: 1 };
 
@@ -32,6 +43,9 @@ interface ImageProgram {
   gain: WebGLUniformLocation | null;
   split: WebGLUniformLocation | null;
   markLost: WebGLUniformLocation | null;
+  hasMixer: WebGLUniformLocation | null;
+  mixer: WebGLUniformLocation | null;
+  hasCurve: WebGLUniformLocation | null;
   adjustments: { key: AdjustmentKey; scale: number; location: WebGLUniformLocation | null }[];
 }
 
@@ -101,6 +115,25 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
+  const curveTexture = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + CURVE_UNIT);
+  gl.bindTexture(gl.TEXTURE_2D, curveTexture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.activeTexture(gl.TEXTURE0);
+  let loadedCurves: Curves | null = null;
+
+  const loadCurves = (curves: Curves): void => {
+    if (curves === loadedCurves) {
+      return;
+    }
+    const levels = bakeCurves(curves);
+    gl.activeTexture(gl.TEXTURE0 + CURVE_UNIT);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, levels.length / 4, 1, 0, gl.RGBA, gl.FLOAT, levels);
+    gl.activeTexture(gl.TEXTURE0);
+    loadedCurves = curves;
+  };
+
   const programs = new Map<boolean, ImageProgram>();
   let active: ImageProgram | null = null;
 
@@ -110,11 +143,16 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       return existing;
     }
     const program = createProgram(gl, isRaw);
+    gl.useProgram(program);
+    gl.uniform1i(gl.getUniformLocation(program, 'uCurve'), CURVE_UNIT);
     const created: ImageProgram = {
       program,
       gain: gl.getUniformLocation(program, 'uGain'),
       split: gl.getUniformLocation(program, 'uSplit'),
       markLost: gl.getUniformLocation(program, 'uMarkLost'),
+      hasMixer: gl.getUniformLocation(program, 'uHasMixer'),
+      mixer: gl.getUniformLocation(program, 'uMixer'),
+      hasCurve: gl.getUniformLocation(program, 'uHasCurve'),
       adjustments: UNIFORM_KEYS.map((key) => ({
         key,
         scale: UNIFORMS[key].scale,
@@ -131,6 +169,17 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     active?.adjustments.forEach(({ key, scale, location }) => {
       gl.uniform1f(location, adjustments[key] * scale);
     });
+    // Skipped when unused, so untouched photos stay exact and phones do less work.
+    const hasMixer = MIXER_KEYS.some((key) => adjustments[key] !== 0);
+    gl.uniform1i(active?.hasMixer ?? null, hasMixer ? 1 : 0);
+    if (hasMixer) {
+      gl.uniform3fv(active?.mixer ?? null, MIXER_KEYS.map((key) => adjustments[key] / 100));
+    }
+    const hasCurve = !isStraight(adjustments.curves);
+    gl.uniform1i(active?.hasCurve ?? null, hasCurve ? 1 : 0);
+    if (hasCurve) {
+      loadCurves(adjustments.curves);
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
 
@@ -170,6 +219,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     },
     dispose: () => {
       gl.deleteTexture(texture);
+      gl.deleteTexture(curveTexture);
       gl.deleteBuffer(vertices);
       programs.forEach(({ program }) => gl.deleteProgram(program));
     },

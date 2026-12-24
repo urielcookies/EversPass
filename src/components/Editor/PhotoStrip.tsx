@@ -1,13 +1,15 @@
-import { Check, X } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 import PhotoActions, { type PhotoActionsProps } from '@/components/Editor/PhotoActions';
 import Thumbnail from '@/components/Editor/Thumbnail';
 import { cn } from '@/lib/utils';
 
 interface PhotoStripProps extends PhotoActionsProps {
   onOpen: (id: string) => void;
+  /** Opens the file picker to add photos. */
+  onChoose: () => void;
 }
 
-const PhotoStrip = ({ onOpen, ...actions }: PhotoStripProps) => {
+const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
   const { projects, openId, isDisabled, selectedIds, onSelectedChange, onRemove } = actions;
   const isSelecting = selectedIds !== null;
 
@@ -27,64 +29,89 @@ const PhotoStrip = ({ onOpen, ...actions }: PhotoStripProps) => {
   };
 
   return (
-    <section aria-label="Saved photos" className="space-y-2">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <h2 className="mr-auto w-full shrink-0 lg:w-auto pr-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+    <section
+      aria-label="Saved photos"
+      className={cn(
+        'flex flex-col gap-1 px-4 pb-3 pt-1',
+        // Picking photos adds more buttons, which only fit beside the photos on wide screens.
+        isSelecting
+          ? 'xl:h-[88px] xl:flex-row-reverse xl:items-center xl:gap-4 xl:py-0'
+          : 'lg:h-[88px] lg:flex-row-reverse lg:items-center lg:gap-4 lg:py-0',
+      )}
+    >
+      <div className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+        <h2
+          className={cn(
+            'order-first mr-auto shrink-0 pr-2 text-sm text-slate-600 dark:text-slate-400',
+            !isSelecting && 'lg:hidden',
+          )}
+        >
           {getTitle()}
         </h2>
         {projects.length > 0 && <PhotoActions {...actions} />}
       </div>
-      {projects.length === 0 ? (
-        <p className="text-sm text-slate-500 dark:text-slate-400">No saved photos yet.</p>
-      ) : (
-        <ul className="flex gap-2 overflow-x-auto pb-1">
-          {projects.map((project) => {
-            const isSelected = selectedIds?.has(project.id) ?? false;
-            return (
-              <li key={project.id} className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => (isSelecting ? toggle(project.id) : onOpen(project.id))}
-                  disabled={isDisabled}
-                  aria-current={project.id === openId}
-                  aria-pressed={isSelecting ? isSelected : undefined}
-                  title={project.name}
-                  className={cn(
-                    'block overflow-hidden rounded-md border-2',
-                    (isSelecting ? isSelected : project.id === openId)
-                      ? 'border-sky-500'
-                      : 'border-transparent',
-                  )}
-                >
-                  <Thumbnail project={project} className="h-16 w-16 object-cover" />
-                </button>
-                {isSelecting ? (
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'pointer-events-none absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full border border-white text-white',
-                      isSelected ? 'bg-sky-600' : 'bg-black/40',
-                    )}
-                  >
-                    {isSelected && <Check className="h-3.5 w-3.5" />}
-                  </span>
-                ) : (
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        {projects.length > 0 && (
+          <ul className="flex min-w-0 gap-2 overflow-x-auto p-1 [scrollbar-width:thin]">
+            {projects.map((project) => {
+              const isSelected = selectedIds?.has(project.id) ?? false;
+              const isMarked = isSelecting ? isSelected : project.id === openId;
+              return (
+                <li key={project.id} className="group relative shrink-0">
                   <button
                     type="button"
-                    onClick={() => onRemove([project])}
+                    onClick={() => (isSelecting ? toggle(project.id) : onOpen(project.id))}
                     disabled={isDisabled}
-                    aria-label={`Remove ${project.name}`}
-                    title="Remove"
-                    className="absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600"
+                    aria-current={project.id === openId}
+                    aria-pressed={isSelecting ? isSelected : undefined}
+                    title={project.name}
+                    className={cn(
+                      'block overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500',
+                      isMarked
+                        ? 'ring-2 ring-slate-900 dark:ring-slate-50'
+                        : 'opacity-70 transition-opacity hover:opacity-100',
+                    )}
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <Thumbnail project={project} className="h-16 w-auto min-w-9 max-w-32 object-cover lg:h-14" />
                   </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  {isSelecting ? (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'pointer-events-none absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full border border-white text-white',
+                        isSelected ? 'bg-sky-600' : 'bg-black/40',
+                      )}
+                    >
+                      {isSelected && <Check className="h-3.5 w-3.5" />}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onRemove([project])}
+                      disabled={isDisabled}
+                      aria-label={`Remove ${project.name}`}
+                      title="Remove"
+                      className="absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <button
+          type="button"
+          onClick={onChoose}
+          disabled={isDisabled}
+          aria-label="Open photos"
+          title="Open one or more photos"
+          className="flex h-16 w-14 shrink-0 items-center justify-center rounded-sm border border-dashed border-slate-400 text-slate-600 hover:border-slate-600 hover:text-slate-950 disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:border-slate-400 dark:hover:text-white lg:h-14"
+        >
+          <Plus className="h-5 w-5" />
+        </button>
+      </div>
     </section>
   );
 };

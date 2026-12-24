@@ -37,7 +37,8 @@ const describe = ({ white, black }: HistogramData): string => {
   return lost.length > 0 ? lost.join(', ') : 'No lost detail';
 };
 
-const Histogram = ({ isMarkingLost, onToggle, className }: HistogramProps) => {
+/** The three color shapes on their own, to draw behind other controls. */
+export const HistogramShape = ({ className }: { className?: string }) => {
   const data = useStore($histogram);
   if (!data) {
     return null;
@@ -45,6 +46,26 @@ const Histogram = ({ isMarkingLost, onToggle, className }: HistogramProps) => {
   const channels = [group(data.red), group(data.green), group(data.blue)];
   // The ends can hold a huge spike of pure black or white, which would flatten everything else.
   const peak = max(channels.flatMap((points) => points.slice(1, -1))) || max(channels.flat()) || 1;
+
+  return (
+    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden className={className}>
+      {channels.map((points, index) => (
+        <path
+          key={index}
+          d={getPath(points, peak)}
+          fill={['#e5484d', '#46a758', '#3e7bfa'][index]}
+          style={{ mixBlendMode: 'screen' }}
+        />
+      ))}
+    </svg>
+  );
+};
+
+const Histogram = ({ isMarkingLost, onToggle, className }: HistogramProps) => {
+  const data = useStore($histogram);
+  if (!data) {
+    return null;
+  }
 
   return (
     <button
@@ -59,16 +80,7 @@ const Histogram = ({ isMarkingLost, onToggle, className }: HistogramProps) => {
         className,
       )}
     >
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden className="h-12 w-full lg:h-20">
-        {channels.map((points, index) => (
-          <path
-            key={index}
-            d={getPath(points, peak)}
-            fill={['#e5484d', '#46a758', '#3e7bfa'][index]}
-            style={{ mixBlendMode: 'screen' }}
-          />
-        ))}
-      </svg>
+      <HistogramShape className="h-12 w-full lg:h-14" />
       <span className="flex items-center justify-between gap-2 px-2 py-1 text-[11px] leading-4">
         <span className={cn('h-2 w-2 shrink-0 rounded-full', data.black >= WARNING_SHARE ? 'bg-blue-500' : 'bg-white/20')} />
         <span className="truncate tabular-nums">{describe(data)}</span>

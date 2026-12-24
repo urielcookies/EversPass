@@ -144,7 +144,10 @@ export const listPresets = async (): Promise<SavedPreset[]> => {
   const presets = await runTransaction<SavedPreset[]>('readonly', (transaction) =>
     transaction.objectStore(PRESETS).getAll(),
   );
-  return (presets ?? []).sort((a, b) => a.createdAt - b.createdAt);
+  // Presets saved before a tool existed have no value for it.
+  return (presets ?? [])
+    .map((preset) => ({ ...preset, adjustments: { ...DEFAULT_ADJUSTMENTS, ...preset.adjustments } }))
+    .sort((a, b) => a.createdAt - b.createdAt);
 };
 
 export const savePreset = async (preset: SavedPreset): Promise<void> => {

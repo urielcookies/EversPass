@@ -1,4 +1,5 @@
-import { DEFAULT_ADJUSTMENTS, type AdjustmentKey, type Adjustments } from './types';
+import { blendCurves, findCurveStrength, isSameCurves } from './curve';
+import { ADJUSTMENT_KEYS, DEFAULT_ADJUSTMENTS, type Adjustments } from './types';
 
 const STRENGTH_TOLERANCE = 1e-6;
 
@@ -88,11 +89,9 @@ export const PRESETS: Preset[] = [
   }),
 ];
 
-const KEYS = Object.keys(DEFAULT_ADJUSTMENTS) as AdjustmentKey[];
-
 export const applyStrength = (preset: Adjustments, strength: number): Adjustments => {
-  const result = { ...DEFAULT_ADJUSTMENTS };
-  KEYS.forEach((key) => {
+  const result = { ...DEFAULT_ADJUSTMENTS, curves: blendCurves(preset.curves, strength / 100) };
+  ADJUSTMENT_KEYS.forEach((key) => {
     result[key] = (preset[key] * strength) / 100;
   });
   return result;
@@ -100,18 +99,15 @@ export const applyStrength = (preset: Adjustments, strength: number): Adjustment
 
 /** Works out the strength (1 to 100) from the sliders, so it stays right after undo or a reload. */
 export const findStrength = (preset: Adjustments, adjustments: Adjustments): number | null => {
-  const key = KEYS.find((item) => preset[item] !== 0);
-  if (!key) {
-    return KEYS.every((item) => adjustments[item] === 0) ? 100 : null;
-  }
-
-  const strength = Math.round((adjustments[key] / preset[key]) * 100);
+  const key = ADJUSTMENT_KEYS.find((item) => preset[item] !== 0);
+  const share = key ? adjustments[key] / preset[key] : findCurveStrength(preset.curves, adjustments.curves);
+  const strength = Math.round(share * 100);
   if (strength < 1 || strength > 100) {
     return null;
   }
   const expected = applyStrength(preset, strength);
-  const isMatch = KEYS.every(
-    (item) => Math.abs(expected[item] - adjustments[item]) < STRENGTH_TOLERANCE,
-  );
+  const isMatch =
+    ADJUSTMENT_KEYS.every((item) => Math.abs(expected[item] - adjustments[item]) < STRENGTH_TOLERANCE) &&
+    isSameCurves(expected.curves, adjustments.curves, STRENGTH_TOLERANCE);
   return isMatch ? strength : null;
 };

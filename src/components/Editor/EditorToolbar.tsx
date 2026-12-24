@@ -1,6 +1,12 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, Columns2, Crop, Eye, ImagePlus, Redo2, RotateCcw, Undo2 } from 'lucide-react';
+import { ArrowLeft, Columns2, Ellipsis, Eye, ImagePlus, Redo2, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 interface EditorToolbarProps {
   photoName: string;
@@ -8,6 +14,7 @@ interface EditorToolbarProps {
   canUndo: boolean;
   canRedo: boolean;
   canReset: boolean;
+  canSend: boolean;
   isComparing: boolean;
   isShowingOriginal: boolean;
   isCropping: boolean;
@@ -17,7 +24,7 @@ interface EditorToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onReset: () => void;
-  onCrop: () => void;
+  onSend: () => void;
   onToggleCompare: () => void;
   onShowOriginal: (isShowing: boolean) => void;
   exportButton: ReactNode;
@@ -29,6 +36,7 @@ const EditorToolbar = ({
   canUndo,
   canRedo,
   canReset,
+  canSend,
   isComparing,
   isShowingOriginal,
   isCropping,
@@ -37,7 +45,7 @@ const EditorToolbar = ({
   onUndo,
   onRedo,
   onReset,
-  onCrop,
+  onSend,
   onToggleCompare,
   onShowOriginal,
   exportButton,
@@ -45,25 +53,26 @@ const EditorToolbar = ({
   const hideOriginal = () => onShowOriginal(false);
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-1 border-b border-slate-200 px-2 dark:border-slate-800 lg:gap-2 lg:px-4">
-      <Button
-        variant="ghost"
-        size="icon"
-        className="shrink-0"
-        onClick={onShowAll}
-        disabled={isOpening}
-        aria-label="All photos"
-        title="All photos"
-      >
-        <ArrowLeft />
-      </Button>
-      <p className="hidden min-w-0 flex-1 truncate text-sm text-slate-600 dark:text-slate-300 lg:block">
-        {photoName}
-      </p>
+    <header className="flex h-14 shrink-0 items-center gap-0.5 px-2 lg:gap-1 lg:px-3">
+      <div className="flex min-w-0 items-center gap-1 lg:flex-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="shrink-0"
+          onClick={onShowAll}
+          disabled={isOpening}
+          aria-label="All photos"
+          title="All photos"
+        >
+          <ArrowLeft />
+        </Button>
+        <p className="hidden min-w-0 truncate text-sm text-slate-700 dark:text-slate-300 lg:block">{photoName}</p>
+      </div>
 
       <Button
         variant="ghost"
         size="icon"
+        className="shrink-0"
         onClick={onUndo}
         disabled={!canUndo || isCropping}
         aria-label="Undo"
@@ -74,6 +83,7 @@ const EditorToolbar = ({
       <Button
         variant="ghost"
         size="icon"
+        className="shrink-0"
         onClick={onRedo}
         disabled={!canRedo || isCropping}
         aria-label="Redo"
@@ -81,20 +91,10 @@ const EditorToolbar = ({
       >
         <Redo2 />
       </Button>
-      {/* Phones reach this from the tabs below the photo. */}
-      <Button
-        variant={isCropping ? 'primary-cta' : 'ghost'}
-        className="hidden lg:inline-flex lg:px-3"
-        aria-pressed={isCropping}
-        title="Crop, rotate and straighten"
-        onClick={onCrop}
-      >
-        <Crop />
-        Crop
-      </Button>
       <Button
         variant={isComparing ? 'primary-cta' : 'ghost'}
-        className="w-9 px-0 lg:w-auto lg:px-3"
+        size="icon"
+        className="shrink-0"
         aria-label="Compare"
         aria-pressed={isComparing}
         title="Compare before and after"
@@ -102,12 +102,11 @@ const EditorToolbar = ({
         disabled={isCropping}
       >
         <Columns2 />
-        <span className="hidden lg:inline">Compare</span>
       </Button>
       <Button
         variant={isShowingOriginal ? 'primary-cta' : 'ghost'}
         size="icon"
-        className="touch-none select-none"
+        className="shrink-0 touch-none select-none"
         aria-label="Hold to see original"
         aria-pressed={isShowingOriginal}
         title="Hold to see original"
@@ -127,30 +126,43 @@ const EditorToolbar = ({
       >
         <Eye />
       </Button>
-      <Button
-        variant="ghost"
-        className="w-9 px-0 lg:w-auto lg:px-3"
-        onClick={onReset}
-        disabled={!canReset || isCropping}
-        aria-label="Reset"
-        title="Reset all edits"
-      >
-        <RotateCcw />
-        <span className="hidden lg:inline">Reset</span>
-      </Button>
 
-      <div className="ml-auto flex gap-1 lg:ml-2 lg:gap-2">
+      <div className="ml-auto flex items-center justify-end gap-1 lg:ml-0 lg:flex-1 lg:gap-2">
         <Button
-          variant="secondary-cta"
-          className="w-9 px-0 lg:w-auto lg:px-4"
-          onClick={onOpen}
-          loading={isOpening}
-          aria-label="Open photos"
-          title="Open one or more photos"
+          variant="ghost"
+          className="hidden px-3 lg:inline-flex"
+          disabled={!canSend}
+          title="Add the edited photo to one of your albums"
+          onClick={onSend}
         >
-          <ImagePlus />
-          <span className="hidden lg:inline">Open photos</span>
+          <Send />
+          Send to album
         </Button>
+        {/* Larger screens have these in the photo row and the panel. */}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="shrink-0 lg:hidden" aria-label="More" disabled={isCropping}>
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            className="min-w-48 border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 lg:hidden [&_[role=menuitem]]:h-11"
+          >
+            <DropdownMenuItem onSelect={onOpen} disabled={isOpening}>
+              <ImagePlus />
+              Open photos
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onSend} disabled={!canSend}>
+              <Send />
+              Send to album
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onReset} disabled={!canReset}>
+              <RotateCcw />
+              Reset all edits
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {exportButton}
       </div>
     </header>

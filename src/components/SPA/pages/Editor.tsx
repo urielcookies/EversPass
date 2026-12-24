@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { isEqual } from 'lodash-es';
-import { Send, X } from 'lucide-react';
+import { isEqual, pick } from 'lodash-es';
+import { X } from 'lucide-react';
 import AdjustmentPanel from '@/components/Editor/AdjustmentPanel';
 import CropPanel from '@/components/Editor/CropPanel';
+import CurveEditor from '@/components/Editor/CurveEditor';
 import EditorCanvas from '@/components/Editor/EditorCanvas';
 import EditorToolbar from '@/components/Editor/EditorToolbar';
 import ExportButton from '@/components/Editor/ExportButton';
@@ -12,6 +13,7 @@ import PhotoStrip from '@/components/Editor/PhotoStrip';
 import PresetStrip from '@/components/Editor/PresetStrip';
 import SendToSession from '@/components/Editor/SendToSession';
 import StartScreen from '@/components/Editor/StartScreen';
+import ToolRail, { type Tool } from '@/components/Editor/ToolRail';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
 import { startCropDraft, updateDraftCrop, type CropDraft } from '@/lib/editor/crop';
@@ -39,21 +41,20 @@ import {
 import {
   DEFAULT_ADJUSTMENTS,
   DEFAULT_EDITS,
+  FULL_CROP,
+  TOOL_KEYS,
   type AdjustmentKey,
   type Adjustments,
+  type CurveChannel,
+  type Curves,
   type Edits,
 } from '@/lib/editor/types';
 import { createZip } from '@/lib/editor/zip';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 const SAVE_DELAY_MS = 400;
 // Phones hold the whole file in memory, so large sets are split into several downloads.
 const MAX_ZIP_BYTES = 400_000_000;
-const PHONE_TABS = ['Presets', 'Crop', 'Light', 'Color', 'Photos'] as const;
-
-type PhoneTab = (typeof PHONE_TABS)[number];
-
 interface OpenPhoto {
   id: string;
   name: string;
@@ -94,7 +95,9 @@ const Editor = () => {
   const [projects, setProjects] = useState<EditorProject[]>([]);
   const [savedPresets, setSavedPresets] = useState<SavedPreset[]>([]);
   const [photo, setPhoto] = useState<OpenPhoto | null>(null);
-  const [phoneTab, setPhoneTab] = useState<PhoneTab>('Presets');
+  const [tool, setTool] = useState<Tool>('Presets');
+  const [curveChannel, setCurveChannel] = useState<CurveChannel>('all');
+  const [isPhoneCurveOpen, setIsPhoneCurveOpen] = useState(false);
   const [isComparing, setIsComparing] = useState(false);
   const [isShowingOriginal, setIsShowingOriginal] = useState(false);
   const [isMarkingLost, setIsMarkingLost] = useState(false);
@@ -512,11 +515,6 @@ const Editor = () => {
     }
   };
 
-  const toggleCropping = () =>
-    setCropDraft((current) =>
-      current || !photo ? null : startCropDraft(edits.crop, photo.size),
-    );
-
   const finishCropping = useCallback(
     (draft: CropDraft) => {
       changeEdits((current) => ({ ...current, crop: draft.crop }));
@@ -540,6 +538,20 @@ const Editor = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [cropDraft, finishCropping]);
+
+  const chooseTool = (next: Tool) => {
+    setIsPhoneCurveOpen(false);
+    if (next === 'Crop') {
+      if (!cropDraft && photo) {
+        setCropDraft(startCropDraft(edits.crop, photo.size));
+      }
+      return;
+    }
+    if (cropDraft) {
+      finishCropping(cropDraft);
+    }
+    setTool(next);
+  };
 
   const addPreset = async (label: string) => {
     try {
@@ -607,6 +619,38 @@ const Editor = () => {
   const handleSliderChange = (key: AdjustmentKey, value: number) =>
     changeAdjustments((current) => ({ ...current, [key]: value }), key);
 
+  const changeCurves = (curves: Curves) =>
+    changeAdjustments((current) => ({ ...current, curves }), 'curves');
+
+  const isToolChanged = (keys: (keyof Adjustments)[]): boolean =>
+    !isEqual(pick(adjustments, keys), pick(DEFAULT_ADJUSTMENTS, keys));
+
+  const changedTools: Tool[] = [];
+  if (isToolChanged(TOOL_KEYS.Light)) {
+    changedTools.push('Light');
+  }
+  if (isToolChanged(TOOL_KEYS.Color)) {
+    changedTools.push('Color');
+  }
+  if (!isEqual(edits.crop, FULL_CROP)) {
+    changedTools.push('Crop');
+  }
+
+  const activeTool = cropDraft ? 'Crop' : tool;
+  const isAdjusting = activeTool === 'Light' || activeTool === 'Color';
+  const isCurveOnPhoto = isPhoneCurveOpen && activeTool === 'Light';
+  const canReset = isAdjusting ? changedTools.includes(activeTool) : changedTools.length > 0;
+
+  const resetAll = () => changeEdits(() => DEFAULT_EDITS);
+
+  const resetTool = () => {
+    if (isAdjusting) {
+      changeAdjustments((current) => ({ ...current, ...pick(DEFAULT_ADJUSTMENTS, TOOL_KEYS[activeTool]) }));
+    } else {
+      resetAll();
+    }
+  };
+
   const choosePhoto = () => fileInputRef.current?.click();
 
   const startSending = (targets: EditorProject[]) => {
@@ -650,37 +694,28 @@ const Editor = () => {
         aria-label="Choose photos"
       />
       <h1 className="sr-only">Photo Editor</h1>
-      {photo && (
-        <EditorToolbar
-          photoName={photo.name}
-          isOpening={isOpening || progress !== null}
-          canUndo={history.canUndo}
-          canRedo={history.canRedo}
-          canReset={!isEqual(edits, DEFAULT_EDITS)}
-          isComparing={isComparing}
-          isShowingOriginal={isShowingOriginal}
-          isCropping={cropDraft !== null}
-          onOpen={choosePhoto}
-          onShowAll={() => void showAllPhotos()}
-          onUndo={history.undo}
-          onRedo={history.redo}
-          onReset={() => changeEdits(() => DEFAULT_EDITS)}
-          onCrop={toggleCropping}
-          onToggleCompare={() => setIsComparing((current) => !current)}
-          onShowOriginal={setIsShowingOriginal}
-          exportButton={
-              <>
-                {/* Phones reach this from the Photos tab. */}
-                <Button
-                  variant="secondary-cta"
-                  className="hidden lg:inline-flex"
-                  disabled={!openedProject || cropDraft !== null || progress !== null}
-                  title="Add the edited photo to one of your albums"
-                  onClick={() => openedProject && startSending([openedProject])}
-                >
-                  <Send />
-                  Send to album
-                </Button>
+      <div className="relative min-h-0 flex-1">
+        {photo ? (
+          <div className="flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem_4.5rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
+            <EditorToolbar
+              photoName={photo.name}
+              isOpening={isOpening || progress !== null}
+              canUndo={history.canUndo}
+              canRedo={history.canRedo}
+              canReset={changedTools.length > 0}
+              canSend={openedProject !== undefined && cropDraft === null && progress === null}
+              isComparing={isComparing}
+              isShowingOriginal={isShowingOriginal}
+              isCropping={cropDraft !== null}
+              onOpen={choosePhoto}
+              onShowAll={() => void showAllPhotos()}
+              onUndo={history.undo}
+              onRedo={history.redo}
+              onReset={resetAll}
+              onSend={() => openedProject && startSending([openedProject])}
+              onToggleCompare={() => setIsComparing((current) => !current)}
+              onShowOriginal={setIsShowingOriginal}
+              exportButton={
                 <ExportButton
                   file={photo.file}
                   name={photo.name}
@@ -688,17 +723,12 @@ const Editor = () => {
                   isDisabled={cropDraft !== null || progress !== null}
                   onMessage={setMessage}
                 />
-              </>
-          }
-        />
-      )}
+              }
+            />
 
-      <div className="relative min-h-0 flex-1">
-        {photo ? (
-          <div className="flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)_auto]">
             <div
               className={cn(
-                'relative min-h-0 flex-1 bg-slate-100 dark:bg-slate-900',
+                'relative min-h-0 flex-1 bg-slate-200 dark:bg-[#0c0e0c]',
                 // Hidden rather than turned off, so the compare line keeps its position.
                 isShowingOriginal && '[&_[role=slider]]:invisible',
               )}
@@ -715,10 +745,25 @@ const Editor = () => {
                 }
                 isComparing={isComparing && cropDraft === null}
                 isMarkingLost={isMarkingLost && cropDraft === null}
+                overlay={
+                  isCurveOnPhoto && !isShowingOriginal && (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-10 [container-type:size] lg:hidden">
+                      <div className="pointer-events-auto h-[min(100cqw,100cqh,22rem)] w-[min(100cqw,100cqh,22rem)]">
+                        <CurveEditor
+                          curves={adjustments.curves}
+                          channel={curveChannel}
+                          onChange={changeCurves}
+                          onStepEnd={history.endStep}
+                          isOverPhoto
+                        />
+                      </div>
+                    </div>
+                  )
+                }
                 onMessage={setMessage}
               />
               {/* Phones only have room for it on top of the photo. */}
-              {(phoneTab === 'Light' || phoneTab === 'Color') && !cropDraft && (
+              {isAdjusting && !isCurveOnPhoto && (
                 <Histogram
                   isMarkingLost={isMarkingLost}
                   onToggle={toggleMarkingLost}
@@ -727,38 +772,37 @@ const Editor = () => {
               )}
             </div>
 
-            <nav
-              aria-label="Editing tools"
-              className={cn(
-                'flex shrink-0 border-y border-slate-200 dark:border-slate-800 lg:hidden',
-                cropDraft && 'hidden',
-              )}
-            >
-              {PHONE_TABS.map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  aria-pressed={tab === phoneTab}
-                  onClick={() => (tab === 'Crop' ? toggleCropping() : setPhoneTab(tab))}
-                  className={cn(
-                    'h-11 flex-1 border-b-2 text-sm font-medium',
-                    tab === phoneTab
-                      ? 'border-sky-500 text-slate-900 dark:text-white'
-                      : 'border-transparent text-slate-500 dark:text-slate-400',
-                  )}
-                >
-                  {tab}
-                </button>
-              ))}
-            </nav>
-
             <div
               className={cn(
-                'h-56 shrink-0 overflow-y-auto overscroll-contain px-4 py-3 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:h-auto lg:border-l lg:border-slate-200 lg:py-4 lg:dark:border-slate-800',
-                phoneTab !== 'Light' && phoneTab !== 'Color' && !cropDraft && 'hidden',
+                'shrink-0 overflow-y-auto overscroll-contain lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block lg:border-l lg:border-slate-200 lg:px-5 lg:pb-6 lg:pt-3 lg:dark:border-slate-800',
+                activeTool === 'Photos' && 'max-lg:!hidden',
+                // One height for every tool, so the photo doesn't move when switching on phones.
+                !cropDraft && 'max-lg:flex max-lg:h-[8.75rem] max-lg:flex-col max-lg:justify-center',
               )}
             >
-              {cropDraft ? (
+              {!cropDraft && (
+                <Histogram
+                  isMarkingLost={isMarkingLost}
+                  onToggle={toggleMarkingLost}
+                  className="hidden w-full lg:block"
+                />
+              )}
+              <div className="mb-3 mt-4 hidden items-baseline justify-between lg:flex">
+                <h2 className="text-xl font-bold text-slate-950 [font-stretch:115%] dark:text-white">
+                  {activeTool === 'Photos' ? 'Presets' : activeTool}
+                </h2>
+                {!cropDraft && (
+                  <button
+                    type="button"
+                    onClick={resetTool}
+                    disabled={!canReset}
+                    className="text-sm text-slate-600 hover:text-slate-950 disabled:invisible dark:text-slate-400 dark:hover:text-white"
+                  >
+                    {isAdjusting ? 'Reset' : 'Reset all'}
+                  </button>
+                )}
+              </div>
+              {cropDraft && (
                 <CropPanel
                   draft={cropDraft}
                   photo={photo.size}
@@ -766,31 +810,22 @@ const Editor = () => {
                   onCancel={() => setCropDraft(null)}
                   onDone={() => finishCropping(cropDraft)}
                 />
-              ) : (
-                <>
-                  <Histogram
-                    isMarkingLost={isMarkingLost}
-                    onToggle={toggleMarkingLost}
-                    className="mb-4 hidden w-full lg:block"
-                  />
-                  <AdjustmentPanel
-                    adjustments={adjustments}
-                    phoneGroup={phoneTab}
-                    onChange={handleSliderChange}
-                    onStepEnd={history.endStep}
-                  />
-                </>
               )}
-            </div>
-
-            <div
-              className={cn(
-                'h-56 shrink-0 px-4 py-3 lg:flex lg:h-auto lg:gap-4 lg:border-t lg:border-slate-200 lg:py-2 lg:dark:border-slate-800',
-                phoneTab !== 'Presets' && phoneTab !== 'Photos' && 'hidden',
-                cropDraft && 'hidden',
+              {isAdjusting && (
+                <AdjustmentPanel
+                  tool={activeTool}
+                  adjustments={adjustments}
+                  curveChannel={curveChannel}
+                  onCurveChannelChange={setCurveChannel}
+                  isPhoneCurveOpen={isPhoneCurveOpen}
+                  onPhoneCurveOpenChange={setIsPhoneCurveOpen}
+                  onChange={handleSliderChange}
+                  onCurvesChange={changeCurves}
+                  onStepEnd={history.endStep}
+                />
               )}
-            >
-              <div className={cn('min-w-0 flex-1 lg:block', phoneTab !== 'Presets' && 'hidden')}>
+              {/* Kept while other tools are open, so its pictures aren't drawn again each time. */}
+              <div className={cn((cropDraft || isAdjusting) && 'hidden')}>
                 <PresetStrip
                   key={photo.id}
                   image={photo.preview}
@@ -803,19 +838,32 @@ const Editor = () => {
                   onRemove={(preset) => void removePreset(preset)}
                 />
               </div>
-              <div
-                className={cn(
-                  'min-w-0 lg:block lg:max-w-[45%] lg:border-l lg:border-slate-200 lg:pl-4 lg:pt-2 lg:dark:border-slate-800',
-                  phoneTab !== 'Photos' && 'hidden',
-                )}
-              >
-                <PhotoStrip
-                  {...savedPhotosProps}
-                  openId={photo.id}
-                  onApplyLook={(targets) => void applyLook(targets)}
-                />
-              </div>
             </div>
+
+            <div
+              className={cn(
+                'shrink-0 max-lg:h-[8.75rem] lg:col-start-1 lg:row-start-3 lg:block lg:min-w-0',
+                activeTool !== 'Photos' && 'hidden',
+              )}
+            >
+              <PhotoStrip
+                {...savedPhotosProps}
+                openId={photo.id}
+                onChoose={choosePhoto}
+                onApplyLook={(targets) => void applyLook(targets)}
+              />
+            </div>
+
+            <ToolRail
+              tool={activeTool}
+              changed={changedTools}
+              onChange={chooseTool}
+              className={cn(
+                'shrink-0 border-t border-slate-200 dark:border-slate-800 lg:col-start-3 lg:row-span-3 lg:row-start-1 lg:flex lg:border-l lg:border-t-0',
+                // Cropping on a phone needs the room, and has its own Done and Cancel.
+                cropDraft && 'hidden',
+              )}
+            />
           </div>
         ) : (
           hasLoadedSaved &&
@@ -838,8 +886,8 @@ const Editor = () => {
 
         <div
           className={cn(
-            'pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 px-4',
-            photo && 'lg:pr-[336px]',
+            'pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 px-4',
+            photo ? 'top-[4.25rem] lg:pr-[25.5rem]' : 'top-3',
           )}
         >
           {isOpening && !progress && (

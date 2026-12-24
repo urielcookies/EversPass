@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { MoveHorizontal } from 'lucide-react';
 import {
   getCropSize,
@@ -28,6 +37,8 @@ interface EditorCanvasProps {
   onCropChange: (crop: Crop) => void;
   isComparing: boolean;
   isMarkingLost: boolean;
+  /** Drawn on top of the photo, in place of the zoom buttons. */
+  overlay?: ReactNode;
   onMessage: (message: string) => void;
 }
 
@@ -94,6 +105,7 @@ const EditorCanvas = ({
   onCropChange,
   isComparing,
   isMarkingLost,
+  overlay,
   onMessage,
 }: EditorCanvasProps) => {
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -491,6 +503,7 @@ const EditorCanvas = ({
         className={cn(
           'absolute bottom-3 right-3 flex items-center gap-0.5 rounded-md bg-black/70 p-0.5',
           cropDraft && 'hidden',
+          overlay && 'max-lg:hidden',
         )}
       >
         <span className="min-w-12 px-2 text-center text-xs tabular-nums text-white/80">
@@ -508,6 +521,8 @@ const EditorCanvas = ({
           100%
         </button>
       </div>
+
+      {overlay}
 
       {isLoadingDetail && (
         <p

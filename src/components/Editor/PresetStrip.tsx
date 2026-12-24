@@ -72,46 +72,47 @@ const PresetStrip = ({
     }
   };
 
+  const strengthSlider = canAdjust && (
+    <label className="flex w-full items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+      <span className="lg:hidden">Strength</span>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={strength}
+        aria-label="Preset strength"
+        onPointerDown={onStepEnd}
+        onKeyDown={(event) => {
+          if (!event.repeat) {
+            onStepEnd();
+          }
+        }}
+        onChange={(event) => {
+          setLastUsedId(adjustable.id);
+          onStrengthChange(applyStrength(adjustable.adjustments, event.target.valueAsNumber));
+        }}
+        className="h-6 min-w-0 flex-1 cursor-pointer accent-sky-600 dark:[color-scheme:dark]"
+      />
+      <span className="w-8 text-right tabular-nums">{strength}%</span>
+    </label>
+  );
+
   return (
-    <section className="space-y-2" aria-label="Presets">
-      <div className="flex h-9 items-center gap-3">
-        {canAdjust && (
-          <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-slate-500 dark:text-slate-400 lg:max-w-xs">
-            Strength
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={strength}
-              aria-label="Preset strength"
-              onPointerDown={onStepEnd}
-              onKeyDown={(event) => {
-                if (!event.repeat) {
-                  onStepEnd();
-                }
-              }}
-              onChange={(event) => {
-                setLastUsedId(adjustable.id);
-                onStrengthChange(applyStrength(adjustable.adjustments, event.target.valueAsNumber));
-              }}
-              className="h-6 min-w-0 flex-1 cursor-pointer accent-sky-600 dark:[color-scheme:dark]"
-            />
-            <span className="w-9 text-right tabular-nums">{strength}%</span>
-          </label>
-        )}
+    <section className="flex flex-col gap-1 px-4 pb-3 pt-1 lg:gap-4 lg:p-0" aria-label="Presets">
+      <div className="flex h-11 items-center gap-3 lg:order-last lg:h-9">
+        <div className="min-w-0 flex-1 lg:hidden">{strengthSlider}</div>
         {newName === null ? (
           <Button
             variant="ghost"
-            size="sm"
-            className="ml-auto"
+            className="shrink-0 px-2 lg:-ml-2"
             disabled={isUnedited}
             onClick={() => setNewName('')}
           >
             <Plus />
-            Save preset
+            Save this look
           </Button>
         ) : (
-          <form onSubmit={handleSave} className="ml-auto flex items-center gap-1">
+          <form onSubmit={handleSave} className="flex shrink-0 items-center gap-1 lg:w-full">
             <input
               autoFocus
               value={newName}
@@ -124,30 +125,24 @@ const PresetStrip = ({
                   setNewName(null);
                 }
               }}
-              className="h-8 w-32 rounded-md border border-slate-300 bg-transparent px-2 text-base text-slate-900 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:text-white lg:text-sm"
+              className="h-9 w-32 min-w-0 rounded-md border border-slate-300 bg-transparent px-2 text-base text-slate-900 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:text-white lg:flex-1 lg:text-sm"
             />
-            <Button type="submit" variant="primary-cta" size="sm" disabled={!newName.trim()}>
+            <Button type="submit" variant="primary-cta" className="px-3" disabled={!newName.trim()}>
               Save
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-8 px-0"
-              aria-label="Cancel"
-              onClick={() => setNewName(null)}
-            >
+            <Button variant="ghost" size="icon" aria-label="Cancel" onClick={() => setNewName(null)}>
               <X />
             </Button>
           </form>
         )}
       </div>
 
-      <ul className="flex gap-2 overflow-x-auto pb-1">
+      <ul className="flex gap-2 overflow-x-auto p-1 lg:grid lg:grid-cols-2 lg:gap-x-3 lg:gap-y-4 lg:overflow-visible lg:p-0">
         {presets.map((preset) => {
           const isActive = preset.id === active?.id;
           const isSaved = savedPresets.some(({ id }) => id === preset.id);
           return (
-            <li key={preset.id} className="relative shrink-0">
+            <li key={preset.id} className="relative w-20 shrink-0 lg:w-auto">
               <button
                 type="button"
                 aria-pressed={isActive}
@@ -156,12 +151,12 @@ const PresetStrip = ({
                   setLastUsedId(preset.id);
                   onSelect(preset.adjustments);
                 }}
-                className="block w-20 text-xs"
+                className="group block w-full text-left text-xs focus:outline-none lg:text-[13px]"
               >
                 <span
                   className={cn(
-                    'block h-16 w-20 overflow-hidden rounded-md border-2 bg-slate-200 dark:bg-slate-800',
-                    isActive ? 'border-sky-500' : 'border-transparent',
+                    'block aspect-[5/4] w-full overflow-hidden rounded-sm bg-slate-200 group-focus-visible:ring-2 group-focus-visible:ring-sky-500 dark:bg-slate-800 lg:aspect-[3/2]',
+                    isActive && 'ring-2 ring-slate-900 dark:ring-slate-50',
                   )}
                 >
                   {previews[preset.id] && (
@@ -170,15 +165,16 @@ const PresetStrip = ({
                 </span>
                 <span
                   className={cn(
-                    'mt-1 block truncate',
+                    'mt-1.5 block truncate',
                     isActive
                       ? 'font-medium text-slate-900 dark:text-white'
-                      : 'text-slate-500 dark:text-slate-400',
+                      : 'text-slate-600 dark:text-slate-400',
                   )}
                 >
                   {preset.label}
                 </span>
               </button>
+              {preset.id === adjustable?.id && <div className="hidden lg:block">{strengthSlider}</div>}
               {isSaved && (
                 <button
                   type="button"
