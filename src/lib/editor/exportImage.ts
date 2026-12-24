@@ -1,9 +1,18 @@
 import { isEqual } from 'lodash-es';
 import { applyCropTransform, getOutputSize, getPhotoBounds, type Dimensions } from './crop';
-import { decodeRaw, isRawFile, isRawImage, reduceRaw, type EditorImage, type RawDecodeResult } from './rawDecoder';
+import { findLensFix, readJpegLensInfo, type LensFix } from './lens';
+import {
+  decodeRaw,
+  developPhoto,
+  isRawFile,
+  isRawImage,
+  reduceRaw,
+  type EditorImage,
+  type RawDecodeResult,
+} from './rawDecoder';
 import { createRenderer, DETAIL_REACH, hasDetail } from './renderer';
 import { createHealer } from './spots';
-import { DEFAULT_EDITS, type Adjustments, type Edits } from './types';
+import { DEFAULT_EDITS, type Adjustments, type CameraSettings, type Edits } from './types';
 
 const PREVIEW_MAX_EDGE = 2048;
 const RAW_PREVIEW_MAX_EDGE = 3000;
@@ -26,7 +35,9 @@ export interface ExportResult {
 }
 
 interface DecodedPhoto {
+  /** As it was taken, for switching the camera settings without opening the file again. */
   preview: EditorImage;
+  lensFix: LensFix | null;
   /** Size of the full photo, which the preview may be smaller than. */
   width: number;
   height: number;
@@ -39,7 +50,9 @@ const decode = async (file: Blob, isPreview: boolean): Promise<RawDecodeResult> 
     return decodeRaw(file, isPreview);
   }
   try {
-    return { image: await createImageBitmap(file), notice: null };
+    const image = await createImageBitmap(file);
+    const info = await readJpegLensInfo(file).catch(() => null);
+    return { image, lensFix: await findLensFix(info, image), notice: null };
   } catch {
     throw new Error("This browser can't open that file. Try a JPEG, PNG, WebP or camera RAW photo.");
   }
@@ -150,7 +163,18 @@ const renderTiles = async (
   }
 };
 
-const createThumbnail = async (image: EditorImage): Promise<Blob> => {
+/** Opens a photo at full size, ready for every other edit. */
+export const decodeFull = async (file: Blob, camera: CameraSettings): Promise<EditorImage> => {
+  const { image, lensFix } = await decode(file, false);
+  const developed = developPhoto(image, lensFix, camera);
+  if (developed !== image) {
+    image.close();
+  }
+  return developed;
+};
+
+/** Expects a photo that developPhoto returned. */
+export const createThumbnail = async (image: EditorImage): Promise<Blob> => {
   const small = await resize(image, fitScale(image, THUMBNAIL_MAX_EDGE));
   const output = createOutputCanvas(small.width, small.height);
   if (!output) {
@@ -177,7 +201,8 @@ let thumbnailQueue: Promise<unknown> = Promise.resolve();
 
 /** Redraws a saved thumbnail with a photo's edits. */
 export const renderThumbnail = (thumbnail: Blob, edits: Edits): Promise<Blob> => {
-  if (isEqual(edits, DEFAULT_EDITS)) {
+  // The saved picture already has the camera settings in it.
+  if (isEqual({ ...edits, camera: DEFAULT_EDITS.camera }, DEFAULT_EDITS)) {
     return Promise.resolve(thumbnail);
   }
   const result = thumbnailQueue.then(async () => {
@@ -202,8 +227,8 @@ export const renderThumbnail = (thumbnail: Blob, edits: Edits): Promise<Blob> =>
   return result;
 };
 
-export const decodePhoto = async (file: Blob): Promise<DecodedPhoto> => {
-  const { image: full, notice } = await decode(file, true);
+export const decodePhoto = async (file: Blob, camera: CameraSettings): Promise<DecodedPhoto> => {
+  const { image: full, lensFix, notice } = await decode(file, true);
   // RAW previews are decoded at half size.
   const sizeFactor = isRawImage(full) ? 2 : 1;
   const width = full.width * sizeFactor;
@@ -213,10 +238,13 @@ export const decodePhoto = async (file: Blob): Promise<DecodedPhoto> => {
   if (preview !== full) {
     full.close();
   }
-  return { preview, width, height, thumbnail: await createThumbnail(preview), notice };
+  const developed = developPhoto(preview, lensFix, camera);
+  const thumbnail = await createThumbnail(developed);
+  if (developed !== preview) {
+    developed.close();
+  }
+  return { preview, lensFix, width, height, thumbnail, notice };
 };
-
-export const decodeFull = async (file: Blob): Promise<EditorImage> => (await decode(file, false)).image;
 
 /** Renders one small picture per look, as data URLs. */
 export const renderLooks = async (image: EditorImage, looks: Adjustments[]): Promise<string[]> => {
@@ -269,7 +297,7 @@ const exportAtScale = async (
 };
 
 export const exportPhoto = async (file: Blob, edits: Edits): Promise<ExportResult> => {
-  const { image: full } = await decode(file, false);
+  const full = await decodeFull(file, edits.camera);
   try {
     for (const scale of isRawImage(full) ? RAW_EXPORT_SCALES : EXPORT_SCALES) {
       const result = await exportAtScale(full, scale, edits);

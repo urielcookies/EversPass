@@ -23,10 +23,11 @@ import type { Size } from '@/components/Editor/useZoom';
 import { Button } from '@/components/ui/button';
 import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/lib/editor/crop';
 import { downloadBlob, getEditedName } from '@/lib/editor/download';
-import { decodePhoto, exportPhoto } from '@/lib/editor/exportImage';
+import { createThumbnail, decodePhoto, exportPhoto } from '@/lib/editor/exportImage';
+import { moveWithLens, type LensFix } from '@/lib/editor/lens';
 import { createMask, DEFAULT_SOFTNESS, hasMaskEffect } from '@/lib/editor/masks';
 import type { Preset } from '@/lib/editor/presets';
-import { PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
+import { developPhoto, isRawFile, isRawImage, PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
 import { getSessionFileName, sendToSession, type SessionChoice } from '@/lib/editor/session';
 import { findSources } from '@/lib/editor/spots';
 import {
@@ -49,10 +50,13 @@ import {
   DEFAULT_ADJUSTMENTS,
   DEFAULT_EDITS,
   FULL_CROP,
+  PLAIN_CAMERA,
+  RAW_CAMERA,
   TOOL_KEYS,
   type AdjustmentKey,
   type Adjustments,
   type BrushStroke,
+  type CameraSettings,
   type CurveChannel,
   type Curves,
   type Edits,
@@ -77,7 +81,9 @@ interface OpenPhoto {
   id: string;
   name: string;
   file: Blob;
+  /** As it was taken, before the camera settings. */
   preview: EditorImage;
+  lensFix: LensFix | null;
   size: Size;
 }
 
@@ -113,6 +119,9 @@ const describeSent = ({ sent, alreadyThere, sessionName }: SentNotice): string =
   const already = alreadyThere > 0 ? `, ${alreadyThere} already there` : '';
   return `${sent} ${sent === 1 ? 'photo' : 'photos'} sent to ${sessionName}${already}`;
 };
+
+const getStartEdits = (file: File): Edits =>
+  isRawFile(file) ? { ...DEFAULT_EDITS, camera: RAW_CAMERA } : DEFAULT_EDITS;
 
 const createId = (time = Date.now()): string => `${time}-${Math.random().toString(36).slice(2)}`;
 
@@ -150,7 +159,7 @@ const Editor = () => {
 
   const history = useEditHistory(photo !== null && cropDraft === null);
   const { edits } = history;
-  const { adjustments, masks, spots } = edits;
+  const { adjustments, camera, masks, spots } = edits;
   const { change: changeEdits } = history;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -160,6 +169,7 @@ const Editor = () => {
   const strokeRef = useRef<BrushStroke | null>(null);
   const sizeTimerRef = useRef<number | undefined>(undefined);
   const isCancelledRef = useRef(false);
+  const pictureRef = useRef<{ id: string; image: EditorImage } | null>(null);
   const failedThumbnailsRef = useRef(new Set<string>());
 
   const flushSave = useCallback(async () => {
@@ -223,6 +233,54 @@ const Editor = () => {
 
   useEffect(() => () => photo?.preview.close(), [photo]);
 
+  const { hasCameraColors, hasLensFix } = camera;
+  /** What every tool works on. Only made again when the photo or its camera settings change. */
+  const image = useMemo(
+    () => photo && developPhoto(photo.preview, photo.lensFix, { hasCameraColors, hasLensFix }),
+    [photo, hasCameraColors, hasLensFix],
+  );
+  useEffect(
+    () => () => {
+      if (image && image !== photo?.preview) {
+        image.close();
+      }
+    },
+    [image, photo],
+  );
+
+  // Saved pictures already show the camera settings, so switching those needs a new one.
+  useEffect(() => {
+    if (!photo || !image) {
+      return;
+    }
+    const { id } = photo;
+    const isJustOpened = pictureRef.current?.id !== id;
+    if (isJustOpened || pictureRef.current?.image === image) {
+      pictureRef.current = { id, image };
+      return;
+    }
+    pictureRef.current = { id, image };
+    let isCurrent = true;
+    const updateThumbnail = async () => {
+      try {
+        const thumbnail = await createThumbnail(image);
+        if (!isCurrent) {
+          return;
+        }
+        await saveLargeThumbnail(id, thumbnail);
+        setProjects((current) =>
+          current.map((project) => (project.id === id ? { ...project, thumbnail, hasLargeThumbnail: true } : project)),
+        );
+      } catch {
+        // The old one still shows which photo it is.
+      }
+    };
+    void updateThumbnail();
+    return () => {
+      isCurrent = false;
+    };
+  }, [image, photo]);
+
   const isPhotoOpen = photo !== null;
   useEffect(() => {
     const root = document.documentElement;
@@ -276,14 +334,15 @@ const Editor = () => {
 
   const openFile = (file: File) =>
     openWith(async () => {
-      const { preview, width, height, thumbnail, notice } = await decodePhoto(file);
+      const startEdits = getStartEdits(file);
+      const { preview, lensFix, width, height, thumbnail, notice } = await decodePhoto(file, startEdits.camera);
       const id = createId();
-      showPhoto({ id, name: file.name, file, preview, size: { width, height } }, DEFAULT_EDITS);
+      showPhoto({ id, name: file.name, file, preview, lensFix, size: { width, height } }, startEdits);
       setMessage(notice);
 
       try {
         await createProject(
-          { id, name: file.name, thumbnail, hasLargeThumbnail: true, ...DEFAULT_EDITS, updatedAt: Date.now() },
+          { id, name: file.name, thumbnail, hasLargeThumbnail: true, ...startEdits, updatedAt: Date.now() },
           file,
         );
       } catch {
@@ -308,12 +367,13 @@ const Editor = () => {
         }
         setProgress({ label: 'Adding photos', done: index, total: files.length });
         try {
-          const { preview, width, height, thumbnail } = await decodePhoto(file);
+          const startEdits = getStartEdits(file);
+          const { preview, lensFix, width, height, thumbnail } = await decodePhoto(file, startEdits.camera);
           // Times count down, so the newest-first list still shows a group in the order it was picked.
           const id = createId(startedAt - index);
           if (isFirst) {
             isFirst = false;
-            showPhoto({ id, name: file.name, file, preview, size: { width, height } }, DEFAULT_EDITS);
+            showPhoto({ id, name: file.name, file, preview, lensFix, size: { width, height } }, startEdits);
           } else {
             preview.close();
           }
@@ -322,7 +382,7 @@ const Editor = () => {
             name: file.name,
             thumbnail,
             hasLargeThumbnail: true,
-            ...DEFAULT_EDITS,
+            ...startEdits,
             updatedAt: Date.now(),
           };
           await createProject(project, file);
@@ -347,11 +407,9 @@ const Editor = () => {
       if (!file || !project) {
         throw new Error('That photo is no longer saved in this browser.');
       }
-      const { preview, width, height, notice } = await decodePhoto(file);
-      showPhoto(
-        { id, name: project.name, file, preview, size: { width, height } },
-        getEdits(project),
-      );
+      const savedEdits = getEdits(project);
+      const { preview, lensFix, width, height, notice } = await decodePhoto(file, savedEdits.camera);
+      showPhoto({ id, name: project.name, file, preview, lensFix, size: { width, height } }, savedEdits);
       setMessage(notice);
     });
 
@@ -435,7 +493,8 @@ const Editor = () => {
         if (!file || !isCurrent) {
           return;
         }
-        const { preview, thumbnail } = await decodePhoto(file);
+        // Only photos from before the camera settings existed have small ones.
+        const { preview, thumbnail } = await decodePhoto(file, PLAIN_CAMERA);
         preview.close();
         await saveLargeThumbnail(smallThumbnailId, thumbnail);
         setProjects((current) =>
@@ -691,6 +750,17 @@ const Editor = () => {
     setBrush((current) => ({ ...current, isErasing: false }));
   };
 
+  const changeCamera = (next: CameraSettings) =>
+    changeEdits((current) => {
+      const lensFix = photo?.lensFix;
+      const isSwitchingLens = next.hasLensFix !== current.camera.hasLensFix;
+      return {
+        ...current,
+        ...(lensFix && isSwitchingLens && moveWithLens(current, lensFix, photo.size, next.hasLensFix)),
+        camera: next,
+      };
+    });
+
   const updateStroke = (next: BrushStroke | null) => {
     strokeRef.current = next;
     setStroke(next);
@@ -751,11 +821,11 @@ const Editor = () => {
   const finishSpot = () => {
     const finished = strokeRef.current;
     updateStroke(null);
-    if (!finished || !photo) {
+    if (!finished || !image) {
       return;
     }
     const { points, size } = finished;
-    const [offset] = findSources(photo.preview, { points, size }, spots);
+    const [offset] = findSources(image, { points, size }, spots);
     if (!offset) {
       setMessage("That's too large to remove. Try a smaller size.");
       return;
@@ -766,11 +836,11 @@ const Editor = () => {
   };
 
   const tryAnotherSource = (spot: Spot) => {
-    if (!photo) {
+    if (!image) {
       return;
     }
     const others = spots.filter(({ id }) => id !== spot.id);
-    const places = findSources(photo.preview, spot, others);
+    const places = findSources(image, spot, others);
     // Starts over at the best one after the last, or after it was dragged somewhere else.
     const current = places.findIndex((place) => isEqual(place, spot.offset));
     const offset = places[(current + 1) % places.length];
@@ -866,7 +936,8 @@ const Editor = () => {
   const hasOwnReset = isAdjusting || isMasking || isRetouching;
   const canReset = hasOwnReset ? changedTools.includes(activeTool) : changedTools.length > 0;
 
-  const resetAll = () => changeEdits(() => DEFAULT_EDITS);
+  // The camera settings are switches of their own, and part of what the photo starts from.
+  const resetAll = () => changeEdits((current) => ({ ...DEFAULT_EDITS, camera: current.camera }));
 
   const resetTool = () => {
     if (isMasking) {
@@ -924,7 +995,7 @@ const Editor = () => {
       />
       <h1 className="sr-only">Photo Editor</h1>
       <div className="relative min-h-0 flex-1">
-        {photo ? (
+        {photo && image ? (
           <div className="flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem_4.5rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
             <EditorToolbar
               photoName={photo.name}
@@ -964,8 +1035,9 @@ const Editor = () => {
             >
               <EditorCanvas
                 file={photo.file}
-                image={photo.preview}
+                image={image}
                 photoSize={photo.size}
+                camera={camera}
                 adjustments={isShowingOriginal ? DEFAULT_ADJUSTMENTS : adjustments}
                 masks={drawnMasks}
                 openMask={isMaskEditable ? openMask : undefined}
@@ -1052,6 +1124,13 @@ const Editor = () => {
                 <AdjustmentPanel
                   tool={activeTool}
                   adjustments={adjustments}
+                  camera={{
+                    settings: camera,
+                    canMatchColors: isRawImage(photo.preview) && photo.preview.look !== null,
+                    isRaw: isRawImage(photo.preview),
+                    lensFix: photo.lensFix,
+                    onChange: changeCamera,
+                  }}
                   curveChannel={curveChannel}
                   onCurveChannelChange={setCurveChannel}
                   isPhoneCurveOpen={isPhoneCurveOpen}
@@ -1095,7 +1174,7 @@ const Editor = () => {
               <div className={cn((cropDraft || hasOwnReset) && 'hidden')}>
                 <PresetStrip
                   key={photo.id}
-                  image={photo.preview}
+                  image={image}
                   adjustments={adjustments}
                   savedPresets={savedPresets}
                   onSelect={(next) => changeAdjustments(() => next)}

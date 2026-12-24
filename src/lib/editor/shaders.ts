@@ -63,6 +63,11 @@ uniform float uTint;
 uniform float uVibrance;
 uniform float uSaturation;
 #endif
+#ifdef RAW
+uniform bool uHasLook;
+uniform mat3 uLookColor;
+uniform float uLookTone[33];
+#endif
 uniform bool uHasMixer;
 uniform vec3 uMixer[8];
 uniform bool uHasCurve;
@@ -93,6 +98,14 @@ float softShoulder(float p) {
   return knee + (1.0 - knee) * (1.0 - exp(-(p - knee) / (1.0 - knee)));
 }
 
+#ifdef RAW
+float readLookTone(float p) {
+  float position = clamp(p, 0.0, 1.0) * 32.0;
+  int index = min(int(position), 31);
+  return mix(uLookTone[index], uLookTone[index + 1], position - float(index));
+}
+#endif
+
 // Each step only ever rises with p, so stacked sliders cannot invert tones.
 float toneCurve(float p) {
 #ifdef RAW
@@ -101,6 +114,9 @@ float toneCurve(float p) {
   p = min(p, 0.5) + over / (1.0 + max(-uHighlights, 0.0) * 1.2 * over);
   p = softShoulder(p);
   p = mix(p, p * p * (3.0 - 2.0 * p), 0.3);
+  if (uHasLook) {
+    p = readLookTone(p);
+  }
 #else
   p = mix(p, softShoulder(p), smoothstep(0.0, 1.0, uExposure));
 #endif
@@ -317,6 +333,11 @@ void main() {
   applyMasks();
 #endif
   vec3 c = readLinear();
+#ifdef RAW
+  if (uHasLook) {
+    c = max(uLookColor * c, 0.0);
+  }
+#endif
 
   c = whiteBalance(c) * exp2(uExposure);
   c = fitHighlights(applyTone(c));

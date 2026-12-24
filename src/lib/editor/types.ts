@@ -128,8 +128,17 @@ export interface Spot {
   offset: MaskPoint;
 }
 
+/** Where editing starts from. Switched for each photo, so looks and presets leave them alone. */
+export interface CameraSettings {
+  /** Shows a RAW photo in the colors its camera would have given it. */
+  hasCameraColors: boolean;
+  /** Straightens bent lines and brightens dark corners. */
+  hasLensFix: boolean;
+}
+
 export interface Edits {
   adjustments: Adjustments;
+  camera: CameraSettings;
   crop: Crop;
   masks: Mask[];
   /** Later ones can cover or copy from earlier ones. */
@@ -189,7 +198,17 @@ export const ADJUSTMENT_KEYS = Object.keys(DEFAULT_ADJUSTMENTS).filter(
 
 export const FULL_CROP: Crop = { turns: 0, angle: 0, centerX: 0.5, centerY: 0.5, width: 1, height: 1 };
 
-export const DEFAULT_EDITS: Edits = { adjustments: DEFAULT_ADJUSTMENTS, crop: FULL_CROP, masks: [], spots: [] };
+/** Also what photos saved before these existed keep, so they look the way they were left. */
+export const PLAIN_CAMERA: CameraSettings = { hasCameraColors: false, hasLensFix: false };
+export const RAW_CAMERA: CameraSettings = { hasCameraColors: true, hasLensFix: true };
+
+export const DEFAULT_EDITS: Edits = {
+  adjustments: DEFAULT_ADJUSTMENTS,
+  camera: PLAIN_CAMERA,
+  crop: FULL_CROP,
+  masks: [],
+  spots: [],
+};
 
 export const percentSlider = (key: AdjustmentKey, label: string, track?: string): SliderConfig => ({
   key,

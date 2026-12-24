@@ -25,7 +25,7 @@ import { isRawImage, type EditorImage } from '@/lib/editor/rawDecoder';
 import { createRenderer, type EditorRenderer, type Region } from '@/lib/editor/renderer';
 import { toPhotoPoint } from '@/lib/editor/masks';
 import { createHealer } from '@/lib/editor/spots';
-import type { Adjustments, Crop, Mask, Spot } from '@/lib/editor/types';
+import type { Adjustments, CameraSettings, Crop, Mask, Spot } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
 import CropOverlay from './CropOverlay';
 import MaskOverlay from './MaskOverlay';
@@ -48,6 +48,7 @@ interface EditorCanvasProps {
   file: Blob;
   image: EditorImage;
   photoSize: Size;
+  camera: CameraSettings;
   adjustments: Adjustments;
   masks: Mask[];
   spots: Spot[];
@@ -133,6 +134,7 @@ const EditorCanvas = ({
   file,
   image,
   photoSize,
+  camera,
   adjustments,
   masks,
   spots,
@@ -157,6 +159,8 @@ const EditorCanvas = ({
   const detailRendererRef = useRef<EditorRenderer | null>(null);
   const detailRegionRef = useRef<Region | null>(null);
   const renderDetailRef = useRef<() => void>(() => undefined);
+
+  const { hasCameraColors, hasLensFix } = camera;
 
   const healMsRef = useRef(0);
   const healer = useMemo(() => createHealer(image), [image]);
@@ -308,7 +312,7 @@ const EditorCanvas = ({
     let isCurrent = true;
     let loaded: EditorImage | null = null;
     setIsLoadingDetail(true);
-    decodeFull(file)
+    decodeFull(file, { hasCameraColors, hasLensFix })
       .then((result) => {
         if (!isCurrent) {
           result.close();
@@ -334,7 +338,7 @@ const EditorCanvas = ({
       setFull(null);
       setIsLoadingDetail(false);
     };
-  }, [file, detailFile, onMessage, photoSize]);
+  }, [file, detailFile, hasCameraColors, hasLensFix, onMessage, photoSize]);
 
   const renderDetail = useCallback(() => {
     const region = detailRegionRef.current;

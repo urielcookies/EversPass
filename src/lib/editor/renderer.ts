@@ -1,4 +1,5 @@
 import { isEqual } from 'lodash-es';
+import type { CameraLook } from './cameraMatch';
 import type { Dimensions, SplitLine } from './crop';
 import { createBrushRaster, hasMaskEffect, MAX_MASKS, type BrushRaster } from './masks';
 import { isRawImage, type EditorImage } from './rawDecoder';
@@ -90,6 +91,9 @@ interface ImageProgram {
   gain: WebGLUniformLocation | null;
   split: WebGLUniformLocation | null;
   markLost: WebGLUniformLocation | null;
+  hasLook: WebGLUniformLocation | null;
+  lookColor: WebGLUniformLocation | null;
+  lookTone: WebGLUniformLocation | null;
   hasMixer: WebGLUniformLocation | null;
   mixer: WebGLUniformLocation | null;
   hasCurve: WebGLUniformLocation | null;
@@ -404,6 +408,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   const detailSteps = new Map<boolean, ReturnType<typeof createDetailStep>>();
   let isRaw = false;
   let gain = 1;
+  let look: CameraLook | null = null;
   let photoScale = 0;
   let photoSize: Dimensions = { width: 1, height: 1 };
   let piece: Region = { x: 0, y: 0, width: 1, height: 1 };
@@ -428,6 +433,9 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       gain: gl.getUniformLocation(program, 'uGain'),
       split: gl.getUniformLocation(program, 'uSplit'),
       markLost: gl.getUniformLocation(program, 'uMarkLost'),
+      hasLook: gl.getUniformLocation(program, 'uHasLook'),
+      lookColor: gl.getUniformLocation(program, 'uLookColor'),
+      lookTone: gl.getUniformLocation(program, 'uLookTone'),
       hasMixer: gl.getUniformLocation(program, 'uHasMixer'),
       mixer: gl.getUniformLocation(program, 'uMixer'),
       hasCurve: gl.getUniformLocation(program, 'uHasCurve'),
@@ -547,6 +555,11 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     );
     gl.useProgram(active.program);
     gl.uniform1f(active.gain, gain);
+    gl.uniform1i(active.hasLook, look ? 1 : 0);
+    if (look) {
+      gl.uniformMatrix3fv(active.lookColor, false, look.matrix);
+      gl.uniform1fv(active.lookTone, look.tone);
+    }
     gl.uniform1i(active.markLost, isMarkingLost ? 1 : 0);
     gl.uniform3f(active.split, x, y, limit);
     if (active.masks) {
@@ -579,6 +592,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       gl.viewport(0, 0, width, height);
 
       isRaw = isRawImage(image);
+      look = isRawImage(image) ? image.look : null;
       photoScale = Math.min(1, scale);
       detailKey = null;
       patches = NO_PATCHES;

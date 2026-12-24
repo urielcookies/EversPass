@@ -1,5 +1,8 @@
 import type LibRaw from 'libraw-wasm-nothread';
 import type { LibRawSettings } from 'libraw-wasm-nothread';
+import { matchCamera, type CameraLook } from './cameraMatch';
+import { findLensFix, fixPixels, readLensInfo, type LensFix, type LensInfo } from './lens';
+import type { CameraSettings } from './types';
 
 const RAW_EXTENSIONS = [
   'arw', 'sr2', 'srf',
@@ -41,6 +44,8 @@ export interface RawImage {
   data: Uint16Array;
   /** Brightness multiplier that matches the camera's own rendering. */
   gain: number;
+  /** Null when it shouldn't or can't be drawn in the camera's colors. */
+  look: CameraLook | null;
   close: () => void;
 }
 
@@ -48,6 +53,7 @@ export type EditorImage = ImageBitmap | RawImage;
 
 export interface RawDecodeResult {
   image: EditorImage;
+  lensFix: LensFix | null;
   notice: string | null;
 }
 
@@ -58,12 +64,19 @@ export const isRawFile = (file: Blob): boolean =>
 
 export const isRawImage = (image: EditorImage): image is RawImage => 'kind' in image;
 
-const createRawImage = (width: number, height: number, data: Uint16Array, gain: number): RawImage => ({
+const createRawImage = (
+  width: number,
+  height: number,
+  data: Uint16Array,
+  gain: number,
+  look: CameraLook | null,
+): RawImage => ({
   kind: 'raw',
   width,
   height,
   data,
   gain,
+  look,
   close: () => undefined,
 });
 
@@ -143,7 +156,8 @@ const readEmbeddedPreview = async (decoder: LibRaw): Promise<ImageBitmap | null>
 const readSensorData = async (
   decoder: LibRaw,
   preview: ImageBitmap | null,
-): Promise<RawImage | null> => {
+  info: LensInfo | null,
+): Promise<{ image: RawImage; lensFix: LensFix | null } | null> => {
   try {
     const image = await decoder.imageData();
     if (!image || !(image.data instanceof Uint16Array) || image.colors !== 3) {
@@ -152,9 +166,34 @@ const readSensorData = async (
     if (image.data.length !== image.width * image.height * 3) {
       return null;
     }
-    return createRawImage(image.width, image.height, image.data, calculateGain(image.data, preview));
+    const { width, height, data } = image;
+    const gain = calculateGain(data, preview);
+    const lensFix = await findLensFix(info, { width, height });
+    const look = preview && matchCamera({ width, height, data, gain }, preview, lensFix);
+    return { image: createRawImage(width, height, data, gain, look), lensFix };
   } catch {
     return null;
+  }
+};
+
+/** Fills in what the file's own details left out, for brands that keep them somewhere else. */
+const completeLensInfo = async (decoder: LibRaw, info: LensInfo | null): Promise<LensInfo | null> => {
+  try {
+    const details = await decoder.metadata(true);
+    if (!details) {
+      return info;
+    }
+    return {
+      make: info?.make || details.camera_make || '',
+      model: info?.model || details.camera_model || '',
+      lens: info?.lens || details.lens?.Lens || details.lens?.makernotes?.Lens || '',
+      focal: info?.focal || details.focal_len || 0,
+      aperture: info?.aperture || details.aperture || 0,
+      fullFrameFocal: info?.fullFrameFocal || details.lens?.FocalLengthIn35mmFormat || 0,
+      stored: info?.stored ?? null,
+    };
+  } catch {
+    return info;
   }
 };
 
@@ -174,21 +213,27 @@ const decodeWith = async (
   file: Blob,
   settings: LibRawSettings,
 ): Promise<RawDecodeResult> => {
+  let info: LensInfo | null = null;
   try {
-    await decoder.open(new Uint8Array(await file.arrayBuffer()), settings);
+    const bytes = await file.arrayBuffer();
+    // Read first, because opening gives the bytes away to the decoder.
+    info = readLensInfo(bytes);
+    await decoder.open(new Uint8Array(bytes), settings);
   } catch {
     throw new Error("This RAW file couldn't be read. The camera or format may not be supported yet.");
   }
 
   const preview = await readEmbeddedPreview(decoder);
-  const image = await readSensorData(decoder, preview);
-  if (image) {
+  const sensor = await readSensorData(decoder, preview, await completeLensInfo(decoder, info));
+  if (sensor) {
     preview?.close();
-    return { image, notice: null };
+    return { ...sensor, notice: null };
   }
   if (preview) {
     return {
       image: preview,
+      // The camera already fixed its own picture.
+      lensFix: null,
       notice:
         "This camera's RAW format isn't supported yet, so you're editing the JPEG preview stored inside the file.",
     };
@@ -242,5 +287,38 @@ export const reduceRaw = (image: RawImage, factor: number): RawImage => {
     }
   }
 
-  return createRawImage(width, height, data, image.gain);
+  return createRawImage(width, height, data, image.gain, image.look);
+};
+
+const fixBitmap = (image: ImageBitmap, lensFix: LensFix): ImageBitmap => {
+  const { width, height } = image;
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) {
+    throw new Error("The lens fix couldn't be applied on this device.");
+  }
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, width, height);
+  const fixed = fixPixels({ data, width, height, channels: 4 }, lensFix);
+  context.putImageData(new ImageData(fixed.data, width, height), 0, 0);
+  return canvas.transferToImageBitmap();
+};
+
+/** Returns the photo that every other edit starts from. The one passed in is left as it was. */
+export const developPhoto = (
+  image: EditorImage,
+  lensFix: LensFix | null,
+  { hasCameraColors, hasLensFix }: CameraSettings,
+): EditorImage => {
+  const fix = hasLensFix ? lensFix : null;
+  if (!isRawImage(image)) {
+    return fix ? fixBitmap(image, fix) : image;
+  }
+  const { width, height, gain } = image;
+  const look = hasCameraColors ? image.look : null;
+  if (!fix) {
+    return look === image.look ? image : createRawImage(width, height, image.data, gain, look);
+  }
+  const { data, scale } = fixPixels({ data: image.data, width, height, channels: 3 }, fix);
+  return createRawImage(width, height, data, gain * scale, look);
 };

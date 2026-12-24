@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { isEqual, upperFirst } from 'lodash-es';
 import { isStraight } from '@/lib/editor/curve';
+import type { LensFix } from '@/lib/editor/lens';
 import {
   DEFAULT_CURVES,
   MIXER_COLORS,
@@ -8,6 +9,7 @@ import {
   type AdjustmentKey,
   type Adjustments,
   type AdjustmentTool,
+  type CameraSettings,
   type CurveChannel,
   type Curves,
   type MixerColor,
@@ -18,9 +20,19 @@ import AdjustmentSlider, { AdjustmentValue, formatValue } from './AdjustmentSlid
 import ColorMixer, { getMixerSliders, isColorMixed, MixerSwatches } from './ColorMixer';
 import CurveEditor, { CurveChannels } from './CurveEditor';
 
+export interface CameraOptions {
+  settings: CameraSettings;
+  /** Only RAW photos with a picture from the camera inside have colors to match. */
+  canMatchColors: boolean;
+  isRaw: boolean;
+  lensFix: LensFix | null;
+  onChange: (settings: CameraSettings) => void;
+}
+
 interface AdjustmentPanelProps {
   tool: AdjustmentTool;
   adjustments: Adjustments;
+  camera: CameraOptions;
   curveChannel: CurveChannel;
   onCurveChannelChange: (channel: CurveChannel) => void;
   /** Phones draw the curve on top of the photo, outside this panel. */
@@ -31,12 +43,18 @@ interface AdjustmentPanelProps {
   onStepEnd: () => void;
 }
 
+interface PickerExtra {
+  label: string;
+  isChanged: boolean;
+  onOpen: () => void;
+}
+
 interface SettingPickerProps {
   sliders: SliderConfig[];
   selected: SliderConfig;
   adjustments: Partial<Record<AdjustmentKey, number>>;
-  /** Opens a tool that is more than one slider. */
-  extra?: { label: string; isChanged: boolean; onOpen: () => void };
+  /** Tools that aren't a slider, shown first. */
+  extras?: PickerExtra[];
   getName?: (slider: SliderConfig) => string;
   onSelect: (key: AdjustmentKey) => void;
   onChange: (key: AdjustmentKey, value: number) => void;
@@ -53,20 +71,87 @@ const DoneButton = ({ onClick }: { onClick: () => void }) => (
   </button>
 );
 
+const SwitchRow = ({ label, isOn, onChange }: { label: string; isOn: boolean; onChange: (isOn: boolean) => void }) => (
+  <label className="flex h-10 cursor-pointer items-center justify-between text-sm font-medium text-slate-900 dark:text-slate-100">
+    {label}
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isOn}
+      aria-label={label}
+      onClick={() => onChange(!isOn)}
+      className={cn(
+        'relative h-6 w-10 rounded-full transition-colors',
+        isOn ? 'bg-sky-600 dark:bg-sky-500' : 'bg-slate-400 dark:bg-slate-600',
+      )}
+    >
+      <span
+        className={cn(
+          'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white transition-transform motion-reduce:transition-none',
+          isOn && 'translate-x-4',
+        )}
+      />
+    </button>
+  </label>
+);
+
+const describeLensFix = ({ bend, light }: LensFix): string => {
+  if (bend && light) {
+    return 'Straightens lines and brightens corners';
+  }
+  return bend ? 'Straightens lines' : 'Brightens corners';
+};
+
+const LensSettings = ({ camera: { settings, isRaw, lensFix, onChange } }: { camera: CameraOptions }) =>
+  lensFix ? (
+    <>
+      <SwitchRow
+        label="Fix lens"
+        isOn={settings.hasLensFix}
+        onChange={(hasLensFix) => onChange({ ...settings, hasLensFix })}
+      />
+      <p className="text-xs text-slate-600 dark:text-slate-400">
+        {isRaw
+          ? `${describeLensFix(lensFix)} for ${lensFix.name}.`
+          : 'Most cameras already fix their JPEGs, so only use this if lines look bent.'}
+        {lensFix.isFromLensfun && (
+          <>
+            {' Data: '}
+            <a href="https://lensfun.github.io" target="_blank" rel="noreferrer" className="underline">
+              Lensfun
+            </a>
+            {', '}
+            <a
+              href="https://creativecommons.org/licenses/by-sa/3.0/"
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              CC BY-SA 3.0
+            </a>
+          </>
+        )}
+      </p>
+    </>
+  ) : (
+    <p className="py-2 text-xs text-slate-600 dark:text-slate-400">There's no data to fix this photo's lens with.</p>
+  );
+
 /** One setting at a time for phones: pick it by name, then move one large slider. */
 export const SettingPicker = ({
   sliders,
   selected,
   adjustments,
-  extra,
+  extras = [],
   getName = ({ label }) => label,
   onSelect,
   onChange,
 }: SettingPickerProps) => (
   <>
     <div className="flex gap-1 overflow-x-auto px-2 [scrollbar-width:none]">
-      {extra && (
+      {extras.map((extra) => (
         <button
+          key={extra.label}
           type="button"
           onClick={extra.onOpen}
           className="flex h-14 shrink-0 flex-col items-center justify-center px-2.5 text-sm font-medium text-slate-600 dark:text-slate-300"
@@ -76,7 +161,7 @@ export const SettingPicker = ({
             {extra.isChanged ? 'On' : 'Off'}
           </span>
         </button>
-      )}
+      ))}
       {sliders.map((slider) => {
         const value = adjustments[slider.key] ?? 0;
         const isSelected = slider.key === selected.key;
@@ -154,6 +239,7 @@ export const useStepHandlers = (onStepEnd: () => void) => {
 const AdjustmentPanel = ({
   tool,
   adjustments,
+  camera,
   curveChannel,
   onCurveChannelChange,
   isPhoneCurveOpen,
@@ -165,6 +251,7 @@ const AdjustmentPanel = ({
   const stepHandlers = useStepHandlers(onStepEnd);
   const [mixerColor, setMixerColor] = useState<MixerColor>('red');
   const [isPhoneMixerOpen, setIsPhoneMixerOpen] = useState(false);
+  const [isPhoneLensOpen, setIsPhoneLensOpen] = useState(false);
   const [selectedMixerIndex, setSelectedMixerIndex] = useState(1);
   const [selectedKeys, setSelectedKeys] = useState<Record<string, AdjustmentKey>>({});
 
@@ -198,18 +285,25 @@ const AdjustmentPanel = ({
     </p>
   );
 
-  const getPhoneExtra = (): SettingPickerProps['extra'] => {
+  const setCameraColors = (hasCameraColors: boolean) => camera.onChange({ ...camera.settings, hasCameraColors });
+
+  const getPhoneExtras = (): PickerExtra[] => {
     if (isLight) {
-      return { label: 'Curve', isChanged: !isStraight(curves), onOpen: () => onPhoneCurveOpenChange(true) };
+      return [{ label: 'Curve', isChanged: !isStraight(curves), onOpen: () => onPhoneCurveOpenChange(true) }];
     }
     if (isColor) {
-      return {
+      const { hasCameraColors } = camera.settings;
+      const mixer = {
         label: 'Mixer',
         isChanged: MIXER_COLORS.some((color) => isColorMixed(adjustments, color)),
         onOpen: () => setIsPhoneMixerOpen(true),
       };
+      return camera.canMatchColors
+        ? [mixer, { label: 'Camera', isChanged: hasCameraColors, onOpen: () => setCameraColors(!hasCameraColors) }]
+        : [mixer];
     }
-    return undefined;
+    const hasLensFix = camera.settings.hasLensFix && camera.lensFix !== null;
+    return [{ label: 'Lens', isChanged: hasLensFix, onOpen: () => setIsPhoneLensOpen(true) }];
   };
 
   const renderPhone = () => {
@@ -246,13 +340,24 @@ const AdjustmentPanel = ({
         </>
       );
     }
+    if (tool === 'Detail' && isPhoneLensOpen) {
+      return (
+        <div className="px-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">Lens</h3>
+            <DoneButton onClick={() => setIsPhoneLensOpen(false)} />
+          </div>
+          <LensSettings camera={camera} />
+        </div>
+      );
+    }
     return (
       <SettingPicker
         key={tool}
         sliders={sliders}
         selected={sliders.find(({ key }) => key === selectedKeys[tool]) ?? sliders[0]}
         adjustments={adjustments}
-        extra={getPhoneExtra()}
+        extras={getPhoneExtras()}
         onSelect={(key) => setSelectedKeys((current) => ({ ...current, [tool]: key }))}
         onChange={onChange}
       />
@@ -263,6 +368,9 @@ const AdjustmentPanel = ({
     <div {...stepHandlers}>
       <div className="lg:hidden">{renderPhone()}</div>
       <div className="hidden lg:block">
+        {isColor && camera.canMatchColors && (
+          <SwitchRow label="Camera colors" isOn={camera.settings.hasCameraColors} onChange={setCameraColors} />
+        )}
         {sliders.map((config) => (
           <AdjustmentSlider
             key={config.key}
@@ -291,7 +399,14 @@ const AdjustmentPanel = ({
           />
         )}
         {tool === 'Detail' && (
-          <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">Zoom to 100% to see these clearly.</p>
+          <>
+            <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">Zoom to 100% to see these clearly.</p>
+            <hr className="my-4 border-slate-200 dark:border-slate-800" />
+            <section aria-label="Lens">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">Lens</h3>
+              <LensSettings camera={camera} />
+            </section>
+          </>
         )}
       </div>
     </div>
