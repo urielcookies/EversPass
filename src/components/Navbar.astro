@@ -170,7 +170,7 @@ const userButtonAppearanceConfig = {
   })();
 </script>
 
-<nav id="main-nav" class="sticky top-0 z-50 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+<nav id="main-nav" class="sticky top-0 z-50 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 max-lg:dark:has-[#mobile-menu:not([hidden])]:bg-slate-900">
   <div class:list={["mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8", isEditor && "[[data-photo-open]_&]:h-12"]}>
     <a href={localizePath('/', lang)} data-astro-reload={isEditor || undefined} aria-label={t('EversPass home')} class:list={["flex shrink-0 rounded-md max-[374px]:[&_span_span]:text-lg", focusClasses]}>
       <Logo />
@@ -220,7 +220,7 @@ const userButtonAppearanceConfig = {
     </div>
   </div>
 
-  <div id="mobile-menu" hidden class="absolute inset-x-0 top-full border-b border-slate-200 bg-white px-1 pb-5 pt-2 dark:border-slate-800 dark:bg-slate-950 sm:px-3 lg:hidden">
+  <div id="mobile-menu" hidden class="peer absolute inset-x-0 top-full z-10 rounded-b-xl border-b border-slate-300 bg-white px-1 pb-5 pt-2 shadow-2xl dark:border-slate-600 dark:bg-slate-900 sm:px-3 lg:hidden">
     {!isApp && (
       <a href="/app" data-when="signed-in" class:list={[mobileLinkClasses, inactiveLinkClasses]}>{t('My albums')}</a>
     )}
@@ -234,7 +234,7 @@ const userButtonAppearanceConfig = {
         </SignInButton>
       </div>
     )}
-    <div class="mx-3 mt-3 flex flex-wrap gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+    <div class="mx-3 mt-3 flex flex-wrap gap-2 border-t border-slate-200 pt-4 dark:border-slate-700">
       {languageSwitch && (
         <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} data-lang-switch={otherLang} class:list={["-ml-3", quietButtonClasses]}>{otherLang === 'es' ? 'Español' : 'English'}</a>
       )}
@@ -249,6 +249,8 @@ const userButtonAppearanceConfig = {
       </button>
     </div>
   </div>
+  <!-- Dims the page behind the open menu. Tapping it closes the menu -->
+  <div aria-hidden="true" class:list={["fixed inset-x-0 bottom-0 top-16 bg-black/60 peer-[[hidden]]:hidden lg:hidden", isEditor && "[[data-photo-open]_&]:top-12"]}></div>
 </nav>
 
 <!-- iPhones and iPads only let people install from the Share menu -->
