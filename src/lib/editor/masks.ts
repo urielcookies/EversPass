@@ -1,0 +1,171 @@
+import { clamp } from 'lodash-es';
+import { getCropSize, getPhotoBounds, type Dimensions, type Point } from './crop';
+import {
+  DEFAULT_MASK_ADJUSTMENTS,
+  MASK_KEYS,
+  type BrushStroke,
+  type Crop,
+  type Mask,
+  type MaskKind,
+} from './types';
+
+/** The drawing step has room for this many. */
+export const MAX_MASKS = 8;
+export const DEFAULT_SOFTNESS = 60;
+
+const RASTER_EDGE = 1280;
+const STAMP_SPACING = 0.12;
+const STAMP_STOPS = 12;
+
+/** Turns a spot on the cropped result, from 0 to 1, into a spot on the photo. */
+export const toPhotoPoint = (crop: Crop, photo: Dimensions, { x, y }: Point): Point => {
+  const { left, top } = getPhotoBounds(crop, photo, {
+    left: x - 0.5,
+    right: x - 0.5,
+    top: y - 0.5,
+    bottom: y - 0.5,
+  });
+  return { x: left, y: top };
+};
+
+export const hasMaskEffect = (mask: Mask): boolean => MASK_KEYS.some((key) => mask.adjustments[key] !== 0);
+
+/** Starts where it is easy to grab: gradients cover the top half, circles the middle. */
+export const createMask = (kind: MaskKind, id: string, crop: Crop, photo: Dimensions): Mask => {
+  const base = { id, isInverted: false, adjustments: DEFAULT_MASK_ADJUSTMENTS };
+  if (kind === 'brush') {
+    return { ...base, kind, strokes: [] };
+  }
+  if (kind === 'linear') {
+    return {
+      ...base,
+      kind,
+      start: toPhotoPoint(crop, photo, { x: 0.5, y: 0.2 }),
+      end: toPhotoPoint(crop, photo, { x: 0.5, y: 0.55 }),
+    };
+  }
+  const size = getCropSize(crop, photo);
+  const radius = (Math.min(size.width, size.height) * 0.28) / Math.max(photo.width, photo.height);
+  return {
+    ...base,
+    kind,
+    center: { x: crop.centerX, y: crop.centerY },
+    radiusX: radius,
+    radiusY: radius,
+    softness: DEFAULT_SOFTNESS,
+  };
+};
+
+const getRasterSize = ({ width, height }: Dimensions): Dimensions => {
+  const scale = RASTER_EDGE / Math.max(width, height);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+};
+
+const createCanvas = (
+  { width, height }: Dimensions,
+): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } => {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  // Read back after every brush move, which is slow from a canvas kept on the GPU.
+  const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  if (!context) {
+    throw new Error('This browser could not draw the brush.');
+  }
+  return { canvas, context };
+};
+
+/** One dab of the brush, solid in the middle and fading out. Erasing uses the same dab in reverse. */
+const createStamp = (radius: number, { softness, isErasing }: BrushStroke): HTMLCanvasElement => {
+  const size = Math.max(2, Math.ceil(radius * 2));
+  const { canvas, context } = createCanvas({ width: size, height: size });
+  const solid = 1 - clamp(softness / 100, 0.05, 1);
+  const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, radius);
+  const paint = (position: number, strength: number) => {
+    const shade = Math.round((isErasing ? 1 - strength : strength) * 255);
+    gradient.addColorStop(position, `rgb(${shade} ${shade} ${shade})`);
+  };
+  paint(0, 1);
+  for (let stop = 0; stop <= STAMP_STOPS; stop += 1) {
+    const share = stop / STAMP_STOPS;
+    paint(solid + (1 - solid) * share, 1 - share * share * (3 - 2 * share));
+  }
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, size, size);
+  return canvas;
+};
+
+export interface BrushRaster {
+  canvas: HTMLCanvasElement;
+  /** Draws the strokes and says whether anything changed. Only new parts are drawn when it can. */
+  update: (strokes: BrushStroke[]) => boolean;
+}
+
+export const createBrushRaster = (photo: Dimensions): BrushRaster => {
+  const size = getRasterSize(photo);
+  const { canvas, context } = createCanvas(size);
+  const longEdge = Math.max(size.width, size.height);
+  let drawn: BrushStroke[] = [];
+  let stamp: { key: string; image: HTMLCanvasElement } | null = null;
+
+  const drawStroke = (stroke: BrushStroke, from: number): void => {
+    const radius = Math.max(1, stroke.size * longEdge);
+    const key = `${radius} ${stroke.softness} ${stroke.isErasing}`;
+    if (stamp?.key !== key) {
+      stamp = { key, image: createStamp(radius, stroke) };
+    }
+    const { image } = stamp;
+    // Keeps the stronger of old and new, so crossing a stroke doesn't build up a darker patch.
+    context.globalCompositeOperation = stroke.isErasing ? 'darken' : 'lighten';
+    const press = (x: number, y: number) => context.drawImage(image, x - image.width / 2, y - image.height / 2);
+    const { points } = stroke;
+
+    for (let index = from; index < points.length; index += 1) {
+      const x = points[index].x * size.width;
+      const y = points[index].y * size.height;
+      const previous = points[index - 1];
+      if (previous) {
+        const startX = previous.x * size.width;
+        const startY = previous.y * size.height;
+        const steps = Math.floor(Math.hypot(x - startX, y - startY) / Math.max(1, radius * STAMP_SPACING));
+        for (let step = 1; step < steps; step += 1) {
+          press(startX + ((x - startX) * step) / steps, startY + ((y - startY) * step) / steps);
+        }
+      }
+      press(x, y);
+    }
+  };
+
+  const continues = (before: BrushStroke, after: BrushStroke): boolean =>
+    before === after ||
+    (before.size === after.size &&
+      before.softness === after.softness &&
+      before.isErasing === after.isErasing &&
+      before.points.length <= after.points.length &&
+      before.points.every((point, index) => point === after.points[index]));
+
+  return {
+    canvas,
+    update: (strokes) => {
+      if (strokes === drawn) {
+        return false;
+      }
+      const last = drawn.length - 1;
+      const canContinue =
+        drawn.length <= strokes.length &&
+        drawn.every((stroke, index) => (index === last ? continues(stroke, strokes[index]) : stroke === strokes[index]));
+      if (!canContinue) {
+        context.globalCompositeOperation = 'source-over';
+        context.fillStyle = '#000';
+        context.fillRect(0, 0, size.width, size.height);
+        drawn = [];
+      }
+      strokes.slice(Math.max(0, drawn.length - 1)).forEach((stroke, index) => {
+        const isContinued = index === 0 && drawn.length > 0;
+        drawStroke(stroke, isContinued ? drawn[drawn.length - 1].points.length : 0);
+      });
+      drawn = strokes;
+      return true;
+    },
+  };
+};

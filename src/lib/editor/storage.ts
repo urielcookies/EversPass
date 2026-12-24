@@ -1,5 +1,5 @@
 import type { Preset } from './presets';
-import { DEFAULT_ADJUSTMENTS, FULL_CROP, type Adjustments, type Crop, type Edits } from './types';
+import { DEFAULT_ADJUSTMENTS, FULL_CROP, type Adjustments, type Crop, type Edits, type Mask } from './types';
 
 // Uses its own IndexedDB database so it never touches the localStorage data sessions rely on.
 const DATABASE_NAME = 'everspass-editor';
@@ -18,6 +18,8 @@ export interface EditorProject {
   adjustments: Adjustments;
   /** Missing on photos saved before cropping existed. */
   crop?: Crop;
+  /** Missing on photos saved before masks existed. */
+  masks?: Mask[];
   updatedAt: number;
 }
 
@@ -77,6 +79,7 @@ export const listProjects = async (): Promise<EditorProject[]> => {
 export const getEdits = (project: EditorProject): Edits => ({
   adjustments: { ...DEFAULT_ADJUSTMENTS, ...project.adjustments },
   crop: project.crop ?? FULL_CROP,
+  masks: project.masks ?? [],
 });
 
 export const loadPhoto = async (id: string): Promise<Blob | null> => {

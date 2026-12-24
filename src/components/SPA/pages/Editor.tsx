@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { isEqual, pick } from 'lodash-es';
 import { X } from 'lucide-react';
 import AdjustmentPanel from '@/components/Editor/AdjustmentPanel';
 import CropPanel from '@/components/Editor/CropPanel';
 import CurveEditor from '@/components/Editor/CurveEditor';
-import EditorCanvas from '@/components/Editor/EditorCanvas';
+import EditorCanvas, { type BrushHandlers } from '@/components/Editor/EditorCanvas';
+import EditorDialog from '@/components/Editor/EditorDialog';
 import EditorToolbar from '@/components/Editor/EditorToolbar';
 import ExportButton from '@/components/Editor/ExportButton';
 import Histogram from '@/components/Editor/Histogram';
+import MaskPanel, { type BrushSettings } from '@/components/Editor/MaskPanel';
 import PhotoLibrary from '@/components/Editor/PhotoLibrary';
 import PhotoStrip from '@/components/Editor/PhotoStrip';
 import PresetStrip from '@/components/Editor/PresetStrip';
@@ -16,9 +18,11 @@ import StartScreen from '@/components/Editor/StartScreen';
 import ToolRail, { type Tool } from '@/components/Editor/ToolRail';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
-import { startCropDraft, updateDraftCrop, type CropDraft } from '@/lib/editor/crop';
+import { Button } from '@/components/ui/button';
+import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/lib/editor/crop';
 import { downloadBlob, getEditedName } from '@/lib/editor/download';
 import { decodePhoto, exportPhoto } from '@/lib/editor/exportImage';
+import { createMask, DEFAULT_SOFTNESS, hasMaskEffect } from '@/lib/editor/masks';
 import type { Preset } from '@/lib/editor/presets';
 import { PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
 import { getSessionFileName, sendToSession, type SessionChoice } from '@/lib/editor/session';
@@ -45,9 +49,12 @@ import {
   TOOL_KEYS,
   type AdjustmentKey,
   type Adjustments,
+  type BrushStroke,
   type CurveChannel,
   type Curves,
   type Edits,
+  type Mask,
+  type MaskKind,
 } from '@/lib/editor/types';
 import { createZip } from '@/lib/editor/zip';
 import { cn } from '@/lib/utils';
@@ -55,6 +62,11 @@ import { cn } from '@/lib/utils';
 const SAVE_DELAY_MS = 400;
 // Phones hold the whole file in memory, so large sets are split into several downloads.
 const MAX_ZIP_BYTES = 400_000_000;
+const NO_MASKS: Mask[] = [];
+const SIZE_SHOWN_MS = 800;
+/** Closer together than this, as a share of the brush size, points only take up space. */
+const STROKE_SPACING = 0.15;
+
 interface OpenPhoto {
   id: string;
   name: string;
@@ -72,6 +84,13 @@ interface Progress {
   label: string;
   done: number;
   total: number;
+}
+
+interface Confirmation {
+  title: string;
+  description: string;
+  action: string;
+  onConfirm: () => void;
 }
 
 interface SentNotice {
@@ -98,6 +117,12 @@ const Editor = () => {
   const [tool, setTool] = useState<Tool>('Presets');
   const [curveChannel, setCurveChannel] = useState<CurveChannel>('all');
   const [isPhoneCurveOpen, setIsPhoneCurveOpen] = useState(false);
+  const [openMaskId, setOpenMaskId] = useState<string | null>(null);
+  const [isMaskAreaShown, setIsMaskAreaShown] = useState(false);
+  const [brush, setBrush] = useState<BrushSettings>({ size: 0.04, softness: DEFAULT_SOFTNESS, isErasing: false });
+  const [isBrushSizeShown, setIsBrushSizeShown] = useState(false);
+  /** The stroke being painted. It joins the edits once finished, as one undo step. */
+  const [stroke, setStroke] = useState<BrushStroke | null>(null);
   const [isComparing, setIsComparing] = useState(false);
   const [isShowingOriginal, setIsShowingOriginal] = useState(false);
   const [isMarkingLost, setIsMarkingLost] = useState(false);
@@ -110,18 +135,21 @@ const Editor = () => {
   const [replacedLooks, setReplacedLooks] = useState<Look[] | null>(null);
   const [sendTargets, setSendTargets] = useState<EditorProject[] | null>(null);
   const [sentNotice, setSentNotice] = useState<SentNotice | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [hasLoadedSaved, setHasLoadedSaved] = useState(false);
 
   const history = useEditHistory(photo !== null && cropDraft === null);
   const { edits } = history;
-  const { adjustments } = edits;
+  const { adjustments, masks } = edits;
   const { change: changeEdits } = history;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingSaveRef = useRef<PendingSave | null>(null);
   const saveTimerRef = useRef<number | undefined>(undefined);
   const lastQueuedRef = useRef<Edits>(DEFAULT_EDITS);
+  const strokeRef = useRef<BrushStroke | null>(null);
+  const sizeTimerRef = useRef<number | undefined>(undefined);
   const isCancelledRef = useRef(false);
   const failedThumbnailsRef = useRef(new Set<string>());
 
@@ -217,6 +245,7 @@ const Editor = () => {
     lastQueuedRef.current = nextEdits;
     setPhoto(next);
     setCropDraft(null);
+    setOpenMaskId(null);
     setReplacedLooks(null);
     setSentNotice(null);
     history.reset(nextEdits);
@@ -324,10 +353,6 @@ const Editor = () => {
   };
 
   const removeProjects = async (targets: EditorProject[]) => {
-    const subject = targets.length === 1 ? `"${targets[0].name}" and its` : `${targets.length} photos and their`;
-    if (!window.confirm(`Remove ${subject} edits from this browser?`)) {
-      return;
-    }
     const ids = targets.map(({ id }) => id);
     if (pendingSaveRef.current && ids.includes(pendingSaveRef.current.id)) {
       window.clearTimeout(saveTimerRef.current);
@@ -345,6 +370,18 @@ const Editor = () => {
     }
     setSelectedIds(null);
     await refreshSaved();
+  };
+
+  const askToRemove = (targets: EditorProject[]) => {
+    const isOne = targets.length === 1;
+    setConfirmation({
+      title: isOne ? 'Remove this photo?' : `Remove ${targets.length} photos?`,
+      description: isOne
+        ? `${targets[0].name} and its edits will be gone from the editor. Your original file stays where it is.`
+        : 'They and their edits will be gone from the editor. Your original files stay where they are.',
+      action: isOne ? 'Remove' : `Remove ${targets.length}`,
+      onConfirm: () => void removeProjects(targets),
+    });
   };
 
   const applyLook = async (targets: EditorProject[]) => {
@@ -564,9 +601,6 @@ const Editor = () => {
   };
 
   const removePreset = async (preset: Preset) => {
-    if (!window.confirm(`Delete the preset "${preset.label}"?`)) {
-      return;
-    }
     try {
       await deletePreset(preset.id);
     } catch {
@@ -575,6 +609,14 @@ const Editor = () => {
     }
     await refreshSaved();
   };
+
+  const askToRemovePreset = (preset: Preset) =>
+    setConfirmation({
+      title: `Delete "${preset.label}"?`,
+      description: 'Photos that already use this preset keep their look.',
+      action: 'Delete',
+      onConfirm: () => void removePreset(preset),
+    });
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const files = [...(event.target.files ?? [])];
@@ -622,6 +664,65 @@ const Editor = () => {
   const changeCurves = (curves: Curves) =>
     changeAdjustments((current) => ({ ...current, curves }), 'curves');
 
+  const changeMasks = (update: (current: Mask[]) => Mask[], group: string | null = null) =>
+    changeEdits((current) => ({ ...current, masks: update(current.masks) }), group);
+
+  const changeMask = (mask: Mask, group: string | null = null) =>
+    changeMasks((current) => current.map((item) => (item.id === mask.id ? mask : item)), group);
+
+  const addMask = (kind: MaskKind) => {
+    if (!photo) {
+      return;
+    }
+    const mask = createMask(kind, createId(), edits.crop, photo.size);
+    changeMasks((current) => [...current, mask]);
+    setOpenMaskId(mask.id);
+    setIsMaskAreaShown(false);
+    setBrush((current) => ({ ...current, isErasing: false }));
+  };
+
+  const updateStroke = (next: BrushStroke | null) => {
+    strokeRef.current = next;
+    setStroke(next);
+  };
+
+  // Rounded to a fraction of a pixel, because every point is saved with the photo.
+  const roundPoint = ({ x, y }: Point): Point => ({ x: Number(x.toFixed(5)), y: Number(y.toFixed(5)) });
+
+  const extendStroke = (point: Point) => {
+    const current = strokeRef.current;
+    const last = current?.points.at(-1);
+    if (!current || !last || !photo) {
+      return;
+    }
+    const { width, height } = photo.size;
+    const distance = Math.hypot((point.x - last.x) * width, (point.y - last.y) * height) / Math.max(width, height);
+    if (distance >= current.size * STROKE_SPACING) {
+      updateStroke({ ...current, points: [...current.points, roundPoint(point)] });
+    }
+  };
+
+  const finishStroke = () => {
+    const finished = strokeRef.current;
+    updateStroke(null);
+    if (finished) {
+      changeMasks((current) =>
+        current.map((mask) =>
+          mask.kind === 'brush' && mask.id === openMaskId ? { ...mask, strokes: [...mask.strokes, finished] } : mask,
+        ),
+      );
+    }
+  };
+
+  const changeBrush = (next: BrushSettings) => {
+    if (next.size !== brush.size) {
+      setIsBrushSizeShown(true);
+      window.clearTimeout(sizeTimerRef.current);
+      sizeTimerRef.current = window.setTimeout(() => setIsBrushSizeShown(false), SIZE_SHOWN_MS);
+    }
+    setBrush(next);
+  };
+
   const isToolChanged = (keys: (keyof Adjustments)[]): boolean =>
     !isEqual(pick(adjustments, keys), pick(DEFAULT_ADJUSTMENTS, keys));
 
@@ -635,6 +736,9 @@ const Editor = () => {
   if (isToolChanged(TOOL_KEYS.Detail)) {
     changedTools.push('Detail');
   }
+  if (masks.length > 0) {
+    changedTools.push('Masks');
+  }
   if (!isEqual(edits.crop, FULL_CROP)) {
     changedTools.push('Crop');
   }
@@ -642,12 +746,43 @@ const Editor = () => {
   const activeTool = cropDraft ? 'Crop' : tool;
   const isAdjusting = activeTool === 'Light' || activeTool === 'Color' || activeTool === 'Detail';
   const isCurveOnPhoto = isPhoneCurveOpen && activeTool === 'Light';
-  const canReset = isAdjusting ? changedTools.includes(activeTool) : changedTools.length > 0;
+  const isMasking = activeTool === 'Masks';
+  const openMask = isMasking && !isShowingOriginal ? masks.find(({ id }) => id === openMaskId) : undefined;
+  const isMaskEditable = openMask !== undefined && !isComparing;
+  const shownMaskId = isMaskEditable && (isMaskAreaShown || !hasMaskEffect(openMask)) ? openMask.id : null;
+
+  // Kept the same between renders, because a new list redraws the photo.
+  const drawnMasks = useMemo(() => {
+    if (isShowingOriginal) {
+      return NO_MASKS;
+    }
+    return stroke
+      ? masks.map((mask) =>
+          mask.kind === 'brush' && mask.id === openMaskId ? { ...mask, strokes: [...mask.strokes, stroke] } : mask,
+        )
+      : masks;
+  }, [isShowingOriginal, masks, openMaskId, stroke]);
+
+  const brushHandlers: BrushHandlers | null =
+    isMaskEditable && openMask.kind === 'brush'
+      ? {
+          size: brush.size,
+          isSizeShown: isBrushSizeShown,
+          onStart: (point) => updateStroke({ ...brush, points: [roundPoint(point)] }),
+          onMove: extendStroke,
+          onEnd: finishStroke,
+          onCancel: () => updateStroke(null),
+        }
+      : null;
+
+  const canReset = isAdjusting || isMasking ? changedTools.includes(activeTool) : changedTools.length > 0;
 
   const resetAll = () => changeEdits(() => DEFAULT_EDITS);
 
   const resetTool = () => {
-    if (isAdjusting) {
+    if (isMasking) {
+      changeMasks(() => []);
+    } else if (isAdjusting) {
       changeAdjustments((current) => ({ ...current, ...pick(DEFAULT_ADJUSTMENTS, TOOL_KEYS[activeTool]) }));
     } else {
       resetAll();
@@ -671,7 +806,7 @@ const Editor = () => {
     selectedIds,
     onSelectedChange: setSelectedIds,
     onOpen: (id: string) => void openProject(id),
-    onRemove: (targets: EditorProject[]) => void removeProjects(targets),
+    onRemove: askToRemove,
     onDownload: (targets: EditorProject[]) => void downloadMany(targets),
     onSend: startSending,
   };
@@ -741,6 +876,12 @@ const Editor = () => {
                 image={photo.preview}
                 photoSize={photo.size}
                 adjustments={isShowingOriginal ? DEFAULT_ADJUSTMENTS : adjustments}
+                masks={drawnMasks}
+                openMask={isMaskEditable ? openMask : undefined}
+                shownMaskId={shownMaskId}
+                brush={brushHandlers}
+                onMaskChange={(mask) => changeMask(mask, 'mask-shape')}
+                onStepEnd={history.endStep}
                 crop={edits.crop}
                 cropDraft={cropDraft}
                 onCropChange={(crop) =>
@@ -799,9 +940,9 @@ const Editor = () => {
                     type="button"
                     onClick={resetTool}
                     disabled={!canReset}
-                    className="text-sm text-slate-600 hover:text-slate-950 disabled:invisible dark:text-slate-400 dark:hover:text-white"
+                    className="text-sm text-slate-600 hover:text-slate-950 disabled:pointer-events-none disabled:opacity-40 dark:text-slate-400 dark:hover:text-white"
                   >
-                    {isAdjusting ? 'Reset' : 'Reset all'}
+                    {isAdjusting || isMasking ? 'Reset' : 'Reset all'}
                   </button>
                 )}
               </div>
@@ -827,8 +968,23 @@ const Editor = () => {
                   onStepEnd={history.endStep}
                 />
               )}
+              {isMasking && (
+                <MaskPanel
+                  masks={masks}
+                  selected={masks.find(({ id }) => id === openMaskId)}
+                  brush={brush}
+                  isAreaShown={isMaskAreaShown}
+                  onAdd={addMask}
+                  onSelect={setOpenMaskId}
+                  onRemove={(id) => changeMasks((current) => current.filter((mask) => mask.id !== id))}
+                  onChange={changeMask}
+                  onBrushChange={changeBrush}
+                  onAreaShownChange={setIsMaskAreaShown}
+                  onStepEnd={history.endStep}
+                />
+              )}
               {/* Kept while other tools are open, so its pictures aren't drawn again each time. */}
-              <div className={cn((cropDraft || isAdjusting) && 'hidden')}>
+              <div className={cn((cropDraft || isAdjusting || isMasking) && 'hidden')}>
                 <PresetStrip
                   key={photo.id}
                   image={photo.preview}
@@ -838,7 +994,7 @@ const Editor = () => {
                   onStrengthChange={(next) => changeAdjustments(() => next, 'strength')}
                   onStepEnd={history.endStep}
                   onSave={(name) => void addPreset(name)}
-                  onRemove={(preset) => void removePreset(preset)}
+                  onRemove={askToRemovePreset}
                 />
               </div>
             </div>
@@ -961,6 +1117,28 @@ const Editor = () => {
         </div>
       </div>
 
+      {confirmation && (
+        <EditorDialog
+          title={confirmation.title}
+          description={confirmation.description}
+          onClose={() => setConfirmation(null)}
+        >
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="ghost" className="px-4" onClick={() => setConfirmation(null)}>
+              Cancel
+            </Button>
+            <Button
+              className="bg-red-700 px-4 text-white hover:bg-red-800"
+              onClick={() => {
+                setConfirmation(null);
+                confirmation.onConfirm();
+              }}
+            >
+              {confirmation.action}
+            </Button>
+          </div>
+        </EditorDialog>
+      )}
       {sendTargets && (
         <SendToSession
           count={sendTargets.length}

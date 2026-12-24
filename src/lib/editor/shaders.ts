@@ -24,8 +24,9 @@ vec3 toLinear(vec3 c) {
 `;
 
 // Every step reads only its own pixel, which is what lets export run in tiles without seams.
-export const createFragmentShader = (source: PhotoSource): string => `#version 300 es
+export const createFragmentShader = (source: PhotoSource, hasMasks: boolean): string => `#version 300 es
 ${getSourceDefines(source)}
+${hasMasks ? '#define MASKS' : ''}
 precision highp float;
 
 #if defined(RAW) && !defined(DETAIL)
@@ -34,6 +35,23 @@ uniform float uGain;
 #else
 uniform sampler2D uImage;
 #endif
+#ifdef MASKS
+// The same values as below, but worked out for each pixel from the photo's sliders and its masks.
+float uExposure, uContrast, uHighlights, uShadows, uWhites, uBlacks, uTemperature, uTint, uVibrance, uSaturation;
+uniform vec4 uBase[3];
+uniform int uMaskCount;
+/** Three for each mask, holding its sliders in the same order as uBase. */
+uniform vec4 uMaskAmounts[24];
+/** Linear: start and end. Radial: center and radius. */
+uniform vec4 uMaskShapes[8];
+/** Kind (0 linear, 1 radial, 2 brush), softness, 1 when inverted, and the layer of a brush. */
+uniform vec4 uMaskInfo[8];
+uniform mediump sampler2DArray uBrushes;
+/** Which part of the photo this is: its corner and its size, from 0 to 1. */
+uniform vec4 uPiece;
+uniform vec2 uAspect;
+uniform int uShownMask;
+#else
 uniform float uExposure;
 uniform float uContrast;
 uniform float uHighlights;
@@ -44,6 +62,7 @@ uniform float uTemperature;
 uniform float uTint;
 uniform float uVibrance;
 uniform float uSaturation;
+#endif
 uniform bool uHasMixer;
 uniform vec3 uMixer[8];
 uniform bool uHasCurve;
@@ -243,11 +262,60 @@ vec3 readLinear() {
 #endif
 }
 
+#ifdef MASKS
+/** How much a mask covers this pixel, from 0 to 1. */
+float maskAt(int index) {
+  vec4 info = uMaskInfo[index];
+  vec4 shape = uMaskShapes[index];
+  vec2 position = uPiece.xy + vUv * uPiece.zw;
+  float share;
+  if (info.x < 0.5) {
+    vec2 across = shape.zw - shape.xy;
+    share = 1.0 - smoothstep(0.0, 1.0, dot(position * uAspect - shape.xy, across) / max(dot(across, across), 1e-8));
+  } else if (info.x < 1.5) {
+    float distance = length((position * uAspect - shape.xy) / max(shape.zw, 1e-4));
+    share = 1.0 - smoothstep(1.0 - max(info.y, 0.02), 1.0, distance);
+  } else {
+    share = texture(uBrushes, vec3(position, info.w)).r;
+  }
+  return info.z > 0.5 ? 1.0 - share : share;
+}
+
+void applyMasks() {
+  vec4 light = uBase[0];
+  vec4 color = uBase[1];
+  vec4 rest = uBase[2];
+  for (int i = 0; i < uMaskCount; i++) {
+    float share = maskAt(i);
+    light += uMaskAmounts[i * 3] * share;
+    color += uMaskAmounts[i * 3 + 1] * share;
+    rest += uMaskAmounts[i * 3 + 2] * share;
+  }
+  uExposure = light.x;
+  // Together they can't go further than a slider can on its own, or tones could flip.
+  light = clamp(light, -1.0, 1.0);
+  color = clamp(color, -1.0, 1.0);
+  rest = clamp(rest, -1.0, 1.0);
+  uContrast = light.y;
+  uHighlights = light.z;
+  uShadows = light.w;
+  uWhites = color.x;
+  uBlacks = color.y;
+  uTemperature = color.z;
+  uTint = color.w;
+  uVibrance = rest.x;
+  uSaturation = rest.y;
+}
+#endif
+
 void main() {
   if (dot(uSplit.xy, vUv) >= uSplit.z) {
     discard;
   }
 
+#ifdef MASKS
+  applyMasks();
+#endif
   vec3 c = readLinear();
 
   c = whiteBalance(c) * exp2(uExposure);
@@ -269,6 +337,11 @@ void main() {
       c = vec3(0.15, 0.35, 1.0);
     }
   }
+#ifdef MASKS
+  if (uShownMask >= 0) {
+    c = mix(c, vec3(0.86, 0.12, 0.16), maskAt(uShownMask) * 0.55);
+  }
+#endif
 
   outColor = vec4(c, 1.0);
 }

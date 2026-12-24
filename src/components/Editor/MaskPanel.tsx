@@ -1,0 +1,352 @@
+import { useState } from 'react';
+import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Sunset, Trash2, type LucideIcon } from 'lucide-react';
+import { hasMaskEffect, MAX_MASKS } from '@/lib/editor/masks';
+import {
+  MASK_KEYS,
+  SLIDER_GROUPS,
+  type AdjustmentKey,
+  type Mask,
+  type MaskKey,
+  type MaskKind,
+} from '@/lib/editor/types';
+import { cn } from '@/lib/utils';
+import { SettingPicker, useStepHandlers } from './AdjustmentPanel';
+import AdjustmentSlider from './AdjustmentSlider';
+
+export interface BrushSettings {
+  /** Radius as a share of the photo's longest side. */
+  size: number;
+  softness: number;
+  isErasing: boolean;
+}
+
+interface MaskPanelProps {
+  masks: Mask[];
+  selected: Mask | undefined;
+  brush: BrushSettings;
+  /** Whether the area is tinted even when the mask already changes the photo. */
+  isAreaShown: boolean;
+  onAdd: (kind: MaskKind) => void;
+  onSelect: (id: string | null) => void;
+  onRemove: (id: string) => void;
+  /** Changes that share a group become one undo step. */
+  onChange: (mask: Mask, group?: string) => void;
+  onBrushChange: (brush: BrushSettings) => void;
+  onAreaShownChange: (isShown: boolean) => void;
+  onStepEnd: () => void;
+}
+
+interface ShapeSliderProps {
+  label: string;
+  value: number;
+  min?: number;
+  onChange: (value: number) => void;
+}
+
+const KINDS: Record<MaskKind, { label: string; icon: LucideIcon }> = {
+  brush: { label: 'Brush', icon: Brush },
+  linear: { label: 'Gradient', icon: Sunset },
+  radial: { label: 'Circle', icon: Circle },
+};
+const KIND_ORDER: MaskKind[] = ['brush', 'linear', 'radial'];
+
+const MAX_BRUSH_SIZE = 0.2;
+const MIN_BRUSH_SIZE = 0.004;
+
+const isMaskKey = (key: AdjustmentKey): key is MaskKey => (MASK_KEYS as readonly AdjustmentKey[]).includes(key);
+const SLIDERS = SLIDER_GROUPS.flatMap(({ sliders }) => sliders).filter(({ key }) => isMaskKey(key));
+
+// Small brushes need finer steps than large ones.
+const toBrushSize = (position: number): number =>
+  MIN_BRUSH_SIZE + (MAX_BRUSH_SIZE - MIN_BRUSH_SIZE) * (position / 100) ** 2;
+const toBrushPosition = (size: number): number =>
+  Math.round(Math.sqrt((size - MIN_BRUSH_SIZE) / (MAX_BRUSH_SIZE - MIN_BRUSH_SIZE)) * 100);
+
+const getName = (masks: Mask[], mask: Mask): string => {
+  const sameKind = masks.filter(({ kind }) => kind === mask.kind);
+  return `${KINDS[mask.kind].label} ${sameKind.indexOf(mask) + 1}`;
+};
+
+const toggleClass =
+  'flex h-9 items-center justify-center gap-1 rounded-md px-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 aria-pressed:bg-slate-200 aria-pressed:text-slate-950 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white dark:aria-pressed:bg-slate-700 dark:aria-pressed:text-white';
+
+const ShapeSlider = ({ label, value, min = 0, onChange }: ShapeSliderProps) => (
+  <AdjustmentSlider
+    config={{ key: `mask-${label.toLowerCase()}`, label, min, max: 100, step: 1 }}
+    name={label}
+    value={value}
+    onChange={onChange}
+  />
+);
+
+const MaskPanel = ({
+  masks,
+  selected,
+  brush,
+  isAreaShown,
+  onAdd,
+  onSelect,
+  onRemove,
+  onChange,
+  onBrushChange,
+  onAreaShownChange,
+  onStepEnd,
+}: MaskPanelProps) => {
+  const [isPhoneAreaOpen, setIsPhoneAreaOpen] = useState(true);
+  const [phoneKey, setPhoneKey] = useState<AdjustmentKey>('exposure');
+  const stepHandlers = useStepHandlers(onStepEnd);
+  const isFull = masks.length >= MAX_MASKS;
+
+  const add = (kind: MaskKind) => {
+    setIsPhoneAreaOpen(kind === 'brush');
+    onAdd(kind);
+  };
+
+  const changeSlider = (key: AdjustmentKey, value: number) => {
+    if (selected && isMaskKey(key)) {
+      onChange({ ...selected, adjustments: { ...selected.adjustments, [key]: value } }, `mask-${key}`);
+    }
+  };
+
+  const addButtons = (
+    <div className="grid grid-cols-3 gap-2">
+      {KIND_ORDER.map((kind) => {
+        const { label, icon: Icon } = KINDS[kind];
+        return (
+          <button
+            key={kind}
+            type="button"
+            disabled={isFull}
+            onClick={() => add(kind)}
+            className="flex h-14 flex-col items-center justify-center gap-1 rounded-md bg-slate-100 text-xs font-medium text-slate-800 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-40 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const brushTools = selected?.kind === 'brush' && (
+    <>
+      <button
+        type="button"
+        aria-pressed={!brush.isErasing}
+        onClick={() => onBrushChange({ ...brush, isErasing: false })}
+        className={toggleClass}
+      >
+        <Brush className="h-4 w-4" />
+        Paint
+      </button>
+      <button
+        type="button"
+        aria-pressed={brush.isErasing}
+        onClick={() => onBrushChange({ ...brush, isErasing: true })}
+        className={toggleClass}
+      >
+        <Eraser className="h-4 w-4" />
+        Erase
+      </button>
+    </>
+  );
+
+  const areaTools = selected && (
+    <>
+      <button
+        type="button"
+        aria-pressed={selected.isInverted}
+        title="Change everything outside the area instead"
+        onClick={() => onChange({ ...selected, isInverted: !selected.isInverted })}
+        className={toggleClass}
+      >
+        <Contrast className="h-4 w-4" />
+        Invert
+      </button>
+      <button
+        type="button"
+        aria-pressed={isAreaShown || !hasMaskEffect(selected)}
+        // Always shown until a slider moves, or there would be nothing to see.
+        disabled={!hasMaskEffect(selected)}
+        title="Show the area in red"
+        onClick={() => onAreaShownChange(!isAreaShown)}
+        className={toggleClass}
+      >
+        <Eye className="h-4 w-4" />
+        Show
+      </button>
+    </>
+  );
+
+  const shapeSliders = (
+    <>
+      {selected?.kind === 'brush' && (
+        <>
+          <ShapeSlider
+            label="Size"
+            value={toBrushPosition(brush.size)}
+            onChange={(position) => onBrushChange({ ...brush, size: toBrushSize(position) })}
+          />
+          <ShapeSlider
+            label="Softness"
+            value={brush.softness}
+            onChange={(softness) => onBrushChange({ ...brush, softness })}
+          />
+        </>
+      )}
+      {selected?.kind === 'radial' && (
+        <ShapeSlider
+          label="Softness"
+          value={selected.softness}
+          onChange={(softness) => onChange({ ...selected, softness }, 'mask-softness')}
+        />
+      )}
+    </>
+  );
+
+  const renderPhone = () => {
+    if (!selected) {
+      return (
+        <div className="flex flex-col gap-3 px-4">
+          {addButtons}
+          {masks.length > 0 ? (
+            <ul aria-label="Masks" className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+              {masks.map((mask) => (
+                <li key={mask.id} className="shrink-0">
+                  <button type="button" onClick={() => onSelect(mask.id)} className={cn(toggleClass, 'h-10')}>
+                    {getName(masks, mask)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-600 dark:text-slate-400">Edit only one part of the photo.</p>
+          )}
+        </div>
+      );
+    }
+    return (
+      <>
+        <div className="flex h-8 items-center justify-between pl-1 pr-3">
+          <button
+            type="button"
+            aria-label="All masks"
+            onClick={() => onSelect(null)}
+            className="flex h-8 items-center text-sm font-semibold text-slate-950 dark:text-white"
+          >
+            <ChevronLeft className="h-5 w-5" />
+            {getName(masks, selected)}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsPhoneAreaOpen(!isPhoneAreaOpen)}
+            className="h-8 px-2 text-sm font-semibold text-sky-700 dark:text-sky-300"
+          >
+            {isPhoneAreaOpen ? 'Sliders' : 'Area'}
+          </button>
+        </div>
+        {isPhoneAreaOpen ? (
+          <div className="px-3">
+            <div className="flex h-10 items-center overflow-x-auto [scrollbar-width:none] [&_button]:shrink-0 [&_button]:px-2">
+              {brushTools}
+              {areaTools}
+              <button
+                type="button"
+                aria-label={`Delete ${getName(masks, selected)}`}
+                onClick={() => onRemove(selected.id)}
+                className={cn(toggleClass, 'ml-auto')}
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+            {shapeSliders}
+            {selected.kind === 'linear' && (
+              <p className="px-2 pt-2 text-sm text-slate-600 dark:text-slate-400">Drag the dots on the photo.</p>
+            )}
+          </div>
+        ) : (
+          <SettingPicker
+            sliders={SLIDERS}
+            selected={SLIDERS.find(({ key }) => key === phoneKey) ?? SLIDERS[0]}
+            adjustments={selected.adjustments}
+            onSelect={setPhoneKey}
+            onChange={changeSlider}
+          />
+        )}
+      </>
+    );
+  };
+
+  return (
+    <div {...stepHandlers}>
+      <div className="lg:hidden">{renderPhone()}</div>
+      <div className="hidden lg:block">
+        {addButtons}
+        {masks.length === 0 && (
+          <p className="mt-4 text-sm text-slate-600 dark:text-slate-400">
+            Edit only one part of the photo. Paint it with the brush, use a gradient for skies, or a circle for faces.
+          </p>
+        )}
+        {masks.length > 0 && (
+          <ul aria-label="Masks" className="mt-4">
+            {masks.map((mask) => {
+              const { icon: Icon } = KINDS[mask.kind];
+              const isSelected = mask.id === selected?.id;
+              const name = getName(masks, mask);
+              return (
+                <li
+                  key={mask.id}
+                  className={cn('flex items-center rounded-md', isSelected && 'bg-slate-100 dark:bg-slate-800')}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelect(isSelected ? null : mask.id)}
+                    className={cn(
+                      'flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500',
+                      isSelected
+                        ? 'font-medium text-slate-950 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white',
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {name}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${name}`}
+                    title="Delete"
+                    onClick={() => onRemove(mask.id)}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-400 dark:hover:text-white"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {selected && (
+          <>
+            <div className="-mx-1 mt-3 flex flex-wrap items-center">
+              {brushTools}
+              {areaTools}
+            </div>
+            {shapeSliders}
+            <hr className="my-3 border-slate-200 dark:border-slate-800" />
+            {SLIDERS.map((config) => (
+              <AdjustmentSlider
+                key={config.key}
+                config={config}
+                value={isMaskKey(config.key) ? selected.adjustments[config.key] : 0}
+                onChange={(value) => changeSlider(config.key, value)}
+              />
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default MaskPanel;

@@ -1,7 +1,7 @@
-import { Blend, Crop, Images, Sparkles, SunMedium, SwatchBook, type LucideIcon } from 'lucide-react';
+import { Blend, CircleDashed, Crop, Images, Sparkles, SunMedium, SwatchBook, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type Tool = 'Photos' | 'Presets' | 'Light' | 'Color' | 'Detail' | 'Crop';
+export type Tool = 'Photos' | 'Presets' | 'Light' | 'Color' | 'Detail' | 'Masks' | 'Crop';
 
 interface ToolRailProps {
   tool: Tool;
@@ -17,12 +17,13 @@ const TOOLS: { tool: Tool; icon: LucideIcon }[] = [
   { tool: 'Light', icon: SunMedium },
   { tool: 'Color', icon: Blend },
   { tool: 'Detail', icon: Sparkles },
+  { tool: 'Masks', icon: CircleDashed },
   { tool: 'Crop', icon: Crop },
 ];
 
 /** Along the bottom on phones, and down the right side on larger screens. */
 const ToolRail = ({ tool, changed, onChange, className }: ToolRailProps) => (
-  <nav aria-label="Editing tools" className={cn('flex lg:flex-col lg:pt-2', className)}>
+  <nav aria-label="Editing tools" className={cn('flex overflow-x-auto [scrollbar-width:none] lg:flex-col lg:pt-2', className)}>
     {TOOLS.map(({ tool: item, icon: Icon }) => {
       const isChanged = changed.includes(item);
       return (
@@ -32,7 +33,7 @@ const ToolRail = ({ tool, changed, onChange, className }: ToolRailProps) => (
           aria-pressed={item === tool}
           onClick={() => onChange(item)}
           className={cn(
-            'group relative flex h-16 flex-1 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 lg:flex-none',
+            'group relative flex h-16 min-w-[3.25rem] flex-1 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 lg:flex-none',
             // Larger screens always show the photos below the open one, so they need no tool for it.
             item === 'Photos' && 'lg:hidden',
             // They fall back to Presets if the window grows while a phone-only tool is open.

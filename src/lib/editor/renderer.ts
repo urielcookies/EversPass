@@ -1,4 +1,6 @@
-import type { SplitLine } from './crop';
+import { isEqual } from 'lodash-es';
+import type { Dimensions, SplitLine } from './crop';
+import { createBrushRaster, hasMaskEffect, MAX_MASKS, type BrushRaster } from './masks';
 import { isRawImage, type EditorImage } from './rawDecoder';
 import {
   createDetailLoadShader,
@@ -13,11 +15,16 @@ import {
   DEFAULT_ADJUSTMENTS,
   DETAIL_KEYS,
   getMixerKeys,
+  MASK_KEYS,
   MIXER_COLORS,
   type AdjustmentKey,
   type Adjustments,
+  type BrushMask,
   type Curves,
   type DetailKey,
+  type Mask,
+  type MaskAdjustments,
+  type MaskKind,
   type MixerKey,
 } from './types';
 
@@ -40,6 +47,8 @@ const CURVE_UNIT = 1;
 const DETAIL_UNIT = 2;
 const SMOOTH_UNIT = 3;
 const KEPT_UNIT = 4;
+const BRUSH_UNIT = 5;
+const MASK_KIND_IDS: Record<MaskKind, number> = { linear: 0, radial: 1, brush: 2 };
 
 /** How far, in pixels, the detail step looks around each pixel. Pieces of a photo need this much extra on each side. */
 export const DETAIL_REACH = 40;
@@ -75,6 +84,7 @@ interface WorkTarget {
 
 interface ImageProgram {
   program: WebGLProgram;
+  masks: ReturnType<typeof findMaskUniforms> | null;
   gain: WebGLUniformLocation | null;
   split: WebGLUniformLocation | null;
   markLost: WebGLUniformLocation | null;
@@ -84,15 +94,23 @@ interface ImageProgram {
   adjustments: { key: AdjustmentKey; scale: number; location: WebGLUniformLocation | null }[];
 }
 
+export interface RenderOptions {
+  split?: SplitLine | null;
+  isMarkingLost?: boolean;
+  /** Tints the area this mask covers. */
+  shownMaskId?: string | null;
+}
+
 export interface EditorRenderer {
   /**
-   * A region is only read from RAW images; crop bitmaps before passing them in.
+   * A region is only read from RAW images; crop bitmaps to it before passing them in.
+   * Photo is the size of the whole photo that the region is a piece of.
    * Scale is the size of these pixels compared with the full photo's, so noise reduction and
    * sharpening look the same at any size. At 0 they are left out.
    */
-  setImage: (image: EditorImage, scale: number, region?: Region) => void;
+  setImage: (image: EditorImage, scale: number, region?: Region, photo?: Dimensions) => void;
   /** With a split, the side of the line it keeps shows the unedited photo. */
-  render: (adjustments: Adjustments, split?: SplitLine | null, isMarkingLost?: boolean) => void;
+  render: (adjustments: Adjustments, masks?: Mask[], options?: RenderOptions) => void;
   dispose: () => void;
 }
 
@@ -264,6 +282,88 @@ const createDetailStep = (gl: WebGL2RenderingContext, isRaw: boolean) => {
   };
 };
 
+const findMaskUniforms = (gl: WebGL2RenderingContext, program: WebGLProgram) => {
+  const find = (name: string) => gl.getUniformLocation(program, name);
+  return {
+    base: find('uBase'),
+    count: find('uMaskCount'),
+    amounts: find('uMaskAmounts'),
+    shapes: find('uMaskShapes'),
+    info: find('uMaskInfo'),
+    piece: find('uPiece'),
+    aspect: find('uAspect'),
+    shown: find('uShownMask'),
+  };
+};
+
+/** Padded to twelve, because the GPU reads them in groups of four. */
+const getAmounts = (adjustments: MaskAdjustments): number[] => [
+  ...MASK_KEYS.map((key) => adjustments[key] * UNIFORMS[key].scale),
+  0,
+  0,
+];
+
+/** Holds what was painted by each brush mask, one layer per mask. */
+const createBrushLayers = (gl: WebGL2RenderingContext) => {
+  const texture = gl.createTexture();
+  let rasters = new Map<string, BrushRaster>();
+  let order: string[] = [];
+  let photoKey = '';
+
+  gl.activeTexture(gl.TEXTURE0 + BRUSH_UNIT);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 1, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+  gl.activeTexture(gl.TEXTURE0);
+
+  return {
+    update: (masks: BrushMask[], photo: Dimensions): void => {
+      if (masks.length === 0) {
+        return;
+      }
+      const nextKey = `${photo.width}x${photo.height}`;
+      if (nextKey !== photoKey) {
+        rasters.clear();
+        photoKey = nextKey;
+      }
+      const ids = masks.map(({ id }) => id);
+      const isNewOrder = !isEqual(ids, order) || ids.some((id) => !rasters.has(id));
+      rasters = new Map(ids.map((id) => [id, rasters.get(id) ?? createBrushRaster(photo)]));
+      order = ids;
+
+      gl.activeTexture(gl.TEXTURE0 + BRUSH_UNIT);
+      masks.forEach(({ id, strokes }, layer) => {
+        const raster = rasters.get(id);
+        if (!raster) {
+          return;
+        }
+        const { canvas } = raster;
+        const hasChanged = raster.update(strokes);
+        if (isNewOrder && layer === 0) {
+          gl.texImage3D(
+            gl.TEXTURE_2D_ARRAY, 0, gl.R8, canvas.width, canvas.height, masks.length, 0,
+            gl.RED, gl.UNSIGNED_BYTE, null,
+          );
+        }
+        if (hasChanged || isNewOrder) {
+          gl.texSubImage3D(
+            gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, canvas.width, canvas.height, 1,
+            gl.RED, gl.UNSIGNED_BYTE, canvas,
+          );
+        }
+      });
+      gl.activeTexture(gl.TEXTURE0);
+    },
+    dispose: (): void => {
+      gl.deleteTexture(texture);
+      rasters.clear();
+    },
+  };
+};
+
 export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
   if (!gl) {
@@ -295,25 +395,31 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     loadedCurves = curves;
   };
 
-  const programs = new Map<PhotoSource, ImageProgram>();
+  const programs = new Map<string, ImageProgram>();
+  let brushLayers: ReturnType<typeof createBrushLayers> | null = null;
   const detailSteps = new Map<boolean, ReturnType<typeof createDetailStep>>();
   let isRaw = false;
   let gain = 1;
   let photoScale = 0;
+  let photoSize: Dimensions = { width: 1, height: 1 };
+  let piece: Region = { x: 0, y: 0, width: 1, height: 1 };
   /** The detail settings the kept result was made with; null when the photo has changed since. */
   let detailKey: string | null = null;
 
-  const getProgram = (source: PhotoSource): ImageProgram => {
-    const existing = programs.get(source);
+  const getProgram = (source: PhotoSource, hasMasks: boolean): ImageProgram => {
+    const programKey = hasMasks ? `${source}-masks` : source;
+    const existing = programs.get(programKey);
     if (existing) {
       return existing;
     }
-    const program = createProgram(gl, createFragmentShader(source));
+    const program = createProgram(gl, createFragmentShader(source, hasMasks));
     gl.useProgram(program);
     gl.uniform1i(gl.getUniformLocation(program, 'uImage'), source.startsWith('detail') ? DETAIL_UNIT : 0);
     gl.uniform1i(gl.getUniformLocation(program, 'uCurve'), CURVE_UNIT);
+    gl.uniform1i(gl.getUniformLocation(program, 'uBrushes'), BRUSH_UNIT);
     const created: ImageProgram = {
       program,
+      masks: hasMasks ? findMaskUniforms(gl, program) : null,
       gain: gl.getUniformLocation(program, 'uGain'),
       split: gl.getUniformLocation(program, 'uSplit'),
       markLost: gl.getUniformLocation(program, 'uMarkLost'),
@@ -326,7 +432,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
         location: gl.getUniformLocation(program, UNIFORMS[key].name),
       })),
     };
-    programs.set(source, created);
+    programs.set(programKey, created);
     return created;
   };
 
@@ -345,13 +451,76 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     return true;
   };
 
-  const draw = (adjustments: Adjustments, split: SplitLine, isMarkingLost = false): void => {
+  const sendMasks = (
+    uniforms: ReturnType<typeof findMaskUniforms>,
+    adjustments: Adjustments,
+    masks: Mask[],
+    shownMaskId: string | null,
+  ): void => {
+    const brushes = masks.filter((mask) => mask.kind === 'brush');
+    if (brushes.length > 0) {
+      brushLayers ??= createBrushLayers(gl);
+      brushLayers.update(brushes, photoSize);
+    }
+
+    const longEdge = Math.max(photoSize.width, photoSize.height);
+    const aspectX = photoSize.width / longEdge;
+    const aspectY = photoSize.height / longEdge;
+    const shapes = masks.flatMap((mask) => {
+      switch (mask.kind) {
+        case 'linear':
+          return [mask.start.x * aspectX, mask.start.y * aspectY, mask.end.x * aspectX, mask.end.y * aspectY];
+        case 'radial':
+          return [mask.center.x * aspectX, mask.center.y * aspectY, mask.radiusX, mask.radiusY];
+        case 'brush':
+          return [0, 0, 0, 0];
+      }
+    });
+    const info = masks.flatMap((mask) => [
+      MASK_KIND_IDS[mask.kind],
+      mask.kind === 'radial' ? mask.softness / 100 : 0,
+      mask.isInverted ? 1 : 0,
+      mask.kind === 'brush' ? brushes.indexOf(mask) : 0,
+    ]);
+
+    gl.uniform4fv(uniforms.base, getAmounts(adjustments));
+    gl.uniform1i(uniforms.count, masks.length);
+    gl.uniform4fv(uniforms.amounts, masks.flatMap((mask) => getAmounts(mask.adjustments)));
+    gl.uniform4fv(uniforms.shapes, shapes);
+    gl.uniform4fv(uniforms.info, info);
+    gl.uniform4f(
+      uniforms.piece,
+      piece.x / photoSize.width,
+      piece.y / photoSize.height,
+      piece.width / photoSize.width,
+      piece.height / photoSize.height,
+    );
+    gl.uniform2f(uniforms.aspect, aspectX, aspectY);
+    gl.uniform1i(uniforms.shown, masks.findIndex(({ id }) => id === shownMaskId));
+  };
+
+  const draw = (
+    adjustments: Adjustments,
+    masks: Mask[],
+    { split, isMarkingLost = false, shownMaskId = null }: RenderOptions,
+  ): void => {
+    const { x, y, limit } = split ?? NO_SPLIT;
+    // Masks that change nothing are left out, which also keeps photos without any exactly as they were.
+    const activeMasks = masks
+      .filter((mask) => mask.id === shownMaskId || hasMaskEffect(mask))
+      .slice(0, MAX_MASKS);
     const source = isRaw ? 'raw' : 'bitmap';
-    const active = getProgram(prepareDetail(adjustments) ? `detail-${source}` : source);
+    const active = getProgram(
+      prepareDetail(adjustments) ? `detail-${source}` : source,
+      activeMasks.length > 0,
+    );
     gl.useProgram(active.program);
     gl.uniform1f(active.gain, gain);
     gl.uniform1i(active.markLost, isMarkingLost ? 1 : 0);
-    gl.uniform3f(active.split, split.x, split.y, split.limit);
+    gl.uniform3f(active.split, x, y, limit);
+    if (active.masks) {
+      sendMasks(active.masks, adjustments, activeMasks, shownMaskId);
+    }
     active.adjustments.forEach(({ key, scale, location }) => {
       gl.uniform1f(location, adjustments[key] * scale);
     });
@@ -370,8 +539,10 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   };
 
   return {
-    setImage: (image, scale, region) => {
-      const { x, y, width, height } = region ?? { x: 0, y: 0, width: image.width, height: image.height };
+    setImage: (image, scale, region, photo = image) => {
+      piece = region ?? { x: 0, y: 0, width: image.width, height: image.height };
+      photoSize = { width: photo.width, height: photo.height };
+      const { x, y, width, height } = piece;
       canvas.width = width;
       canvas.height = height;
       gl.viewport(0, 0, width, height);
@@ -399,10 +570,10 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
       }
     },
-    render: (adjustments, split = null, isMarkingLost = false) => {
-      draw(adjustments, NO_SPLIT, isMarkingLost);
+    render: (adjustments, masks = [], { split, ...options } = {}) => {
+      draw(adjustments, masks, options);
       if (split) {
-        draw(DEFAULT_ADJUSTMENTS, split);
+        draw(DEFAULT_ADJUSTMENTS, [], { split });
       }
     },
     dispose: () => {
@@ -411,6 +582,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       gl.deleteBuffer(vertices);
       programs.forEach(({ program }) => gl.deleteProgram(program));
       detailSteps.forEach((step) => step.dispose());
+      brushLayers?.dispose();
     },
   };
 };

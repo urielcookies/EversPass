@@ -37,7 +37,7 @@ const ExportButton = ({ file, name, edits, isDisabled, onMessage }: ExportButton
   return (
     <Button
       variant="primary-cta"
-      className="shrink-0 px-3 max-[359px]:w-9 max-[359px]:px-0 lg:px-4"
+      className="shrink-0 px-3 max-[389px]:w-9 max-[389px]:px-0 lg:px-4"
       onClick={handleExport}
       loading={isExporting}
       disabled={isDisabled}
@@ -45,7 +45,7 @@ const ExportButton = ({ file, name, edits, isDisabled, onMessage }: ExportButton
       title="Download"
     >
       <Download />
-      <span className="max-[359px]:hidden">Download</span>
+      <span className="max-[389px]:hidden">Download</span>
     </Button>
   );
 };

@@ -92,6 +92,17 @@ const EditorToolbar = ({
         <Redo2 />
       </Button>
       <Button
+        variant="ghost"
+        size="icon"
+        className="shrink-0"
+        onClick={onReset}
+        disabled={!canReset || isCropping}
+        aria-label="Reset all edits"
+        title="Reset all edits"
+      >
+        <RotateCcw />
+      </Button>
+      <Button
         variant={isComparing ? 'primary-cta' : 'ghost'}
         size="icon"
         className="shrink-0"
@@ -156,10 +167,6 @@ const EditorToolbar = ({
             <DropdownMenuItem onSelect={onSend} disabled={!canSend}>
               <Send />
               Send to album
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onReset} disabled={!canReset}>
-              <RotateCcw />
-              Reset all edits
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

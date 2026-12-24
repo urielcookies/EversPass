@@ -96,7 +96,7 @@ const createOutputCanvas = (
 /** Draws the edited photo, cropped to fill the canvas. */
 const renderTiles = async (
   image: EditorImage,
-  { adjustments, crop }: Edits,
+  { adjustments, crop, masks }: Edits,
   context: CanvasRenderingContext2D,
   /** Size compared with the full photo; 0 leaves out noise reduction and sharpening. */
   photoScale: number,
@@ -130,13 +130,13 @@ const renderTiles = async (
           height: Math.min(image.height, y + height + reach) - top,
         };
         if (isRawImage(image)) {
-          renderer.setImage(image, photoScale, region);
+          renderer.setImage(image, photoScale, region, image);
         } else {
           const tile = await createImageBitmap(image, region.x, region.y, region.width, region.height);
-          renderer.setImage(tile, photoScale);
+          renderer.setImage(tile, photoScale, region, image);
           tile.close();
         }
-        renderer.render(adjustments);
+        renderer.render(adjustments, masks);
         context.drawImage(tileCanvas, x - left, y - top, width, height, x, y, width, height);
       }
     }

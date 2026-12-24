@@ -52,9 +52,75 @@ export interface Crop {
   height: number;
 }
 
+/** What a mask can change on its part of the photo. The renderer sends these to the GPU in this order. */
+export const MASK_KEYS = [
+  'exposure',
+  'contrast',
+  'highlights',
+  'shadows',
+  'whites',
+  'blacks',
+  'temperature',
+  'tint',
+  'vibrance',
+  'saturation',
+] as const;
+
+export type MaskKey = (typeof MASK_KEYS)[number];
+export type MaskAdjustments = Record<MaskKey, number>;
+
+/** Shares of the photo as it was taken, from 0 to 1, so a mask stays in place when the crop changes. */
+interface MaskPoint {
+  x: number;
+  y: number;
+}
+
+export interface BrushStroke {
+  points: MaskPoint[];
+  /** Radius as a share of the photo's longest side. */
+  size: number;
+  /** From 0 to 100. */
+  softness: number;
+  isErasing: boolean;
+}
+
+interface MaskBase {
+  id: string;
+  /** Changes everything outside the area instead. */
+  isInverted: boolean;
+  /** Added on top of the photo's own sliders. */
+  adjustments: MaskAdjustments;
+}
+
+export interface BrushMask extends MaskBase {
+  kind: 'brush';
+  strokes: BrushStroke[];
+}
+
+/** Full strength before the start, fading to nothing at the end. */
+export interface LinearMask extends MaskBase {
+  kind: 'linear';
+  start: MaskPoint;
+  end: MaskPoint;
+}
+
+export interface RadialMask extends MaskBase {
+  kind: 'radial';
+  center: MaskPoint;
+  /** Shares of the photo's longest side. */
+  radiusX: number;
+  radiusY: number;
+  /** From 0 to 100. */
+  softness: number;
+}
+
+export type Mask = BrushMask | LinearMask | RadialMask;
+export type MaskKind = Mask['kind'];
+
 export interface Edits {
   adjustments: Adjustments;
   crop: Crop;
+  masks: Mask[];
 }
 
 export interface SliderConfig {
@@ -102,13 +168,15 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   curves: DEFAULT_CURVES,
 };
 
+export const DEFAULT_MASK_ADJUSTMENTS = Object.fromEntries(MASK_KEYS.map((key) => [key, 0])) as MaskAdjustments;
+
 export const ADJUSTMENT_KEYS = Object.keys(DEFAULT_ADJUSTMENTS).filter(
   (key): key is AdjustmentKey => key !== 'curves',
 );
 
 export const FULL_CROP: Crop = { turns: 0, angle: 0, centerX: 0.5, centerY: 0.5, width: 1, height: 1 };
 
-export const DEFAULT_EDITS: Edits = { adjustments: DEFAULT_ADJUSTMENTS, crop: FULL_CROP };
+export const DEFAULT_EDITS: Edits = { adjustments: DEFAULT_ADJUSTMENTS, crop: FULL_CROP, masks: [] };
 
 export const percentSlider = (key: AdjustmentKey, label: string, track?: string): SliderConfig => ({
   key,

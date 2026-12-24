@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { isEqual, upperFirst } from 'lodash-es';
 import { isStraight } from '@/lib/editor/curve';
 import {
@@ -34,7 +34,7 @@ interface AdjustmentPanelProps {
 interface SettingPickerProps {
   sliders: SliderConfig[];
   selected: SliderConfig;
-  adjustments: Adjustments;
+  adjustments: Partial<Record<AdjustmentKey, number>>;
   /** Opens a tool that is more than one slider. */
   extra?: { label: string; isChanged: boolean; onOpen: () => void };
   getName?: (slider: SliderConfig) => string;
@@ -54,7 +54,7 @@ const DoneButton = ({ onClick }: { onClick: () => void }) => (
 );
 
 /** One setting at a time for phones: pick it by name, then move one large slider. */
-const SettingPicker = ({
+export const SettingPicker = ({
   sliders,
   selected,
   adjustments,
@@ -78,7 +78,7 @@ const SettingPicker = ({
         </button>
       )}
       {sliders.map((slider) => {
-        const value = adjustments[slider.key];
+        const value = adjustments[slider.key] ?? 0;
         const isSelected = slider.key === selected.key;
         return (
           <div key={slider.key} className="flex h-14 shrink-0 flex-col items-center justify-center text-sm">
@@ -120,13 +120,36 @@ const SettingPicker = ({
         key={selected.key}
         config={selected}
         name={getName(selected)}
-        value={adjustments[selected.key]}
+        value={adjustments[selected.key] ?? 0}
         onChange={(value) => onChange(selected.key, value)}
         isBare
       />
     </div>
   </>
 );
+
+/** Starts a new undo step whenever a slider is grabbed or a key is pressed. */
+export const useStepHandlers = (onStepEnd: () => void) => {
+  const lastPressRef = useRef(0);
+
+  // The second press of a double-click stays in the same undo step as the first.
+  const handlePress = () => {
+    const now = performance.now();
+    if (now - lastPressRef.current > DOUBLE_CLICK_MS) {
+      onStepEnd();
+    }
+    lastPressRef.current = now;
+  };
+
+  return {
+    onPointerDownCapture: handlePress,
+    onKeyDownCapture: (event: KeyboardEvent) => {
+      if (!event.repeat) {
+        onStepEnd();
+      }
+    },
+  };
+};
 
 const AdjustmentPanel = ({
   tool,
@@ -139,20 +162,11 @@ const AdjustmentPanel = ({
   onCurvesChange,
   onStepEnd,
 }: AdjustmentPanelProps) => {
-  const lastPressRef = useRef(0);
+  const stepHandlers = useStepHandlers(onStepEnd);
   const [mixerColor, setMixerColor] = useState<MixerColor>('red');
   const [isPhoneMixerOpen, setIsPhoneMixerOpen] = useState(false);
   const [selectedMixerIndex, setSelectedMixerIndex] = useState(1);
   const [selectedKeys, setSelectedKeys] = useState<Record<string, AdjustmentKey>>({});
-
-  // The second press of a double-click stays in the same undo step as the first.
-  const handlePress = () => {
-    const now = performance.now();
-    if (now - lastPressRef.current > DOUBLE_CLICK_MS) {
-      onStepEnd();
-    }
-    lastPressRef.current = now;
-  };
 
   const { curves } = adjustments;
   const isLight = tool === 'Light';
@@ -246,14 +260,7 @@ const AdjustmentPanel = ({
   };
 
   return (
-    <div
-      onPointerDownCapture={handlePress}
-      onKeyDownCapture={(event) => {
-        if (!event.repeat) {
-          onStepEnd();
-        }
-      }}
-    >
+    <div {...stepHandlers}>
       <div className="lg:hidden">{renderPhone()}</div>
       <div className="hidden lg:block">
         {sliders.map((config) => (

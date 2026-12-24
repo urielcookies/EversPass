@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
 } from 'react';
 import { MoveHorizontal } from 'lucide-react';
@@ -16,21 +17,44 @@ import {
   getRotation,
   getSplitLine,
   type CropDraft,
+  type Point,
 } from '@/lib/editor/crop';
 import { decodeFull } from '@/lib/editor/exportImage';
 import { $histogram, measureHistogram } from '@/lib/editor/histogram';
 import { isRawImage, type EditorImage } from '@/lib/editor/rawDecoder';
 import { createRenderer, type EditorRenderer, type Region } from '@/lib/editor/renderer';
-import type { Adjustments, Crop } from '@/lib/editor/types';
+import { toPhotoPoint } from '@/lib/editor/masks';
+import type { Adjustments, Crop, Mask } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
 import CropOverlay from './CropOverlay';
+import MaskOverlay from './MaskOverlay';
 import { useZoom, type Size } from './useZoom';
+
+/** Set while a brush mask is open: one finger or the mouse paints instead of moving the photo. */
+export interface BrushHandlers {
+  /** Radius as a share of the photo's longest side. */
+  size: number;
+  /** Shows the size in the middle of the photo, for phones, which have no pointer to show it at. */
+  isSizeShown: boolean;
+  onStart: (point: Point) => void;
+  onMove: (point: Point) => void;
+  onEnd: () => void;
+  onCancel: () => void;
+}
 
 interface EditorCanvasProps {
   file: Blob;
   image: EditorImage;
   photoSize: Size;
   adjustments: Adjustments;
+  masks: Mask[];
+  /** The mask with handles on the photo. */
+  openMask: Mask | undefined;
+  /** Tints the area this mask covers. */
+  shownMaskId: string | null;
+  brush: BrushHandlers | null;
+  onMaskChange: (mask: Mask) => void;
+  onStepEnd: () => void;
   crop: Crop;
   /** Set while cropping, which shows the whole photo with the crop box on top. */
   cropDraft: CropDraft | null;
@@ -48,6 +72,8 @@ const DETAIL_PADDING = 0.1;
 const MAX_DETAIL_EDGE = 6000;
 const MAX_PHONE_PIXELS = 40_000_000;
 const CROP_PADDING = 28;
+
+const ignoreDrag = () => undefined;
 
 const clampShare = (value: number): number => Math.min(1, Math.max(0, value));
 
@@ -100,6 +126,12 @@ const EditorCanvas = ({
   image,
   photoSize,
   adjustments,
+  masks,
+  openMask,
+  shownMaskId,
+  brush,
+  onMaskChange,
+  onStepEnd,
   crop,
   cropDraft,
   onCropChange,
@@ -115,6 +147,11 @@ const EditorCanvas = ({
   const detailRendererRef = useRef<EditorRenderer | null>(null);
   const detailRegionRef = useRef<Region | null>(null);
   const renderDetailRef = useRef<() => void>(() => undefined);
+
+  const brushCursorRef = useRef<HTMLDivElement>(null);
+  const pointersRef = useRef(new Set<number>());
+  const paintingPointerRef = useRef<number | null>(null);
+  const isSpaceHeldRef = useRef(false);
 
   const [contextVersion, setContextVersion] = useState(0);
   const [container, setContainer] = useState<Size>({ width: 0, height: 0 });
@@ -138,7 +175,7 @@ const EditorCanvas = ({
     surfaceRef,
     photo: cropSize,
     container,
-    onDrag: isComparing ? handleSplitDrag : null,
+    onDrag: isComparing ? handleSplitDrag : brush && ignoreDrag,
   });
 
   const visibleLeft = Math.max(0, layout.left);
@@ -226,17 +263,17 @@ const EditorCanvas = ({
       return;
     }
     // Drawn on its own first, so the compare line and the marks below don't get counted.
-    rendererRef.current.render(adjustments);
+    rendererRef.current.render(adjustments, masks);
     $histogram.set(measureHistogram(canvas, crop));
-  }, [image, adjustments, crop, contextVersion]);
+  }, [image, adjustments, masks, crop, contextVersion]);
 
   useEffect(() => {
-    rendererRef.current?.render(
-      adjustments,
-      originalShare > 0 ? getSplitLine(crop, photoSize, originalShare) : null,
+    rendererRef.current?.render(adjustments, masks, {
+      split: originalShare > 0 ? getSplitLine(crop, photoSize, originalShare) : null,
       isMarkingLost,
-    );
-  }, [image, adjustments, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
+      shownMaskId,
+    });
+  }, [image, adjustments, masks, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
 
   useEffect(() => {
     if (needsDetail) {
@@ -289,17 +326,17 @@ const EditorCanvas = ({
     if (region && full) {
       const line = originalShare > 0 ? getSplitLine(crop, photoSize, originalShare) : null;
       // The line is measured on the whole photo, but this canvas only holds a piece of it.
-      detailRendererRef.current?.render(
-        adjustments,
-        line && {
+      detailRendererRef.current?.render(adjustments, masks, {
+        split: line && {
           x: (line.x * region.width) / full.width,
           y: (line.y * region.height) / full.height,
           limit: line.limit - (line.x * region.x) / full.width - (line.y * region.y) / full.height,
         },
         isMarkingLost,
-      );
+        shownMaskId,
+      });
     }
-  }, [adjustments, crop, full, isMarkingLost, originalShare, photoSize]);
+  }, [adjustments, masks, shownMaskId, crop, full, isMarkingLost, originalShare, photoSize]);
 
   useEffect(() => {
     renderDetailRef.current = renderDetail;
@@ -376,10 +413,10 @@ const EditorCanvas = ({
       }
 
       if (part) {
-        detailRendererRef.current.setImage(part, 1);
+        detailRendererRef.current.setImage(part, 1, region, full);
         part.close();
       } else if (isRawImage(full)) {
-        detailRendererRef.current.setImage(full, 1, region);
+        detailRendererRef.current.setImage(full, 1, region, full);
       }
       detailRegionRef.current = region;
       renderDetailRef.current();
@@ -420,6 +457,82 @@ const EditorCanvas = ({
     }
   };
 
+  const toPoint = (clientX: number, clientY: number): Point => {
+    const bounds = surfaceRef.current?.getBoundingClientRect();
+    return toPhotoPoint(crop, photoSize, {
+      x: (clientX - (bounds?.left ?? 0) - layout.left) / layout.width,
+      y: (clientY - (bounds?.top ?? 0) - layout.top) / layout.height,
+    });
+  };
+
+  // Holding Space moves the photo, as it does when not painting.
+  const isPainting = brush !== null;
+  useEffect(() => {
+    if (!isPainting) {
+      return;
+    }
+    const handleKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === ' ') {
+        isSpaceHeldRef.current = event.type === 'keydown';
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('keyup', handleKey);
+    return () => {
+      isSpaceHeldRef.current = false;
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('keyup', handleKey);
+    };
+  }, [isPainting]);
+
+  const moveBrushCursor = (event: PointerEvent<HTMLDivElement>) => {
+    const cursor = brushCursorRef.current;
+    const bounds = surfaceRef.current?.getBoundingClientRect();
+    if (cursor && bounds) {
+      cursor.style.opacity = event.pointerType === 'mouse' ? '1' : '0';
+      cursor.style.left = `${event.clientX - bounds.left}px`;
+      cursor.style.top = `${event.clientY - bounds.top}px`;
+    }
+  };
+
+  const paintDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!brush || event.button !== 0) {
+      return;
+    }
+    pointersRef.current.add(event.pointerId);
+    if (paintingPointerRef.current !== null) {
+      // A second finger means zooming, so the dab the first one left is taken back.
+      paintingPointerRef.current = null;
+      brush.onCancel();
+    } else if (pointersRef.current.size === 1 && !isSpaceHeldRef.current) {
+      paintingPointerRef.current = event.pointerId;
+      brush.onStart(toPoint(event.clientX, event.clientY));
+    }
+  };
+
+  const paintMove = (event: PointerEvent<HTMLDivElement>) => {
+    moveBrushCursor(event);
+    if (brush && paintingPointerRef.current === event.pointerId) {
+      brush.onMove(toPoint(event.clientX, event.clientY));
+    }
+  };
+
+  const paintUp = (event: PointerEvent<HTMLDivElement>) => {
+    pointersRef.current.delete(event.pointerId);
+    if (paintingPointerRef.current === event.pointerId) {
+      paintingPointerRef.current = null;
+      if (event.type === 'pointerup') {
+        brush?.onEnd();
+      } else {
+        brush?.onCancel();
+      }
+    }
+  };
+
+  const brushDiameter = brush
+    ? (brush.size * 2 * Math.max(photoSize.width, photoSize.height) * layout.width) / cropSize.width
+    : 0;
+
   const isActualSize = Math.abs(zoom - 1) < 0.005;
   const zoomButtonClass =
     'h-8 rounded px-2.5 text-xs font-medium text-white/80 hover:bg-white/15 hover:text-white aria-pressed:bg-white/20 aria-pressed:text-white';
@@ -429,9 +542,33 @@ const EditorCanvas = ({
       <div
         ref={surfaceRef}
         {...surfaceHandlers}
+        onPointerDown={(event) => {
+          paintDown(event);
+          surfaceHandlers.onPointerDown(event);
+        }}
+        onPointerMove={(event) => {
+          paintMove(event);
+          surfaceHandlers.onPointerMove(event);
+        }}
+        onPointerUp={(event) => {
+          paintUp(event);
+          surfaceHandlers.onPointerUp(event);
+        }}
+        onPointerCancel={(event) => {
+          paintUp(event);
+          surfaceHandlers.onPointerCancel(event);
+        }}
+        onPointerLeave={() => {
+          surfaceHandlers.onPointerLeave();
+          if (brushCursorRef.current) {
+            brushCursorRef.current.style.opacity = '0';
+          }
+        }}
         className={cn(
           'absolute inset-0 touch-none select-none',
-          isComparing ? 'cursor-ew-resize' : !isFit && 'cursor-grab active:cursor-grabbing',
+          isComparing && 'cursor-ew-resize',
+          brush && 'cursor-crosshair',
+          !isComparing && !brush && !isFit && 'cursor-grab active:cursor-grabbing',
         )}
       >
         <div
@@ -450,8 +587,29 @@ const EditorCanvas = ({
               className="absolute inset-0 h-full w-full"
             />
             <canvas ref={detailCanvasRef} aria-hidden className="absolute" style={{ display: 'none' }} />
+            {openMask && openMask.kind !== 'brush' && (
+              <MaskOverlay
+                mask={openMask}
+                photo={photoSize}
+                toPoint={toPoint}
+                onChange={onMaskChange}
+                onStepEnd={onStepEnd}
+              />
+            )}
           </div>
         </div>
+
+        {brush && (
+          <div
+            ref={brushCursorRef}
+            aria-hidden
+            className={cn(
+              'pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white opacity-0 shadow-[0_0_0_1px_rgba(0,0,0,0.5)]',
+              brush.isSizeShown && '!opacity-100',
+            )}
+            style={{ width: brushDiameter, height: brushDiameter }}
+          />
+        )}
 
         {isComparing && (
           <div
