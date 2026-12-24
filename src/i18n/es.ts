@@ -654,4 +654,7 @@ export const es: Record<string, string> = {
   'That folder couldn\'t be deleted.': 'No se pudo borrar esa carpeta.',
   'Grain': 'Grano',
   'Grain size': 'Tamaño',
+  'Basics': 'Básicos',
+  'Film recipes': 'Recetas de película',
+  'Your presets': 'Tus estilos',
 };

@@ -4,7 +4,7 @@ import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { renderLooks } from '@/lib/editor/exportImage';
-import { applyStrength, findStrength, PRESETS, type Preset } from '@/lib/editor/presets';
+import { applyStrength, BASIC_PRESETS, FILM_PRESETS, findStrength, type Preset } from '@/lib/editor/presets';
 import type { EditorImage } from '@/lib/editor/rawDecoder';
 import { DEFAULT_ADJUSTMENTS, type Adjustments } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
@@ -35,7 +35,12 @@ const PresetStrip = ({
   const [lastUsedId, setLastUsedId] = useState<string | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
 
-  const presets = useMemo(() => [...PRESETS, ...savedPresets], [savedPresets]);
+  const presets = useMemo(() => [...BASIC_PRESETS, ...FILM_PRESETS, ...savedPresets], [savedPresets]);
+  const groups = [
+    { title: 'Basics', items: BASIC_PRESETS },
+    { title: 'Film recipes', items: FILM_PRESETS },
+    { title: 'Your presets', items: savedPresets },
+  ].filter(({ items }) => items.length > 0);
 
   useEffect(() => {
     let isCurrent = true;
@@ -100,8 +105,8 @@ const PresetStrip = ({
   );
 
   return (
-    <section className="flex flex-col gap-1 px-4 pb-3 pt-1 lg:gap-4 lg:p-0" aria-label={t('Presets')}>
-      <div className="flex h-11 items-center gap-3 lg:order-last lg:h-9">
+    <section className="flex flex-col px-4 lg:gap-4 lg:px-0" aria-label={t('Presets')}>
+      <div className="flex h-9 items-center gap-3 lg:order-last">
         <div className="min-w-0 flex-1 lg:hidden">{strengthSlider}</div>
         {newName === null ? (
           <Button
@@ -139,59 +144,69 @@ const PresetStrip = ({
         )}
       </div>
 
-      <ul className="flex gap-2 overflow-x-auto p-1 lg:grid lg:grid-cols-2 lg:gap-x-3 lg:gap-y-4 lg:overflow-visible lg:p-0">
-        {presets.map((preset) => {
-          const isActive = preset.id === active?.id;
-          const isSaved = savedPresets.some(({ id }) => id === preset.id);
-          return (
-            <li key={preset.id} className="relative w-20 shrink-0 lg:w-auto">
-              <button
-                type="button"
-                aria-pressed={isActive}
-                title={preset.label}
-                onClick={() => {
-                  setLastUsedId(preset.id);
-                  onSelect(preset.adjustments);
-                }}
-                className="group block w-full text-left text-xs focus:outline-none lg:text-[13px]"
-              >
-                <span
-                  className={cn(
-                    'block aspect-[5/4] w-full overflow-hidden rounded-sm bg-slate-200 group-focus-visible:ring-2 group-focus-visible:ring-sky-500 dark:bg-slate-800 lg:aspect-[3/2]',
-                    isActive && 'ring-2 ring-slate-900 dark:ring-slate-50',
+      <div className="flex gap-6 overflow-x-auto p-1 lg:flex-col lg:gap-7 lg:overflow-visible lg:p-0">
+        {groups.map(({ title, items }) => (
+          <div key={title} className="shrink-0">
+            {/* Stays in view on phones while its presets scroll by. */}
+            <h3 className="sticky left-1 mb-1 w-max text-xs font-semibold text-slate-900 dark:text-slate-50 lg:static lg:mb-2.5 lg:text-sm">
+              {t(title)}
+            </h3>
+          <ul className="flex gap-2 lg:grid lg:grid-cols-2 lg:gap-x-3 lg:gap-y-4">
+            {items.map((preset) => {
+              const isActive = preset.id === active?.id;
+              const isSaved = savedPresets.some(({ id }) => id === preset.id);
+              return (
+                <li key={preset.id} className="relative w-20 shrink-0 lg:w-auto">
+                  <button
+                    type="button"
+                    aria-pressed={isActive}
+                    title={preset.label}
+                    onClick={() => {
+                      setLastUsedId(preset.id);
+                      onSelect(preset.adjustments);
+                    }}
+                    className="group block w-full text-left text-xs focus:outline-none lg:text-[13px]"
+                  >
+                    <span
+                      className={cn(
+                        'block aspect-[3/2] w-full overflow-hidden rounded-sm bg-slate-200 group-focus-visible:ring-2 group-focus-visible:ring-sky-500 dark:bg-slate-800',
+                        isActive && 'ring-2 ring-slate-900 dark:ring-slate-50',
+                      )}
+                    >
+                      {previews[preset.id] && (
+                        <img src={previews[preset.id]} alt="" className="h-full w-full object-cover" />
+                      )}
+                    </span>
+                    <span
+                      className={cn(
+                        'mt-1 block truncate lg:mt-1.5',
+                        isActive
+                          ? 'font-medium text-slate-900 dark:text-white'
+                          : 'text-slate-600 dark:text-slate-400',
+                      )}
+                    >
+                      {preset.label}
+                    </span>
+                  </button>
+                  {preset.id === adjustable?.id && <div className="hidden lg:block">{strengthSlider}</div>}
+                  {isSaved && (
+                    <button
+                      type="button"
+                      onClick={() => onRemove(preset)}
+                      aria-label={t('Delete preset {name}', { name: preset.label })}
+                      title={t('Delete preset')}
+                      className="absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
                   )}
-                >
-                  {previews[preset.id] && (
-                    <img src={previews[preset.id]} alt="" className="h-full w-full object-cover" />
-                  )}
-                </span>
-                <span
-                  className={cn(
-                    'mt-1.5 block truncate',
-                    isActive
-                      ? 'font-medium text-slate-900 dark:text-white'
-                      : 'text-slate-600 dark:text-slate-400',
-                  )}
-                >
-                  {preset.label}
-                </span>
-              </button>
-              {preset.id === adjustable?.id && <div className="hidden lg:block">{strengthSlider}</div>}
-              {isSaved && (
-                <button
-                  type="button"
-                  onClick={() => onRemove(preset)}
-                  aria-label={t('Delete preset {name}', { name: preset.label })}
-                  title={t('Delete preset')}
-                  className="absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                </li>
+              );
+            })}
+          </ul>
+          </div>
+        ))}
+      </div>
     </section>
   );
 };
