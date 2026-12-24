@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import EventPhoto from './EventPhoto.astro';
 
 interface Props {
-  scene: 'manual' | 'badge' | 'label' | 'relax' | 'tv' | 'clock';
+  scene: 'manual' | 'start' | 'label' | 'relax' | 'tv' | 'clock';
 }
 
 const { scene } = Astro.props;
@@ -69,16 +69,23 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
   </svg>
 )}
 
-{scene === 'badge' && (
+{scene === 'start' && (
   <svg class="block h-auto w-full" viewBox="0 0 320 260" aria-hidden="true">
+    <defs><clipPath id="start-page"><rect x="36" y="24" width="248" height="212" rx="10" /></clipPath></defs>
     <rect width="320" height="260" class="art-blue" />
-    <rect x="68" y="30" width="196" height="212" rx="10" fill="#1c201b" opacity="0.16" /><rect x="62" y="24" width="196" height="212" rx="10" fill="#fcfcf8" />
-    <clipPath id="avatar"><circle cx="160" cy="72" r="30" /></clipPath><g clip-path="url(#avatar)"><EventPhoto name="sparklers" x={130} y={42} width={60} /></g>
-    <g fill="none" stroke="#c3c8b9" stroke-width="2.5"><rect x="82" y="116" width="156" height="28" rx="5" /><rect x="82" y="152" width="156" height="28" rx="5" /></g>
-    <path class="write" d="M95 130 H176" pathLength="1" stroke="#1c201b" stroke-width="7" stroke-linecap="round" />
-    <path class="write write-late" d="M95 166 H206" pathLength="1" stroke="#1c201b" stroke-width="7" stroke-linecap="round" />
-    <rect x="82" y="190" width="156" height="32" rx="6" fill="#9aa394" /><path d="M134 206 H186" stroke="#fcfcf8" stroke-width="7" stroke-linecap="round" />
-    <g class="done"><rect x="82" y="190" width="156" height="32" rx="6" fill="#2f6a48" /><path d="M150 206 L157 213 L171 198" fill="none" stroke="#fcfcf8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" /></g>
+    <rect x="42" y="30" width="248" height="212" rx="10" fill="#1c201b" opacity="0.16" /><rect x="36" y="24" width="248" height="212" rx="10" fill="#fcfcf8" />
+    <g clip-path="url(#start-page)">
+      <path d="M54 46 H104" stroke="#1c201b" stroke-width="9" stroke-linecap="round" /><path d="M36 64 H284" stroke="#d9dccf" stroke-width="2" />
+      <g transform="translate(66 136) rotate(-7)"><rect x="-4" y="-56" width="66" height="80" rx="3" fill="#e4e6da" /><EventPhoto name="toast" x={1} y={-51} width={56} /></g>
+      <g transform="translate(192 132) rotate(6)"><rect x="-4" y="-56" width="66" height="80" rx="3" fill="#e4e6da" /><EventPhoto name="concert" x={1} y={-51} width={56} /></g>
+      <g transform="translate(130 128)"><rect x="-4" y="-56" width="66" height="80" rx="3" fill="#fcfcf8" stroke="#d9dccf" stroke-width="2" /><EventPhoto name="family" x={1} y={-51} width={56} /></g>
+    </g>
+    <circle class="ripple" cx="206" cy="196" r="26" fill="none" stroke="#2f6a48" stroke-width="4" />
+    <g class="press">
+      <rect x="78" y="174" width="164" height="42" rx="8" fill="#2f6a48" />
+      <path d="M100 195 H114 M107 188 V202" stroke="#fcfcf8" stroke-width="5" stroke-linecap="round" /><path d="M130 195 H220" stroke="#fcfcf8" stroke-width="8" stroke-linecap="round" />
+    </g>
+    <path class="pointer" d="M204 192 V224 L212 217 L218 231 L225 228 L219 214 H230 Z" fill="#1c201b" stroke="#fcfcf8" stroke-width="3" stroke-linejoin="round" />
   </svg>
 )}
 
@@ -158,9 +165,18 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
     stroke-dashoffset: 0.35;
   }
 
-  .write,
   .meter {
     stroke-dasharray: 1;
+  }
+
+  .press,
+  .ripple {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .ripple {
+    opacity: 0;
   }
 
   .leave:nth-of-type(n) {
@@ -176,9 +192,9 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
     .sheet-up { animation: sheet-up 9s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
     .guest { animation: guest 9s cubic-bezier(0.16, 1, 0.3, 1) infinite both; animation-delay: calc(var(--i) * 0.25s); }
 
-    .write { animation: write 6s linear infinite; }
-    .write-late { animation-name: write-late; }
-    .done { animation: done 6s steps(1, end) infinite; }
+    .pointer { animation: point 5s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+    .press { animation: press 5s ease-out infinite; }
+    .ripple { animation: ripple 5s ease-out infinite; }
 
     .type { animation: type 6s steps(16) infinite; }
     .caret { animation: caret 6s steps(16) infinite; }
@@ -224,21 +240,23 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
     95%, 100% { transform: translateX(var(--from)); opacity: 0; }
   }
 
-  @keyframes write {
-    0%, 6% { stroke-dashoffset: 1; opacity: 0; }
-    7% { stroke-dashoffset: 1; opacity: 1; }
-    24%, 100% { stroke-dashoffset: 0; opacity: 1; }
+  @keyframes point {
+    0%, 8% { transform: translate(70px, 50px); opacity: 0; }
+    12% { transform: translate(60px, 42px); opacity: 1; }
+    36%, 82% { transform: translate(0, 0); opacity: 1; }
+    94%, 100% { transform: translate(0, 0); opacity: 0; }
   }
 
-  @keyframes write-late {
-    0%, 28% { stroke-dashoffset: 1; opacity: 0; }
-    29% { stroke-dashoffset: 1; opacity: 1; }
-    48%, 100% { stroke-dashoffset: 0; opacity: 1; }
+  @keyframes press {
+    0%, 40% { transform: scale(1); }
+    44% { transform: scale(0.95); }
+    50%, 100% { transform: scale(1); }
   }
 
-  @keyframes done {
-    0% { opacity: 0; }
-    56%, 100% { opacity: 1; }
+  @keyframes ripple {
+    0%, 43% { transform: scale(0.3); opacity: 0; }
+    45% { transform: scale(0.4); opacity: 0.9; }
+    62%, 100% { transform: scale(1.7); opacity: 0; }
   }
 
   @keyframes type {
