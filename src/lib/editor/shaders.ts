@@ -47,9 +47,6 @@ uniform vec4 uMaskShapes[8];
 /** Kind (0 linear, 1 radial, 2 brush), softness, 1 when inverted, and the layer of a brush. */
 uniform vec4 uMaskInfo[8];
 uniform mediump sampler2DArray uBrushes;
-/** Which part of the photo this is: its corner and its size, from 0 to 1. */
-uniform vec4 uPiece;
-uniform vec2 uAspect;
 uniform int uShownMask;
 #else
 uniform float uExposure;
@@ -74,6 +71,12 @@ uniform bool uHasCurve;
 uniform sampler2D uCurve;
 uniform vec3 uSplit;
 uniform bool uMarkLost;
+/** Which part of the photo this is: its corner and its size, from 0 to 1. */
+uniform vec4 uPiece;
+/** Width and height as shares of the longest side. */
+uniform vec2 uAspect;
+/** How strong, how many grains fit along the longest side, and how many grains wide a pixel is. */
+uniform vec3 uGrain;
 
 in vec2 vUv;
 out vec4 outColor;
@@ -266,6 +269,54 @@ float readCurve(float value, int channel) {
   );
 }
 
+// Whole numbers, because those come out the same on every GPU.
+uvec3 grainRandom(ivec2 cell, uint layer) {
+  uvec3 v = uvec3(uvec2(cell + 65536), layer) * 1664525u + 1013904223u;
+  v.x += v.y * v.z;
+  v.y += v.z * v.x;
+  v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z;
+  v.y += v.z * v.x;
+  v.z += v.x * v.y;
+  return v;
+}
+
+/** Soft dots scattered at random, some lighter and some darker, adding up where they overlap. */
+float grainLayer(vec2 position, uint layer) {
+  ivec2 cell = ivec2(floor(position));
+  vec2 inside = position - vec2(cell);
+  float total = 0.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec3 random = vec3(grainRandom(cell + ivec2(x, y), layer) >> 8u) / 16777216.0;
+      vec2 away = vec2(x, y) + random.xy - inside;
+      float near = max(1.0 - dot(away, away), 0.0);
+      total += near * near * (random.z * 2.0 - 1.0);
+    }
+  }
+  return total;
+}
+
+/** Tied to the photo and not to the screen, so it stays in place and downloads match. */
+vec3 applyGrain(vec3 c) {
+  vec2 position = (uPiece.xy + vUv * uPiece.zw) * uAspect * uGrain.y;
+  // Three sizes, turned so their patterns never line up. A pixel wider than a grain shows several
+  // blended together, which look fainter.
+  vec3 blended = 1.0 / sqrt(1.0 + pow(uGrain.z * vec3(0.5, 1.0, 2.0), vec3(2.0)));
+  float grain =
+    0.55 * blended.x * grainLayer(mat2(0.8, 0.6, -0.6, 0.8) * position * 0.55, 1u) +
+    0.8 * blended.y * grainLayer(mat2(0.28, 0.96, -0.96, 0.28) * position * 1.1, 2u) +
+    0.8 * blended.z * grainLayer(mat2(0.96, -0.28, 0.28, 0.96) * position * 2.2, 3u);
+  float luma = dot(c, LUMA);
+  // Film has none in pure black and white, and most in between.
+  float amount = uGrain.x * grain * sqrt(max(4.0 * luma * (1.0 - luma), 0.0));
+  // Moving toward white or black keeps the color, and can't go past either.
+  return amount > 0.0
+    ? mix(c, vec3(1.0), min(amount / max(1.0 - luma, 1e-3), 1.0))
+    : c * max(1.0 + amount / max(luma, 1e-3), 0.0);
+}
+
 vec3 readLinear() {
 #if defined(DETAIL)
   return texture(uImage, vUv).rgb;
@@ -349,6 +400,9 @@ void main() {
   c = clamp(c, 0.0, 1.0);
   if (uHasCurve) {
     c = vec3(readCurve(c.r, 0), readCurve(c.g, 1), readCurve(c.b, 2));
+  }
+  if (uGrain.x > 0.0) {
+    c = applyGrain(c);
   }
   if (uMarkLost) {
     // The same pixels the histogram counts: every channel rounds to 255 or to 0.

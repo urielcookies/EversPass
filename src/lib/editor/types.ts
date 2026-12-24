@@ -30,6 +30,8 @@ interface BasicAdjustments {
   sharpness: number;
   noiseReduction: number;
   colorNoiseReduction: number;
+  grain: number;
+  grainSize: number;
 }
 
 export type AdjustmentKey = keyof BasicAdjustments | MixerKey;
@@ -186,6 +188,8 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   sharpness: 0,
   noiseReduction: 0,
   colorNoiseReduction: 0,
+  grain: 0,
+  grainSize: 0,
   ...(Object.fromEntries(MIXER_KEYS.map((key) => [key, 0])) as Record<MixerKey, number>),
   curves: DEFAULT_CURVES,
 };
@@ -222,14 +226,18 @@ export const percentSlider = (key: AdjustmentKey, label: string, track?: string)
 /** Needs the pixels around each pixel, unlike everything else, so it is worked out in its own step. */
 export const DETAIL_KEYS = ['sharpness', 'noiseReduction', 'colorNoiseReduction'] as const;
 
+/** Added on top of the finished photo. */
+export const GRAIN_KEYS = ['grain', 'grainSize'] as const;
+
 export type DetailKey = (typeof DETAIL_KEYS)[number];
+export type GrainKey = (typeof GRAIN_KEYS)[number];
 export type AdjustmentTool = 'Light' | 'Color' | 'Detail';
 
 /** Everything each tool changes, for resetting one without the others. */
 export const TOOL_KEYS: Record<AdjustmentTool, (keyof Adjustments)[]> = {
   Light: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'curves'],
   Color: ['temperature', 'tint', 'vibrance', 'saturation', ...MIXER_KEYS],
-  Detail: [...DETAIL_KEYS],
+  Detail: [...DETAIL_KEYS, ...GRAIN_KEYS],
 };
 
 export const SLIDER_GROUPS: SliderGroup[] = [
@@ -259,6 +267,8 @@ export const SLIDER_GROUPS: SliderGroup[] = [
       { ...percentSlider('sharpness', 'Sharpen'), min: 0 },
       { ...percentSlider('noiseReduction', 'Noise'), min: 0 },
       { ...percentSlider('colorNoiseReduction', 'Color noise'), min: 0 },
+      { ...percentSlider('grain', 'Grain'), min: 0 },
+      { ...percentSlider('grainSize', 'Grain size'), min: 0 },
     ],
   },
 ];

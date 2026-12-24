@@ -24,13 +24,14 @@ import {
   type BrushMask,
   type Curves,
   type DetailKey,
+  type GrainKey,
   type Mask,
   type MaskAdjustments,
   type MaskKind,
   type MixerKey,
 } from './types';
 
-const UNIFORMS: Record<Exclude<AdjustmentKey, MixerKey | DetailKey>, { name: string; scale: number }> = {
+const UNIFORMS: Record<Exclude<AdjustmentKey, MixerKey | DetailKey | GrainKey>, { name: string; scale: number }> = {
   exposure: { name: 'uExposure', scale: 1 },
   contrast: { name: 'uContrast', scale: 0.01 },
   highlights: { name: 'uHighlights', scale: 0.01 },
@@ -51,6 +52,12 @@ const SMOOTH_UNIT = 3;
 const KEPT_UNIT = 4;
 const BRUSH_UNIT = 5;
 const MASK_KIND_IDS: Record<MaskKind, number> = { linear: 0, radial: 1, brush: 2 };
+
+/** At full strength, how far grain moves a middle tone. */
+const MAX_GRAIN = 0.16;
+/** How many grains fit along the photo's longest side, from the finest to the coarsest. */
+const FINE_GRAINS = 2000;
+const COARSE_GRAINS = 550;
 
 /** How far, in pixels, the detail step looks around each pixel. Pieces of a photo need this much extra on each side. */
 export const DETAIL_REACH = 40;
@@ -97,6 +104,9 @@ interface ImageProgram {
   hasMixer: WebGLUniformLocation | null;
   mixer: WebGLUniformLocation | null;
   hasCurve: WebGLUniformLocation | null;
+  piece: WebGLUniformLocation | null;
+  aspect: WebGLUniformLocation | null;
+  grain: WebGLUniformLocation | null;
   adjustments: { key: AdjustmentKey; scale: number; location: WebGLUniformLocation | null }[];
 }
 
@@ -298,8 +308,6 @@ const findMaskUniforms = (gl: WebGL2RenderingContext, program: WebGLProgram) => 
     amounts: find('uMaskAmounts'),
     shapes: find('uMaskShapes'),
     info: find('uMaskInfo'),
-    piece: find('uPiece'),
-    aspect: find('uAspect'),
     shown: find('uShownMask'),
   };
 };
@@ -439,6 +447,9 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       hasMixer: gl.getUniformLocation(program, 'uHasMixer'),
       mixer: gl.getUniformLocation(program, 'uMixer'),
       hasCurve: gl.getUniformLocation(program, 'uHasCurve'),
+      piece: gl.getUniformLocation(program, 'uPiece'),
+      aspect: gl.getUniformLocation(program, 'uAspect'),
+      grain: gl.getUniformLocation(program, 'uGrain'),
       adjustments: UNIFORM_KEYS.map((key) => ({
         key,
         scale: UNIFORMS[key].scale,
@@ -490,6 +501,22 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     return true;
   };
 
+  const sendGrain = ({ piece: pieceAt, aspect, grain }: ImageProgram, { grain: amount, grainSize }: Adjustments) => {
+    const longEdge = Math.max(photoSize.width, photoSize.height);
+    gl.uniform4f(
+      pieceAt,
+      piece.x / photoSize.width,
+      piece.y / photoSize.height,
+      piece.width / photoSize.width,
+      piece.height / photoSize.height,
+    );
+    gl.uniform2f(aspect, photoSize.width / longEdge, photoSize.height / longEdge);
+    // Small pictures of a photo leave it out, like sharpening.
+    const strength = photoScale > 0 ? (amount / 100) * MAX_GRAIN : 0;
+    const grains = FINE_GRAINS * (COARSE_GRAINS / FINE_GRAINS) ** (grainSize / 100);
+    gl.uniform3f(grain, strength, grains, grains / longEdge);
+  };
+
   const sendMasks = (
     uniforms: ReturnType<typeof findMaskUniforms>,
     adjustments: Adjustments,
@@ -527,14 +554,6 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     gl.uniform4fv(uniforms.amounts, masks.flatMap((mask) => getAmounts(mask.adjustments)));
     gl.uniform4fv(uniforms.shapes, shapes);
     gl.uniform4fv(uniforms.info, info);
-    gl.uniform4f(
-      uniforms.piece,
-      piece.x / photoSize.width,
-      piece.y / photoSize.height,
-      piece.width / photoSize.width,
-      piece.height / photoSize.height,
-    );
-    gl.uniform2f(uniforms.aspect, aspectX, aspectY);
     gl.uniform1i(uniforms.shown, masks.findIndex(({ id }) => id === shownMaskId));
   };
 
@@ -562,6 +581,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     }
     gl.uniform1i(active.markLost, isMarkingLost ? 1 : 0);
     gl.uniform3f(active.split, x, y, limit);
+    sendGrain(active, adjustments);
     if (active.masks) {
       sendMasks(active.masks, adjustments, activeMasks, shownMaskId);
     }

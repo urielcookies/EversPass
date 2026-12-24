@@ -652,4 +652,6 @@ export const es: Record<string, string> = {
   'That change couldn\'t be saved in this browser.': 'No se pudo guardar ese cambio en este navegador.',
   'That folder couldn\'t be saved in this browser.': 'No se pudo guardar esa carpeta en este navegador.',
   'That folder couldn\'t be deleted.': 'No se pudo borrar esa carpeta.',
+  'Grain': 'Grano',
+  'Grain size': 'Tamaño',
 };
