@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
-import { isEmpty, sumBy } from 'lodash-es';
+import { isEmpty, sumBy, without } from 'lodash-es';
 import { Plus, QrCode } from 'lucide-react';
+import { throwAway, useSliding } from './albumMotion';
 import AlbumCard from './AlbumCard';
 import CreateAlbumForm, { getAlbumUrl } from './CreateAlbumForm';
 import CreateSession from './CreateSession';
@@ -36,17 +37,24 @@ interface LoadSessionContentProps {
 
 const NEARLY_FULL = 0.8;
 
-const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProps) => {
+const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSessionContentProps) => {
   const { t, localize } = usePageText();
   const { deviceId: loadedDeviceId, error } = useStore($sessions);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSessionDeleting, setIsSessionDeleting] = useState(false);
+  /** Keeps the list still while an album is being thrown away. */
+  const [frozenSessions, setFrozenSessions] = useState<SessionRecord[] | null>(null);
+  /** Deleted albums, hidden right away instead of when the list is loaded again. */
+  const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const [sessionToDelete, setSessionToDelete] = useState<SessionRecord | null>(null);
   const [hasDeleteFailed, setHasDeleteFailed] = useState(false);
   const [sharedSession, setSharedSession] = useState<SessionRecord | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [, setInvitedVersion] = useState(0);
+  const pageRef = useRef<HTMLDivElement>(null);
+
+  const sessions = frozenSessions ?? loadedSessions.filter(({ id }) => !deletedIds.includes(id));
 
   // The list is kept between pages, so it may be missing photos added since it was loaded.
   useEffect(() => {
@@ -55,19 +63,34 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
 
   const handleConfirmDelete = async () => {
     if (!sessionToDelete) return;
-    try {
-      setIsSessionDeleting(true);
-      setHasDeleteFailed(false);
-      await deleteSessionById(sessionToDelete.id);
+    const { id } = sessionToDelete;
+    setIsDeleteDialogOpen(false);
+    setIsSessionDeleting(true);
+    setHasDeleteFailed(false);
+    setFrozenSessions(sessions);
+
+    const deletion = deleteSessionById(id).then(
+      () => true,
+      (error) => {
+        console.error("Delete failed:", error);
+        return false;
+      },
+    );
+    const bringBack = await throwAway(pageRef.current?.querySelector(`[data-slide="${id}"]`));
+    setDeletedIds((current) => [...current, id]);
+    setFrozenSessions(null);
+
+    if (await deletion) {
       await fetchSessions(deviceId, 1, 10, true);
-    } catch (error) {
-      console.error("Delete failed:", error);
+    } else {
+      bringBack();
+      setDeletedIds((current) => without(current, id));
       setHasDeleteFailed(true);
-    } finally {
-      setIsDeleteDialogOpen(false);
-      setIsSessionDeleting(false);
     }
+    setIsSessionDeleting(false);
   };
+
+  useSliding(pageRef, sessions.map(({ id }) => id).join());
 
   const invitedSessions = getDataParam('useLocalStorage')?.invitedSessions ?? {};
   const hasInvited = !isEmpty(invitedSessions);
@@ -107,7 +130,7 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
   }
 
   const createTile = !isFull && (
-    <li className="hidden h-72 list-none flex-col justify-end rounded-md border border-slate-300 p-6 dark:border-slate-700 sm:max-lg:h-56 sm:max-lg:p-4 sm:flex">
+    <li data-slide="create" className="hidden h-72 list-none flex-col justify-end rounded-md border border-slate-300 p-6 dark:border-slate-700 sm:max-lg:h-56 sm:max-lg:p-4 sm:flex">
       <h2 className="text-xl font-bold leading-tight text-slate-950 [font-stretch:112%] dark:text-white">
         {sessions.length === maxSessions - 1 ? t('Room for one more') : t('Start a new album')}
       </h2>
@@ -124,7 +147,7 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
   );
 
   return (
-    <div className="-mt-[72px] space-y-12 pb-10 lg:-mt-12">
+    <div ref={pageRef} className="-mt-[72px] space-y-12 pb-10 lg:-mt-12">
       <div>
         <header className="mb-6 flex flex-wrap items-end gap-4 max-[374px]:gap-2 lg:mb-7">
           <div className="mr-auto">

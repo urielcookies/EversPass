@@ -47,7 +47,7 @@ const InvitedSessions = ({ invitedSessions, onChange, user }: InvitedSessionsPro
   };
 
   return (
-    <section aria-labelledby="shared-albums">
+    <section data-slide="shared" aria-labelledby="shared-albums">
       <h2
         id="shared-albums"
         className="mb-5 text-xl font-bold text-slate-950 [font-stretch:112%] dark:text-white"

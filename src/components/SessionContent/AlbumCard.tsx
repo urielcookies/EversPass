@@ -141,7 +141,7 @@ const AlbumCard = ({
   };
 
   return (
-    <li className="group relative min-w-0">
+    <li data-slide={sessionId} className="group relative min-w-0">
       <div
         className={cn(
           'relative grid h-56 grid-rows-2 gap-[3px] overflow-hidden rounded-md bg-slate-100 outline outline-2 outline-offset-2 outline-transparent transition-[outline-color] group-focus-within:outline-sky-500 group-hover:outline-slate-400 dark:bg-slate-900 lg:h-72',

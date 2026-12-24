@@ -14,7 +14,7 @@ interface SessionContentProps {
 
 const SessionContent = ({ user = null }: SessionContentProps) => {
   const { t } = usePageText();
-  const { sessions } = useStore($sessions);
+  const { sessions, deviceId: loadedDeviceId } = useStore($sessions);
   const {
     deviceId,
     isLoading,
@@ -24,7 +24,8 @@ const SessionContent = ({ user = null }: SessionContentProps) => {
 
   usePurgeExpiredLocalSessionData(!!user);
 
-  if (isLoading) {
+  // Once loaded, the albums stay up while they are checked again, so deleting the last one doesn't flash.
+  if (isLoading && loadedDeviceId !== deviceId) {
     return (
       <div className="text-center py-20">
         <p className="text-slate-600 dark:text-slate-400">{t('Loading Albums...')}</p>
