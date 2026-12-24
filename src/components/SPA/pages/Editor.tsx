@@ -8,6 +8,7 @@ import EditorCanvas, { type BrushHandlers } from '@/components/Editor/EditorCanv
 import EditorDialog from '@/components/Editor/EditorDialog';
 import EditorToolbar from '@/components/Editor/EditorToolbar';
 import ExportButton from '@/components/Editor/ExportButton';
+import { FolderNameDialog } from '@/components/Editor/FolderMenu';
 import Histogram from '@/components/Editor/Histogram';
 import MaskPanel, { type BrushSettings } from '@/components/Editor/MaskPanel';
 import PhotoLibrary from '@/components/Editor/PhotoLibrary';
@@ -26,25 +27,43 @@ import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/l
 import { downloadBlob, getEditedName } from '@/lib/editor/download';
 import { createThumbnail, decodePhoto, exportPhoto } from '@/lib/editor/exportImage';
 import { moveWithLens, type LensFix } from '@/lib/editor/lens';
+import {
+  ALL_FOLDERS,
+  DEFAULT_VIEW,
+  MAX_RATING,
+  NO_FILTERS,
+  NO_FOLDER,
+  organizePhotos,
+  type LibraryView,
+} from '@/lib/editor/library';
 import { createMask, DEFAULT_SOFTNESS, hasMaskEffect } from '@/lib/editor/masks';
+import { readTakenAt } from '@/lib/editor/photoInfo';
 import type { Preset } from '@/lib/editor/presets';
 import { developPhoto, isRawFile, isRawImage, PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
 import { getSessionFileName, sendToSession, type SessionChoice } from '@/lib/editor/session';
 import { findSources } from '@/lib/editor/spots';
 import {
   createProject,
+  deleteFolder,
   deletePreset,
   deleteProject,
   getEdits,
+  listFolders,
   listPresets,
   listProjects,
   loadPhoto,
+  loadProject,
+  protectStorage,
+  saveDetails,
   saveEdits,
+  saveFolder,
   saveLargeThumbnail,
   saveLooks,
   savePreset,
   type EditorProject,
+  type Folder,
   type Look,
+  type PhotoDetails,
   type SavedPreset,
 } from '@/lib/editor/storage';
 import {
@@ -77,6 +96,8 @@ const DEFAULT_SPOT_SIZE = 0.012;
 const SIZE_SHOWN_MS = 800;
 /** Closer together than this, as a share of the brush size, points only take up space. */
 const STROKE_SPACING = 0.15;
+/** Older photos are measured this many at a time, so the page stays quick. */
+const MEASURE_COUNT = 25;
 
 interface OpenPhoto {
   id: string;
@@ -106,6 +127,12 @@ interface Confirmation {
   onConfirm: () => void;
 }
 
+/** Naming a folder: a new one, or one that exists. */
+interface FolderDraft {
+  folder?: Folder;
+  photosToMove: EditorProject[];
+}
+
 interface SentNotice {
   url: string;
   sessionName: string;
@@ -129,10 +156,25 @@ const getStartEdits = (file: File): Edits =>
 
 const createId = (time = Date.now()): string => `${time}-${Math.random().toString(36).slice(2)}`;
 
+/** Reads what older photos were saved without. */
+const measureProject = async ({ id, thumbnail }: EditorProject): Promise<PhotoDetails> => {
+  const [file, picture] = await Promise.all([loadPhoto(id), createImageBitmap(thumbnail)]);
+  const ratio = picture.width / picture.height;
+  picture.close();
+  if (!file) {
+    throw new Error('That photo is no longer saved in this browser.');
+  }
+  return { ratio, takenAt: await readTakenAt(file) };
+};
+
 const Editor = () => {
   const { t } = usePageText('editor');
   const [projects, setProjects] = useState<EditorProject[]>([]);
   const [savedPresets, setSavedPresets] = useState<SavedPreset[]>([]);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [view, setView] = useState<LibraryView>(DEFAULT_VIEW);
+  const [folderDraft, setFolderDraft] = useState<FolderDraft | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [photo, setPhoto] = useState<OpenPhoto | null>(null);
   const [tool, setTool] = useState<Tool>('Presets');
   const [curveChannel, setCurveChannel] = useState<CurveChannel>('all');
@@ -176,6 +218,8 @@ const Editor = () => {
   const isCancelledRef = useRef(false);
   const pictureRef = useRef<{ id: string; image: EditorImage } | null>(null);
   const failedThumbnailsRef = useRef(new Set<string>());
+  const unmeasuredRef = useRef(new Set<string>());
+  const libraryScrollRef = useRef(0);
 
   const flushSave = useCallback(async () => {
     window.clearTimeout(saveTimerRef.current);
@@ -198,9 +242,14 @@ const Editor = () => {
 
   const refreshSaved = useCallback(async () => {
     try {
-      const [nextProjects, nextPresets] = await Promise.all([listProjects(), listPresets()]);
+      const [nextProjects, nextPresets, nextFolders] = await Promise.all([
+        listProjects(),
+        listPresets(),
+        listFolders(),
+      ]);
       setProjects(nextProjects);
       setSavedPresets(nextPresets);
+      setFolders(nextFolders);
     } catch {
       setMessage("This browser is blocking storage, so photos won't be kept after you leave.");
     }
@@ -321,6 +370,7 @@ const Editor = () => {
     setSelectedSpotId(null);
     setReplacedLooks(null);
     setSentNotice(null);
+    setNotice(null);
     history.reset(nextEdits);
   };
 
@@ -337,24 +387,47 @@ const Editor = () => {
     }
   };
 
+  /** New photos go into the folder being looked at. */
+  const newFolderId = view.folderId === ALL_FOLDERS || view.folderId === NO_FOLDER ? undefined : view.folderId;
+
+  /** Shows photos that were just added, which a filter or search might leave out. */
+  const showNewPhotos = async () => {
+    setView((current) => ({ ...current, search: '', filters: NO_FILTERS }));
+    await refreshSaved();
+    void protectStorage();
+  };
+
   const openFile = (file: File) =>
     openWith(async () => {
       const startEdits = getStartEdits(file);
-      const { preview, lensFix, width, height, thumbnail, notice } = await decodePhoto(file, startEdits.camera);
+      const { preview, lensFix, width, height, thumbnail, notice, takenAt } = await decodePhoto(
+        file,
+        startEdits.camera,
+      );
       const id = createId();
       showPhoto({ id, name: file.name, file, preview, lensFix, size: { width, height } }, startEdits);
       setMessage(notice);
 
       try {
         await createProject(
-          { id, name: file.name, thumbnail, hasLargeThumbnail: true, ...startEdits, updatedAt: Date.now() },
+          {
+            id,
+            name: file.name,
+            thumbnail,
+            hasLargeThumbnail: true,
+            folderId: newFolderId,
+            takenAt,
+            ratio: width / height,
+            ...startEdits,
+            updatedAt: Date.now(),
+          },
           file,
         );
       } catch {
         setMessage("This photo couldn't be saved in this browser. You can still edit and download it.");
         return;
       }
-      await refreshSaved();
+      await showNewPhotos();
     });
 
   const openFiles = (files: File[]) => {
@@ -373,7 +446,7 @@ const Editor = () => {
         setProgress({ label: 'Adding photos', done: index, total: files.length });
         try {
           const startEdits = getStartEdits(file);
-          const { preview, lensFix, width, height, thumbnail } = await decodePhoto(file, startEdits.camera);
+          const { preview, lensFix, width, height, thumbnail, takenAt } = await decodePhoto(file, startEdits.camera);
           // Times count down, so the newest-first list still shows a group in the order it was picked.
           const id = createId(startedAt - index);
           if (isFirst) {
@@ -387,6 +460,9 @@ const Editor = () => {
             name: file.name,
             thumbnail,
             hasLargeThumbnail: true,
+            folderId: newFolderId,
+            takenAt,
+            ratio: width / height,
             ...startEdits,
             updatedAt: Date.now(),
           };
@@ -396,7 +472,7 @@ const Editor = () => {
         }
       }
       setProgress(null);
-      await refreshSaved();
+      await showNewPhotos();
       if (failed > 0) {
         setMessage(
           t(
@@ -410,8 +486,7 @@ const Editor = () => {
 
   const openProject = (id: string) =>
     openWith(async () => {
-      const [file, saved] = await Promise.all([loadPhoto(id), listProjects()]);
-      const project = saved.find((item) => item.id === id);
+      const [file, project] = await Promise.all([loadPhoto(id), loadProject(id)]);
       if (!file || !project) {
         throw new Error('That photo is no longer saved in this browser.');
       }
@@ -448,6 +523,12 @@ const Editor = () => {
     await refreshSaved();
   };
 
+  const changeView = (next: LibraryView) => {
+    setNotice(null);
+    libraryScrollRef.current = 0;
+    setView(next);
+  };
+
   const askToRemove = (targets: EditorProject[]) => {
     const isOne = targets.length === 1;
     setConfirmation({
@@ -461,6 +542,64 @@ const Editor = () => {
       onConfirm: () => void removeProjects(targets),
     });
   };
+
+  const changeDetails = async (targets: EditorProject[], details: PhotoDetails) => {
+    const ids = new Set(targets.map(({ id }) => id));
+    setProjects((current) => current.map((project) => (ids.has(project.id) ? { ...project, ...details } : project)));
+    try {
+      await saveDetails([...ids].map((id) => ({ id, details })));
+    } catch {
+      setMessage("That change couldn't be saved in this browser.");
+      await refreshSaved();
+    }
+  };
+
+  const moveToFolder = async (targets: EditorProject[], folderId: string | undefined, name = t('No folder')) => {
+    await changeDetails(targets, { folderId });
+    setSelectedIds(null);
+    setNotice(
+      t(targets.length === 1 ? '1 photo moved to {name}' : '{count} photos moved to {name}', {
+        count: targets.length,
+        name,
+      }),
+    );
+  };
+
+  const nameFolder = async ({ folder, photosToMove }: FolderDraft, name: string) => {
+    setFolderDraft(null);
+    const saved = { id: folder?.id ?? createId(), name };
+    try {
+      await saveFolder(saved);
+    } catch {
+      setMessage("That folder couldn't be saved in this browser.");
+      return;
+    }
+    await refreshSaved();
+    if (photosToMove.length > 0) {
+      await moveToFolder(photosToMove, saved.id, name);
+    } else {
+      changeView({ ...DEFAULT_VIEW, sort: view.sort, isReversed: view.isReversed, folderId: saved.id });
+    }
+  };
+
+  const removeFolder = async ({ id }: Folder) => {
+    try {
+      await deleteFolder(id);
+    } catch {
+      setMessage("That folder couldn't be deleted.");
+      return;
+    }
+    changeView({ ...view, folderId: ALL_FOLDERS });
+    await refreshSaved();
+  };
+
+  const askToRemoveFolder = (folder: Folder) =>
+    setConfirmation({
+      title: t('Delete "{name}"?', { name: folder.name }),
+      description: t('The photos inside stay in the editor, without a folder.'),
+      action: t('Delete'),
+      onConfirm: () => void removeFolder(folder),
+    });
 
   const applyLook = async (targets: EditorProject[]) => {
     setMessage(null);
@@ -524,6 +663,41 @@ const Editor = () => {
     };
   }, [isLibraryIdle, smallThumbnailId]);
 
+  const unmeasured = projects.filter(
+    ({ id, ratio }) => ratio === undefined && !unmeasuredRef.current.has(id),
+  );
+  const unmeasuredKey = unmeasured
+    .slice(0, MEASURE_COUNT)
+    .map(({ id }) => id)
+    .join();
+
+  // Photos from before they could be sorted by date taken, or laid out before being drawn.
+  useEffect(() => {
+    if (!isLibraryIdle || !unmeasuredKey) {
+      return;
+    }
+    let isCurrent = true;
+    const measure = async () => {
+      const batch = unmeasured.slice(0, MEASURE_COUNT);
+      const results = await Promise.allSettled(batch.map(measureProject));
+      // Tried once each, so one that can't be read isn't read forever.
+      batch.forEach(({ id }) => unmeasuredRef.current.add(id));
+      const changes = results.flatMap((result, index) =>
+        result.status === 'fulfilled' ? [{ id: batch[index].id, details: result.value }] : [],
+      );
+      await saveDetails(changes).catch(() => undefined);
+      const found = new Map(changes.map(({ id, details }) => [id, details]));
+      if (isCurrent) {
+        setProjects((current) => current.map((project) => ({ ...project, ...found.get(project.id) })));
+      }
+    };
+    void measure();
+    return () => {
+      isCurrent = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLibraryIdle, unmeasuredKey]);
+
   /** Exports photos one at a time, until done or stopped. Returns how many failed. */
   const exportEach = async (
     targets: EditorProject[],
@@ -538,8 +712,7 @@ const Editor = () => {
       setProgress({ label, done: index, total: targets.length });
       try {
         // Read again, because the last edit may have been saved a moment ago.
-        const [file, saved] = await Promise.all([loadPhoto(id), listProjects()]);
-        const project = saved.find((item) => item.id === id);
+        const [file, project] = await Promise.all([loadPhoto(id), loadProject(id)]);
         if (!file || !project) {
           throw new Error('That photo is no longer saved in this browser.');
         }
@@ -976,18 +1149,87 @@ const Editor = () => {
   };
 
   const openedProject = projects.find(({ id }) => id === photo?.id);
+  const openId = photo?.id;
+  const shownProjects = useMemo(() => organizePhotos(projects, view, openId), [openId, projects, view]);
+  // Photos can stop matching while picked, for example after losing their stars.
+  const shownSelectedIds = useMemo(
+    () => selectedIds && new Set(shownProjects.filter(({ id }) => selectedIds.has(id)).map(({ id }) => id)),
+    [selectedIds, shownProjects],
+  );
+  const isBusy = isOpening || progress !== null;
+
+  /** Returns whether the key did something. */
+  const pressPhotoKey = (key: string): boolean => {
+    if (!openedProject) {
+      return false;
+    }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const index = shownProjects.indexOf(openedProject) + (key === 'ArrowLeft' ? -1 : 1);
+      const next = shownProjects[index];
+      if (next && !isBusy) {
+        void openProject(next.id);
+      }
+      return next !== undefined;
+    }
+    if (key.toLowerCase() === 'f') {
+      void changeDetails([openedProject], { isFavorite: !openedProject.isFavorite });
+      return true;
+    }
+    if (/^\d$/.test(key) && Number(key) <= MAX_RATING) {
+      void changeDetails([openedProject], { rating: Number(key) });
+      return true;
+    }
+    return false;
+  };
+  const pressPhotoKeyRef = useRef(pressPhotoKey);
+  pressPhotoKeyRef.current = pressPhotoKey;
+  const arePhotoKeysOn =
+    photo !== null && !cropDraft && !confirmation && !sendTargets && !folderDraft && selectedIds === null;
+
+  useEffect(() => {
+    if (!arePhotoKeysOn) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const isArrow = event.key.startsWith('Arrow');
+      // Sliders, points and menus use the same keys.
+      if (
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        (event.repeat && !isArrow) ||
+        isTyping(event.target) ||
+        target?.closest('[role=menu], [role=dialog]') ||
+        (isArrow && target?.closest('input, [role=slider], [role=application], svg [tabindex]'))
+      ) {
+        return;
+      }
+      if (pressPhotoKeyRef.current(event.key)) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [arePhotoKeysOn]);
 
   const toggleMarkingLost = () => setIsMarkingLost((current) => !current);
 
   const savedPhotosProps = {
-    projects,
-    isDisabled: isOpening || progress !== null,
-    selectedIds,
+    projects: shownProjects,
+    folders,
+    isDisabled: isBusy,
+    selectedIds: shownSelectedIds,
     onSelectedChange: setSelectedIds,
     onOpen: (id: string) => void openProject(id),
     onRemove: askToRemove,
     onDownload: (targets: EditorProject[]) => void downloadMany(targets),
     onSend: startSending,
+    onDetailsChange: (targets: EditorProject[], details: PhotoDetails) => void changeDetails(targets, details),
+    onMove: (targets: EditorProject[], folderId: string | undefined) =>
+      void moveToFolder(targets, folderId, folders.find(({ id }) => id === folderId)?.name),
+    onCreateFolder: (photosToMove: EditorProject[]) => setFolderDraft({ photosToMove }),
   };
 
   return (
@@ -1232,7 +1474,16 @@ const Editor = () => {
           hasLoadedSaved &&
           (projects.length > 0 ? (
             <>
-              <PhotoLibrary {...savedPhotosProps} onChoose={choosePhoto} />
+              <PhotoLibrary
+                {...savedPhotosProps}
+                allProjects={projects}
+                view={view}
+                onViewChange={changeView}
+                onRenameFolder={(folder) => setFolderDraft({ folder, photosToMove: [] })}
+                onDeleteFolder={askToRemoveFolder}
+                scrollRef={libraryScrollRef}
+                onChoose={choosePhoto}
+              />
               {isDragging && (
                 <div
                   aria-hidden
@@ -1297,6 +1548,14 @@ const Editor = () => {
               </button>
             </div>
           )}
+          {notice && (
+            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+              <p role="status">{notice}</p>
+              <button type="button" onClick={() => setNotice(null)} aria-label={t('Dismiss')}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
           {sentNotice && (
             <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
               <p role="status">{describeSent(sentNotice, t)}</p>
@@ -1348,6 +1607,14 @@ const Editor = () => {
             </Button>
           </div>
         </EditorDialog>
+      )}
+      {folderDraft && (
+        <FolderNameDialog
+          folder={folderDraft.folder}
+          folders={folders}
+          onSave={(name) => void nameFolder(folderDraft, name)}
+          onClose={() => setFolderDraft(null)}
+        />
       )}
       {sendTargets && (
         <SendToSession

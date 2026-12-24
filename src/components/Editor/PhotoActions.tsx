@@ -1,8 +1,19 @@
+import { ChevronDown, FolderPlus, Heart, HeartOff, Star } from 'lucide-react';
+import type { FolderActions } from '@/components/Editor/FolderMenu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
-import type { EditorProject } from '@/lib/editor/storage';
+import { MAX_RATING } from '@/lib/editor/library';
+import type { EditorProject, PhotoDetails } from '@/lib/editor/storage';
 import { cn } from '@/lib/utils';
 
-export interface PhotoActionsProps {
+export interface PhotoActionsProps extends FolderActions {
+  /** The photos being shown. */
   projects: EditorProject[];
   openId: string | null;
   isDisabled: boolean;
@@ -14,11 +25,15 @@ export interface PhotoActionsProps {
   onApplyLook?: (projects: EditorProject[]) => void;
   onDownload: (projects: EditorProject[]) => void;
   onSend: (projects: EditorProject[]) => void;
+  onDetailsChange: (projects: EditorProject[], details: PhotoDetails) => void;
+  onMove: (projects: EditorProject[], folderId: string | undefined) => void;
 }
 
 interface Props extends PhotoActionsProps {
   isLarge?: boolean;
 }
+
+const menuItemClass = 'min-h-10 gap-2.5 px-2.5 sm:min-h-9';
 
 const actionClass =
   'shrink-0 rounded-md text-sm font-medium text-slate-700 disabled:pointer-events-none disabled:opacity-40 dark:text-slate-200';
@@ -34,6 +49,10 @@ const PhotoActions = ({
   onApplyLook,
   onDownload,
   onSend,
+  onDetailsChange,
+  onMove,
+  folders,
+  onCreateFolder,
   isLarge = false,
 }: Props) => {
   const { t } = usePageText('editor');
@@ -106,6 +125,71 @@ const PhotoActions = ({
         </button>
       )}
       {isSelecting && (
+        <>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger
+              disabled={isDisabled || isEmpty}
+              className={cn(className, 'inline-flex items-center gap-1.5')}
+            >
+              {t('Rate')}
+              <ChevronDown className="h-4 w-4 opacity-60" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" collisionPadding={16} className="w-56">
+              <DropdownMenuItem className={menuItemClass} onSelect={() => onDetailsChange(targets, { isFavorite: true })}>
+                <Heart strokeWidth={1.75} />
+                {t('Add to favorites')}
+              </DropdownMenuItem>
+              <DropdownMenuItem className={menuItemClass} onSelect={() => onDetailsChange(targets, { isFavorite: false })}>
+                <HeartOff strokeWidth={1.75} />
+                {t('Not a favorite')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              {Array.from({ length: MAX_RATING }, (_, index) => MAX_RATING - index).map((rating) => (
+                <DropdownMenuItem
+                  key={rating}
+                  aria-label={t(rating === 1 ? '1 star' : '{count} stars', { count: rating })}
+                  className={cn(menuItemClass, 'gap-0.5 text-amber-500 focus:text-amber-500 dark:text-amber-300 dark:focus:text-amber-300')}
+                  onSelect={() => onDetailsChange(targets, { rating })}
+                >
+                  {Array.from({ length: rating }, (_, star) => (
+                    <Star key={star} className="fill-current" />
+                  ))}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuItem className={menuItemClass} onSelect={() => onDetailsChange(targets, { rating: 0 })}>
+                {t('No stars')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger
+              disabled={isDisabled || isEmpty}
+              className={cn(className, 'inline-flex items-center gap-1.5')}
+            >
+              {t('Move')}
+              <ChevronDown className="h-4 w-4 opacity-60" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" collisionPadding={16} className="w-56">
+              {folders.map(({ id, name }) => (
+                <DropdownMenuItem key={id} className={menuItemClass} onSelect={() => onMove(targets, id)}>
+                  <span className="truncate">{name}</span>
+                </DropdownMenuItem>
+              ))}
+              {folders.length > 0 && (
+                <DropdownMenuItem className={menuItemClass} onSelect={() => onMove(targets, undefined)}>
+                  {t('No folder')}
+                </DropdownMenuItem>
+              )}
+              {folders.length > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuItem className={menuItemClass} onSelect={() => onCreateFolder(targets)}>
+                <FolderPlus strokeWidth={1.75} />
+                {t('New folder')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
+      {isSelecting && (
         <button
           type="button"
           className={className}
@@ -115,7 +199,7 @@ const PhotoActions = ({
           {t('Remove')}
         </button>
       )}
-      {(!isOne || isLarge) && (
+      {(!isOne || isLarge || isSelecting) && (
         <button
           type="button"
           // First on phones, where the row can be wider than the screen.

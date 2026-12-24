@@ -55,12 +55,16 @@ export interface RawDecodeResult {
   image: EditorImage;
   lensFix: LensFix | null;
   notice: string | null;
+  /** When it was taken, for files that keep it where only the decoder can read it. */
+  takenAt?: number | null;
 }
 
 export const PHOTO_ACCEPT = ['image/*', ...RAW_EXTENSIONS.map((extension) => `.${extension}`)].join(',');
 
-export const isRawFile = (file: Blob): boolean =>
-  file instanceof File && RAW_EXTENSIONS.includes(file.name.split('.').pop()?.toLowerCase() ?? '');
+export const isRawName = (name: string): boolean =>
+  RAW_EXTENSIONS.includes(name.split('.').pop()?.toLowerCase() ?? '');
+
+export const isRawFile = (file: Blob): boolean => file instanceof File && isRawName(file.name);
 
 export const isRawImage = (image: EditorImage): image is RawImage => 'kind' in image;
 
@@ -197,6 +201,15 @@ const completeLensInfo = async (decoder: LibRaw, info: LensInfo | null): Promise
   }
 };
 
+const readTimestamp = async (decoder: LibRaw): Promise<number | null> => {
+  try {
+    const time = (await decoder.metadata(false))?.timestamp.getTime();
+    return time && time > 0 ? time : null;
+  } catch {
+    return null;
+  }
+};
+
 const withTimeout = <T>(work: Promise<T>): Promise<T> => {
   let timer: number | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -224,10 +237,11 @@ const decodeWith = async (
   }
 
   const preview = await readEmbeddedPreview(decoder);
+  const takenAt = await readTimestamp(decoder);
   const sensor = await readSensorData(decoder, preview, await completeLensInfo(decoder, info));
   if (sensor) {
     preview?.close();
-    return { ...sensor, notice: null };
+    return { ...sensor, notice: null, takenAt };
   }
   if (preview) {
     return {
@@ -236,6 +250,7 @@ const decodeWith = async (
       lensFix: null,
       notice:
         "This camera's RAW format isn't supported yet, so you're editing the JPEG preview stored inside the file.",
+      takenAt,
     };
   }
   throw new Error("This RAW file couldn't be read. The camera or format may not be supported yet.");

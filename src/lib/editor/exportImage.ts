@@ -1,6 +1,7 @@
 import { isEqual } from 'lodash-es';
 import { applyCropTransform, getOutputSize, getPhotoBounds, type Dimensions } from './crop';
 import { findLensFix, readJpegLensInfo, type LensFix } from './lens';
+import { readTakenAt } from './photoInfo';
 import {
   decodeRaw,
   developPhoto,
@@ -43,6 +44,8 @@ interface DecodedPhoto {
   height: number;
   thumbnail: Blob;
   notice: string | null;
+  /** Null for photos that don't say. */
+  takenAt: number | null;
 }
 
 const decode = async (file: Blob, isPreview: boolean): Promise<RawDecodeResult> => {
@@ -228,7 +231,7 @@ export const renderThumbnail = (thumbnail: Blob, edits: Edits): Promise<Blob> =>
 };
 
 export const decodePhoto = async (file: Blob, camera: CameraSettings): Promise<DecodedPhoto> => {
-  const { image: full, lensFix, notice } = await decode(file, true);
+  const { image: full, lensFix, notice, takenAt } = await decode(file, true);
   // RAW previews are decoded at half size.
   const sizeFactor = isRawImage(full) ? 2 : 1;
   const width = full.width * sizeFactor;
@@ -243,7 +246,8 @@ export const decodePhoto = async (file: Blob, camera: CameraSettings): Promise<D
   if (developed !== preview) {
     developed.close();
   }
-  return { preview, lensFix, width, height, thumbnail, notice };
+  const savedDate = await readTakenAt(file).catch(() => null);
+  return { preview, lensFix, width, height, thumbnail, notice, takenAt: savedDate ?? takenAt ?? null };
 };
 
 /** Renders one small picture per look, as data URLs. */

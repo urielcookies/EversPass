@@ -1,7 +1,9 @@
 import { Check, Plus, X } from 'lucide-react';
 import PhotoActions, { type PhotoActionsProps } from '@/components/Editor/PhotoActions';
+import PhotoRating, { RatingBadge } from '@/components/Editor/PhotoRating';
 import Thumbnail from '@/components/Editor/Thumbnail';
 import { usePageText } from '@/i18n/usePageText';
+import { getShownRatio } from '@/lib/editor/library';
 import { cn } from '@/lib/utils';
 
 interface PhotoStripProps extends PhotoActionsProps {
@@ -12,7 +14,8 @@ interface PhotoStripProps extends PhotoActionsProps {
 
 const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
   const { t } = usePageText('editor');
-  const { projects, openId, isDisabled, selectedIds, onSelectedChange, onRemove } = actions;
+  const { projects, openId, isDisabled, selectedIds, onSelectedChange, onRemove, onDetailsChange } = actions;
+  const openProject = projects.find(({ id }) => id === openId);
   const isSelecting = selectedIds !== null;
 
   const getTitle = (): string => {
@@ -37,7 +40,7 @@ const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
         'flex flex-col gap-1 px-4 pb-3 pt-1',
         // Picking photos adds more buttons, which only fit beside the photos on wide screens.
         isSelecting
-          ? 'xl:h-[88px] xl:flex-row-reverse xl:items-center xl:gap-4 xl:py-0'
+          ? 'min-[1700px]:h-[88px] min-[1700px]:flex-row-reverse min-[1700px]:items-center min-[1700px]:gap-4 min-[1700px]:py-0'
           : 'lg:h-[88px] lg:flex-row-reverse lg:items-center lg:gap-4 lg:py-0',
       )}
     >
@@ -45,16 +48,26 @@ const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
         <h2
           className={cn(
             'order-first mr-auto shrink-0 pr-2 text-sm text-slate-600 dark:text-slate-400',
-            !isSelecting && 'lg:hidden',
+            // Phones need the room for the stars.
+            !isSelecting && 'max-sm:hidden lg:hidden',
           )}
         >
           {getTitle()}
         </h2>
+        {openProject && !isSelecting && (
+          <div className="mr-auto lg:mr-2">
+            <PhotoRating
+              photo={openProject}
+              isDisabled={isDisabled}
+              onChange={(details) => onDetailsChange([openProject], details)}
+            />
+          </div>
+        )}
         {projects.length > 0 && <PhotoActions {...actions} />}
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {projects.length > 0 && (
-          <ul className="flex min-w-0 gap-2 overflow-x-auto p-1 [scrollbar-width:thin]">
+          <ul data-photo-scroll className="flex min-w-0 gap-2 overflow-x-auto p-1 [scrollbar-width:thin]">
             {projects.map((project) => {
               const isSelected = selectedIds?.has(project.id) ?? false;
               const isMarked = isSelecting ? isSelected : project.id === openId;
@@ -74,8 +87,16 @@ const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
                         : 'opacity-70 transition-opacity hover:opacity-100',
                     )}
                   >
-                    <Thumbnail project={project} className="h-16 w-auto min-w-9 max-w-32 object-cover lg:h-14" />
+                    <Thumbnail
+                      project={project}
+                      className="h-16 w-auto min-w-9 max-w-32 object-cover lg:h-14"
+                      style={{ aspectRatio: getShownRatio(project) }}
+                    />
                   </button>
+                  <RatingBadge
+                    photo={project}
+                    className="absolute bottom-0.5 left-0.5 gap-0.5 px-1 text-[11px] leading-4"
+                  />
                   {isSelecting ? (
                     <span
                       aria-hidden

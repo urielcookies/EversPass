@@ -13,13 +13,31 @@ import {
 
 // Uses its own IndexedDB database so it never touches the localStorage data sessions rely on.
 const DATABASE_NAME = 'everspass-editor';
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const PROJECTS = 'projects';
 const PHOTOS = 'photos';
 const PRESETS = 'presets';
-const STORES = [PROJECTS, PHOTOS, PRESETS];
+const FOLDERS = 'folders';
+const STORES = [PROJECTS, PHOTOS, PRESETS, FOLDERS];
 
-export interface EditorProject {
+/** What photos are organized by. Photos from before this existed have none of it. */
+export interface PhotoDetails {
+  isFavorite?: boolean;
+  /** From 1 to 5, or 0 for none. */
+  rating?: number;
+  folderId?: string;
+  /** Null for photos that don't say. */
+  takenAt?: number | null;
+  /** Width divided by height, before cropping. */
+  ratio?: number;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+}
+
+export interface EditorProject extends PhotoDetails {
   id: string;
   name: string;
   thumbnail: Blob;
@@ -98,6 +116,9 @@ export const getEdits = (project: EditorProject): Edits => ({
   spots: project.spots ?? [],
 });
 
+export const loadProject = (id: string): Promise<EditorProject | undefined> =>
+  runTransaction<EditorProject | undefined>('readonly', (transaction) => transaction.objectStore(PROJECTS).get(id));
+
 export const loadPhoto = async (id: string): Promise<Blob | null> => {
   const photo = await runTransaction<StoredPhoto | undefined>('readonly', (transaction) =>
     transaction.objectStore(PHOTOS).get(id),
@@ -123,6 +144,31 @@ export const saveEdits = async (id: string, edits: Edits): Promise<void> => {
       }
     };
   });
+};
+
+export const saveDetails = async (changes: { id: string; details: PhotoDetails }[]): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    const store = transaction.objectStore(PROJECTS);
+    changes.forEach(({ id, details }) => {
+      const request: IDBRequest<EditorProject | undefined> = store.get(id);
+      request.onsuccess = () => {
+        if (request.result) {
+          store.put({ ...request.result, ...details });
+        }
+      };
+    });
+  });
+};
+
+/** Asks the browser not to clear saved photos when space runs low. It may say no. */
+export const protectStorage = async (): Promise<void> => {
+  try {
+    if (!(await navigator.storage.persisted())) {
+      await navigator.storage.persist();
+    }
+  } catch {
+    // Older browsers can't, and photos are still saved.
+  }
 };
 
 export const saveLargeThumbnail = async (id: string, thumbnail: Blob): Promise<void> => {
@@ -178,5 +224,37 @@ export const savePreset = async (preset: SavedPreset): Promise<void> => {
 export const deletePreset = async (id: string): Promise<void> => {
   await runTransaction('readwrite', (transaction) => {
     transaction.objectStore(PRESETS).delete(id);
+  });
+};
+
+export const listFolders = async (): Promise<Folder[]> => {
+  const folders = await runTransaction<Folder[]>('readonly', (transaction) =>
+    transaction.objectStore(FOLDERS).getAll(),
+  );
+  return (folders ?? []).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+};
+
+export const saveFolder = async (folder: Folder): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    transaction.objectStore(FOLDERS).put(folder);
+  });
+};
+
+/** The photos inside stay saved, without a folder. */
+export const deleteFolder = async (id: string): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    transaction.objectStore(FOLDERS).delete(id);
+    const request = transaction.objectStore(PROJECTS).openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        return;
+      }
+      const project = cursor.value as EditorProject;
+      if (project.folderId === id) {
+        cursor.update({ ...project, folderId: undefined });
+      }
+      cursor.continue();
+    };
   });
 };
