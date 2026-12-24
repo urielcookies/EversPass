@@ -101,8 +101,8 @@ const t = useTranslations(lang);
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Can multiple people upload to the same session?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Yes! Anyone with the link or QR code can contribute photos to a session. This makes it perfect for weddings and events where multiple guests have their own shots to share.")}</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Can multiple people upload to the same album?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Yes! Anyone with the link or QR code can contribute photos to an album. This makes it perfect for weddings and events where multiple guests have their own shots to share.")}</p>
           </div>
         </div>
       </div>
@@ -110,8 +110,8 @@ const t = useTranslations(lang);
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("How do I share my session?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Once your session is created, you get a unique link and QR code. Share either one via text, email, or display the QR code on a screen at your event. Guests tap or scan and they're instantly in.")}</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("How do I share my album?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Once your album is created, you get a unique link and QR code. Share either one via text, email, or display the QR code on a screen at your event. Guests tap or scan and they're instantly in.")}</p>
           </div>
         </div>
       </div>
@@ -124,10 +124,10 @@ const t = useTranslations(lang);
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
     <div class="self-start lg:sticky lg:top-28">
       <h2 class="display section-title tone-ink mb-6">
-        {t("Sessions &")}
+        {t("Albums &")}
         <span>{t("Storage")}</span>
       </h2>
-      <p class="max-w-md text-xl tone-soft">{t("How sessions work and what happens to your photos.")}</p>
+      <p class="max-w-md text-xl tone-soft">{t("How albums work and what happens to your photos.")}</p>
       <div class="mt-10 max-w-sm">
         <FaqArt scene="sessions" />
       </div>
@@ -137,8 +137,8 @@ const t = useTranslations(lang);
       <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold tone-ink mb-3">{t("How long do sessions last?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Free plan sessions automatically expire after 24 hours. After expiration, photos are permanently deleted from our servers. Sessions of up to 7 days are coming soon with the Standard plan.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("How long do albums last?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Free plan albums automatically expire after 24 hours. After expiration, photos are permanently deleted from our servers. Albums of up to 7 days are coming soon with the Standard plan.")}</p>
           </div>
         </div>
       </div>
@@ -146,8 +146,8 @@ const t = useTranslations(lang);
       <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold tone-ink mb-3">{t("What happens when a session expires?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("All photos in the session are permanently and automatically deleted from our servers. The gallery link becomes inactive. This is by design: your privacy is guaranteed without any manual cleanup.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("What happens when an album expires?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("All photos in the album are permanently and automatically deleted from our servers. The gallery link becomes inactive. This is by design: your privacy is guaranteed without any manual cleanup.")}</p>
           </div>
         </div>
       </div>
@@ -155,8 +155,8 @@ const t = useTranslations(lang);
       <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold tone-ink mb-3">{t("Can I delete a session early?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Yes, as the session host you can manually delete a session at any time from your dashboard. All photos will be immediately and permanently removed.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("Can I delete an album early?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Yes, as the album host you can manually delete an album at any time from your dashboard. All photos will be immediately and permanently removed.")}</p>
           </div>
         </div>
       </div>
@@ -165,7 +165,7 @@ const t = useTranslations(lang);
         <div class="flex items-start gap-4">
           <div>
             <h3 class="text-2xl font-bold tone-ink mb-3">{t("How much storage do I get?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Free plan includes 1GB per session (~300 high-res photos). Storage resets when sessions expire. The Standard plan, coming soon, will include 100GB, enough for roughly 10,000 photos or 100+ videos.")}</p>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Free plan includes 1GB per album (~300 high-res photos). Storage resets when albums expire. The Standard plan, coming soon, will include 100GB, enough for roughly 10,000 photos or 100+ videos.")}</p>
           </div>
         </div>
       </div>
@@ -173,8 +173,8 @@ const t = useTranslations(lang);
       <div class="border-t-2 tone-line pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold tone-ink mb-3">{t("How many active sessions can I have?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Free plan allows 3 active sessions simultaneously. The Standard plan, coming soon, will give you unlimited concurrent sessions, so you can run as many events as you want at the same time.")}</p>
+            <h3 class="text-2xl font-bold tone-ink mb-3">{t("How many active albums can I have?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Free plan allows 3 active albums simultaneously. The Standard plan, coming soon, will give you unlimited concurrent albums, so you can run as many events as you want at the same time.")}</p>
           </div>
         </div>
       </div>
@@ -210,7 +210,7 @@ const t = useTranslations(lang);
         <div class="flex items-start gap-4">
           <div>
             <h3 class="text-2xl font-bold tone-ink mb-3">{t("Who can see my photos?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Only people you share the link or QR code with can access your session. Sessions are not publicly listed or searchable. Your gallery is private by default and only accessible via your unique link.")}</p>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Only people you share the link or QR code with can access your album. Albums are not publicly listed or searchable. Your gallery is private by default and only accessible via your unique link.")}</p>
           </div>
         </div>
       </div>
@@ -219,7 +219,7 @@ const t = useTranslations(lang);
         <div class="flex items-start gap-4">
           <div>
             <h3 class="text-2xl font-bold tone-ink mb-3">{t("Is my data secure?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("All data is transmitted over HTTPS with encryption. We do not sell your data to third parties. Photos are stored securely and automatically deleted at session expiry. We never retain them longer than needed.")}</p>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("All data is transmitted over HTTPS with encryption. We do not sell your data to third parties. Photos are stored securely and automatically deleted when the album expires. We never retain them longer than needed.")}</p>
           </div>
         </div>
       </div>
@@ -228,7 +228,7 @@ const t = useTranslations(lang);
         <div class="flex items-start gap-4">
           <div>
             <h3 class="text-2xl font-bold tone-ink mb-3">{t("Does EversPass use my photos for anything?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Never. Your photos are stored solely for the purpose of sharing them within your session. We do not analyze, train AI models on, or use your photos in any way. They're deleted at expiry.")}</p>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Never. Your photos are stored solely for the purpose of sharing them within your album. We do not analyze, train AI models on, or use your photos in any way. They're deleted at expiry.")}</p>
           </div>
         </div>
       </div>
@@ -237,7 +237,7 @@ const t = useTranslations(lang);
         <div class="flex items-start gap-4">
           <div>
             <h3 class="text-2xl font-bold tone-ink mb-3">{t("Can I request deletion of my account data?")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Yes. You can delete your account at any time from settings, which will permanently remove all your sessions, photos, and account information. You can also email us at privacy@everspass.com for data requests.")}</p>
+            <p class="max-w-2xl text-lg leading-relaxed tone-soft">{t("Yes. You can delete your account at any time from settings, which will permanently remove all your albums, photos, and account information. You can also email us at privacy@everspass.com for data requests.")}</p>
           </div>
         </div>
       </div>
@@ -259,7 +259,7 @@ const t = useTranslations(lang);
       {t("Our support team is here to help. Reach out and we'll get back to you quickly.")}
     </p>
     <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-4">
-      <a href={localizePath('/sessions', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-7 rounded-md transition-colors">
+      <a href={localizePath('/albums', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-7 rounded-md transition-colors">
         <span class="text-lg">{t("Start for Free")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>

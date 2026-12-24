@@ -42,7 +42,7 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
     <script is:inline>
       (() => {
         const KEY = 'everspass-lang';
-        const translatedPaths = ['/', '/pricing', '/how-to-use', '/faq', '/sessions', '/sessions/photos'];
+        const translatedPaths = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos'];
 
         const openChosenLanguage = () => {
           const path = location.pathname.replace(/\/+$/, '') || '/';

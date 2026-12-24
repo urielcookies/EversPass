@@ -58,7 +58,7 @@ const SessionContent = ({ deviceId, setHasCreatedSessionTrueHandler }: SessionCo
   return (
     <>
       <div className="text-center">
-        <h1 className="text-4xl font-bold">{t('Create a New Session')}</h1>
+        <h1 className="text-4xl font-bold">{t('Create a New Album')}</h1>
         <p className="mt-4 text-lg">{t('Click the button below to begin.')}</p>
         <div className="mt-8">
           <Button
@@ -66,7 +66,7 @@ const SessionContent = ({ deviceId, setHasCreatedSessionTrueHandler }: SessionCo
             size="lg"
             rounded="lg"
             onClick={() => setIsDialogOpen(true)}>
-            {t('Begin Session')}
+            {t('Create Album')}
           </Button>
         </div>
       </div>

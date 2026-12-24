@@ -44,16 +44,16 @@ const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
       }}>
       <form autoComplete="off" onSubmit={onSubmit}>
         <DialogHeader>
-          <DialogTitle>{t('Start New Session')}</DialogTitle>
+          <DialogTitle>{t('Create New Album')}</DialogTitle>
           <DialogDescription>
-            {t("Enter the details for your new session here. Click save when you're done.")}
+            {t("Give your album a name. The album and its photos are deleted after 24 hours.")}
           </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 py-4">
           <div className="grid grid-cols-4 items-center gap-4">
             <Label htmlFor="session-name" className="text-right">
-              {t('Session Name')}
+              {t('Album Name')}
             </Label>
             <Input
               id="session-name"
@@ -76,7 +76,7 @@ const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
             variant="primary-cta"
             loading={isCreating}
             disabled={isEmpty(sessionName) || isCreating}>
-            {t('Create Session')}
+            {t('Create Album')}
           </Button>
         </DialogFooter>
       </form>

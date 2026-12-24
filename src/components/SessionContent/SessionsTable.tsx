@@ -130,8 +130,8 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
         <svg className="mx-auto h-12 w-12 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
           <path vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 13h6m-3-3v6m-9 1V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
         </svg>
-        <h3 className="mt-2 text-sm font-semibold text-slate-900 dark:text-white">{t('No active sessions')}</h3>
-        <p className="mt-1 text-sm text-slate-500">{t('Get started by creating a new session.')}</p>
+        <h3 className="mt-2 text-sm font-semibold text-slate-900 dark:text-white">{t('No active albums')}</h3>
+        <p className="mt-1 text-sm text-slate-500">{t('Get started by creating a new album.')}</p>
       </div>
     )
   }
@@ -142,7 +142,7 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
         // For logged-in users, navigate directly without URL params
         // navigate(`${APP_SITE_URL}/sessions/photos/${sessionId}`); // wont work with astro views
         // window.location.href =`${APP_SITE_URL}/sessions/photos/${sessionId}`;
-        navigate(`/app/sessions/photos/${sessionId}`);
+        navigate(`/app/albums/photos/${sessionId}`);
       } else {
         // For anonymous users, use encrypted URL params
         const encryptedValue = setDataParam({
@@ -152,7 +152,7 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
         }, 'useURL');
 
         if (encryptedValue) {
-          navigate(`${localize('/sessions/photos')}?data=${encryptedValue}`);
+          navigate(`${localize('/albums/photos')}?data=${encryptedValue}`);
         } else {
           console.error('Failed to encrypt data param');
         }
@@ -202,7 +202,7 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
                     onDeleteSession(session);
                   }}>
                   <Trash2 className="h-4 w-4 text-red-600 hover:text-red-600" />
-                  <span className="sr-only">{t('Delete session')}</span>
+                  <span className="sr-only">{t('Delete album')}</span>
                 </Button>
               </TableCell>
             </TableRow>
@@ -211,7 +211,7 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
           {isLoading && hasMore && (
             <TableRow>
               <TableCell colSpan={isDesktop ? 5 : 4} className="text-center py-4">
-                <span className="text-slate-500 dark:text-slate-400">{t('Loading more sessions...')}</span>
+                <span className="text-slate-500 dark:text-slate-400">{t('Loading more albums...')}</span>
               </TableCell>
             </TableRow>
           )}
@@ -219,7 +219,7 @@ const SessionsTable = ({ sessions, onDeleteSession, isSessionDeleting, user }: S
       </Table>
       {!hasMore && sessions.length > 0 && hasScrolled && (
         <div className="py-8 text-center text-gray-500 dark:text-gray-400 text-sm">
-          {t("You've reached the end of the sessions.")}
+          {t("You've reached the end of the albums.")}
         </div>
       )}
     </div>

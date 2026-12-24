@@ -6,7 +6,7 @@ const Photos = () => {
   const { isSignedIn, isLoaded, user } = useUser();
   
   // Get the sessionId from the route parameters
-  const { sessionId } = useParams({ from: '/sessions/photos/$sessionId' });
+  const { sessionId } = useParams({ from: '/albums/photos/$sessionId' });
   
   console.log('user-->>', user);
   console.log('sessionId-->>', sessionId);

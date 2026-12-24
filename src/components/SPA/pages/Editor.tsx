@@ -7,6 +7,7 @@ import EditorCanvas from '@/components/Editor/EditorCanvas';
 import EditorToolbar from '@/components/Editor/EditorToolbar';
 import ExportButton from '@/components/Editor/ExportButton';
 import Histogram from '@/components/Editor/Histogram';
+import PhotoLibrary from '@/components/Editor/PhotoLibrary';
 import PhotoStrip from '@/components/Editor/PhotoStrip';
 import PresetStrip from '@/components/Editor/PresetStrip';
 import SendToSession from '@/components/Editor/SendToSession';
@@ -28,6 +29,7 @@ import {
   listProjects,
   loadPhoto,
   saveEdits,
+  saveLargeThumbnail,
   saveLooks,
   savePreset,
   type EditorProject,
@@ -106,6 +108,7 @@ const Editor = () => {
   const [sendTargets, setSendTargets] = useState<EditorProject[] | null>(null);
   const [sentNotice, setSentNotice] = useState<SentNotice | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [hasLoadedSaved, setHasLoadedSaved] = useState(false);
 
   const history = useEditHistory(photo !== null && cropDraft === null);
   const { edits } = history;
@@ -117,6 +120,7 @@ const Editor = () => {
   const saveTimerRef = useRef<number | undefined>(undefined);
   const lastQueuedRef = useRef<Edits>(DEFAULT_EDITS);
   const isCancelledRef = useRef(false);
+  const failedThumbnailsRef = useRef(new Set<string>());
 
   const flushSave = useCallback(async () => {
     window.clearTimeout(saveTimerRef.current);
@@ -145,6 +149,7 @@ const Editor = () => {
     } catch {
       setMessage("This browser is blocking storage, so photos won't be kept after you leave.");
     }
+    setHasLoadedSaved(true);
   }, []);
 
   useEffect(() => {
@@ -160,7 +165,30 @@ const Editor = () => {
     };
   }, [flushSave]);
 
+  // Browsers can drop a save that starts while the page is closing, so links wait for it first.
+  useEffect(() => {
+    const handleLinkClick = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest('a') : null;
+      const isNewTab = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link?.target === '_blank';
+      if (!link?.href || link.hasAttribute('download') || isNewTab || !pendingSaveRef.current) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      void flushSave().then(() => window.location.assign(link.href));
+    };
+    document.addEventListener('click', handleLinkClick, true);
+    return () => document.removeEventListener('click', handleLinkClick, true);
+  }, [flushSave]);
+
   useEffect(() => () => photo?.preview.close(), [photo]);
+
+  const isPhotoOpen = photo !== null;
+  useEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute('data-photo-open', isPhotoOpen);
+    return () => root.removeAttribute('data-photo-open');
+  }, [isPhotoOpen]);
 
   // The editor covers the site, so the page underneath must not scroll.
   useEffect(() => {
@@ -213,7 +241,7 @@ const Editor = () => {
 
       try {
         await createProject(
-          { id, name: file.name, thumbnail, ...DEFAULT_EDITS, updatedAt: Date.now() },
+          { id, name: file.name, thumbnail, hasLargeThumbnail: true, ...DEFAULT_EDITS, updatedAt: Date.now() },
           file,
         );
       } catch {
@@ -247,7 +275,14 @@ const Editor = () => {
           } else {
             preview.close();
           }
-          const project = { id, name: file.name, thumbnail, ...DEFAULT_EDITS, updatedAt: Date.now() };
+          const project = {
+            id,
+            name: file.name,
+            thumbnail,
+            hasLargeThumbnail: true,
+            ...DEFAULT_EDITS,
+            updatedAt: Date.now(),
+          };
           await createProject(project, file);
         } catch {
           failed += 1;
@@ -277,6 +312,13 @@ const Editor = () => {
       );
       setMessage(notice);
     });
+
+  const showAllPhotos = async () => {
+    setMessage(null);
+    await flushSave();
+    showPhoto(null, DEFAULT_EDITS);
+    setSelectedIds(null);
+  };
 
   const removeProjects = async (targets: EditorProject[]) => {
     const subject = targets.length === 1 ? `"${targets[0].name}" and its` : `${targets.length} photos and their`;
@@ -325,6 +367,43 @@ const Editor = () => {
     setReplacedLooks(null);
     await refreshSaved();
   };
+
+  const isLibraryIdle = photo === null && !isOpening && progress === null;
+  const smallThumbnailId = projects.find(
+    ({ id, hasLargeThumbnail }) => !hasLargeThumbnail && !failedThumbnailsRef.current.has(id),
+  )?.id;
+
+  // Photos saved with small thumbnails get larger ones, one at a time while nothing else is happening.
+  useEffect(() => {
+    if (!isLibraryIdle || !smallThumbnailId) {
+      return;
+    }
+    let isCurrent = true;
+    const enlarge = async () => {
+      try {
+        const file = await loadPhoto(smallThumbnailId);
+        if (!file || !isCurrent) {
+          return;
+        }
+        const { preview, thumbnail } = await decodePhoto(file);
+        preview.close();
+        await saveLargeThumbnail(smallThumbnailId, thumbnail);
+        setProjects((current) =>
+          current.map((project) =>
+            project.id === smallThumbnailId ? { ...project, thumbnail, hasLargeThumbnail: true } : project,
+          ),
+        );
+      } catch {
+        // The small one still works, so it is kept.
+        failedThumbnailsRef.current.add(smallThumbnailId);
+        setProjects((current) => [...current]);
+      }
+    };
+    void enlarge();
+    return () => {
+      isCurrent = false;
+    };
+  }, [isLibraryIdle, smallThumbnailId]);
 
   /** Exports photos one at a time, until done or stopped. Returns how many failed. */
   const exportEach = async (
@@ -416,7 +495,7 @@ const Editor = () => {
       } else if (result === 'failed') {
         throw new Error('The photo could not be sent.');
       } else {
-        stopReason = result === 'storage-full' ? 'Your storage is full.' : 'That session no longer exists.';
+        stopReason = result === 'storage-full' ? 'Your storage is full.' : 'That album no longer exists.';
         isCancelledRef.current = true;
       }
     });
@@ -539,27 +618,27 @@ const Editor = () => {
 
   const toggleMarkingLost = () => setIsMarkingLost((current) => !current);
 
-  const photoStrip = (
-    <PhotoStrip
-      projects={projects}
-      openId={photo?.id ?? null}
-      isDisabled={isOpening || progress !== null}
-      selectedIds={selectedIds}
-      onSelectedChange={setSelectedIds}
-      onOpen={(id) => void openProject(id)}
-      onRemove={(targets) => void removeProjects(targets)}
-      onApplyLook={photo ? (targets) => void applyLook(targets) : undefined}
-      onDownload={(targets) => void downloadMany(targets)}
-      onSend={startSending}
-    />
-  );
+  const savedPhotosProps = {
+    projects,
+    isDisabled: isOpening || progress !== null,
+    selectedIds,
+    onSelectedChange: setSelectedIds,
+    onOpen: (id: string) => void openProject(id),
+    onRemove: (targets: EditorProject[]) => void removeProjects(targets),
+    onDownload: (targets: EditorProject[]) => void downloadMany(targets),
+    onSend: startSending,
+  };
 
   return (
     <div
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="fixed inset-x-0 top-0 z-[60] flex h-dvh flex-col bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+      className={cn(
+        'fixed inset-x-0 bottom-0 z-40 flex flex-col bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100',
+        // The nav bar stays visible above, and is shorter while a photo is open.
+        photo ? 'top-12' : 'top-16',
+      )}
     >
       <input
         ref={fileInputRef}
@@ -570,47 +649,49 @@ const Editor = () => {
         className="hidden"
         aria-label="Choose photos"
       />
-      <EditorToolbar
-        photoName={photo?.name ?? null}
-        isOpening={isOpening || progress !== null}
-        canUndo={history.canUndo}
-        canRedo={history.canRedo}
-        canReset={!isEqual(edits, DEFAULT_EDITS)}
-        isComparing={isComparing}
-        isShowingOriginal={isShowingOriginal}
-        isCropping={cropDraft !== null}
-        onOpen={choosePhoto}
-        onUndo={history.undo}
-        onRedo={history.redo}
-        onReset={() => changeEdits(() => DEFAULT_EDITS)}
-        onCrop={toggleCropping}
-        onToggleCompare={() => setIsComparing((current) => !current)}
-        onShowOriginal={setIsShowingOriginal}
-        exportButton={
-          photo && (
-            <>
-              {/* Phones reach this from the Photos tab. */}
-              <Button
-                variant="secondary-cta"
-                className="hidden lg:inline-flex"
-                disabled={!openedProject || cropDraft !== null || progress !== null}
-                title="Add the edited photo to one of your sessions"
-                onClick={() => openedProject && startSending([openedProject])}
-              >
-                <Send />
-                Send to session
-              </Button>
-              <ExportButton
-                file={photo.file}
-                name={photo.name}
-                edits={edits}
-                isDisabled={cropDraft !== null || progress !== null}
-                onMessage={setMessage}
-              />
-            </>
-          )
-        }
-      />
+      <h1 className="sr-only">Photo Editor</h1>
+      {photo && (
+        <EditorToolbar
+          photoName={photo.name}
+          isOpening={isOpening || progress !== null}
+          canUndo={history.canUndo}
+          canRedo={history.canRedo}
+          canReset={!isEqual(edits, DEFAULT_EDITS)}
+          isComparing={isComparing}
+          isShowingOriginal={isShowingOriginal}
+          isCropping={cropDraft !== null}
+          onOpen={choosePhoto}
+          onShowAll={() => void showAllPhotos()}
+          onUndo={history.undo}
+          onRedo={history.redo}
+          onReset={() => changeEdits(() => DEFAULT_EDITS)}
+          onCrop={toggleCropping}
+          onToggleCompare={() => setIsComparing((current) => !current)}
+          onShowOriginal={setIsShowingOriginal}
+          exportButton={
+              <>
+                {/* Phones reach this from the Photos tab. */}
+                <Button
+                  variant="secondary-cta"
+                  className="hidden lg:inline-flex"
+                  disabled={!openedProject || cropDraft !== null || progress !== null}
+                  title="Add the edited photo to one of your albums"
+                  onClick={() => openedProject && startSending([openedProject])}
+                >
+                  <Send />
+                  Send to album
+                </Button>
+                <ExportButton
+                  file={photo.file}
+                  name={photo.name}
+                  edits={edits}
+                  isDisabled={cropDraft !== null || progress !== null}
+                  onMessage={setMessage}
+                />
+              </>
+          }
+        />
+      )}
 
       <div className="relative min-h-0 flex-1">
         {photo ? (
@@ -728,20 +809,39 @@ const Editor = () => {
                   phoneTab !== 'Photos' && 'hidden',
                 )}
               >
-                {photoStrip}
+                <PhotoStrip
+                  {...savedPhotosProps}
+                  openId={photo.id}
+                  onApplyLook={(targets) => void applyLook(targets)}
+                />
               </div>
             </div>
           </div>
         ) : (
-          <div className="flex h-full flex-col gap-4 p-4 lg:p-6">
-            <div className="min-h-0 flex-1">
+          hasLoadedSaved &&
+          (projects.length > 0 ? (
+            <>
+              <PhotoLibrary {...savedPhotosProps} onChoose={choosePhoto} />
+              {isDragging && (
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-2 rounded-lg border-2 border-sky-500 bg-sky-500/15"
+                />
+              )}
+            </>
+          ) : (
+            <div className="h-full p-4 lg:p-6">
               <StartScreen isDragging={isDragging} isOpening={isOpening} onChoose={choosePhoto} />
             </div>
-            {projects.length > 0 && photoStrip}
-          </div>
+          ))
         )}
 
-        <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 px-4 lg:pr-[336px]">
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 px-4',
+            photo && 'lg:pr-[336px]',
+          )}
+        >
           {isOpening && !progress && (
             <p role="status" className="rounded-md bg-black/80 px-3 py-2 text-sm text-white">
               Opening photo. RAW files can take a few seconds.
@@ -796,8 +896,8 @@ const Editor = () => {
               </button>
             </div>
           )}
-          {photo && isDragging && (
-            <p className="rounded-md bg-sky-600 px-3 py-2 text-sm text-white">Drop to open</p>
+          {(photo || projects.length > 0) && isDragging && (
+            <p className="rounded-md bg-sky-600 px-3 py-2 text-sm text-white">{photo ? 'Drop to open' : 'Drop to add'}</p>
           )}
           {message && (
             <div className="pointer-events-auto flex max-w-xl items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900 shadow-lg">

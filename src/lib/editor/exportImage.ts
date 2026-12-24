@@ -6,7 +6,8 @@ import { DEFAULT_EDITS, type Adjustments, type Edits } from './types';
 
 const PREVIEW_MAX_EDGE = 2048;
 const RAW_PREVIEW_MAX_EDGE = 3000;
-const THUMBNAIL_MAX_EDGE = 240;
+const THUMBNAIL_MAX_EDGE = 720;
+const LOOK_MAX_EDGE = 240;
 const LOOK_QUALITY = 0.8;
 const TILE_SIZE = 2048;
 // Tiles share a few pixels so their softened edges don't leave lines across a tilted photo.
@@ -203,7 +204,7 @@ export const decodeFull = async (file: Blob): Promise<EditorImage> => (await dec
 
 /** Renders one small picture per look, as data URLs. */
 export const renderLooks = async (image: EditorImage, looks: Adjustments[]): Promise<string[]> => {
-  const small = await resize(image, fitScale(image, THUMBNAIL_MAX_EDGE));
+  const small = await resize(image, fitScale(image, LOOK_MAX_EDGE));
   const canvas = document.createElement('canvas');
   const renderer = createRenderer(canvas);
   try {

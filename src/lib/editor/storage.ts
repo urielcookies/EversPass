@@ -13,6 +13,8 @@ export interface EditorProject {
   id: string;
   name: string;
   thumbnail: Blob;
+  /** Missing on photos saved when thumbnails were too small to fill the photo library. */
+  hasLargeThumbnail?: boolean;
   adjustments: Adjustments;
   /** Missing on photos saved before cropping existed. */
   crop?: Crop;
@@ -99,6 +101,18 @@ export const saveEdits = async (id: string, edits: Edits): Promise<void> => {
       // A late save must not bring back a photo that was just removed.
       if (request.result) {
         store.put({ ...request.result, ...edits, updatedAt: Date.now() });
+      }
+    };
+  });
+};
+
+export const saveLargeThumbnail = async (id: string, thumbnail: Blob): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    const store = transaction.objectStore(PROJECTS);
+    const request: IDBRequest<EditorProject | undefined> = store.get(id);
+    request.onsuccess = () => {
+      if (request.result) {
+        store.put({ ...request.result, thumbnail, hasLargeThumbnail: true });
       }
     };
   });

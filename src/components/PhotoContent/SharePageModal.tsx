@@ -58,7 +58,7 @@ const SharePageModal = ({
         deviceId,
       });
 
-      const fullUrl = `${SITE_URL}/sessions/photos?data=${encryptedValue}`;
+      const fullUrl = `${SITE_URL}/albums/photos?data=${encryptedValue}`;
       setShareUrl(fullUrl);
       setShortUrl('');
       setIsShortening(true);
@@ -120,7 +120,7 @@ const SharePageModal = ({
   const accessMessages: Record<string, string> = {
     VIEWER: t('can view photos but not upload or delete.'),
     EDITOR: t('can view, upload and delete photos.'),
-    OWNER: t('full control, including managing both related sessions and photos.'),
+    OWNER: t('full control, including managing both related albums and photos.'),
   };
 
   const setAccessRoleHandler = (value: 'VIEWER' | 'EDITOR' | 'OWNER') => {

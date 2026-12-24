@@ -379,7 +379,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
                     srcSet={`${photo.thumbnail_800_url} 800w, ${photo.thumbnail_1200_url} 1200w, ${photo.image_url} ${photo.width || 2000}w`}
                     sizes="(max-width: 768px) 80vw, (max-width: 1200px) 70vw, 900px"
                     src={photo.thumbnail_800_url}
-                    alt={photo.originalFilename || t('Session photo')}
+                    alt={photo.originalFilename || t('Album photo')}
                     className="max-w-full max-h-[80vh] object-contain cursor-pointer"
                     fetchPriority={selectedPhotoId === photo.id ? 'high' : 'auto'}
                     width={photo.width ?? undefined}
@@ -477,7 +477,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
               ) : (
                 <img
                   src={photo.thumbnail_800_url}
-                  alt={photo.originalFilename || t('Session photo')}
+                  alt={photo.originalFilename || t('Album photo')}
                   className="w-full h-full object-cover"
                   loading="lazy"
                   width={photo.width ? Math.min(photo.width, 800) : 800}

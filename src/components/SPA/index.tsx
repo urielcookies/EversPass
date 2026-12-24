@@ -40,7 +40,7 @@ const homeRoute = createRoute({
 
 const photoRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/sessions/photos/$sessionId',
+  path: '/albums/photos/$sessionId',
   component: Photos,
 });
 

@@ -195,7 +195,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
       });
 
       const encrypted = encodeURIComponent(encrypString(jsonString));
-      navigate(`${localize('/sessions')}?data=${encrypted}`);
+      navigate(`${localize('/albums')}?data=${encrypted}`);
     }
   };
 
@@ -225,7 +225,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
           {/* Left Column */}
           <div className="flex-grow text-center sm:text-left">
             <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {session?.name || t('Session')}
+              {session?.name || t('Album')}
             </h1>
 
             <div className="mt-2 flex flex-col gap-1 text-sm text-slate-600 dark:text-slate-400">
@@ -288,7 +288,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                         onClick={navigateToSessionsHandler}
                         className="w-full">
                         <Table2 className="mr-2 h-4 w-4" />
-                        <span className="truncate">{t('Sessions')}</span>
+                        <span className="truncate">{t('Albums')}</span>
                       </Button>
                       {progressBarValue < 100 && (
                         <Button
@@ -344,7 +344,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                       onClick={navigateToSessionsHandler}
                       className="w-full">
                       <Table2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">{t('Sessions')}</span>
+                      <span className="truncate">{t('Albums')}</span>
                     </Button>
                   )}
                   {progressBarValue < 100 && (
@@ -368,7 +368,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
                       onClick={navigateToSessionsHandler}
                       className="w-full">
                       <Table2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">{t('Sessions')}</span>
+                      <span className="truncate">{t('Albums')}</span>
                     </Button>
                     
                     <Button
@@ -442,7 +442,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
 
             {!isLoadingMore && isEqual(photoSessionSorted().length, totalPhotos) && (
               <div className="py-8 text-center text-gray-500 dark:text-gray-400 text-sm">
-                {t("You've reached the end of the session photos.")}
+                {t("You've reached the end of the album photos.")}
               </div>
             )}
           </>

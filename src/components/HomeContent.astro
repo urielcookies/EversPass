@@ -35,7 +35,7 @@ const t = useTranslations(lang);
       </div>
     
       <div class="mt-8 flex flex-col sm:flex-row gap-4">
-        <a href={localizePath('/sessions', lang)} class="group inline-flex items-center justify-center tone-button font-semibold text-lg py-4 px-8 rounded-md transition-colors">
+        <a href={localizePath('/albums', lang)} class="group inline-flex items-center justify-center tone-button font-semibold text-lg py-4 px-8 rounded-md transition-colors">
           <span class="flex items-center justify-center gap-2">
             {t("Get Started")}
             <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
@@ -129,7 +129,7 @@ const t = useTranslations(lang);
             <span>1</span>
           </div>
           <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Upload Your Photos")}</h3>
-          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Add photos from any device: phone, tablet, or computer. Multiple people can contribute to the same session.")}</p>
+          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Add photos from any device: phone, tablet, or computer. Multiple people can contribute to the same album.")}</p>
         </div>
 
         <!-- Step 2 -->
@@ -149,7 +149,7 @@ const t = useTranslations(lang);
             <span>3</span>
           </div>
           <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Everyone Downloads & Keeps")}</h3>
-          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Guests pick their favorites and save originals in full quality. The session auto-deletes after 24 hours, so there's nothing to clean up.")}</p>
+          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Guests pick their favorites and save originals in full quality. The album auto-deletes after 24 hours, so there's nothing to clean up.")}</p>
         </div>
       </div>
 
@@ -233,13 +233,13 @@ const t = useTranslations(lang);
     <div class="lg:pb-24">
     <div>
       <p class="max-w-md text-xl tone-soft mb-8 leading-relaxed">
-        {t("Create a session in seconds, share a link, and let everyone grab their photos.")}
+        {t("Create an album in seconds, share a link, and let everyone grab their photos.")}
         <span class="font-semibold tone-ink">{t("No setup. No sign-up. Just works.")}</span>
       </p>
     </div>
     
     <div>
-      <a href={localizePath('/sessions', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-8 rounded-md transition-colors">
+      <a href={localizePath('/albums', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-8 rounded-md transition-colors">
         <span class="text-lg">{t("Try It Now")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>

@@ -126,7 +126,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
     setQuotaFailedFiles([]);
 
     if (!session?.id || selectedFiles.length === 0) {
-      alert(t('Error: Session not found or no files selected.'));
+      alert(t('Error: Album not found or no files selected.'));
       setIsUploading(false);
       return;
     }
@@ -190,9 +190,9 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
           else onClose();
         }}>
         <DialogHeader className="flex-shrink-0">
-          <DialogTitle>{t('Upload to {name}', { name: session?.name || t('Session') })}</DialogTitle>
+          <DialogTitle>{t('Upload to {name}', { name: session?.name || t('Album') })}</DialogTitle>
           <DialogDescription>
-            {t('Select photos or videos from your device to upload to this session.')}
+            {t('Select photos or videos from your device to upload to this album.')}
           </DialogDescription>
         </DialogHeader>
 

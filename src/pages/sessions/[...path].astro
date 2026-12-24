@@ -1,0 +1,5 @@
+---
+// Links and QR codes shared before sessions were renamed to albums still point here.
+const { pathname, search } = Astro.url;
+return Astro.redirect(pathname.replace('/sessions', '/albums') + search, 301);
+---

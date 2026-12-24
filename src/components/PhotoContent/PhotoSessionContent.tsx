@@ -106,7 +106,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
           // Session doesn't exist
           window.showLimitedToast?.({
             title: t('Deleted'),
-            message: t('Session does not exist'),
+            message: t('Album does not exist'),
             position: window.innerWidth <= 768 ? 'topCenter' : 'topRight',
             color: 'red',
           });
@@ -124,7 +124,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
 
           setTimeout(() => {
             if (user) navigate('/app');
-            else navigate(localize('/sessions'));
+            else navigate(localize('/albums'));
           }, 1000);
           return;
         }

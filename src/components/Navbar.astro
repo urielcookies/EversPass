@@ -18,11 +18,19 @@ const languageSwitch = isTranslated(pathname) && {
 };
 
 const isAccountPage = /^\/app(\/|$)/.test(basePath);
-const isApp = isAppSubdomain || isAccountPage || /^\/sessions(\/|$)/.test(basePath);
+const isEditor = basePath === '/editor';
+const isApp = isAppSubdomain || isAccountPage || isEditor || /^\/albums(\/|$)/.test(basePath);
 
-const links = isApp
+const links = isEditor
   ? [
-      { href: isAccountPage ? '/app' : localizePath('/sessions', lang), label: t('Sessions'), isActive: true },
+      // The editor has a router of its own, so leaving it needs a full page load.
+      { href: '/albums', label: t('Albums'), isActive: false, isFullLoad: true, when: 'signed-out' },
+      { href: '/app', label: t('Albums'), isActive: false, isFullLoad: true, when: 'signed-in' },
+      { href: '/editor', label: t('Photo Editor'), isActive: true, isFullLoad: true },
+    ]
+  : isApp
+  ? [
+      { href: isAccountPage ? '/app' : localizePath('/albums', lang), label: t('Albums'), isActive: true },
       // The editor has a router of its own, so it needs a full page load.
       { href: '/editor', label: t('Photo Editor'), isActive: false, isFullLoad: true },
     ]
@@ -134,14 +142,14 @@ const userButtonAppearanceConfig = {
 </script>
 
 <nav id="main-nav" class="sticky top-0 z-50 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
-  <div class="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8">
-    <a href={localizePath('/', lang)} aria-label={t('EversPass home')} class:list={["flex shrink-0 rounded-md max-[374px]:[&_span_span]:text-lg", focusClasses]}>
+  <div class:list={["mx-auto flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8", isEditor ? "[[data-photo-open]_&]:h-12" : "max-w-7xl"]}>
+    <a href={localizePath('/', lang)} data-astro-reload={isEditor || undefined} aria-label={t('EversPass home')} class:list={["flex shrink-0 rounded-md max-[374px]:[&_span_span]:text-lg", focusClasses]}>
       <Logo />
     </a>
 
     <div class="ml-6 hidden items-center gap-1 lg:flex">
-      {links.map(({ href, label, isActive, isFullLoad }) => (
-        <a href={href} data-astro-reload={isFullLoad} aria-current={isActive ? 'page' : undefined} class:list={[linkClasses, isActive ? activeLinkClasses : inactiveLinkClasses]}>{label}</a>
+      {links.map(({ href, label, isActive, isFullLoad, when }) => (
+        <a href={href} data-when={when} data-astro-reload={isFullLoad} aria-current={isActive ? 'page' : undefined} class:list={[linkClasses, isActive ? activeLinkClasses : inactiveLinkClasses]}>{label}</a>
       ))}
     </div>
 
@@ -155,18 +163,18 @@ const userButtonAppearanceConfig = {
 
       <div data-when="signed-out" class="flex items-center gap-2">
         <div class:list={[!isApp && 'hidden lg:block']}>
-          <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
+          <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl={isEditor ? '/editor' : '/app'}>
             <button type="button" class={isApp ? mainButtonClasses : quietButtonClasses}>{t('Login')}</button>
           </SignInButton>
         </div>
         {!isApp && (
-          <a href={localizePath('/sessions', lang)} class:list={["max-[374px]:px-3 max-[339px]:hidden", mainButtonClasses]}>{t('Start a session')}</a>
+          <a href={localizePath('/albums', lang)} class:list={["max-[374px]:px-3 max-[339px]:hidden", mainButtonClasses]}>{t('Create an album')}</a>
         )}
       </div>
 
       <div data-when="signed-in" class="flex items-center gap-3">
         {!isApp && (
-          <a href="/app" class:list={["hidden lg:inline-flex", mainButtonClasses.replace('inline-flex ', '')]}>{t('My sessions')}</a>
+          <a href="/app" class:list={["hidden lg:inline-flex", mainButtonClasses.replace('inline-flex ', '')]}>{t('My albums')}</a>
         )}
         <div class="flex h-8 w-8 items-center">
           <UserButton afterSignOutUrl={SITE_URL} appearance={userButtonAppearanceConfig} showName={false} />
@@ -182,10 +190,10 @@ const userButtonAppearanceConfig = {
 
   <div id="mobile-menu" hidden class="absolute inset-x-0 top-full border-b border-slate-200 bg-white px-1 pb-5 pt-2 dark:border-slate-800 dark:bg-slate-950 sm:px-3 lg:hidden">
     {!isApp && (
-      <a href="/app" data-when="signed-in" class:list={[mobileLinkClasses, inactiveLinkClasses]}>{t('My sessions')}</a>
+      <a href="/app" data-when="signed-in" class:list={[mobileLinkClasses, inactiveLinkClasses]}>{t('My albums')}</a>
     )}
-    {links.map(({ href, label, isActive, isFullLoad }) => (
-      <a href={href} data-astro-reload={isFullLoad} aria-current={isActive ? 'page' : undefined} class:list={[mobileLinkClasses, isActive ? activeLinkClasses : inactiveLinkClasses]}>{label}</a>
+    {links.map(({ href, label, isActive, isFullLoad, when }) => (
+      <a href={href} data-when={when} data-astro-reload={isFullLoad} aria-current={isActive ? 'page' : undefined} class:list={[mobileLinkClasses, isActive ? activeLinkClasses : inactiveLinkClasses]}>{label}</a>
     ))}
     {!isApp && (
       <div data-when="signed-out">

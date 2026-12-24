@@ -118,7 +118,7 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
     <Tabs defaultValue={activeTab} className="w-full">
       <TabsList className="mb-6 w-full lg:w-1/2">
         <TabsTrigger value="my-sessions" className="flex-1">
-          {t('My Sessions')}
+          {t('My Albums')}
         </TabsTrigger>
         {/* Only show invited tab for anonymous users */}
         {/* {!user && (
@@ -139,14 +139,14 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
           <div className="flex flex-col items-center sm:flex-row sm:items-start sm:justify-between gap-6">
             <div className="flex-grow text-center sm:text-left">
               <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-                {t('Your Sessions')}
+                {t('Your Albums')}
               </h1>
 
               <div className="mt-2 flex flex-col gap-1 text-sm text-slate-600 dark:text-slate-400">
                 <div className="flex items-start gap-1.5 justify-center sm:justify-normal">
                   <Folder className="h-4 w-4 shrink-0" />
                   <span>
-                    {t('{count} sessions of {max} total', { count: sessions.length, max: maxSessions })}
+                    {t('{count} albums of {max} total', { count: sessions.length, max: maxSessions })}
                   </span>
                   <span className="ml-1 whitespace-nowrap">({t('{count} remaining', { count: sessionsRemaining })})</span>
                 </div>
@@ -179,7 +179,7 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
                   onClick={handleOpenCreateSessionDialog}
                   className="w-full">
                   <PlusCircle className="mr-2 h-5 w-5" />
-                  {t('Create Session')}
+                  {t('Create Album')}
                 </Button>
               </div>
             </div>
@@ -205,7 +205,7 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
             <AlertDialogHeader>
               <AlertDialogTitle>{t('Are you absolutely sure?')}</AlertDialogTitle>
               <AlertDialogDescription>
-                {t('This action cannot be undone. This will permanently delete the session named')}{" "}
+                {t('This action cannot be undone. This will permanently delete the album named')}{" "}
                 <span className="font-semibold text-slate-900 dark:text-white">
                   "{sessionToDelete?.name}"
                 </span>{" "}
@@ -226,9 +226,9 @@ const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProp
         <AlertDialog open={showLimitAlert} onOpenChange={setShowLimitAlert}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>{t('Session Limit Reached')}</AlertDialogTitle>
+              <AlertDialogTitle>{t('Album Limit Reached')}</AlertDialogTitle>
               <AlertDialogDescription>
-                {t('To have more than 3 sessions, you need to upgrade to a subscription plan.')}
+                {t('To have more than 3 albums, you need to upgrade to a subscription plan.')}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

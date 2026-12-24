@@ -27,7 +27,7 @@ const SessionContent = ({ user = null }: SessionContentProps) => {
   if (isLoading) {
     return (
       <div className="text-center py-20">
-        <p className="text-slate-600 dark:text-slate-400">{t('Loading Sessions...')}</p>
+        <p className="text-slate-600 dark:text-slate-400">{t('Loading Albums...')}</p>
       </div>
     );
   }

@@ -17,7 +17,7 @@ const UploadPhotosMessage = ({ handleOpenUploadModal }: UploadPhotosMessage) => 
       <Camera className="h-6 w-6 text-sky-600 dark:text-sky-400" />
     </div>
     <h3 className="mt-4 text-xl font-semibold text-slate-900 dark:text-white">
-      {t('Your Session is Ready')}
+      {t('Your Album is Ready')}
     </h3>
     <p className="mt-2 text-slate-600 dark:text-slate-400">
       {t('Upload the first photos to get started.')}

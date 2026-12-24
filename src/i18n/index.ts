@@ -2,7 +2,7 @@ import { es } from './es';
 
 export type Lang = 'en' | 'es';
 
-const TRANSLATED_PATHS = ['/', '/pricing', '/how-to-use', '/faq', '/sessions', '/sessions/photos'];
+const TRANSLATED_PATHS = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos'];
 
 const trimSlash = (path: string): string => path.replace(/\/+$/, '') || '/';
 

@@ -110,7 +110,7 @@ const PhotoViewModal = ({
           ) : (
             <img
               src={image_url}
-              alt={t('Enlarged session photo')}
+              alt={t('Enlarged album photo')}
               className="max-w-full max-h-full object-contain" />
           )}
         </div>

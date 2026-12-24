@@ -68,7 +68,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
         linked ? await loadLinkedChoices(linked, userId) : await loadChoices(userId ?? getLocalDeviceId(), userId),
       );
     } catch {
-      setError("Your sessions couldn't be reached.");
+      setError("Your albums couldn't be reached.");
     }
   }, [isLoaded, linked, userId]);
 
@@ -107,7 +107,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
     const response = await createSession({ device_id: deviceId, name: name.trim() });
     setIsCreating(false);
     if (!response) {
-      setError("The session couldn't be created.");
+      setError("The album couldn't be created.");
       return;
     }
     if (!linked && !userId) {
@@ -130,7 +130,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
     if (linked) {
       return (
         <button type="button" className={`${noteClass} ${linkButtonClass}`} onClick={() => changeLinked(null)}>
-          Back to your sessions
+          Back to your albums
         </button>
       );
     }
@@ -138,7 +138,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
       return (
         <p className={noteClass}>
           <button type="button" className={linkButtonClass} onClick={() => setIsAskingLink(true)}>
-            Use a session link
+            Use an album link
           </button>
           {isLoaded && !user && (
             <>
@@ -146,7 +146,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
               <button type="button" className={linkButtonClass} onClick={handleSignIn}>
                 sign in
               </button>
-              {' to see the sessions in your account.'}
+              {' to see the albums in your account.'}
             </>
           )}
         </p>
@@ -159,8 +159,8 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
             autoFocus
             value={link}
             onChange={(event) => setLink(event.target.value)}
-            placeholder="Paste a session link"
-            aria-label="Session link"
+            placeholder="Paste an album link"
+            aria-label="Album link"
             autoComplete="off"
           />
           <Button type="submit" variant="secondary-cta" loading={isReadingLink} disabled={!link.trim()}>
@@ -190,7 +190,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
       );
     }
     if (!choices) {
-      return <p className={noteClass}>Loading your sessions...</p>;
+      return <p className={noteClass}>Loading your albums...</p>;
     }
 
     const own = reject(choices, 'isShared');
@@ -217,8 +217,8 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
         ) : (
           <p className={noteClass}>
             {isSingle
-              ? 'That session has expired or was deleted.'
-              : "You don't have a session yet. Name one and your photos go straight into it."}
+              ? 'That album has expired or was deleted.'
+              : "You don't have an album yet. Name one and your photos go straight into it. Albums are deleted after 24 hours."}
           </p>
         )}
         {!isSingle && own.length < maxSessions && (
@@ -227,8 +227,8 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={200}
-              placeholder="Session name"
-              aria-label="New session name"
+              placeholder="Album name"
+              aria-label="New album name"
             />
             <Button
               type="submit"
@@ -250,7 +250,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
 
   return (
     <EditorDialog
-      title="Send to session"
+      title="Send to album"
       description={`${count === 1 ? 'Your edited photo' : `${count} edited photos`} will be added for everyone in it to see.`}
       onClose={onClose}
     >

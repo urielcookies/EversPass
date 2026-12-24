@@ -70,7 +70,7 @@ function handleAuthenticatedUser(): void {
   const urlParams = new URLSearchParams(window.location.search);
   
   // Check if this is a shareable photos link with data
-  if (pathname.includes('/sessions/photos') && urlParams.has('data')) {
+  if (pathname.includes('/albums/photos') && urlParams.has('data')) {
     const encryptedValue = urlParams.get('data');
     
     // Handle potential null value
@@ -83,7 +83,7 @@ function handleAuthenticatedUser(): void {
     
     // URL encode the encrypted value to prevent corruption
     const encodedValue = encodeURIComponent(encryptedValue);
-    const redirectUrl = `/app/sessions/invited?data=${encodedValue}`;
+    const redirectUrl = `/app/albums/invited?data=${encodedValue}`;
     
     console.log('Redirect URL:', redirectUrl);
     window.location.href = redirectUrl;

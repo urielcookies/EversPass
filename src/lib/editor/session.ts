@@ -37,10 +37,10 @@ export const getSessionUrl = (
   userId?: string,
 ): string => {
   if (userId === deviceId) {
-    return `/app/sessions/photos/${sessionId}`;
+    return `/app/albums/photos/${sessionId}`;
   }
   const data = setDataParam({ deviceId, sessionId, roleId });
-  return `${userId ? '/app/sessions/invited' : '/sessions/photos'}?data=${data}`;
+  return `${userId ? '/app/albums/invited' : '/albums/photos'}?data=${data}`;
 };
 
 const loadShared = async (userId?: string): Promise<SessionChoice[]> => {
@@ -87,7 +87,7 @@ export const loadLinkedChoices = async (link: SessionOwner, userId?: string): Pr
   }
   const result = await findSession(link.sessionId);
   if (!result) {
-    throw new Error('The session could not be reached.');
+    throw new Error('The album could not be reached.');
   }
   return result.exists
     ? [{ session: result.record, isShared: true, url: getSessionUrl(link.sessionId, link, userId) }]
@@ -117,7 +117,7 @@ export const readSessionLink = async (link: string): Promise<SessionOwner> => {
     owner = null;
   }
   if (!owner?.deviceId) {
-    throw new Error("That link didn't work. Copy it from your session or your Sessions page.");
+    throw new Error("That link didn't work. Copy it from your album or your Albums page.");
   }
   if (owner.sessionId && owner.roleId === 'VIEWER') {
     throw new Error('That link can only view photos. Ask for an Editor link.');

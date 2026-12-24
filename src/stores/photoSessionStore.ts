@@ -31,6 +31,9 @@ const $activePhotoSession = atom<ActivePhotoSessionStore>({
   totalDeviceSessionsSize: 0,
 });
 
+/** A first page asked for while another fetch was running, which may have started before the newest photo. */
+let queuedSessionId: string | null = null;
+
 /**
  * Fetches photos for a photo session. If the session ID is new, it clears
  * the old session's data. If it's the same session, it can fetch subsequent pages.
@@ -44,6 +47,9 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1) => 
 
   // Prevent redundant fetches
   if (store.isLoading || store.isLoadingMore) {
+    if (isFetchingFirstPage) {
+      queuedSessionId = sessionId;
+    }
     return;
   }
 
@@ -81,6 +87,12 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1) => 
   } catch (e: any) {
     $activePhotoSession.set({ ...$activePhotoSession.get(), isLoading: false, isLoadingMore: false, error: e.message });
   }
+
+  if (queuedSessionId) {
+    const nextSessionId = queuedSessionId;
+    queuedSessionId = null;
+    await fetchPhotoSession(nextSessionId, 1);
+  }
 }
 
 /**
@@ -102,6 +114,7 @@ const fetchNextPageForActiveSession = async () => {
  * Clears all photos from the store and resets relevant pagination data.
  */
 const clearPhotos = () => {
+  queuedSessionId = null;
   $activePhotoSession.set({
     ...$activePhotoSession.get(),
     photos: [],

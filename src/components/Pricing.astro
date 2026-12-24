@@ -51,7 +51,7 @@ const t = useTranslations(lang);
         {t("How EversPass Works")}
       </h2>
       <p class="max-w-xl text-xl text-slate-600 dark:text-slate-400 leading-relaxed">
-        {t("Every EversPass session gives you a")} <span class="font-semibold text-slate-900 dark:text-white">{t("private, temporary photo-sharing page")}</span> {t("accessible via a unique link and QR code. Guests can view and download photos for 24 hours before the session automatically expires, ensuring")} <span class="font-semibold text-slate-900 dark:text-white">{t("total privacy")}</span> {t("and convenience.")}
+        {t("Every EversPass album gives you a")} <span class="font-semibold text-slate-900 dark:text-white">{t("private, temporary photo-sharing page")}</span> {t("accessible via a unique link and QR code. Guests can view and download photos for 24 hours before the album automatically expires, ensuring")} <span class="font-semibold text-slate-900 dark:text-white">{t("total privacy")}</span> {t("and convenience.")}
       </p>
       
       <div class="mt-12 grid content-start gap-10 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:mt-2">
@@ -121,7 +121,7 @@ const t = useTranslations(lang);
             </svg>
             <div>
               <span class="font-bold text-lg tone-ink">{t("1GB Storage")}</span>
-              <p class="text-sm tone-soft">{t("~300 high-res photos per session")}</p>
+              <p class="text-sm tone-soft">{t("~300 high-res photos per album")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -129,7 +129,7 @@ const t = useTranslations(lang);
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg tone-ink">{t("3 Active Sessions")}</span>
+              <span class="font-bold text-lg tone-ink">{t("3 Active Albums")}</span>
               <p class="text-sm tone-soft">{t("Perfect for occasional events")}</p>
             </div>
           </li>
@@ -144,7 +144,7 @@ const t = useTranslations(lang);
           </li>
         </ul>
         
-        <a href={localizePath('/sessions', lang)} class="block w-full tone-button font-semibold text-lg py-4 px-6 rounded-md text-center transition-colors mt-auto">
+        <a href={localizePath('/albums', lang)} class="block w-full tone-button font-semibold text-lg py-4 px-6 rounded-md text-center transition-colors mt-auto">
           {t("Start Free Now")}
         </a>
       </div>
@@ -189,7 +189,7 @@ const t = useTranslations(lang);
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg tone-ink">{t("Unlimited Sessions")}</span>
+              <span class="font-bold text-lg tone-ink">{t("Unlimited Albums")}</span>
               <p class="text-sm tone-soft">{t("Host as many events as you want")}</p>
             </div>
           </li>
@@ -199,7 +199,7 @@ const t = useTranslations(lang);
             </svg>
             <div>
               <span class="font-bold text-lg tone-ink">{t("Up to 7-Day Expiration")}</span>
-              <p class="text-sm tone-soft">{t("Flexible session duration")}</p>
+              <p class="text-sm tone-soft">{t("Flexible album duration")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -264,7 +264,7 @@ const t = useTranslations(lang);
         <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
           <div class="flex items-start gap-4">
             <div>
-              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("What happens after sessions expire?")}</h3>
+              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("What happens after albums expire?")}</h3>
               <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("After expiration, your photos are permanently deleted from our servers. This ensures complete privacy and keeps things clutter-free. Make sure guests download what they want!")}</p>
             </div>
           </div>
@@ -282,8 +282,8 @@ const t = useTranslations(lang);
         <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
           <div class="flex items-start gap-4">
             <div>
-              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Can I extend sessions?")}</h3>
-              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Not yet. Free plan sessions are fixed at 24 hours to maintain our privacy-first approach. Sessions of up to 7 days are coming soon with the Standard plan.")}</p>
+              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Can I extend albums?")}</h3>
+              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Not yet. Free plan albums are fixed at 24 hours to maintain our privacy-first approach. Albums of up to 7 days are coming soon with the Standard plan.")}</p>
             </div>
           </div>
         </div>
@@ -305,13 +305,13 @@ const t = useTranslations(lang);
     <div>
       <p class="max-w-md text-xl tone-soft mb-8 leading-relaxed">
         {t("Join thousands of event hosts who've ditched the hassle of zip files and complicated galleries.")} 
-        <span class="font-semibold tone-ink">{t("Start your first session today!")}</span>
+        <span class="font-semibold tone-ink">{t("Create your first album today!")}</span>
       </p>
     </div>
     
     <div class="flex flex-col sm:flex-row lg:max-w-xs lg:flex-col gap-4">
-      <a href={localizePath('/sessions', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-7 rounded-md transition-colors">
-        <span class="text-lg">{t("Start Free Session")}</span>
+      <a href={localizePath('/albums', lang)} class="group inline-flex items-center justify-center gap-3 tone-button font-semibold py-4 px-7 rounded-md transition-colors">
+        <span class="text-lg">{t("Create a Free Album")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>
         </svg>
