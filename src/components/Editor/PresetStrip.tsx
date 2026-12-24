@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { isEqual } from 'lodash-es';
+import { Plus, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { renderLooks } from '@/lib/editor/exportImage';
+import { applyStrength, findStrength, PRESETS, type Preset } from '@/lib/editor/presets';
+import type { EditorImage } from '@/lib/editor/rawDecoder';
+import { DEFAULT_ADJUSTMENTS, type Adjustments } from '@/lib/editor/types';
+import { cn } from '@/lib/utils';
+
+interface PresetStripProps {
+  image: EditorImage;
+  adjustments: Adjustments;
+  savedPresets: Preset[];
+  onSelect: (adjustments: Adjustments) => void;
+  onStrengthChange: (adjustments: Adjustments) => void;
+  onStepEnd: () => void;
+  onSave: (name: string) => void;
+  onRemove: (preset: Preset) => void;
+}
+
+const PresetStrip = ({
+  image,
+  adjustments,
+  savedPresets,
+  onSelect,
+  onStrengthChange,
+  onStepEnd,
+  onSave,
+  onRemove,
+}: PresetStripProps) => {
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [lastUsedId, setLastUsedId] = useState<string | null>(null);
+  const [newName, setNewName] = useState<string | null>(null);
+
+  const presets = useMemo(() => [...PRESETS, ...savedPresets], [savedPresets]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    renderLooks(
+      image,
+      presets.map((preset) => preset.adjustments),
+    )
+      .then((urls) => {
+        if (isCurrent) {
+          setPreviews(Object.fromEntries(presets.map((preset, index) => [preset.id, urls[index]])));
+        }
+      })
+      // Presets still work by name when their pictures can't be drawn.
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [image, presets]);
+
+  const isUnedited = isEqual(adjustments, DEFAULT_ADJUSTMENTS);
+  const matches = presets.filter((preset) => findStrength(preset.adjustments, adjustments) !== null);
+  const active = matches.find((preset) => preset.id === lastUsedId) ?? matches[0];
+
+  // At strength 0 the photo is unedited, so remember the preset to let the slider come back up.
+  const adjustable = isUnedited ? presets.find((preset) => preset.id === lastUsedId) : active;
+  const strength =
+    adjustable && !isUnedited ? (findStrength(adjustable.adjustments, adjustments) ?? 0) : 0;
+  const canAdjust = adjustable !== undefined && !isEqual(adjustable.adjustments, DEFAULT_ADJUSTMENTS);
+
+  const handleSave = (event: FormEvent) => {
+    event.preventDefault();
+    const name = newName?.trim();
+    if (name) {
+      onSave(name);
+      setNewName(null);
+    }
+  };
+
+  return (
+    <section className="space-y-2" aria-label="Presets">
+      <div className="flex h-9 items-center gap-3">
+        {canAdjust && (
+          <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-slate-500 dark:text-slate-400 lg:max-w-xs">
+            Strength
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={strength}
+              aria-label="Preset strength"
+              onPointerDown={onStepEnd}
+              onKeyDown={(event) => {
+                if (!event.repeat) {
+                  onStepEnd();
+                }
+              }}
+              onChange={(event) => {
+                setLastUsedId(adjustable.id);
+                onStrengthChange(applyStrength(adjustable.adjustments, event.target.valueAsNumber));
+              }}
+              className="h-6 min-w-0 flex-1 cursor-pointer accent-sky-600 dark:[color-scheme:dark]"
+            />
+            <span className="w-9 text-right tabular-nums">{strength}%</span>
+          </label>
+        )}
+        {newName === null ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto"
+            disabled={isUnedited}
+            onClick={() => setNewName('')}
+          >
+            <Plus />
+            Save preset
+          </Button>
+        ) : (
+          <form onSubmit={handleSave} className="ml-auto flex items-center gap-1">
+            <input
+              autoFocus
+              value={newName}
+              maxLength={30}
+              placeholder="Preset name"
+              aria-label="Preset name"
+              onChange={(event) => setNewName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setNewName(null);
+                }
+              }}
+              className="h-8 w-32 rounded-md border border-slate-300 bg-transparent px-2 text-base text-slate-900 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:text-white lg:text-sm"
+            />
+            <Button type="submit" variant="primary-cta" size="sm" disabled={!newName.trim()}>
+              Save
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-8 px-0"
+              aria-label="Cancel"
+              onClick={() => setNewName(null)}
+            >
+              <X />
+            </Button>
+          </form>
+        )}
+      </div>
+
+      <ul className="flex gap-2 overflow-x-auto pb-1">
+        {presets.map((preset) => {
+          const isActive = preset.id === active?.id;
+          const isSaved = savedPresets.some(({ id }) => id === preset.id);
+          return (
+            <li key={preset.id} className="relative shrink-0">
+              <button
+                type="button"
+                aria-pressed={isActive}
+                title={preset.label}
+                onClick={() => {
+                  setLastUsedId(preset.id);
+                  onSelect(preset.adjustments);
+                }}
+                className="block w-20 text-xs"
+              >
+                <span
+                  className={cn(
+                    'block h-16 w-20 overflow-hidden rounded-md border-2 bg-slate-200 dark:bg-slate-800',
+                    isActive ? 'border-sky-500' : 'border-transparent',
+                  )}
+                >
+                  {previews[preset.id] && (
+                    <img src={previews[preset.id]} alt="" className="h-full w-full object-cover" />
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    'mt-1 block truncate',
+                    isActive
+                      ? 'font-medium text-slate-900 dark:text-white'
+                      : 'text-slate-500 dark:text-slate-400',
+                  )}
+                >
+                  {preset.label}
+                </span>
+              </button>
+              {isSaved && (
+                <button
+                  type="button"
+                  onClick={() => onRemove(preset)}
+                  aria-label={`Delete preset ${preset.label}`}
+                  title="Delete preset"
+                  className="absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+};
+
+export default PresetStrip;

@@ -36,6 +36,7 @@
     "clsx": "^2.1.1",
     "crypto-js": "^4.2.0",
     "date-fns": "^4.1.0",
+    "libraw-wasm-nothread": "1.6.0-nothread.1",
     "lodash-es": "^4.17.21",
     "lucide-react": "^0.513.0",
     "nanostores": "^1.0.1",

@@ -1,5 +1,5 @@
 import { ClerkProvider, useUser } from '@clerk/clerk-react'
-import { createRoute, createRootRoute, createRouter, RouterProvider, Outlet, useLocation } from '@tanstack/react-router';
+import { createRoute, createRootRoute, createRouter, RouterProvider, Outlet, useLocation, lazyRouteComponent } from '@tanstack/react-router';
 import NotFoundPage from '@/components/NotFound';
 import { useEffect } from 'react';
 import { SITE_URL } from '@/lib/constants';
@@ -18,7 +18,7 @@ const Root = () => {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    if (isLoaded && !isSignedIn && !includes(['/signin', '/signup'], pathname)) {
+    if (isLoaded && !isSignedIn && !includes(['/signin', '/signup', '/editor'], pathname)) {
       window.location.href = SITE_URL;
     }
   }, [isLoaded]);
@@ -68,6 +68,12 @@ const signUpRoute = createRoute({
   component: SignUp,
 });
 
+const editorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/editor',
+  component: lazyRouteComponent(() => import('@/components/SPA/pages/Editor')),
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   photoRoute,
@@ -75,6 +81,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   signInRoute,
   signUpRoute,
+  editorRoute,
 ]);
 
 const router = createRouter({ routeTree });

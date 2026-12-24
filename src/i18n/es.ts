@@ -220,6 +220,7 @@ export const es: Record<string, string> = {
   'Powered by': 'Desarrollado por',
   'Product': 'Producto',
   'FAQ': 'Preguntas frecuentes',
+  'Photo Editor': 'Editor de fotos',
   'Legal': 'Legal',
   'Privacy Policy': 'Política de privacidad',
   'Terms of Use': 'Términos de uso',

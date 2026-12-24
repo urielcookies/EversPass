@@ -1,0 +1,118 @@
+import type { Preset } from './presets';
+import type { Adjustments } from './types';
+
+// Uses its own IndexedDB database so it never touches the localStorage data sessions rely on.
+const DATABASE_NAME = 'everspass-editor';
+const DATABASE_VERSION = 2;
+const PROJECTS = 'projects';
+const PHOTOS = 'photos';
+const PRESETS = 'presets';
+const STORES = [PROJECTS, PHOTOS, PRESETS];
+
+export interface EditorProject {
+  id: string;
+  name: string;
+  thumbnail: Blob;
+  adjustments: Adjustments;
+  updatedAt: number;
+}
+
+export interface SavedPreset extends Preset {
+  createdAt: number;
+}
+
+interface StoredPhoto {
+  id: string;
+  file: Blob;
+}
+
+const openDatabase = (): Promise<IDBDatabase> =>
+  new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    request.onupgradeneeded = () => {
+      // Only adds what is missing, so upgrading keeps photos saved by an earlier version.
+      STORES.filter((store) => !request.result.objectStoreNames.contains(store)).forEach((store) =>
+        request.result.createObjectStore(store, { keyPath: 'id' }),
+      );
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+const runTransaction = async <T>(
+  mode: IDBTransactionMode,
+  run: (transaction: IDBTransaction) => IDBRequest<T> | void,
+): Promise<T | undefined> => {
+  const database = await openDatabase();
+  try {
+    return await new Promise<T | undefined>((resolve, reject) => {
+      const transaction = database.transaction(STORES, mode);
+      const request = run(transaction);
+      transaction.oncomplete = () => resolve(request ? request.result : undefined);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    database.close();
+  }
+};
+
+export const listProjects = async (): Promise<EditorProject[]> => {
+  const projects = await runTransaction<EditorProject[]>('readonly', (transaction) =>
+    transaction.objectStore(PROJECTS).getAll(),
+  );
+  return (projects ?? []).sort((a, b) => b.updatedAt - a.updatedAt);
+};
+
+export const loadPhoto = async (id: string): Promise<Blob | null> => {
+  const photo = await runTransaction<StoredPhoto | undefined>('readonly', (transaction) =>
+    transaction.objectStore(PHOTOS).get(id),
+  );
+  return photo?.file ?? null;
+};
+
+export const createProject = async (project: EditorProject, file: Blob): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    transaction.objectStore(PROJECTS).put(project);
+    transaction.objectStore(PHOTOS).put({ id: project.id, file } satisfies StoredPhoto);
+  });
+};
+
+export const saveAdjustments = async (id: string, adjustments: Adjustments): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    const store = transaction.objectStore(PROJECTS);
+    const request: IDBRequest<EditorProject | undefined> = store.get(id);
+    request.onsuccess = () => {
+      // A late save must not bring back a photo that was just removed.
+      if (request.result) {
+        store.put({ ...request.result, adjustments, updatedAt: Date.now() });
+      }
+    };
+  });
+};
+
+export const deleteProject = async (id: string): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    transaction.objectStore(PROJECTS).delete(id);
+    transaction.objectStore(PHOTOS).delete(id);
+  });
+};
+
+export const listPresets = async (): Promise<SavedPreset[]> => {
+  const presets = await runTransaction<SavedPreset[]>('readonly', (transaction) =>
+    transaction.objectStore(PRESETS).getAll(),
+  );
+  return (presets ?? []).sort((a, b) => a.createdAt - b.createdAt);
+};
+
+export const savePreset = async (preset: SavedPreset): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    transaction.objectStore(PRESETS).put(preset);
+  });
+};
+
+export const deletePreset = async (id: string): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    transaction.objectStore(PRESETS).delete(id);
+  });
+};

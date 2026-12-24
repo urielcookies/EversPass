@@ -1,0 +1,172 @@
+import { isRawImage, type EditorImage } from './rawDecoder';
+import { VERTEX_SHADER, createFragmentShader } from './shaders';
+import { DEFAULT_ADJUSTMENTS, type AdjustmentKey, type Adjustments } from './types';
+
+const UNIFORMS: Record<AdjustmentKey, { name: string; scale: number }> = {
+  exposure: { name: 'uExposure', scale: 1 },
+  contrast: { name: 'uContrast', scale: 0.01 },
+  highlights: { name: 'uHighlights', scale: 0.01 },
+  shadows: { name: 'uShadows', scale: 0.01 },
+  whites: { name: 'uWhites', scale: 0.01 },
+  blacks: { name: 'uBlacks', scale: 0.01 },
+  temperature: { name: 'uTemperature', scale: 0.01 },
+  tint: { name: 'uTint', scale: 0.01 },
+  vibrance: { name: 'uVibrance', scale: 0.01 },
+  saturation: { name: 'uSaturation', scale: 0.01 },
+};
+
+const UNIFORM_KEYS = Object.keys(UNIFORMS) as AdjustmentKey[];
+const POSITION = 0;
+
+export interface Region {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface ImageProgram {
+  program: WebGLProgram;
+  gain: WebGLUniformLocation | null;
+  adjustments: { key: AdjustmentKey; scale: number; location: WebGLUniformLocation | null }[];
+}
+
+export interface EditorRenderer {
+  /** A region is only read from RAW images; crop bitmaps before passing them in. */
+  setImage: (image: EditorImage, region?: Region) => void;
+  /** originalShare (0 to 1) is how much of the left side shows the unedited photo. */
+  render: (adjustments: Adjustments, originalShare?: number) => void;
+  dispose: () => void;
+}
+
+const compileShader = (gl: WebGL2RenderingContext, type: GLenum, source: string): WebGLShader => {
+  const shader = gl.createShader(type);
+  if (!shader) {
+    throw new Error('Could not create a shader.');
+  }
+
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    throw new Error(`Shader failed to compile: ${gl.getShaderInfoLog(shader) ?? 'unknown error'}`);
+  }
+
+  return shader;
+};
+
+const createProgram = (gl: WebGL2RenderingContext, isRaw: boolean): WebGLProgram => {
+  const program = gl.createProgram();
+  if (!program) {
+    throw new Error('Could not create a shader program.');
+  }
+
+  const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, createFragmentShader(isRaw));
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, fragment);
+  gl.bindAttribLocation(program, POSITION, 'aPosition');
+  gl.linkProgram(program);
+  gl.deleteShader(vertex);
+  gl.deleteShader(fragment);
+
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`Shader failed to link: ${gl.getProgramInfoLog(program) ?? 'unknown error'}`);
+  }
+
+  return program;
+};
+
+export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
+  if (!gl) {
+    throw new Error('This browser does not support WebGL2, which the editor needs.');
+  }
+
+  const vertices = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+  gl.enableVertexAttribArray(POSITION);
+  gl.vertexAttribPointer(POSITION, 2, gl.FLOAT, false, 0, 0);
+
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+
+  const programs = new Map<boolean, ImageProgram>();
+  let active: ImageProgram | null = null;
+
+  const getProgram = (isRaw: boolean): ImageProgram => {
+    const existing = programs.get(isRaw);
+    if (existing) {
+      return existing;
+    }
+    const program = createProgram(gl, isRaw);
+    const created: ImageProgram = {
+      program,
+      gain: gl.getUniformLocation(program, 'uGain'),
+      adjustments: UNIFORM_KEYS.map((key) => ({
+        key,
+        scale: UNIFORMS[key].scale,
+        location: gl.getUniformLocation(program, UNIFORMS[key].name),
+      })),
+    };
+    programs.set(isRaw, created);
+    return created;
+  };
+
+  const draw = (adjustments: Adjustments): void => {
+    active?.adjustments.forEach(({ key, scale, location }) => {
+      gl.uniform1f(location, adjustments[key] * scale);
+    });
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+
+  return {
+    setImage: (image, region) => {
+      const { x, y, width, height } = region ?? { x: 0, y: 0, width: image.width, height: image.height };
+      canvas.width = width;
+      canvas.height = height;
+      gl.viewport(0, 0, width, height);
+
+      active = getProgram(isRawImage(image));
+      gl.useProgram(active.program);
+
+      if (isRawImage(image)) {
+        gl.uniform1f(active.gain, image.gain);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, image.width);
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+        gl.texImage2D(
+          gl.TEXTURE_2D, 0, gl.RGB16UI, width, height, 0,
+          gl.RGB_INTEGER, gl.UNSIGNED_SHORT, image.data,
+        );
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      }
+    },
+    render: (adjustments, originalShare = 0) => {
+      draw(adjustments);
+      if (originalShare > 0) {
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, 0, Math.round(canvas.width * originalShare), canvas.height);
+        draw(DEFAULT_ADJUSTMENTS);
+        gl.disable(gl.SCISSOR_TEST);
+      }
+    },
+    dispose: () => {
+      gl.deleteTexture(texture);
+      gl.deleteBuffer(vertices);
+      programs.forEach(({ program }) => gl.deleteProgram(program));
+    },
+  };
+};

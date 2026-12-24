@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useReducer } from 'react';
+import { isEqual } from 'lodash-es';
+import { DEFAULT_ADJUSTMENTS, type Adjustments } from '@/lib/editor/types';
+
+const MAX_HISTORY = 100;
+
+interface HistoryState {
+  present: Adjustments;
+  past: Adjustments[];
+  future: Adjustments[];
+  /** Changes that share a group, such as one slider drag, become a single undo step. */
+  group: string | null;
+}
+
+type HistoryAction =
+  | { type: 'change'; update: (current: Adjustments) => Adjustments; group: string | null }
+  | { type: 'endStep' }
+  | { type: 'undo' }
+  | { type: 'redo' }
+  | { type: 'reset'; adjustments: Adjustments };
+
+const createState = (adjustments: Adjustments): HistoryState => ({
+  present: adjustments,
+  past: [],
+  future: [],
+  group: null,
+});
+
+const reducer = (state: HistoryState, action: HistoryAction): HistoryState => {
+  const { present, past, future, group } = state;
+
+  switch (action.type) {
+    case 'change': {
+      const next = action.update(present);
+      if (isEqual(next, present)) {
+        return state;
+      }
+      const isSameStep = action.group !== null && action.group === group;
+      return {
+        present: next,
+        past: isSameStep ? past : [...past, present].slice(-MAX_HISTORY),
+        future: [],
+        group: action.group,
+      };
+    }
+    case 'endStep':
+      return group === null ? state : { ...state, group: null };
+    case 'undo': {
+      const previous = past.at(-1);
+      return previous
+        ? { present: previous, past: past.slice(0, -1), future: [present, ...future], group: null }
+        : state;
+    }
+    case 'redo': {
+      const [next, ...rest] = future;
+      return next ? { present: next, past: [...past, present], future: rest, group: null } : state;
+    }
+    case 'reset':
+      return createState(action.adjustments);
+  }
+};
+
+export const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof HTMLInputElement && target.type !== 'range';
+
+export const useEditHistory = (isEnabled: boolean) => {
+  const [state, dispatch] = useReducer(reducer, DEFAULT_ADJUSTMENTS, createState);
+
+  const change = useCallback(
+    (update: (current: Adjustments) => Adjustments, group: string | null = null) =>
+      dispatch({ type: 'change', update, group }),
+    [],
+  );
+  const endStep = useCallback(() => dispatch({ type: 'endStep' }), []);
+  const undo = useCallback(() => dispatch({ type: 'undo' }), []);
+  const redo = useCallback(() => dispatch({ type: 'redo' }), []);
+  const reset = useCallback(
+    (adjustments: Adjustments) => dispatch({ type: 'reset', adjustments }),
+    [],
+  );
+
+  useEffect(() => {
+    if (!isEnabled) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const isShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z';
+      if (!isShortcut || isTyping(event.target)) {
+        return;
+      }
+      event.preventDefault();
+      if (event.shiftKey) {
+        redo();
+      } else {
+        undo();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isEnabled, redo, undo]);
+
+  return {
+    adjustments: state.present,
+    canUndo: state.past.length > 0,
+    canRedo: state.future.length > 0,
+    change,
+    endStep,
+    undo,
+    redo,
+    reset,
+  };
+};

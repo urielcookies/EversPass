@@ -1,0 +1,220 @@
+import { decodeRaw, isRawFile, isRawImage, reduceRaw, type EditorImage, type RawDecodeResult } from './rawDecoder';
+import { createRenderer } from './renderer';
+import { DEFAULT_ADJUSTMENTS, type Adjustments } from './types';
+
+const PREVIEW_MAX_EDGE = 2048;
+const RAW_PREVIEW_MAX_EDGE = 3000;
+const THUMBNAIL_MAX_EDGE = 240;
+const LOOK_QUALITY = 0.8;
+const TILE_SIZE = 2048;
+const JPEG_QUALITY = 0.92;
+const EXPORT_SCALES = [1, 0.75, 0.5, 0.35, 0.25];
+// RAW shrinks by whole-number steps so it can stay 16-bit.
+const RAW_EXPORT_SCALES = [1, 0.5, 0.25];
+
+export interface ExportResult {
+  blob: Blob;
+  width: number;
+  height: number;
+  wasDownscaled: boolean;
+}
+
+interface DecodedPhoto {
+  preview: EditorImage;
+  /** Size of the full photo, which the preview may be smaller than. */
+  width: number;
+  height: number;
+  thumbnail: Blob;
+  notice: string | null;
+}
+
+const decode = async (file: Blob, isPreview: boolean): Promise<RawDecodeResult> => {
+  if (isRawFile(file)) {
+    return decodeRaw(file, isPreview);
+  }
+  try {
+    return { image: await createImageBitmap(file), notice: null };
+  } catch {
+    throw new Error("This browser can't open that file. Try a JPEG, PNG, WebP or camera RAW photo.");
+  }
+};
+
+const resize = async (image: EditorImage, scale: number): Promise<EditorImage> => {
+  if (isRawImage(image)) {
+    return reduceRaw(image, Math.ceil(1 / scale));
+  }
+  return createImageBitmap(image, {
+    resizeWidth: Math.max(1, Math.round(image.width * scale)),
+    resizeHeight: Math.max(1, Math.round(image.height * scale)),
+    resizeQuality: 'high',
+  });
+};
+
+const fitScale = (image: EditorImage, maxEdge: number): number =>
+  Math.min(1, maxEdge / Math.max(image.width, image.height));
+
+const toJpeg = (canvas: HTMLCanvasElement): Promise<Blob | null> =>
+  new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
+
+// iOS keeps canvas memory until the canvas is shrunk, not when it goes out of scope.
+const releaseCanvas = (canvas: HTMLCanvasElement): void => {
+  canvas.width = 1;
+  canvas.height = 1;
+};
+
+// Browsers don't throw when a canvas is too big; drawing silently does nothing, so test a pixel.
+const createOutputCanvas = (
+  width: number,
+  height: number,
+): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } | null => {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+
+  const context = canvas.getContext('2d');
+  if (context) {
+    try {
+      context.fillStyle = '#ffffff';
+      context.fillRect(width - 1, height - 1, 1, 1);
+      if (context.getImageData(width - 1, height - 1, 1, 1).data[3] === 255) {
+        return { canvas, context };
+      }
+    } catch {
+      // Treated the same as a failed pixel test: the caller retries smaller.
+    }
+  }
+
+  releaseCanvas(canvas);
+  return null;
+};
+
+const renderTiles = async (
+  image: EditorImage,
+  adjustments: Adjustments,
+  context: CanvasRenderingContext2D,
+): Promise<void> => {
+  const tileCanvas = document.createElement('canvas');
+  const renderer = createRenderer(tileCanvas);
+
+  try {
+    for (let y = 0; y < image.height; y += TILE_SIZE) {
+      for (let x = 0; x < image.width; x += TILE_SIZE) {
+        const width = Math.min(TILE_SIZE, image.width - x);
+        const height = Math.min(TILE_SIZE, image.height - y);
+        if (isRawImage(image)) {
+          renderer.setImage(image, { x, y, width, height });
+        } else {
+          const tile = await createImageBitmap(image, x, y, width, height);
+          renderer.setImage(tile);
+          tile.close();
+        }
+        renderer.render(adjustments);
+        context.drawImage(tileCanvas, x, y);
+      }
+    }
+  } finally {
+    renderer.dispose();
+    tileCanvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+    releaseCanvas(tileCanvas);
+  }
+};
+
+const createThumbnail = async (image: EditorImage): Promise<Blob> => {
+  const small = await resize(image, fitScale(image, THUMBNAIL_MAX_EDGE));
+  const output = createOutputCanvas(small.width, small.height);
+  if (!output) {
+    throw new Error('Could not create a thumbnail.');
+  }
+
+  try {
+    await renderTiles(small, DEFAULT_ADJUSTMENTS, output.context);
+    const blob = await toJpeg(output.canvas);
+    if (!blob) {
+      throw new Error('Could not create a thumbnail.');
+    }
+    return blob;
+  } finally {
+    releaseCanvas(output.canvas);
+    if (small !== image) {
+      small.close();
+    }
+  }
+};
+
+export const decodePhoto = async (file: Blob): Promise<DecodedPhoto> => {
+  const { image: full, notice } = await decode(file, true);
+  // RAW previews are decoded at half size.
+  const sizeFactor = isRawImage(full) ? 2 : 1;
+  const width = full.width * sizeFactor;
+  const height = full.height * sizeFactor;
+  const maxEdge = isRawImage(full) ? RAW_PREVIEW_MAX_EDGE : PREVIEW_MAX_EDGE;
+  const preview = await resize(full, fitScale(full, maxEdge));
+  if (preview !== full) {
+    full.close();
+  }
+  return { preview, width, height, thumbnail: await createThumbnail(preview), notice };
+};
+
+export const decodeFull = async (file: Blob): Promise<EditorImage> => (await decode(file, false)).image;
+
+/** Renders one small picture per look, as data URLs. */
+export const renderLooks = async (image: EditorImage, looks: Adjustments[]): Promise<string[]> => {
+  const small = await resize(image, fitScale(image, THUMBNAIL_MAX_EDGE));
+  const canvas = document.createElement('canvas');
+  const renderer = createRenderer(canvas);
+  try {
+    renderer.setImage(small);
+    return looks.map((look) => {
+      renderer.render(look);
+      return canvas.toDataURL('image/jpeg', LOOK_QUALITY);
+    });
+  } finally {
+    renderer.dispose();
+    canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+    releaseCanvas(canvas);
+    if (small !== image) {
+      small.close();
+    }
+  }
+};
+
+const exportAtScale = async (
+  full: EditorImage,
+  scale: number,
+  adjustments: Adjustments,
+): Promise<ExportResult | null> => {
+  const measure = isRawImage(full) ? Math.floor : Math.round;
+  const width = Math.max(1, measure(full.width * scale));
+  const height = Math.max(1, measure(full.height * scale));
+  const output = createOutputCanvas(width, height);
+  if (!output) {
+    return null;
+  }
+
+  const image = scale === 1 ? full : await resize(full, scale);
+  try {
+    await renderTiles(image, adjustments, output.context);
+    const blob = await toJpeg(output.canvas);
+    return blob ? { blob, width, height, wasDownscaled: scale < 1 } : null;
+  } finally {
+    releaseCanvas(output.canvas);
+    if (image !== full) {
+      image.close();
+    }
+  }
+};
+
+export const exportPhoto = async (file: Blob, adjustments: Adjustments): Promise<ExportResult> => {
+  const { image: full } = await decode(file, false);
+  try {
+    for (const scale of isRawImage(full) ? RAW_EXPORT_SCALES : EXPORT_SCALES) {
+      const result = await exportAtScale(full, scale, adjustments);
+      if (result) {
+        return result;
+      }
+    }
+    throw new Error('This photo is too large for this device to export.');
+  } finally {
+    full.close();
+  }
+};
