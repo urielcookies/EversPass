@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { compact } from 'lodash-es';
-import { BACKEND_API } from '@/lib/constants';
+import { BACKEND_API, sessionsPerRequest } from '@/lib/constants';
 import { decryptString, getDataParam, setDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 import findSession from '@/services/findSession';
 import { loadSessionsByDeviceId, type SessionRecord } from '@/services/loadSessions';
@@ -63,7 +63,7 @@ const loadShared = async (userId?: string): Promise<SessionChoice[]> => {
 /** The sessions of an account or of this browser, then the ones others shared with permission to add photos. */
 export const loadChoices = async (deviceId?: string, userId?: string): Promise<SessionChoice[]> => {
   const [own, shared] = await Promise.all([
-    deviceId ? loadSessionsByDeviceId(deviceId, 1, 50).then(({ items }) => items) : [],
+    deviceId ? loadSessionsByDeviceId(deviceId, 1, sessionsPerRequest).then(({ items }) => items) : [],
     loadShared(userId),
   ]);
   const ownIds = own.map(({ id }) => id);
@@ -79,7 +79,7 @@ export const loadChoices = async (deviceId?: string, userId?: string): Promise<S
 
 export const loadLinkedChoices = async (link: SessionOwner, userId?: string): Promise<SessionChoice[]> => {
   if (!link.sessionId) {
-    return (await loadSessionsByDeviceId(link.deviceId, 1, 50)).items.map((session) => ({
+    return (await loadSessionsByDeviceId(link.deviceId, 1, sessionsPerRequest)).items.map((session) => ({
       session,
       isShared: false,
       url: getSessionUrl(session.id, link, userId),

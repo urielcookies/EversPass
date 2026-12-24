@@ -11,6 +11,9 @@ const BACKEND_API = import.meta.env.DEV
   : import.meta.env.PUBLIC_EVERSCODE_API;
 
 const storageLimitGB = 1;
+// Only for people without an account. Logging in lifts it.
 const maxSessions = 3;
+// The most albums the backend sends at once, so everyone's fit in one request.
+const sessionsPerRequest = 500;
 
-export { BACKEND_API, storageLimitGB, maxSessions, SITE_URL, APP_SITE_URL }
+export { BACKEND_API, storageLimitGB, maxSessions, sessionsPerRequest, SITE_URL, APP_SITE_URL }

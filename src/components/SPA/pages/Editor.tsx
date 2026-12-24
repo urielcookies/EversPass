@@ -830,7 +830,7 @@ const Editor = () => {
               )}
             </>
           ) : (
-            <div className="h-full p-4 lg:p-6">
+            <div className="mx-auto h-full max-w-7xl px-4 py-4 sm:px-6 lg:px-8 lg:py-8">
               <StartScreen isDragging={isDragging} isOpening={isOpening} onChoose={choosePhoto} />
             </div>
           ))

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isEqual, isUndefined } from "lodash-es";
-import { BACKEND_API } from "@/lib/constants";
+import { BACKEND_API, sessionsPerRequest } from "@/lib/constants";
 import { fetchSessions } from '@/stores/sessionsStore'; 
 import checkDeviceIdExists from "@/services/checkDeviceIdExists";
+import { moveGuestAlbums } from "@/services/moveGuestAlbums";
 import { getDataParam, setDataParam, updateLocalSessionData } from "@/lib/encryptRole";
 import { useStore } from '@nanostores/react';
 import { $sessions } from '@/stores/sessionsStore';
@@ -10,6 +11,21 @@ import { $sessions } from '@/stores/sessionsStore';
 interface User {
   id: string;
 }
+
+/** A list that started loading before the move could miss the moved albums, so it has to finish first. */
+const reloadAfterMove = async (deviceId: string) => {
+  if ($sessions.get().isLoading) {
+    await new Promise<void>((resolve) => {
+      const stop = $sessions.listen(({ isLoading }) => {
+        if (!isLoading) {
+          stop();
+          resolve();
+        }
+      });
+    });
+  }
+  await fetchSessions(deviceId, 1, sessionsPerRequest, true);
+};
 
 const useRealtimeSessions = (user: User | null = null) => {
   const { sessions, deviceId: stateDeviceId } = useStore($sessions);
@@ -69,12 +85,19 @@ const useRealtimeSessions = (user: User | null = null) => {
   useEffect(() => {
     (async () => {
       // Skip URL param setting if user is logged in
-      if (user) clearData();
+      if (user) {
+        clearData();
+        setIsLoading(true);
+        if (await moveGuestAlbums(user.id)) {
+          await reloadAfterMove(user.id);
+        }
+        setIsLoading(false);
+      }
       if (stateDeviceId && !user) {
         setDataParam({ deviceId: stateDeviceId }, 'useURL');
       }
       
-      if (!hasCreatedSessionBefore || sessions.length > 0) return;
+      if (!hasCreatedSessionBefore || $sessions.get().sessions.length > 0) return;
       setIsLoading(true);
 
       const deviceIdExists = await checkDeviceIdExists(deviceId);
@@ -86,7 +109,7 @@ const useRealtimeSessions = (user: User | null = null) => {
         }
 
         // Load initial sessions
-        await fetchSessions(deviceIdExists.device_id, 1, 10, true);
+        await fetchSessions(deviceIdExists.device_id, 1, sessionsPerRequest, true);
       } else {
         clearData();
       }
@@ -99,7 +122,7 @@ const useRealtimeSessions = (user: User | null = null) => {
   useEffect(() => {
     const events = new EventSource(`${BACKEND_API}/device/${encodeURIComponent(deviceId)}/live`);
     const refresh = () => {
-      fetchSessions(deviceId, 1, 10, true);
+      fetchSessions(deviceId, 1, sessionsPerRequest, true);
     };
     let hasConnected = false;
 

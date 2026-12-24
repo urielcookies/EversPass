@@ -11,7 +11,7 @@ interface NewSessionDialogProps {
   user: User | null;
 }
 
-/** Creates an album on phones, where the form doesn't fit next to the albums. */
+/** Creates an album when the form doesn't fit next to the albums, like on phones. */
 const NewSessionDialog = ({ isOpen, setIsOpen, deviceId, user }: NewSessionDialogProps) => {
   const { t } = usePageText();
   const [isCreating, setIsCreating] = useState(false);

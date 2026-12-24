@@ -197,6 +197,8 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
     const usedBytes = sumBy(own, ({ session }) => session.total_photos_bytes);
     const freeMB = Math.floor(Math.max(0, storageLimitGB * 1024 ** 3 - usedBytes) / MB);
     const isSingle = Boolean(linked?.sessionId);
+    // Someone else's linked albums keep the limit, whoever is logged in.
+    const isUnlimited = Boolean(userId) && !linked;
     return (
       <>
         {choices.length > 0 ? (
@@ -221,7 +223,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
               : "You don't have an album yet. Name one and your photos go straight into it. Albums are deleted after 24 hours."}
           </p>
         )}
-        {!isSingle && own.length < maxSessions && (
+        {!isSingle && (isUnlimited || own.length < maxSessions) && (
           <form onSubmit={(event) => void handleCreate(event)} className="flex gap-2">
             <Input
               value={name}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ImagePlus, MoreHorizontal } from 'lucide-react';
 import { compact, maxBy, without } from 'lodash-es';
 import { Button } from '@/components/ui/button';
@@ -49,13 +49,40 @@ const pickCoverImages = (photos: PhotoRecord[]): string[] => {
   return compact([main, middle, last].map((photo) => photo && getImage(photo)));
 };
 
-const useCover = (sessionId: string, isEmpty: boolean, version?: string) => {
+/** True from the first time the card gets near the screen, so long lists don't load every album at once. */
+const useIsNear = (cardRef: RefObject<HTMLElement | null>): boolean => {
+  const [isNear, setIsNear] = useState(false);
+
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card || isNear) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setIsNear(true);
+        }
+      },
+      { rootMargin: '400px' },
+    );
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [cardRef, isNear]);
+
+  return isNear;
+};
+
+const useCover = (sessionId: string, isEmpty: boolean, isNear: boolean, version?: string) => {
   const [cover, setCover] = useState<Cover | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
 
   useEffect(() => {
     if (isEmpty) {
       setCover({ images: [], count: 0 });
+      return;
+    }
+    if (!isNear) {
       return;
     }
     let isCurrent = true;
@@ -75,7 +102,7 @@ const useCover = (sessionId: string, isEmpty: boolean, version?: string) => {
     return () => {
       isCurrent = false;
     };
-  }, [sessionId, isEmpty, version]);
+  }, [sessionId, isEmpty, isNear, version]);
 
   return { cover, hasFailed };
 };
@@ -126,7 +153,9 @@ const AlbumCard = ({
   children,
 }: AlbumCardProps) => {
   const { t } = usePageText();
-  const { cover, hasFailed } = useCover(sessionId, photoCount === 0, version);
+  const cardRef = useRef<HTMLLIElement>(null);
+  const isNear = useIsNear(cardRef);
+  const { cover, hasFailed } = useCover(sessionId, photoCount === 0, isNear, version);
   const images = cover?.images ?? [];
   const count = photoCount ?? cover?.count;
 
@@ -141,7 +170,7 @@ const AlbumCard = ({
   };
 
   return (
-    <li data-slide={sessionId} className="group relative min-w-0">
+    <li ref={cardRef} data-slide={sessionId} className="group relative min-w-0">
       <div
         className={cn(
           'relative grid h-56 grid-rows-2 gap-[3px] overflow-hidden rounded-md bg-slate-100 outline outline-2 outline-offset-2 outline-transparent transition-[outline-color] group-focus-within:outline-sky-500 group-hover:outline-slate-400 dark:bg-slate-900 lg:h-72',

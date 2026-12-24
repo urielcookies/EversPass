@@ -8,6 +8,7 @@ import CreateAlbumForm, { getAlbumUrl } from './CreateAlbumForm';
 import CreateSession from './CreateSession';
 import InvitedSessions from './InvitedSessions';
 import NewSessionDialog from './NewSessionDialog';
+import StorageMeter from './StorageMeter';
 import SharePageModal from '@/components/PhotoContent/SharePageModal';
 import {
   AlertDialog,
@@ -21,7 +22,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
-import { maxSessions, storageLimitGB } from '@/lib/constants';
+import { maxSessions, sessionsPerRequest } from '@/lib/constants';
 import { getDataParam } from '@/lib/encryptRole';
 import { cn } from '@/lib/utils';
 import { deleteSessionById } from '@/services/deleteSession';
@@ -34,8 +35,6 @@ interface LoadSessionContentProps {
   sessions: SessionRecord[];
   user: User | null;
 }
-
-const NEARLY_FULL = 0.8;
 
 const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSessionContentProps) => {
   const { t, localize } = usePageText();
@@ -58,7 +57,7 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
 
   // The list is kept between pages, so it may be missing photos added since it was loaded.
   useEffect(() => {
-    void fetchSessions(deviceId, 1, 10, true);
+    void fetchSessions(deviceId, 1, sessionsPerRequest, true);
   }, [deviceId]);
 
   const handleConfirmDelete = async () => {
@@ -81,7 +80,7 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
     setFrozenSessions(null);
 
     if (await deletion) {
-      await fetchSessions(deviceId, 1, 10, true);
+      await fetchSessions(deviceId, 1, sessionsPerRequest, true);
     } else {
       bringBack();
       setDeletedIds((current) => without(current, id));
@@ -95,14 +94,9 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
   const invitedSessions = getDataParam('useLocalStorage')?.invitedSessions ?? {};
   const hasInvited = !isEmpty(invitedSessions);
   const hasAlbums = sessions.length > 0;
-  const isFull = sessions.length >= maxSessions;
-  const usedGB = sumBy(sessions, 'total_photos_bytes') / 1024 ** 3;
-  const isNearlyOutOfSpace = usedGB >= storageLimitGB * NEARLY_FULL;
-
-  const storageText = t('{used} of {limit} GB used', { used: usedGB.toFixed(2), limit: storageLimitGB });
-  const usageText = isFull
-    ? `${t('{count} of {max} albums. Delete one to make room.', { count: sessions.length, max: maxSessions })} ${storageText}.`
-    : storageText;
+  const isFull = !user && sessions.length >= maxSessions;
+  // In a long list, the form would end up too far down to find.
+  const hasCreateTile = sessions.length < maxSessions;
 
   if (!hasAlbums && loadedDeviceId !== deviceId) {
     return (
@@ -113,7 +107,7 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
             <Button
               variant="secondary-cta"
               className="mt-5"
-              onClick={() => void fetchSessions(deviceId, 1, 10, true)}
+              onClick={() => void fetchSessions(deviceId, 1, sessionsPerRequest, true)}
             >
               {t('Try again')}
             </Button>
@@ -129,10 +123,10 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
     return <CreateSession deviceId={deviceId} user={user} />;
   }
 
-  const createTile = !isFull && (
+  const createTile = hasCreateTile && (
     <li data-slide="create" className="hidden h-72 list-none flex-col justify-end rounded-md border border-slate-300 p-6 dark:border-slate-700 sm:max-lg:h-56 sm:max-lg:p-4 sm:flex">
       <h2 className="text-xl font-bold leading-tight text-slate-950 [font-stretch:112%] dark:text-white">
-        {sessions.length === maxSessions - 1 ? t('Room for one more') : t('Start a new album')}
+        {!user && sessions.length === maxSessions - 1 ? t('Room for one more') : t('Start a new album')}
       </h2>
       <p className="mb-4 mt-1.5 text-sm text-slate-600 dark:text-slate-400">{t('It deletes itself after 24 hours.')}</p>
       <CreateAlbumForm deviceId={deviceId} user={user} />
@@ -154,21 +148,20 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
             <h1 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
               {t('Albums')}
             </h1>
-            <p
-              className={cn(
-                'mt-2.5 text-sm',
-                isNearlyOutOfSpace
-                  ? 'font-semibold text-amber-800 dark:text-[#e3b04b]'
-                  : 'text-slate-600 dark:text-slate-400',
-              )}
-            >
-              {usageText}
-            </p>
+            <StorageMeter usedBytes={sumBy(sessions, 'total_photos_bytes')} />
           </div>
+          {isFull && (
+            <p className="text-sm leading-snug text-slate-600 dark:text-slate-400 max-sm:mt-1 max-sm:w-full sm:text-right">
+              <span className="block font-semibold text-slate-900 dark:text-slate-100">
+                {t("You've used all {max} albums", { max: maxSessions })}
+              </span>
+              {t('Delete one, or log in for unlimited.')}
+            </p>
+          )}
           {!isFull && (
             <Button
               variant="primary-cta"
-              className="h-11 shrink-0 text-[15px] shadow-none max-[374px]:px-3 sm:hidden"
+              className={cn('h-11 shrink-0 text-[15px] shadow-none max-[374px]:px-3', hasCreateTile && 'sm:hidden')}
               onClick={() => setIsDialogOpen(true)}
             >
               <Plus />

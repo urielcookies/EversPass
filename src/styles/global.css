@@ -265,6 +265,7 @@
 }
 
 /* The menu sets data-signed-in on the page. */
+html:not([data-can-install]) [data-install],
 html[data-signed-in] [data-when='signed-out'],
 html:not([data-signed-in]) [data-when='signed-in'] {
   display: none !important;
