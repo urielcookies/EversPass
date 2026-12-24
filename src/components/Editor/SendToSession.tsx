@@ -14,7 +14,7 @@ import {
   readSessionLink,
   saveLocalDeviceId,
   type SessionChoice,
-  type SessionOwner,
+  type SessionLink,
 } from '@/lib/editor/session';
 import { createSession } from '@/services/createSession';
 
@@ -40,7 +40,7 @@ const signInAppearance = {
 };
 
 /** Kept until the page is reloaded, so a link is only pasted once. */
-let rememberedLink: SessionOwner | null = null;
+let rememberedLink: SessionLink | null = null;
 
 const describe = ({ session: { total_photos: total }, isShared }: SessionChoice, t: Translate): string => {
   const count = t(total === 1 ? '1 photo' : '{count} photos', { count: total });
@@ -80,7 +80,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
     void load();
   }, [load]);
 
-  const changeLinked = (next: SessionOwner | null) => {
+  const changeLinked = (next: SessionLink | null) => {
     rememberedLink = next;
     setChoices(null);
     setLinked(next);
@@ -93,7 +93,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
     setIsReadingLink(true);
     setLinkError(null);
     try {
-      changeLinked(await readSessionLink(link));
+      changeLinked(await readSessionLink(link, userId));
     } catch (failure) {
       setLinkError(failure instanceof Error ? failure.message : "That link didn't work.");
     } finally {
@@ -107,20 +107,21 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
       return;
     }
     setIsCreating(true);
-    const deviceId = linked?.deviceId ?? userId ?? getLocalDeviceId() ?? crypto.randomUUID();
+    const deviceId = userId ?? getLocalDeviceId() ?? crypto.randomUUID();
     const response = await createSession({ device_id: deviceId, name: name.trim() });
     setIsCreating(false);
     if (!response) {
       setError("The album couldn't be created.");
       return;
     }
-    if (!linked && !userId) {
+    if (!userId) {
       saveLocalDeviceId(deviceId);
     }
     onSend({
       session: response.data,
       isShared: false,
-      url: getSessionUrl(response.data.id, { deviceId }, userId),
+      canAdd: true,
+      url: getSessionUrl(response.data.id, userId),
     });
   };
 
@@ -205,9 +206,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
     const own = reject(choices, 'isShared');
     const usedBytes = sumBy(own, ({ session }) => session.total_photos_bytes);
     const freeMB = Math.floor(Math.max(0, storageLimitGB * 1024 ** 3 - usedBytes) / MB);
-    const isSingle = Boolean(linked?.sessionId);
-    // Someone else's linked albums keep the limit, whoever is logged in.
-    const isUnlimited = Boolean(userId) && !linked;
+    const isSingle = Boolean(linked);
     return (
       <>
         {choices.length > 0 ? (
@@ -234,7 +233,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
                 )}
           </p>
         )}
-        {!isSingle && (isUnlimited || own.length < maxSessions) && (
+        {!isSingle && (Boolean(userId) || own.length < maxSessions) && (
           <form onSubmit={(event) => void handleCreate(event)} className="flex gap-2">
             <Input
               value={name}

@@ -43,7 +43,7 @@ const PhotoViewModal = ({
   const { id: photoId, image_url, video_thumbnail_url, originalFilename, media_type } = activePhoto;
 
   const handleDeletePhoto = async(photoId: string) => {
-    await deletePhotoById(photoId);
+    await deletePhotoById(photoId, activePhoto.session_id);
     onClose();
   };
 

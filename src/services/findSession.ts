@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getKeyHeaders, getOwnerHeaders, rememberAlbumKeys } from '@/lib/access';
 import { BACKEND_API } from '@/lib/constants';
 import type { SessionRecord } from '@/stores/sessionsStore';
 
@@ -7,11 +8,22 @@ interface SessionCheckResponse {
   record: SessionRecord;
 }
 
-const findSession = async (sessionId: string): Promise<SessionCheckResponse | null> => {
+interface Finder {
+  userId?: string;
+  /** From the link that opened the album. */
+  albumKey?: string;
+}
+
+const findSession = async (sessionId: string, { userId, albumKey }: Finder = {}): Promise<SessionCheckResponse | null> => {
   if (!sessionId) return null;
 
   try {
-    const response = await axios.get<SessionCheckResponse>(`${BACKEND_API}/find-session/${sessionId}`);
+    const response = await axios.get<SessionCheckResponse>(`${BACKEND_API}/find-session/${sessionId}`, {
+      headers: { ...(await getOwnerHeaders(userId)), ...getKeyHeaders(albumKey) },
+    });
+    if (response.data.exists) {
+      rememberAlbumKeys(response.data.record);
+    }
     return response.data;
   } catch (error) {
     console.error(`Failed to find session for sessionId ${sessionId}:`, error);

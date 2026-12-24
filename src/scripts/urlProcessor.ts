@@ -12,7 +12,7 @@ export function processURLDataAndSave() {
   try {
     const urlData = getDataParam('useURL');
     
-    if (!urlData?.sessionId || !urlData?.deviceId || !urlData?.roleId || !urlData?.sessionName || !urlData?.expire_at) {
+    if (!urlData?.sessionId || !urlData?.roleId || !urlData?.sessionName || !urlData?.expire_at) {
       return false;
     }
 
@@ -24,7 +24,7 @@ export function processURLDataAndSave() {
     const updatedInvitedSessions = {
       ...existingInvitedSessions,
       [urlData.sessionId]: {
-        deviceId: urlData.deviceId,
+        albumKey: urlData.albumKey,
         sessionName: urlData.sessionName,
         roleId: urlData.roleId,
         expire_at: urlData.expire_at,

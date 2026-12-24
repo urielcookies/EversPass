@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getAlbumHeaders } from '@/lib/access';
 import { BACKEND_API } from '@/lib/constants';
 
 interface FileUploadResult {
@@ -41,6 +42,7 @@ const uploadPhotosForSession = async ({ sessionId, files }: UploadPhotosParams):
     const response = await axios.post<UploadResponse>(
       `${BACKEND_API}/upload-photos/${sessionId}`,
       formData,
+      { headers: getAlbumHeaders(sessionId) },
     );
 
     return response.data;

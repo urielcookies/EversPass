@@ -6,7 +6,7 @@ import type { User } from '@/types/user';
 
 interface InvitedSession {
   sessionName: string;
-  deviceId: string;
+  albumKey?: string;
   roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
   expire_at: string;
 }
@@ -31,7 +31,7 @@ const InvitedSessions = ({ invitedSessions, onChange, user }: InvitedSessionsPro
   const albums = useMemo(
     () =>
       Object.entries(invitedSessions).map(([sessionId, session]) => {
-        const data = setDataParam({ deviceId: session.deviceId, sessionId, roleId: session.roleId });
+        const data = setDataParam({ sessionId, roleId: session.roleId, albumKey: session.albumKey });
         const path = user ? '/app/albums/invited' : localize('/albums/photos');
         return { sessionId, ...session, href: `${path}?data=${data}` };
       }),

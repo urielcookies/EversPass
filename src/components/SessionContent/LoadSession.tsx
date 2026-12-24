@@ -68,7 +68,7 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
     setHasDeleteFailed(false);
     setFrozenSessions(sessions);
 
-    const deletion = deleteSessionById(id).then(
+    const deletion = deleteSessionById(id, user?.id).then(
       () => true,
       (error) => {
         console.error("Delete failed:", error);
@@ -183,7 +183,7 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
                 key={session.id}
                 sessionId={session.id}
                 name={session.name}
-                href={getAlbumUrl(session.id, deviceId, user, localize)}
+                href={getAlbumUrl(session.id, user, localize)}
                 expiresAt={session.expires_at}
                 photoCount={session.total_photos}
                 version={`${session.total_photos} ${session.updated}`}
@@ -228,7 +228,6 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
           sessionName={sharedSession.name}
           expireAt={sharedSession.expires_at}
           roleId="OWNER"
-          deviceId={sharedSession.device_id}
         />
       )}
 

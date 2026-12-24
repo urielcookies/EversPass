@@ -289,8 +289,8 @@ const PhotoGrid = (props: PhotoGridProps) => {
     }
   }, [oneView, selectedPhotoId]);
 
-  const handleDeletePhoto = (photoId: string) => {
-    deletePhotoById(photoId);
+  const handleDeletePhoto = (photoId: string, sessionId: string) => {
+    deletePhotoById(photoId, sessionId);
   };
 
   const downloadImage = async (url: string, filename = 'image.jpg') => {
@@ -345,7 +345,7 @@ const PhotoGrid = (props: PhotoGridProps) => {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem
-                        onClick={() => handleDeletePhoto(photo.id)}
+                        onClick={() => handleDeletePhoto(photo.id, photo.session_id)}
                         className="text-red-600 focus:bg-red-50 dark:text-red-500 dark:focus:bg-red-900/30">
                         <Trash2 className="mr-2 h-4 w-4" />
                         {t('Delete')}

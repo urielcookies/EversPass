@@ -1,15 +1,22 @@
 import axios from 'axios';
+import { getOwnerHeaders, rememberAlbumKeys, type RoleId } from '@/lib/access';
 import { BACKEND_API } from '@/lib/constants';
 
 interface SessionRecord {
   id: string;
   created: string;
   updated: string;
-  device_id: string;
+  /** Only filled in for its owner, and for albums made before they had keys. */
+  device_id: string | null;
   name: string;
   expires_at: string;
   total_photos_bytes: number;
   total_photos: number;
+  /** What the key that was sent allows. Empty for an old album, whose link says it instead. */
+  access: RoleId | null;
+  is_mine: boolean;
+  editor_key: string | null;
+  owner_key: string | null;
 }
 
 interface PaginatedSessions {
@@ -26,9 +33,11 @@ const loadSessionsByDeviceId = async (
   perPage = 10
 ): Promise<PaginatedSessions> => {
   try {
-    const response = await axios.get(`${BACKEND_API}/load-session`, {
-      params: { deviceId, page, per_page: perPage }
+    const response = await axios.get<PaginatedSessions>(`${BACKEND_API}/load-session`, {
+      params: { deviceId, page, per_page: perPage },
+      headers: await getOwnerHeaders(deviceId),
     });
+    response.data.items.forEach(rememberAlbumKeys);
     return response.data;
   } catch (error) {
     console.error('Failed to load sessions:', error);

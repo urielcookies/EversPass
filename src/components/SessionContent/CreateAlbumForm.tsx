@@ -25,13 +25,12 @@ const MAX_NAME_LENGTH = 200;
 /** Where the owner opens an album. */
 export const getAlbumUrl = (
   sessionId: string,
-  deviceId: string,
   user: User | null,
   localize: (path: string) => string,
 ): string =>
   user
     ? `/app/albums/photos/${sessionId}`
-    : `${localize('/albums/photos')}?data=${setDataParam({ deviceId, sessionId, roleId: 'OWNER' })}`;
+    : `${localize('/albums/photos')}?data=${setDataParam({ sessionId, roleId: 'OWNER' })}`;
 
 const CreateAlbumForm = ({
   deviceId,
@@ -66,7 +65,7 @@ const CreateAlbumForm = ({
       return;
     }
     onCreated?.();
-    navigate(getAlbumUrl(response.data.id, deviceId, user, localize));
+    navigate(getAlbumUrl(response.data.id, user, localize));
   };
 
   return (

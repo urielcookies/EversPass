@@ -26,15 +26,18 @@ interface EncryptedParamInput {
 
 // Define the two separate interfaces for your URL and localStorage data
 interface SharedDataURL {
-  deviceId: string;
+  /** Only in links made before albums had their own keys. */
+  deviceId?: string;
   sessionId?: string;
   sessionName?: string;
   expire_at?: string;
   roleId?: 'VIEWER' | 'EDITOR' | 'OWNER';
+  /** Opens this one album with the access of `roleId`. Viewing needs none. */
+  albumKey?: string;
 }
 
 interface InvitedSession {
-  deviceId: string;
+  albumKey?: string;
   sessionName: string;
   roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
   expire_at: string;

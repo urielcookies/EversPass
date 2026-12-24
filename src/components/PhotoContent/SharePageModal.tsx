@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { isEmpty, isEqual } from 'lodash-es';
+import { getShareKey } from '@/lib/access';
 import { setDataParam, setEncryptedParam } from '@/lib/encryptRole';
 import { SITE_URL } from '@/lib/constants';
 import { usePageText } from '@/i18n/usePageText';
@@ -26,7 +27,6 @@ interface SharePageModalProps {
   sessionName: string;
   expireAt: string;
   roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
-  deviceId: string;
 }
 
 
@@ -36,8 +36,7 @@ const SharePageModal = ({
   sessionId,
   sessionName,
   expireAt,
-  roleId,
-  deviceId
+  roleId
 }: SharePageModalProps) => {
   const { t } = usePageText();
   const [shareUrl, setShareUrl] = useState('');
@@ -55,7 +54,7 @@ const SharePageModal = ({
         sessionName,
         expire_at: expireAt,
         roleId: accessLevel,
-        deviceId,
+        albumKey: getShareKey(sessionId, accessLevel),
       });
 
       const fullUrl = `${SITE_URL}/albums/photos?data=${encryptedValue}`;
@@ -68,7 +67,7 @@ const SharePageModal = ({
         .catch(() => setShortUrl(fullUrl))
         .finally(() => setIsShortening(false));
     }
-  }, [isOpen, sessionId, sessionName, expireAt, accessLevel, deviceId]);
+  }, [isOpen, sessionId, sessionName, expireAt, accessLevel]);
 
   // Generate QR code when shortUrl (or fallback shareUrl) changes
   useEffect(() => {
@@ -120,7 +119,7 @@ const SharePageModal = ({
   const accessMessages: Record<string, string> = {
     VIEWER: t('can view photos but not upload or delete.'),
     EDITOR: t('can view, upload and delete photos.'),
-    OWNER: t('full control, including managing both related albums and photos.'),
+    OWNER: t('can view, upload and delete photos, and share this album with any access.'),
   };
 
   const setAccessRoleHandler = (value: 'VIEWER' | 'EDITOR' | 'OWNER') => {

@@ -42,7 +42,6 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   useEffect(() => {
     (async () => {
       const sessionIdParams = urlData?.sessionId;
-      const deviceIdParams = urlData?.deviceId;
       const roleIdParams = urlData?.roleId;
 
       // For logged-in users: sessionId is provided as prop
@@ -56,7 +55,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
       }
 
       // Anonymous users need complete URL params
-      if (!isLoggedInUser && (!sessionIdParams || !deviceIdParams || !roleIdParams)) {
+      if (!isLoggedInUser && (!sessionIdParams || !roleIdParams)) {
         console.log('Anonymous user missing required URL params');
         return;
       }
@@ -64,7 +63,9 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
       setIsLoading(true);
 
       try {
-        const _session = await findSession(effectiveSessionId);
+        const invitedKey = getDataParam('useLocalStorage')?.invitedSessions?.[effectiveSessionId]?.albumKey;
+        const albumKey = urlData?.albumKey ?? invitedKey;
+        const _session = await findSession(effectiveSessionId, { userId: user?.id, albumKey });
         const photoSessionExists = await checkPhotoSessionExists(effectiveSessionId);
 
         if (_session?.exists) {
@@ -79,18 +80,20 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
             // Check if URL processor already saved this session
             const existingInvitedSession = localStorageData?.invitedSessions?.[effectiveSessionId];
             
-            if (!existingInvitedSession) {
+            // A link with another key can allow more than the saved one
+            if (!existingInvitedSession || !isEqual(existingInvitedSession.albumKey, albumKey)) {
               // URL processor didn't run or failed, so handle it here as fallback
-              const isGuestAccess = !isEqual(localDeviceId, deviceIdParams);
+              const { is_mine: isMine, device_id: ownerId, access } = _session.record;
+              const isGuestAccess = !isMine && (!ownerId || !isEqual(localDeviceId, ownerId));
 
               if (isGuestAccess && roleIdParams) {
                 const existingInvitedSessions = localStorageData?.invitedSessions || {};
                 const updatedInvitedSessions = {
                   ...existingInvitedSessions,
                   [_session.record.id]: {
-                    deviceId: _session.record.device_id,
+                    albumKey,
                     sessionName: urlData?.sessionName || _session.record.name,
-                    roleId: roleIdParams,
+                    roleId: access ?? roleIdParams,
                     expire_at: urlData?.expire_at || _session?.record.expires_at,
                   },
                 };
@@ -159,7 +162,10 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   // Determine effective role based on access type
   let effectiveRoleId: 'VIEWER' | 'EDITOR' | 'OWNER' | undefined;
   
-  if (urlData?.roleId) {
+  if (session?.access) {
+    // The backend knows what this login or key allows
+    effectiveRoleId = session.access;
+  } else if (urlData?.roleId) {
     // Anyone accessing via URL data (invited sessions OR anonymous own sessions)
     effectiveRoleId = urlData.roleId;
   } else if (user) {

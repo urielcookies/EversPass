@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isEqual, isUndefined } from "lodash-es";
+import { isEqual, isUndefined, uniq } from "lodash-es";
 import { BACKEND_API, sessionsPerRequest } from "@/lib/constants";
 import { fetchSessions } from '@/stores/sessionsStore'; 
-import checkDeviceIdExists from "@/services/checkDeviceIdExists";
 import { moveGuestAlbums } from "@/services/moveGuestAlbums";
-import { getDataParam, setDataParam, updateLocalSessionData } from "@/lib/encryptRole";
+import { getGuestId } from "@/lib/access";
+import { getDataParam, updateLocalSessionData } from "@/lib/encryptRole";
 import { useStore } from '@nanostores/react';
 import { $sessions } from '@/stores/sessionsStore';
 
@@ -28,7 +28,7 @@ const reloadAfterMove = async (deviceId: string) => {
 };
 
 const useRealtimeSessions = (user: User | null = null) => {
-  const { sessions, deviceId: stateDeviceId } = useStore($sessions);
+  const { sessions } = useStore($sessions);
   const [isLoading, setIsLoading] = useState(false);
   const [hasCreatedSessionBefore, setHasCreatedSessionBefore] = useState(() => {
     // If user is logged in, check their database records instead
@@ -82,37 +82,25 @@ const useRealtimeSessions = (user: User | null = null) => {
     window.history.replaceState({}, '', currentUrl.toString());
   };
 
+  // The address never says whose albums these are, so it is safe to copy. Only done once, because by a later
+  // run it can already be the address of the album being opened
+  useEffect(clearData, []);
+
   useEffect(() => {
     (async () => {
-      // Skip URL param setting if user is logged in
       if (user) {
-        clearData();
         setIsLoading(true);
         if (await moveGuestAlbums(user.id)) {
           await reloadAfterMove(user.id);
         }
         setIsLoading(false);
       }
-      if (stateDeviceId && !user) {
-        setDataParam({ deviceId: stateDeviceId }, 'useURL');
-      }
-      
+
       if (!hasCreatedSessionBefore || $sessions.get().sessions.length > 0) return;
       setIsLoading(true);
 
-      const deviceIdExists = await checkDeviceIdExists(deviceId);
-
-      if (deviceIdExists?.exists) {
-        // Only save to URL if user is not logged in
-        if (!user) {
-          setDataParam({ deviceId: deviceIdExists.device_id }, 'useURL');
-        }
-
-        // Load initial sessions
-        await fetchSessions(deviceIdExists.device_id, 1, sessionsPerRequest, true);
-      } else {
-        clearData();
-      }
+      // Load initial sessions
+      await fetchSessions(deviceId, 1, sessionsPerRequest, true);
 
       setIsLoading(false);
     })();
@@ -120,23 +108,27 @@ const useRealtimeSessions = (user: User | null = null) => {
 
   // Setup real-time subscription
   useEffect(() => {
-    const events = new EventSource(`${BACKEND_API}/device/${encodeURIComponent(deviceId)}/live`);
     const refresh = () => {
       fetchSessions(deviceId, 1, sessionsPerRequest, true);
     };
-    let hasConnected = false;
+    // A guest's albums from before the guest key existed are still under the old ID
+    const streams = uniq([deviceId, user ? user.id : getGuestId()]).map((ownerId) => {
+      const events = new EventSource(`${BACKEND_API}/device/${encodeURIComponent(ownerId)}/live`);
+      let hasConnected = false;
 
-    // Events sent while disconnected are lost, so a reconnect has to refetch
-    events.addEventListener('connected', () => {
-      if (hasConnected) {
-        refresh();
-      }
-      hasConnected = true;
+      // Events sent while disconnected are lost, so a reconnect has to refetch
+      events.addEventListener('connected', () => {
+        if (hasConnected) {
+          refresh();
+        }
+        hasConnected = true;
+      });
+      events.onmessage = refresh;
+      return events;
     });
-    events.onmessage = refresh;
 
     return () => {
-      events.close();
+      streams.forEach((events) => events.close());
     };
   }, [deviceId]);
 

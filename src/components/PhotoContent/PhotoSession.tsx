@@ -36,7 +36,7 @@ import PhotoViewTabsFloating from './PhotoViewTabsFloating';
 import SharePageModal from './SharePageModal';
 import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
 import { navigate } from 'astro:transitions/client';
-import { encrypString, getDataParam, updateLocalSessionData } from '@/lib/encryptRole';
+import { getDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 import { APP_SITE_URL, storageLimitGB } from '@/lib/constants';
 import { usePageText } from '@/i18n/usePageText';
 import type { User } from '@/types/user';
@@ -189,14 +189,7 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
 
   const navigateToSessionsHandler = () => {
     if (user) navigate('/app');
-    else {
-      const jsonString = JSON.stringify({
-        deviceId: session.device_id,
-      });
-
-      const encrypted = encodeURIComponent(encrypString(jsonString));
-      navigate(`${localize('/albums')}?data=${encrypted}`);
-    }
+    else navigate(localize('/albums'));
   };
 
   const sessionSizeInGB = allSessionsSize / (1024 ** 3);
@@ -472,7 +465,6 @@ const PhotoSessionContent = (props: PhotoSessionContentProps) => {
         roleId={roleId}
         sessionName={session.name}
         expireAt={session.expires_at}
-        deviceId={session.device_id}
         />
     </main>
   );
