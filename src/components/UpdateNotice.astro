@@ -1,0 +1,134 @@
+---
+import { X } from 'lucide-react';
+import { getBasePath, useTranslations, type Lang } from '@/i18n';
+
+interface Props {
+  lang: Lang;
+}
+
+const t = useTranslations(Astro.props.lang);
+const isEditor = getBasePath(Astro.url.pathname) === '/editor';
+---
+{/* Below open windows, which block it, so it can't interrupt an upload */}
+<div
+  id="update-notice"
+  role="status"
+  data-in-editor={isEditor}
+  class="pointer-events-none fixed inset-x-0 top-20 z-[45] flex justify-center px-4 [[data-photo-open]_&]:top-[8.25rem] lg:[[data-photo-open]_&]:top-28"
+>
+  <div
+    data-update-bar
+    hidden
+    class="pointer-events-auto flex h-12 items-center gap-1 rounded-lg bg-slate-900 pl-4 pr-1 text-sm font-medium text-white shadow-lg [&[hidden]]:hidden motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2 dark:bg-slate-100 dark:text-slate-900"
+  >
+    <span class="mr-2">{t('New version available')}</span>
+    {/* A link, because the photo editor saves the latest edits before following one */}
+    <a
+      href="/"
+      data-update-now
+      data-astro-reload
+      class="flex h-10 items-center rounded-md px-3 font-semibold text-sky-300 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-sky-700 dark:hover:bg-black/5"
+    >
+      {t('Update')}
+    </a>
+    <button
+      type="button"
+      data-update-later
+      aria-label={t('Not now')}
+      class="flex h-10 w-10 items-center justify-center rounded-md opacity-70 hover:bg-white/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:hover:bg-black/5"
+    >
+      <X className="h-4 w-4" />
+    </button>
+  </div>
+</div>
+
+<style>
+  /* The editor's progress and messages appear in the same spot, and updating would cancel a send or download */
+  :global(:root:has(p[role='status'])) [data-in-editor='true'] {
+    display: none;
+  }
+</style>
+
+<script>
+  /** Stamped on every build by astro.config.mjs */
+  declare const __APP_VERSION__: string;
+
+  const page: Window & { hasUpdateNotice?: boolean } = window;
+
+  // Coming back to the app checks right away, but switching back and forth shouldn't ask every time
+  const MIN_GAP_MS = 60_000;
+  const CHECK_EVERY_MS = 30 * 60_000;
+
+  let lastCheckedAt = 0;
+  let isOutdated = false;
+  let dismissedVersion: string | null = null;
+  let liveVersion: string | null = null;
+
+  const showNotice = (): void => {
+    const bar = document.querySelector<HTMLElement>('[data-update-bar]');
+    if (bar) {
+      bar.hidden = !isOutdated || (dismissedVersion !== null && dismissedVersion === liveVersion);
+    }
+  };
+
+  const checkVersion = async (): Promise<void> => {
+    if (document.hidden || Date.now() - lastCheckedAt < MIN_GAP_MS) {
+      return;
+    }
+    lastCheckedAt = Date.now();
+    try {
+      const response = await fetch('/version.json', { cache: 'no-store' });
+      if (!response.ok) {
+        return;
+      }
+      const { version }: { version?: string } = await response.json();
+      if (version) {
+        liveVersion = version;
+        isOutdated = version !== __APP_VERSION__;
+        showNotice();
+      }
+    } catch {
+      // Offline, or the site is restarting. The next check tries again.
+    }
+  };
+
+  const handleClick = (event: MouseEvent): void => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('[data-update-now]')) {
+      event.preventDefault();
+      window.location.reload();
+    } else if (target?.closest('[data-update-later]')) {
+      dismissedVersion = liveVersion;
+      showNotice();
+    }
+  };
+
+  // The photo editor follows the link itself after saving, so it has to lead back to this page
+  const updateLink = (): void => {
+    const link = document.querySelector<HTMLAnchorElement>('[data-update-now]');
+    if (link) {
+      link.href = window.location.pathname + window.location.search;
+    }
+  };
+
+  // After an update, moving to another page brings the new version's copy of this script into the old page.
+  // Only the first copy knows how old the page really is
+  if (import.meta.env.PROD && !page.hasUpdateNotice) {
+    page.hasUpdateNotice = true;
+    document.addEventListener('click', handleClick);
+    document.addEventListener('pointerdown', updateLink, true);
+    document.addEventListener('keydown', updateLink, true);
+    document.addEventListener('visibilitychange', () => void checkVersion());
+    window.addEventListener('pageshow', () => void checkVersion());
+    window.addEventListener('online', () => void checkVersion());
+    window.setInterval(() => void checkVersion(), CHECK_EVERY_MS);
+    // Moving between pages replaces the bar with a hidden one
+    document.addEventListener('astro:page-load', showNotice);
+    // An old page asked for a file the update removed, so don't wait for the next check
+    window.addEventListener('vite:preloadError', () => {
+      lastCheckedAt = 0;
+      void checkVersion();
+    });
+    void checkVersion();
+  }
+</script>

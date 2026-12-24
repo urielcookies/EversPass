@@ -2,6 +2,7 @@
 import '@/styles/global.css'
 import { ClientRouter } from "astro:transitions";
 import Navbar from '@/components/Navbar.astro';
+import UpdateNotice from '@/components/UpdateNotice.astro';
 import { getAccountLang, LANG_COOKIE, useTranslations } from '@/i18n';
 
 const { title, currentPage, isAppSubdomain, isFullWidth } = Astro.props;
@@ -43,6 +44,8 @@ const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request
           </main>
       )
     }
+
+    <UpdateNotice lang={lang} />
 
   </body>
   

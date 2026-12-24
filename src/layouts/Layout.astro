@@ -3,6 +3,7 @@
 import '@/styles/global.css'
 import Navbar from '@/components/Navbar.astro';
 import Footer from '@/components/Footer.astro';
+import UpdateNotice from '@/components/UpdateNotice.astro';
 import { ClientRouter } from "astro:transitions";
 import { getBasePath, getLang, isTranslated, localizePath } from '@/i18n';
 
@@ -61,6 +62,8 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
     }
 
   <Footer />
+
+  <UpdateNotice lang={lang} />
 
   </body>
   

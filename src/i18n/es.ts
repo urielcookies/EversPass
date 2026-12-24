@@ -658,4 +658,7 @@ export const es: Record<string, string> = {
   'Basics': 'Básicos',
   'Film recipes': 'Recetas de película',
   'Your presets': 'Tus estilos',
+  'New version available': 'Nueva versión disponible',
+  'Update': 'Actualizar',
+  'Not now': 'Ahora no',
 };

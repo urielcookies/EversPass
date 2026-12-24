@@ -27,6 +27,7 @@ export default defineConfig({
   site: process.env.PUBLIC_PROD_SITE_URL || `http://localhost:${SERVER_PORT}`,
   integrations: [tailwind(), react(), clerk(), sitemap()],
   vite: {
+    define: { __APP_VERSION__: JSON.stringify(Date.now().toString(36)) },
     // Pre-bundling moves this package's entry file away from the worker and .wasm it loads by relative path.
     optimizeDeps: { exclude: ['libraw-wasm-nothread'] },
   },
