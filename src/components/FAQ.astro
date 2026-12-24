@@ -1,10 +1,11 @@
 ---
-import PartyCast from './Home/PartyCast.astro';
 import FaqArt from './Home/FaqArt.astro';
 import ClosingParty from './Home/ClosingParty.astro';
----
+import { getLang, useTranslations } from '@/i18n';
 
-<PartyCast />
+const lang = getLang(Astro.url.pathname);
+const t = useTranslations(lang);
+---
 
 <!-- Hero Section -->
 <section class="relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24 text-slate-950" style="background-color: #ecc3b9">
@@ -12,29 +13,29 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-[1.05fr_1fr] gap-12 lg:gap-6 items-center">
     <div>
     <div class="mb-5 text-base font-semibold text-slate-800">
-      Got questions? We've got answers.
+      {t("Got questions? We've got answers.")}
     </div>
 
     <h1 class="display hero-title">
-      Frequently Asked
-      <span class="block">Questions</span>
+      {t("Frequently Asked")}
+      <span class="block">{t("Questions")}</span>
     </h1>
     <p class="mt-6 max-w-lg text-lg sm:text-xl text-slate-800 leading-relaxed">
-      Everything you need to know about EversPass: how it works, privacy, billing, and more.
-      <span class="font-semibold text-slate-950"> Can't find your answer? Reach out anytime.</span>
+      {t("Everything you need to know about EversPass: how it works, privacy, and more.")}
+      <span class="font-semibold text-slate-950"> {t("Can't find your answer? Reach out anytime.")}</span>
     </p>
 
     <div class="mt-10 flex flex-col sm:flex-row gap-4">
       <a href="#faq" class="group inline-flex items-center justify-center bg-slate-900 text-white hover:bg-sky-700 font-semibold text-lg py-4 px-8 rounded-md transition-colors">
         <span class="flex items-center justify-center gap-2">
-          Browse Questions
+          {t("Browse Questions")}
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
             <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd"></path>
           </svg>
         </span>
       </a>
       <a href="mailto:support@everspass.com" class="inline-flex items-center justify-center border-2 border-slate-900 text-slate-900 font-semibold text-lg py-4 px-8 rounded-md hover:bg-slate-900 hover:text-white transition-colors">
-        Contact Support
+        {t("Contact Support")}
       </a>
     </div>
     </div>
@@ -51,10 +52,10 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
     <div class="self-start lg:sticky lg:top-28">
       <h2 class="display section-title text-slate-900 dark:text-white mb-6">
-        General
-        <span>Questions</span>
+        {t("General")}
+        <span>{t("Questions", 'general')}</span>
       </h2>
-      <p class="max-w-md text-xl text-slate-600 dark:text-slate-400">The basics about EversPass and how it works.</p>
+      <p class="max-w-md text-xl text-slate-600 dark:text-slate-400">{t("The basics about EversPass and how it works.")}</p>
       <div class="mt-10 max-w-sm">
         <FaqArt scene="general" />
       </div>
@@ -64,8 +65,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">What is EversPass?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">EversPass is a fast, private photo-sharing platform built for events. Create a temporary gallery, share a QR code or link, and your guests can instantly view and download full-quality photos. No app, no account, no hassle.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("What is EversPass?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("EversPass is a fast, private photo-sharing platform built for events. Create a temporary gallery, share a QR code or link, and your guests can instantly view and download full-quality photos. No app, no account, no hassle.")}</p>
           </div>
         </div>
       </div>
@@ -73,8 +74,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Do guests need an account?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Absolutely not. Guests simply scan the QR code or tap the link to instantly access the gallery. No sign-ups, no downloads, no friction. They're in within seconds on any device.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Do guests need an account?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Absolutely not. Guests simply scan the QR code or tap the link to instantly access the gallery. No sign-ups, no downloads, no friction. They're in within seconds on any device.")}</p>
           </div>
         </div>
       </div>
@@ -82,8 +83,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">What file types can I upload?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Free plan users can upload standard photo formats (JPEG, PNG, HEIC, WebP). Standard plan subscribers also get video support. Original quality is always preserved, with no compression.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("What file types can I upload?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("You can upload standard photo formats (JPEG, PNG, HEIC, WebP). Original quality is always preserved, with no compression. Video support is coming soon with the Standard plan.")}</p>
           </div>
         </div>
       </div>
@@ -91,8 +92,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Does EversPass work on all devices?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Yes. EversPass is fully web-based and works on iOS, Android, Windows, and Mac. No app download required. If your device has a browser, it works.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Does EversPass work on all devices?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Yes. EversPass is fully web-based and works on iOS, Android, Windows, and Mac. No app download required. If your device has a browser, it works.")}</p>
           </div>
         </div>
       </div>
@@ -100,8 +101,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Can multiple people upload to the same session?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Yes! Anyone with the link or QR code can contribute photos to a session. This makes it perfect for weddings and events where multiple guests have their own shots to share.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Can multiple people upload to the same session?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Yes! Anyone with the link or QR code can contribute photos to a session. This makes it perfect for weddings and events where multiple guests have their own shots to share.")}</p>
           </div>
         </div>
       </div>
@@ -109,8 +110,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">How do I share my session?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Once your session is created, you get a unique link and QR code. Share either one via text, email, or display the QR code on a screen at your event. Guests tap or scan and they're instantly in.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("How do I share my session?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Once your session is created, you get a unique link and QR code. Share either one via text, email, or display the QR code on a screen at your event. Guests tap or scan and they're instantly in.")}</p>
           </div>
         </div>
       </div>
@@ -123,10 +124,10 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
     <div class="self-start lg:sticky lg:top-28">
       <h2 class="display section-title text-slate-950 mb-6">
-        Sessions &
-        <span>Storage</span>
+        {t("Sessions &")}
+        <span>{t("Storage")}</span>
       </h2>
-      <p class="max-w-md text-xl text-slate-800">How sessions work and what happens to your photos.</p>
+      <p class="max-w-md text-xl text-slate-800">{t("How sessions work and what happens to your photos.")}</p>
       <div class="mt-10 max-w-sm">
         <FaqArt scene="sessions" />
       </div>
@@ -136,8 +137,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-900/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">How long do sessions last?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">Free plan sessions automatically expire after 24 hours. Standard plan subscribers can set sessions to last up to 7 days. After expiration, photos are permanently deleted from our servers.</p>
+            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("How long do sessions last?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Free plan sessions automatically expire after 24 hours. After expiration, photos are permanently deleted from our servers. Sessions of up to 7 days are coming soon with the Standard plan.")}</p>
           </div>
         </div>
       </div>
@@ -145,8 +146,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-900/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">What happens when a session expires?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">All photos in the session are permanently and automatically deleted from our servers. The gallery link becomes inactive. This is by design: your privacy is guaranteed without any manual cleanup.</p>
+            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("What happens when a session expires?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("All photos in the session are permanently and automatically deleted from our servers. The gallery link becomes inactive. This is by design: your privacy is guaranteed without any manual cleanup.")}</p>
           </div>
         </div>
       </div>
@@ -154,8 +155,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-900/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">Can I delete a session early?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">Yes, as the session host you can manually delete a session at any time from your dashboard. All photos will be immediately and permanently removed.</p>
+            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("Can I delete a session early?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Yes, as the session host you can manually delete a session at any time from your dashboard. All photos will be immediately and permanently removed.")}</p>
           </div>
         </div>
       </div>
@@ -163,8 +164,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-900/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">How much storage do I get?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">Free plan includes 1GB per session (~300 high-res photos). Standard plan includes 100GB, enough for roughly 10,000 photos or 100+ videos. Storage resets when sessions expire.</p>
+            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("How much storage do I get?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Free plan includes 1GB per session (~300 high-res photos). Storage resets when sessions expire. The Standard plan, coming soon, will include 100GB, enough for roughly 10,000 photos or 100+ videos.")}</p>
           </div>
         </div>
       </div>
@@ -172,8 +173,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-900/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">How many active sessions can I have?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">Free plan allows 3 active sessions simultaneously. Standard plan gives you unlimited concurrent sessions, so you can run multiple events at the same time without any restrictions.</p>
+            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("How many active sessions can I have?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Free plan allows 3 active sessions simultaneously. The Standard plan, coming soon, will give you unlimited concurrent sessions, so you can run as many events as you want at the same time.")}</p>
           </div>
         </div>
       </div>
@@ -181,8 +182,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-900/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-950 mb-3">Is photo quality preserved?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">Yes, always. Unlike texting or social media, EversPass never compresses your photos. Guests download the exact original files you uploaded: pixel-perfect, full resolution.</p>
+            <h3 class="text-2xl font-bold text-slate-950 mb-3">{t("Is photo quality preserved?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-800">{t("Yes, always. Unlike texting or social media, EversPass never compresses your photos. Guests download the exact original files you uploaded: pixel-perfect, full resolution.")}</p>
           </div>
         </div>
       </div>
@@ -195,10 +196,10 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
     <div class="self-start lg:sticky lg:top-28">
       <h2 class="display section-title text-white mb-6">
-        Privacy &
-        <span>Security</span>
+        {t("Privacy &")}
+        <span>{t("Security")}</span>
       </h2>
-      <p class="max-w-md text-xl text-red-50">Your photos, your data, your control.</p>
+      <p class="max-w-md text-xl text-red-50">{t("Your photos, your data, your control.")}</p>
       <div class="mt-10 max-w-sm">
         <FaqArt scene="privacy" />
       </div>
@@ -208,8 +209,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-white/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-white mb-3">Who can see my photos?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-red-50">Only people you share the link or QR code with can access your session. Sessions are not publicly listed or searchable. Your gallery is private by default and only accessible via your unique link.</p>
+            <h3 class="text-2xl font-bold text-white mb-3">{t("Who can see my photos?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-red-50">{t("Only people you share the link or QR code with can access your session. Sessions are not publicly listed or searchable. Your gallery is private by default and only accessible via your unique link.")}</p>
           </div>
         </div>
       </div>
@@ -217,8 +218,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-white/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-white mb-3">Is my data secure?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-red-50">All data is transmitted over HTTPS with encryption. We do not sell your data to third parties. Photos are stored securely and automatically deleted at session expiry. We never retain them longer than needed.</p>
+            <h3 class="text-2xl font-bold text-white mb-3">{t("Is my data secure?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-red-50">{t("All data is transmitted over HTTPS with encryption. We do not sell your data to third parties. Photos are stored securely and automatically deleted at session expiry. We never retain them longer than needed.")}</p>
           </div>
         </div>
       </div>
@@ -226,8 +227,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-white/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-white mb-3">Does EversPass use my photos for anything?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-red-50">Never. Your photos are stored solely for the purpose of sharing them within your session. We do not analyze, train AI models on, or use your photos in any way. They're deleted at expiry.</p>
+            <h3 class="text-2xl font-bold text-white mb-3">{t("Does EversPass use my photos for anything?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-red-50">{t("Never. Your photos are stored solely for the purpose of sharing them within your session. We do not analyze, train AI models on, or use your photos in any way. They're deleted at expiry.")}</p>
           </div>
         </div>
       </div>
@@ -235,62 +236,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-white/30 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-white mb-3">Can I request deletion of my account data?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-red-50">Yes. You can delete your account at any time from settings, which will permanently remove all your sessions, photos, and account information. You can also email us at privacy@everspass.com for data requests.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- Billing & Account -->
-<section class="py-24 sm:py-32">
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
-    <div class="self-start lg:sticky lg:top-28">
-      <h2 class="display section-title text-slate-900 dark:text-white mb-6">
-        Billing &
-        <span>Account</span>
-      </h2>
-      <p class="max-w-md text-xl text-slate-600 dark:text-slate-400">Plans, payments, and managing your subscription.</p>
-      <div class="mt-10 max-w-sm">
-        <FaqArt scene="billing" />
-      </div>
-    </div>
-
-    <div class="grid gap-9">
-      <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
-        <div class="flex items-start gap-4">
-          <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">What payment methods do you accept?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">We accept all major credit cards (Visa, Mastercard, Amex, Discover) and PayPal. All payments are processed securely through Stripe. We never store your card details.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
-        <div class="flex items-start gap-4">
-          <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Is there a money-back guarantee?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Yes, we offer a 30-day money-back guarantee. If you're not satisfied for any reason, email support@everspass.com within 30 days of your first charge and we'll refund you in full, no questions asked.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
-        <div class="flex items-start gap-4">
-          <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Can I upgrade or downgrade anytime?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Absolutely. You can upgrade, downgrade, or cancel your subscription at any time from your account settings. Changes take effect at the start of your next billing cycle.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
-        <div class="flex items-start gap-4">
-          <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">How do I cancel my subscription?</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">You can cancel directly from your account dashboard. After cancellation, you retain access through the end of your current billing period. Your free plan access remains, and no data is deleted unless you delete it.</p>
+            <h3 class="text-2xl font-bold text-white mb-3">{t("Can I request deletion of my account data?")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-red-50">{t("Yes. You can delete your account at any time from settings, which will permanently remove all your sessions, photos, and account information. You can also email us at privacy@everspass.com for data requests.")}</p>
           </div>
         </div>
       </div>
@@ -303,23 +250,23 @@ import ClosingParty from './Home/ClosingParty.astro';
 
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <h2 class="display closing-title text-white">
-      Still Have Questions?
+      {t("Still Have Questions?")}
     </h2>
 
     <div class="mt-10 grid items-end gap-12 lg:grid-cols-[1fr_1.35fr]">
     <div class="lg:pb-24">
     <p class="max-w-md text-xl text-sky-100 mb-8 leading-relaxed">
-      Our support team is here to help. Reach out and we'll get back to you quickly.
+      {t("Our support team is here to help. Reach out and we'll get back to you quickly.")}
     </p>
     <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-4">
       <a href="/sessions" class="group inline-flex items-center justify-center gap-3 bg-white text-sky-800 font-semibold py-4 px-7 rounded-md hover:bg-amber-300 transition-colors">
-        <span class="text-lg">Start for Free</span>
+        <span class="text-lg">{t("Start for Free")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>
         </svg>
       </a>
       <a href="mailto:support@everspass.com" class="group inline-flex items-center justify-center gap-3 border-2 border-white/50 text-white font-semibold py-4 px-7 rounded-md hover:bg-white/10 transition-colors">
-        <span class="text-lg">Email Support</span>
+        <span class="text-lg">{t("Email Support")}</span>
         <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
           <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"></path>
           <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"></path>

@@ -1,21 +1,21 @@
 ---
 import QRCode from 'qrcode';
-import Face from './Home/Face.astro';
+import EventPhoto from './Home/EventPhoto.astro';
 
 const { modules } = QRCode.create('https://everspass.com', { errorCorrectionLevel: 'M' });
 const qrPath = Array.from({ length: modules.size * modules.size }, (_, i) => i)
   .filter((i) => modules.data[i])
   .map((i) => `M${i % modules.size} ${Math.floor(i / modules.size)}h1v1h-1z`)
   .join('');
-const qrScale = 330 / modules.size;
+const qrScale = 300 / modules.size;
 
 const phones = [
-  { x: -262, y: -150, turn: -14, sleeve: '#c24a3a', skin: '#a86c49' },
-  { x: 262, y: -172, turn: 12, sleeve: '#3f7d57', skin: '#ebb891' },
-  { x: -276, y: 62, turn: 9, sleeve: '#4f828c', skin: '#ebb891' },
-  { x: 274, y: 48, turn: -9, sleeve: '#fcfcf8', skin: '#8f5a3c' },
-  { x: -128, y: 196, turn: -6, sleeve: '#2f6a48', skin: '#c68a62' },
-  { x: 136, y: 200, turn: 7, sleeve: '#c24a3a', skin: '#a86c49' },
+  { x: -244, y: -128, turn: -12 },
+  { x: 246, y: -150, turn: 10 },
+  { x: -262, y: 98, turn: 7 },
+  { x: 260, y: 78, turn: -8 },
+  { x: -112, y: 176, turn: -5 },
+  { x: 118, y: 182, turn: 6 },
 ];
 ---
 
@@ -23,162 +23,73 @@ const phones = [
   class="party block w-full h-auto"
   viewBox="-320 -270 640 560"
   role="img"
-  aria-label="Cartoon of a party group photo turning into a QR code, landing on everyone's phones, then fading away"
+  aria-label="A photo of friends making a toast becomes a QR code, phones scan it and each gets a copy, then the photo fades away"
 >
   <defs>
-    <pattern id="party-dots" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
-      <circle cx="4.5" cy="4.5" r="1.7" fill="#e3bf66"></circle>
-    </pattern>
+    <linearGradient id="hero-glass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.24"></stop>
+      <stop offset="0.45" stop-color="#fff" stop-opacity="0"></stop>
+    </linearGradient>
+    <clipPath id="hero-screen"><rect x="-41" y="-88" width="82" height="176" rx="11"></rect></clipPath>
+    <clipPath id="hero-photo"><rect x="-200" y="-205" width="400" height="400"></rect></clipPath>
   </defs>
 
   <g class="shot">
     <g class="front">
       <g class="card">
-        <rect x="-219" y="-222" width="450" height="500" rx="6" fill="#1c201b" opacity="0.18"></rect>
-        <rect x="-225" y="-230" width="450" height="500" rx="6" fill="#fcfcf8" stroke="#c3c8b9" stroke-width="2"></rect>
-        <rect x="-200" y="-205" width="400" height="400" fill="#a9c9cf"></rect>
+        <rect x="-213" y="-216" width="450" height="500" rx="6" fill="#1c201b" opacity="0.2"></rect>
+        <rect x="-225" y="-230" width="450" height="500" rx="6" fill="#fcfcf8"></rect>
       </g>
 
-      <g class="disc">
-        <circle r="190" fill="#fbf5e6"></circle>
-        <circle r="190" fill="url(#party-dots)" opacity="0.75"></circle>
-        <circle cx="5" cy="3" r="189" fill="none" stroke="#c24a3a" stroke-width="2.5"></circle>
+      <g clip-path="url(#hero-photo)">
+        <g class="scene"><EventPhoto name="toast" x={-200} y={-205} width={400} /></g>
+        <rect class="flash" x="-200" y="-205" width="400" height="400" fill="#fffdf4"></rect>
       </g>
 
-      <!-- Tall one, always blinks -->
-      <g transform="translate(-120 186)">
-        <g class="pop tall">
-          <g transform="scale(1.28) translate(0 -102)">
-            <path d="M-38 80 H38 V97 H-38 Z" fill="#8a3025" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-            <path d="M-42 102 Q-42 94 -21 94 Q0 94 0 102 Z M42 102 Q42 94 21 94 Q0 94 0 102 Z" fill="#1c201b"></path>
-            <path d="M-32 6 Q-44 18 -45 86 Q0 90 45 86 Q44 18 32 6 Z" fill="#2f6a48" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-            <path d="M-42 44 Q0 48 42 44 M-44 62 Q0 66 44 62" fill="none" stroke="#82b391" stroke-width="8"></path>
-            <path d="M-32 6 Q-44 18 -45 86 Q0 90 45 86 Q44 18 32 6 Z" fill="url(#paper)"></path>
-            <circle cx="51" cy="67" r="9" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="43" cy="63" r="4" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle>
-            <path d="M30 8 Q54 18 59 58 Q51 64 42 61 Q41 42 35 32 Z" fill="#2f6a48" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-            <g class="tall-arm">
-              <path d="M-60 -20 L-69 -39 M-55 -20 L-53 -42" stroke="#1c201b" stroke-opacity="0.28" stroke-width="10.4" stroke-linecap="round"></path>
-              <path d="M-60 -20 L-69 -39 M-55 -20 L-53 -42" stroke="#c24a3a" stroke-width="8" stroke-linecap="round"></path>
-              <circle cx="-57" cy="-14" r="10" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="-49" cy="-19" r="4.5" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle>
-              <path d="M-23 18 L-47 -14 L-62 -4 L-35 40 Z" fill="#2f6a48" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-            </g>
-            <g transform="translate(0 -24)">
-              <use href="#cast-tall"></use>
-              <g class="look"><Face mouth="none" look={[2, 0]} /></g>
-              <g class="blinked"><Face eyes="shut" mouth="none" /></g>
-              <Face eyes="none" />
-            </g>
-          </g>
-        </g>
+      <g class="finder" fill="none" stroke="#fcfcf8" stroke-width="6" stroke-linecap="square">
+        <path d="M-170 -130 V-175 H-125 M125 -175 H170 V-130 M170 120 V165 H125 M-125 165 H-170 V120"></path>
+        <rect x="-44" y="-92" width="88" height="88" stroke="#f0b93a" stroke-width="4"></rect>
       </g>
 
-      <!-- Jumper, mostly hair -->
-      <g transform="translate(121 186)">
-        <g class="pop small">
-          <g class="jump">
-            <g transform="scale(1.2) translate(0 -102)">
-              <g class="legs-down"><path d="M-38 84 H38 V97 H-38 Z" fill="#41473d" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path><path d="M-42 102 Q-42 94 -21 94 Q0 94 0 102 Z M42 102 Q42 94 21 94 Q0 94 0 102 Z" fill="#1c201b"></path></g>
-              <g class="legs-up"><path d="M-32 82 H32 L36 95 L4 93 L0 88 L-4 93 L-36 95 Z" fill="#41473d" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path><ellipse cx="-34" cy="98" rx="17" ry="7" fill="#1c201b" transform="rotate(-24 -34 98)"></ellipse><ellipse cx="34" cy="98" rx="17" ry="7" fill="#1c201b" transform="rotate(24 34 98)"></ellipse></g>
-              <path d="M-32 28 Q-44 40 -45 88 Q0 92 45 88 Q44 40 32 28 Z" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-              <path d="M0 40 V90" stroke="#1c201b" stroke-width="1.2"></path>
-              <circle cx="5" cy="58" r="2" fill="#1c201b"></circle>
-              <circle cx="5" cy="72" r="2" fill="#1c201b"></circle>
-              <path d="M-32 28 Q-44 40 -45 88 Q0 92 45 88 Q44 40 32 28 Z" fill="url(#paper)"></path>
-              <g class="arms-down"><circle cx="-51" cy="81" r="9" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="-43" cy="77" r="4" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="51" cy="81" r="9" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="43" cy="77" r="4" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><path d="M30 30 Q54 40 59 72 Q51 78 42 75 Q41 60 35 52 Z M-30 30 Q-54 40 -59 72 Q-51 78 -42 75 Q-41 60 -35 52 Z" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path></g>
-              <g class="arms-up"><circle cx="-57" cy="16" r="10" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="-49" cy="11" r="4.5" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="57" cy="16" r="10" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="49" cy="11" r="4.5" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><path d="M24 44 L47 18 L62 30 L34 64 Z M-24 44 L-47 18 L-62 30 L-34 64 Z" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path></g>
-              <use href="#cast-small"></use>
-              <Face mouth="grin" />
-            </g>
-          </g>
-        </g>
-      </g>
-
-      <!-- Round one, mid bite -->
-      <g transform="translate(2 186)">
-        <g class="pop round">
-          <g transform="scale(1.28) translate(0 -102)">
-            <path d="M-46 84 H46 V97 H-46 Z" fill="#744f0f" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-            <path d="M-50 102 Q-50 94 -25 94 Q0 94 0 102 Z M50 102 Q50 94 25 94 Q0 94 0 102 Z" fill="#1c201b"></path>
-            <path d="M-38 28 Q-52 40 -54 88 Q0 92 54 88 Q52 40 38 28 Z" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-            <g fill="#f6e1db">
-              <circle cx="-23" cy="58" r="3.8"></circle><circle cx="3" cy="66" r="3.8"></circle><circle cx="24" cy="56" r="3.8"></circle>
-              <circle cx="-14" cy="79" r="3.8"></circle><circle cx="24" cy="78" r="3.8"></circle>
-            </g>
-            <path d="M-38 28 Q-52 40 -54 88 Q0 92 54 88 Q52 40 38 28 Z" fill="url(#paper)"></path>
-            <circle cx="-61" cy="81" r="9" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="-52" cy="77" r="4" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle>
-            <path d="M-36 30 Q-64 40 -70 72 Q-60 78 -50 75 Q-49 60 -42 52 Z" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-            <use href="#cast-round"></use>
-            <Face mouth="oh" look={[4, 3]} />
-            <g class="bite">
-              <path d="M30 56 L46 38 L64 50 L42 76 Z" fill="#a83b2d" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-              <path d="M3 32 L49 10 L53 48 Z" fill="#fbe3a0" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2" stroke-linejoin="round"></path>
-              <path d="M50 9 L54 49" stroke="#1c201b" stroke-opacity="0.28" stroke-width="10.4" stroke-linecap="round"></path>
-              <path d="M50 9 L54 49" stroke="#8f6312" stroke-width="8" stroke-linecap="round"></path>
-              <circle cx="24" cy="30" r="4" fill="#a83b2d"></circle>
-              <circle cx="39" cy="21" r="4.5" fill="#a83b2d"></circle>
-              <circle cx="41" cy="37" r="4.5" fill="#a83b2d"></circle>
-              <circle cx="56" cy="42" r="10" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle><circle cx="48" cy="37" r="4.5" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.2"></circle>
-            </g>
-          </g>
-        </g>
-      </g>
-
-      <!-- The dog nobody invited -->
-      <g class="dog">
-        <g transform="translate(-6 190)">
-          <g class="steps-a"><path d="M-50 -24 V-3 M34 -24 V-3" stroke="#5c3f10" stroke-width="11" stroke-linecap="round"></path></g>
-          <g class="steps-b"><path d="M-34 -24 V-3 M50 -24 V-3" stroke="#744f0f" stroke-width="11" stroke-linecap="round"></path></g>
-          <use href="#cast-dog-top"></use>
-        </g>
-      </g>
-
-      <rect class="bleach" x="-200" y="-205" width="400" height="402" fill="#f1efe4"></rect>
+      <rect class="bleach" x="-200" y="-205" width="400" height="400" fill="#f3f1e6"></rect>
     </g>
 
     <g class="back">
-      <rect x="-219" y="-222" width="450" height="500" rx="6" fill="#1c201b" opacity="0.18"></rect>
-      <rect x="-225" y="-230" width="450" height="500" rx="6" fill="#fcfcf8" stroke="#c3c8b9" stroke-width="2"></rect>
-      <g transform={`translate(-165 -165) scale(${qrScale})`}>
-        <path d={qrPath} fill="#1c201b" shape-rendering="crispEdges"></path>
+      <rect x="-213" y="-216" width="450" height="500" rx="6" fill="#1c201b" opacity="0.2"></rect>
+      <rect x="-225" y="-230" width="450" height="500" rx="6" fill="#fcfcf8"></rect>
+      <g transform="translate(-150 -168)">
+        <path d={qrPath} transform={`scale(${qrScale})`} fill="#1c201b" shape-rendering="crispEdges"></path>
       </g>
-      <rect x="-165" y="205" width="110" height="10" fill="#2f6a48"></rect>
-      <rect x="-55" y="205" width="110" height="10" fill="#d9a93f"></rect>
-      <rect x="55" y="205" width="110" height="10" fill="#c24a3a"></rect>
+      <rect class="scan" x="-172" y="-6" width="344" height="8" rx="4" fill="#c24a3a"></rect>
+      <path d="M-86 208 H86" stroke="#d9dccf" stroke-width="14" stroke-linecap="round"></path>
     </g>
   </g>
 
-  <!-- Viewfinder -->
-  <g class="finder">
-    <path d="M-214 -170 V-216 H-168 M168 -216 H214 V-170 M214 170 V216 H168 M-168 216 H-214 V170" fill="none" stroke="#c24a3a" stroke-width="7"></path>
-  </g>
-
-  {phones.map(({ x, y, turn, sleeve, skin }, i) => (
-    <g>
-      <g transform={`translate(${x} ${y}) rotate(${turn}) scale(1.14)`}>
-        <g class="phone" style={`--i:${i};--from:${y > 150 ? 0 : x < 0 ? -90 : 90}px;--drop:${y > 150 ? 90 : 0}px`}>
-          <path d="M-14 60 H14 L18 110 H-18 Z" fill={sleeve} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.5" stroke-linejoin="round" />
-          <circle cy="48" r="19" fill={skin} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.5" />
-          <rect x="-31" y="-54" width="62" height="106" rx="9" fill="#2a2f28" stroke="#9ca394" stroke-width="2" />
-          <rect x="-25" y="-46" width="50" height="90" rx="3" fill="#b7d2be" />
-          <g class="got">
-            <rect x="-25" y="-46" width="50" height="90" rx="3" fill="#fcfcf8" />
-            <use href="#party-mini" transform="translate(0 -14) scale(1.08)" />
-            <rect x="-14" y="18" width="28" height="10" rx="3" fill="#2f6a48" />
-          </g>
-          <ellipse cx="-25" cy="36" rx="11" ry="8" fill={skin} stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.5" transform="rotate(-20 -25 36)" />
-        </g>
-      </g>
-      <g class="copy" style={`--i:${i};--x:${x}px;--y:${y - 14}px;--turn:${turn}deg`}>
-        <rect x="-25" y="-25" width="50" height="57" rx="2" fill="#fcfcf8" stroke="#dcdfd4" />
-        <use href="#party-mini" />
-      </g>
+  {phones.map(({ x, y, turn }, i) => (
+    <g class="copy" style={`--i:${i};--x:${x}px;--y:${y}px;--turn:${turn}deg`}>
+      <rect x="-38" y="-40" width="76" height="86" rx="3" fill="#fcfcf8" />
+      <EventPhoto name="toast" x={-33} y={-35} width={66} />
     </g>
   ))}
 
-  <g class="flash">
-    <path d="M0 -300 L46 -118 L196 -226 L122 -58 L310 -30 L134 46 L222 206 L62 122 L0 300 L-58 124 L-218 214 L-130 50 L-312 -24 L-124 -60 L-190 -222 L-48 -116 Z" fill="#fbf5e6"></path>
-    <circle r="150" fill="#fcfcf8"></circle>
-  </g>
+  {phones.map(({ x, y, turn }, i) => (
+    <g transform={`translate(${x} ${y}) rotate(${turn})`}>
+      <g class="phone" style={`--i:${i};--from:${Math.sign(x) * 90}px;--drop:120px`}>
+        <rect x="-41" y="-86" width="98" height="192" rx="17" fill="#1c201b" opacity="0.2" />
+        <rect x="-48" y="-95" width="96" height="190" rx="17" fill="#1c201b" />
+        <g clip-path="url(#hero-screen)">
+          <rect x="-41" y="-88" width="82" height="176" fill="#33403a" />
+          <path d="M-24 -10 V-24 H-10 M10 -24 H24 V-10 M24 10 V24 H10 M-10 24 H-24 V10" fill="none" stroke="#f0b93a" stroke-width="4" />
+          <g class="got" style={`--i:${i}`}>
+            <EventPhoto name="toast" x={-41} y={-88} width={82} height={176} />
+            <g transform="translate(0 62)"><circle r="15" fill="#fcfcf8" /><path d="M-6.5 0.5 L-1.5 5.5 L7 -5" fill="none" stroke="#2f6a48" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g>
+          </g>
+          <rect x="-41" y="-88" width="82" height="176" fill="url(#hero-glass)" />
+        </g>
+        <rect x="-13" y="-82" width="26" height="7" rx="3.5" fill="#1c201b" />
+      </g>
+    </g>
+  ))}
 </svg>
 
 <style>
@@ -191,14 +102,8 @@ const phones = [
     transform: scale(0.68) rotate(-5deg);
   }
 
-  .jump {
-    transform: translateY(-34px);
-  }
-
-  .legs-down,
-  .arms-down,
-  .look,
   .bleach,
+  .scan,
   .finder,
   .copy,
   .flash {
@@ -217,21 +122,9 @@ const phones = [
     }
 
     .shot { animation-name: shot; }
+    .scene { animation-name: scene; --ease: linear; }
+    .scan { animation-name: scan; --ease: cubic-bezier(0.45, 0, 0.55, 1); }
     .card { animation-name: after-flash; --ease: steps(1, end); }
-    .disc { animation-name: disc; }
-    .tall { animation-name: pop-tall; }
-    .round { animation-name: pop-round; }
-    .small { animation-name: pop-small; }
-    .tall-arm { animation-name: tall-arm; }
-    .bite { animation-name: bite; }
-    .jump { animation-name: jump; }
-    .legs-up, .arms-up { animation-name: airborne; --ease: steps(1, end); }
-    .legs-down, .arms-down { animation-name: grounded; --ease: steps(1, end); }
-    .look { animation-name: look; --ease: steps(1, end); }
-    .blinked { animation-name: blinked; --ease: steps(1, end); }
-    .dog { animation-name: dog; --ease: linear; }
-    .steps-a { animation-name: step-a; --ease: steps(1, end); }
-    .steps-b { animation-name: step-b; --ease: steps(1, end); }
     .finder { animation-name: finder; }
     .flash { animation-name: flash; }
     .front { animation-name: front; }
@@ -250,84 +143,22 @@ const phones = [
     97%, 100% { transform: translateY(70px) scale(0.6) rotate(-16deg); opacity: 0; }
   }
 
+  @keyframes scene {
+    0% { transform: scale(1.14); }
+    20%, 100% { transform: scale(1); }
+  }
+
+  @keyframes scan {
+    0%, 42% { transform: translateY(-160px); opacity: 0; }
+    43% { transform: translateY(-160px); opacity: 1; }
+    48% { transform: translateY(150px); opacity: 1; }
+    53% { transform: translateY(-160px); opacity: 1; }
+    54%, 100% { transform: translateY(-160px); opacity: 0; }
+  }
+
   @keyframes after-flash {
     0% { opacity: 0; }
     21%, 100% { opacity: 1; }
-  }
-
-  @keyframes disc {
-    0% { transform: scale(0); }
-    4%, 100% { transform: scale(1); }
-  }
-
-  @keyframes pop-tall {
-    0%, 2% { transform: scale(0.7, 0); }
-    4.5% { transform: scale(0.92, 1.08); }
-    6%, 100% { transform: scale(1); }
-  }
-
-  @keyframes pop-round {
-    0%, 4% { transform: scale(0.7, 0); }
-    6.5% { transform: scale(1.12, 0.9); }
-    8%, 100% { transform: scale(1); }
-  }
-
-  @keyframes pop-small {
-    0%, 6% { transform: scale(0.7, 0); }
-    8.5% { transform: scale(0.94, 1.08); }
-    10%, 100% { transform: scale(1); }
-  }
-
-  @keyframes tall-arm {
-    0%, 9% { transform: translate(0, 40px) scaleY(0.8); }
-    12%, 100% { transform: translate(0, 0) scaleY(1); }
-  }
-
-  @keyframes bite {
-    0%, 13% { transform: translate(5px, 20px); }
-    16%, 100% { transform: translate(0, 0); }
-  }
-
-  @keyframes jump {
-    0%, 14% { transform: translateY(0) scale(1); }
-    17% { transform: translateY(0) scale(1.1, 0.84); }
-    19.5%, 100% { transform: translateY(-34px) scale(1); }
-  }
-
-  @keyframes airborne {
-    0% { opacity: 0; }
-    17.5%, 100% { opacity: 1; }
-  }
-
-  @keyframes grounded {
-    0% { opacity: 1; }
-    17.5%, 100% { opacity: 0; }
-  }
-
-  @keyframes look {
-    0% { opacity: 1; }
-    19%, 100% { opacity: 0; }
-  }
-
-  @keyframes blinked {
-    0% { opacity: 0; }
-    19%, 100% { opacity: 1; }
-  }
-
-  @keyframes dog {
-    0%, 7% { transform: translateX(-250px); opacity: 0; }
-    8% { transform: translateX(-236px); opacity: 1; }
-    20%, 100% { transform: translateX(0); opacity: 1; }
-  }
-
-  @keyframes step-a {
-    0%, 10%, 13%, 16%, 19%, 100% { transform: translateY(0); }
-    8.5%, 11.5%, 14.5%, 17.5% { transform: translateY(-6px); }
-  }
-
-  @keyframes step-b {
-    0%, 8.5%, 11.5%, 14.5%, 17.5%, 20%, 100% { transform: translateY(0); }
-    10%, 13%, 16%, 19% { transform: translateY(-6px); }
   }
 
   @keyframes finder {
@@ -338,9 +169,9 @@ const phones = [
   }
 
   @keyframes flash {
-    0%, 20% { transform: scale(0.2); opacity: 0; }
-    20.6%, 21.6% { transform: scale(1.05); opacity: 1; animation-timing-function: linear; }
-    25%, 100% { transform: scale(1.12); opacity: 0; }
+    0%, 20% { transform: scale(1); opacity: 0; }
+    20.6%, 21.6% { transform: scale(1); opacity: 1; animation-timing-function: linear; }
+    25%, 100% { transform: scale(1); opacity: 0; }
   }
 
   @keyframes front {

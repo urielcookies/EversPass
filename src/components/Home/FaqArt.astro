@@ -1,6 +1,6 @@
 ---
 import Film from './Film.astro';
-import Kid from './Kid.astro';
+import EventPhoto from './EventPhoto.astro';
 import type { Curve } from './filmPath';
 
 interface Props {
@@ -19,16 +19,22 @@ const loose: Curve[] = [[[196, 150], [236, 150], [230, 226], [330, 214]]];
 {scene === 'question' && (
   <svg class="block h-auto w-full overflow-visible" viewBox="0 0 580 540" aria-hidden="true">
     <Film curves={mark} width={104} />
-    <g class="sniff"><g transform="translate(286 524) scale(1.3)"><use href="#cast-dog" /></g></g>
+    <g class="dot"><g transform="translate(292 474) rotate(-7)"><rect x="-46" y="-48" width="104" height="122" rx="4" fill="#1c201b" opacity="0.2" /><rect x="-52" y="-54" width="104" height="122" rx="4" fill="#fcfcf8" /><EventPhoto name="family" x={-43} y={-45} width={86} /></g></g>
   </svg>
 )}
 
 {scene === 'general' && (
   <svg class="block h-auto w-full" viewBox="0 0 320 220" aria-hidden="true">
     <rect width="320" height="220" fill="#e3bf66" />
-    <g transform="translate(60 130) scale(1.08)"><Kid who="tall" eyes="happy" /></g>
-    <g transform="translate(262 134) scale(1.02)"><Kid who="small" mouth="grin" look={[-4, 0]} /></g>
-    <g transform="translate(162 142) scale(1.08)"><Kid who="round" mouth="oh" look={[0, -9]} /></g>
+    <g transform="translate(92 104) rotate(-7)"><rect x="-50" y="-58" width="112" height="134" rx="4" fill="#1c201b" opacity="0.18" /><rect x="-56" y="-64" width="112" height="134" rx="4" fill="#fcfcf8" /><EventPhoto name="lights" x={-47} y={-55} width={94} /></g>
+    <g class="hop"><g transform="translate(92 98)"><rect x="-30" y="-32" width="60" height="72" rx="3" fill="#fcfcf8" /><EventPhoto name="lights" x={-25} y={-27} width={50} /></g></g>
+    <g transform="translate(238 122) rotate(6)">
+      <rect x="-42" y="-86" width="100" height="196" rx="18" fill="#1c201b" opacity="0.18" /><rect x="-50" y="-94" width="100" height="196" rx="18" fill="#1c201b" /><rect x="-43" y="-87" width="86" height="184" rx="12" fill="#fcfcf8" />
+      <rect x="-34" y="-62" width="68" height="104" rx="3" fill="#e4e6da" />
+      <g class="arrive"><EventPhoto name="lights" x={-34} y={-62} width={68} height={104} /><circle cy="24" r="12" fill="#fcfcf8" /><path d="M-5 24 L-1 28 L6 20" fill="none" stroke="#2f6a48" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /></g>
+      <rect x="-14" y="-81" width="28" height="8" rx="4" fill="#1c201b" />
+      <path d="M-34 58 H34 M-34 74 H10" stroke="#c3c8b9" stroke-width="7" stroke-linecap="round" />
+    </g>
   </svg>
 )}
 
@@ -47,12 +53,10 @@ const loose: Curve[] = [[[196, 150], [236, 150], [230, 226], [330, 214]]];
 {scene === 'privacy' && (
   <svg class="block h-auto w-full" viewBox="0 0 360 250" aria-hidden="true">
     <rect width="360" height="250" fill="#2b100c" />
-    <path d="M196 98 V74 Q196 28 242 28 Q288 28 288 74 V98" fill="none" stroke="#dcdfd4" stroke-width="18" />
-    <rect x="166" y="94" width="152" height="124" rx="12" fill="#d9a93f" />
-    <rect x="198" y="112" width="88" height="88" fill="#fcfcf8" /><use href="#party-mini" transform="translate(242 156) scale(2)" />
-    <g transform="translate(96 222) scale(1.05)"><use href="#cast-dog" /></g>
-    <rect y="218" width="360" height="32" fill="#5f1f18" />
-    <g class="peek"><ellipse cx="44" cy="62" rx="11" ry="13" fill="#fbf5e6" /><ellipse cx="70" cy="62" rx="11" ry="13" fill="#fbf5e6" /><circle cx="49" cy="66" r="5" fill="#1c201b" /><circle cx="75" cy="66" r="5" fill="#1c201b" /></g>
+    <path class="shackle" d="M130 112 V78 Q130 28 180 28 Q230 28 230 78 V112" fill="none" stroke="#dcdfd4" stroke-width="18" />
+    <rect x="98" y="98" width="164" height="130" rx="12" fill="#d9a93f" /><rect x="98" y="210" width="164" height="18" rx="9" fill="#b98722" />
+    <rect x="130" y="110" width="100" height="100" rx="3" fill="#fcfcf8" /><EventPhoto name="family" x={137} y={117} width={86} />
+    <g class="veil"><rect x="137" y="117" width="86" height="86" fill="#2f6a48" /><circle cx="180" cy="152" r="11" fill="#fcfcf8" /><path d="M176 156 L173 182 H187 L184 156 Z" fill="#fcfcf8" /></g>
   </svg>
 )}
 
@@ -61,18 +65,19 @@ const loose: Curve[] = [[[196, 150], [236, 150], [230, 226], [330, 214]]];
     <rect width="360" height="250" fill="#a9c9cf" />
     <path d="M84 84 L112 54 H262 L234 84 Z" fill="#edd596" /><path d="M234 84 L262 54 V184 L234 218 Z" fill="#c08a22" /><rect x="84" y="84" width="150" height="134" fill="#e3bf66" />
     <rect x="84" y="156" width="150" height="13" fill="#2f6a48" /><rect x="84" y="169" width="150" height="13" fill="#fcfcf8" /><rect x="84" y="182" width="150" height="13" fill="#c24a3a" />
-    <use href="#party-mini" transform="translate(122 120) scale(1.2)" />
+    <EventPhoto name="cake" x={98} y={96} width={50} />
     <g class="tag"><path d="M234 100 Q262 96 276 118" fill="none" stroke="#1c201b" stroke-width="4" /><g transform="translate(290 158) rotate(12)"><path d="M-32 -26 L0 -52 L32 -26 V50 H-32 Z" fill="#fcfcf8" /><circle cy="-30" r="6" fill="#a9c9cf" /><text y="28" text-anchor="middle" fill="#c24a3a" style="font-size:48px;font-weight:800">$</text></g></g>
   </svg>
 )}
 
 <style>
-  .hand {
-    transform-origin: 280px 86px;
+  .hop,
+  .veil {
+    opacity: 0;
   }
 
-  .peek {
-    transform-origin: 57px 62px;
+  .hand {
+    transform-origin: 280px 86px;
   }
 
   .tag {
@@ -80,16 +85,28 @@ const loose: Curve[] = [[[196, 150], [236, 150], [230, 226], [330, 214]]];
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .sniff {
-      animation: sniff 1.4s steps(4) infinite alternate;
+    .dot {
+      animation: drift 5s ease-in-out infinite alternate;
+    }
+
+    .hop {
+      animation: hop 6s cubic-bezier(0.5, 0, 0.3, 1) infinite;
+    }
+
+    .arrive {
+      animation: arrive 6s steps(1, end) infinite;
+    }
+
+    .shackle {
+      animation: shackle 7s cubic-bezier(0.5, 0, 0.2, 1) infinite;
+    }
+
+    .veil {
+      animation: veil 7s linear infinite;
     }
 
     .hand {
       animation: tick 12s steps(12) infinite;
-    }
-
-    .peek {
-      animation: peek 5s linear infinite;
     }
 
     .tag {
@@ -97,18 +114,38 @@ const loose: Curve[] = [[[196, 150], [236, 150], [230, 226], [330, 214]]];
     }
   }
 
-  @keyframes sniff {
-    from { transform: translateX(-10px); }
-    to { transform: translateX(10px); }
+  @keyframes drift {
+    from { transform: translateY(-5px); }
+    to { transform: translateY(5px); }
+  }
+
+  @keyframes hop {
+    0%, 14% { transform: translate(0, 0); opacity: 0; }
+    18% { transform: translate(0, 0); opacity: 1; }
+    40% { transform: translate(146px, 10px) rotate(6deg); opacity: 1; }
+    42%, 100% { transform: translate(146px, 10px) rotate(6deg); opacity: 0; }
+  }
+
+  @keyframes arrive {
+    0% { opacity: 0; }
+    40%, 92% { opacity: 1; }
+    93%, 100% { opacity: 0; }
+  }
+
+  @keyframes shackle {
+    0%, 34% { transform: translateY(-14px); }
+    42%, 92% { transform: translateY(0); }
+    100% { transform: translateY(-14px); }
+  }
+
+  @keyframes veil {
+    0%, 42% { opacity: 0; }
+    48%, 90% { opacity: 1; }
+    97%, 100% { opacity: 0; }
   }
 
   @keyframes tick {
     to { transform: rotate(360deg); }
-  }
-
-  @keyframes peek {
-    0%, 46%, 50%, 100% { transform: scaleY(1); }
-    48% { transform: scaleY(0.06); }
   }
 
   @keyframes swing {

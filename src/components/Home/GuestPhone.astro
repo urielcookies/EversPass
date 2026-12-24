@@ -1,5 +1,6 @@
 ---
 import QRCode from 'qrcode';
+import EventPhoto from './EventPhoto.astro';
 
 interface Props {
   screen: 'scan' | 'browse' | 'save';
@@ -12,16 +13,15 @@ const qrPath = Array.from({ length: modules.size * modules.size }, (_, i) => i)
   .map((i) => `M${i % modules.size} ${Math.floor(i / modules.size)}h1v1h-1z`)
   .join('');
 
-const tiles = Array.from({ length: 12 }, (_, i) => ({ x: 42 + (i % 2) * 80, y: 78 + Math.floor(i / 2) * 80, picked: [0, 3, 4].includes(i) }));
-const sleeve = { scan: '#c24a3a', browse: '#2f6a48', save: '#4f828c' }[screen];
-const mitten = { scan: '#4f828c', browse: '#ecc3b9', save: '#c24a3a' }[screen];
+const names = ['toast', 'family', 'concert', 'cake', 'lights', 'sparklers'] as const;
+const tiles = Array.from({ length: 12 }, (_, i) => ({ x: 42 + (i % 2) * 80, y: 78 + Math.floor(i / 2) * 80, photo: names[(i + Math.floor(i / 6)) % 6], picked: [0, 3, 4].includes(i) }));
 const clip = `phone-${screen}`;
 ---
 
 <svg class="block h-auto w-full" viewBox="0 0 280 320" aria-hidden="true">
   <defs><clipPath id={clip}><rect x="32" y="30" width="176" height="300" rx="14"></rect></clipPath></defs>
-  <path d="M196 262 L250 244 L276 340 H214 Z" fill={sleeve} stroke="#1c201b" stroke-opacity="0.28" stroke-width="2" stroke-linejoin="round"></path>
-  <circle cx="220" cy="224" r="38" fill={mitten} stroke="#1c201b" stroke-opacity="0.28" stroke-width="2"></circle>
+  <g transform="translate(20 0)">
+  <rect x="30" y="26" width="200" height="340" rx="26" fill="#1c201b" opacity="0.18"></rect>
   <rect x="20" y="16" width="200" height="340" rx="26" fill="#1c201b"></rect>
   <g clip-path={`url(#${clip})`}>
     <rect x="32" y="30" width="176" height="300" fill={screen === 'scan' ? '#41473d' : '#fcfcf8'}></rect>
@@ -31,28 +31,30 @@ const clip = `phone-${screen}`;
         <g transform="rotate(-4 120 154) translate(68 102)"><g transform={`scale(${104 / modules.size})`}><path d={qrPath} fill="#1c201b" shape-rendering="crispEdges" /></g></g>
         <path d="M46 110 V78 H78 M162 78 H194 V110 M194 198 V230 H162 M78 230 H46 V198" fill="none" stroke="#e3bf66" stroke-width="8" />
         <path class="scan" d="M50 90 H190" stroke="#c24a3a" stroke-width="5" />
+        <g class="link"><rect x="46" y="258" width="148" height="42" rx="21" fill="#fcfcf8" /><circle cx="68" cy="279" r="10" fill="#2f6a48" /><path d="M64 279 l3 4 l6 -7" fill="none" stroke="#fcfcf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><rect x="86" y="274" width="88" height="10" rx="5" fill="#1c201b" /></g>
       </g>
     ) : (
       <g>
         <g class={screen === 'browse' ? 'scroll' : ''}>
-          {tiles.map(({ x, y, picked }) => (
+          {tiles.map(({ x, y, photo, picked }) => (
             <g>
-              <use href="#party-mini" transform={`translate(${x + 38} ${y + 38}) scale(1.86)`} />
+              <EventPhoto name={photo} {x} {y} width={76} />
               {screen === 'save' && picked && (
                 <g><rect x={x + 1} y={y + 1} width="74" height="74" fill="none" stroke="#2f6a48" stroke-width="6" /><circle cx={x + 62} cy={y + 14} r="13" fill="#2f6a48" /><path d={`M${x + 56} ${y + 14} l4 5 l8 -9`} fill="none" stroke="#fcfcf8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></g>
               )}
             </g>
           ))}
         </g>
-        <rect x="32" y="30" width="176" height="40" fill="#fcfcf8" />
-        <rect x="44" y="45" width="76" height="11" rx="5" fill="#1c201b" /><rect x="172" y="43" width="24" height="15" rx="4" fill="#2f6a48" />
+        <rect x="32" y="30" width="176" height="46" fill="#fcfcf8" />
+        <rect x="44" y="58" width="76" height="10" rx="5" fill="#1c201b" /><rect x="172" y="56" width="24" height="13" rx="4" fill="#2f6a48" />
         {screen === 'save' && (
           <g class="save"><circle cx="120" cy="266" r="34" fill="#c24a3a" /><path d="M120 248 V276 M108 266 L120 279 L132 266 M106 286 H134" fill="none" stroke="#fcfcf8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" /></g>
         )}
       </g>
     )}
   </g>
-  <ellipse cx="208" cy="200" rx="24" ry="15" fill={mitten} stroke="#1c201b" stroke-opacity="0.28" stroke-width="2" transform="rotate(-14 208 200)"></ellipse>
+  <rect x="92" y="37" width="56" height="13" rx="6.5" fill="#1c201b"></rect>
+  </g>
 </svg>
 
 <style>
@@ -63,6 +65,10 @@ const clip = `phone-${screen}`;
   @media (prefers-reduced-motion: no-preference) {
     .scan {
       animation: scan 2.2s ease-in-out infinite alternate;
+    }
+
+    .link {
+      animation: link 4.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
     }
 
     .scroll {
@@ -76,6 +82,12 @@ const clip = `phone-${screen}`;
 
   @keyframes scan {
     to { transform: translateY(128px); }
+  }
+
+  @keyframes link {
+    0%, 40% { transform: translateY(70px); opacity: 0; }
+    50%, 92% { transform: translateY(0); opacity: 1; }
+    100% { transform: translateY(70px); opacity: 0; }
   }
 
   @keyframes scroll {

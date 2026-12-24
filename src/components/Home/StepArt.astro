@@ -1,6 +1,6 @@
 ---
 import QRCode from 'qrcode';
-import Kid from './Kid.astro';
+import EventPhoto from './EventPhoto.astro';
 
 interface Props {
   step: 1 | 2 | 3;
@@ -12,92 +12,147 @@ const qrPath = Array.from({ length: modules.size * modules.size }, (_, i) => i)
   .filter((i) => modules.data[i])
   .map((i) => `M${i % modules.size} ${Math.floor(i / modules.size)}h1v1h-1z`)
   .join('');
+
+const slots = ['toast', 'family', 'concert', 'cake', 'lights', 'sparklers'] as const;
 ---
 
 <svg class="block h-auto w-full" viewBox="0 0 320 260" aria-hidden="true">
   {step === 1 && (
     <g>
-      <rect width="320" height="260" fill="#e3bf66" />
-      <circle cx="160" cy="260" r="150" fill="#edd596" />
-      <g transform="translate(112 150) rotate(-14)"><rect x="-32" y="-46" width="64" height="76" fill="#fcfcf8" /><use href="#party-mini" transform="translate(0 -14) scale(1.3)" /></g>
-      <g transform="translate(206 146) rotate(12)"><rect x="-32" y="-46" width="64" height="76" fill="#fcfcf8" /><use href="#party-mini" transform="translate(0 -14) scale(1.3)" /></g>
-      <rect x="52" y="166" width="216" height="100" fill="#f6e9c8" />
-      <rect x="52" y="166" width="216" height="9" fill="#edd596" />
-      <rect x="52" y="192" width="216" height="11" fill="#2f6a48" />
-      <rect x="52" y="203" width="216" height="11" fill="#d9a93f" />
-      <rect x="52" y="214" width="216" height="11" fill="#c24a3a" />
-      <circle cx="160" cy="209" r="29" fill="#fcfcf8" />
-      <circle cx="160" cy="209" r="22" fill="#1c201b" />
-      <circle cx="160" cy="209" r="12" fill="#4f828c" />
-      <circle cx="155" cy="204" r="4" fill="#fcfcf8" />
-      <g class="drop">
-        <path d="M-20 0 L58 48 L42 78 L-20 44 Z" fill="#2f6a48" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
-        <g transform="translate(92 86) rotate(16)"><rect x="-28" y="-28" width="56" height="64" fill="#fcfcf8" /><use href="#party-mini" transform="scale(1.15)" /></g>
-        <circle cx="60" cy="70" r="16" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" /><ellipse cx="76" cy="66" rx="10" ry="7" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
-      </g>
-      <g class="drop drop-late">
-        <path d="M340 -8 L262 36 L278 66 L340 34 Z" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
-        <g transform="translate(230 76) rotate(-14)"><rect x="-28" y="-28" width="56" height="64" fill="#fcfcf8" /><use href="#party-mini" transform="scale(1.15)" /></g>
-        <circle cx="262" cy="58" r="16" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" /><ellipse cx="246" cy="55" rx="10" ry="7" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
-      </g>
+      <rect width="320" height="260" fill="#a9c9cf" />
+      <rect x="28" y="30" width="272" height="206" rx="10" fill="#1c201b" opacity="0.16" />
+      <rect x="22" y="22" width="272" height="206" rx="10" fill="#fcfcf8" />
+      <path d="M40 41 H112" stroke="#1c201b" stroke-width="8" stroke-linecap="round" />
+      <path d="M40 58 H276" stroke="#d9dccf" stroke-width="6" stroke-linecap="round" />
+      <path class="fill-bar" d="M40 58 H276" pathLength="1" stroke="#2f6a48" stroke-width="6" stroke-linecap="round" />
+      {slots.map((photo, i) => (
+        <g transform={`translate(${38 + (i % 3) * 82} ${72 + Math.floor(i / 3) * 76})`}>
+          <rect width="76" height="70" rx="3" fill="#e4e6da" />
+          <g class="land" style={`--i:${i}`}><EventPhoto name={photo} width={76} height={70} /></g>
+        </g>
+      ))}
     </g>
   )}
 
   {step === 2 && (
     <g>
-      <rect width="320" height="260" fill="#a9c9cf" />
-      <path d="M0 214 Q80 196 170 212 T320 206 V260 H0 Z" fill="#f5f0e2" />
-      <g transform="translate(92 242) scale(1.05)"><use href="#cast-dog" /></g>
-      <g transform="translate(22 -26) scale(0.92)">
-        <rect x="126" y="54" width="122" height="122" rx="3" fill="#fcfcf8" transform="rotate(4 187 115)" />
-        <g transform="rotate(4 187 115) translate(135 63)"><g transform={`scale(${104 / modules.size})`}><path d={qrPath} fill="#1c201b" shape-rendering="crispEdges" /></g></g>
-        <path d="M118 80 V46 H152 M222 46 H258 V80 M258 152 V186 H222" fill="none" stroke="#c24a3a" stroke-width="7" />
+      <rect width="320" height="260" fill="#e3b04b" />
+      <rect x="40" y="36" width="156" height="196" rx="4" fill="#1c201b" opacity="0.16" />
+      <rect x="32" y="28" width="156" height="196" rx="4" fill="#fcfcf8" />
+      <g transform={`translate(50 46) scale(${120 / modules.size})`}><path d={qrPath} fill="#1c201b" shape-rendering="crispEdges" /></g>
+      <path d="M70 192 H150" stroke="#c3c8b9" stroke-width="9" stroke-linecap="round" />
+      <g transform="translate(226 138)">
+        <g class="scanner">
+          <rect x="-41" y="-84" width="96" height="182" rx="16" fill="#1c201b" opacity="0.2" />
+          <rect x="-48" y="-92" width="96" height="182" rx="16" fill="#1c201b" />
+          <clipPath id="scan-screen"><rect x="-41" y="-85" width="82" height="168" rx="10" /></clipPath>
+          <g clip-path="url(#scan-screen)">
+            <rect x="-41" y="-85" width="82" height="168" fill="#33403a" />
+            <g transform={`translate(-25 -27) scale(${50 / modules.size})`}><path d={qrPath} fill="#fcfcf8" shape-rendering="crispEdges" /></g>
+            <path d="M-33 -20 V-35 H-18 M18 -35 H33 V-20 M33 16 V31 H18 M-18 31 H-33 V16" fill="none" stroke="#f0b93a" stroke-width="4" />
+            <rect class="beam" x="-33" y="-4" width="66" height="4" fill="#c24a3a" />
+            <g class="opened">
+              <rect x="-41" y="-85" width="82" height="168" fill="#fcfcf8" />
+              <path d="M-31 -62 H8" stroke="#1c201b" stroke-width="7" stroke-linecap="round" />
+              {slots.map((photo, i) => <EventPhoto name={photo} x={-34 + (i % 2) * 35} y={-48 + Math.floor(i / 2) * 40} width={33} height={37} />)}
+            </g>
+          </g>
+        </g>
       </g>
-      <path d="M268 204 L302 196 L326 270 H284 Z" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
-      <circle cx="284" cy="190" r="19" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
-      <g transform="translate(276 146) rotate(-12)"><rect x="-26" y="-46" width="52" height="92" rx="8" fill="#2a2f28" /><rect x="-20" y="-38" width="40" height="76" rx="3" fill="#b7d2be" /><path d="M-12 -14 V-24 H-2 M4 -24 H13 V-14 M13 6 V16 H4 M-2 16 H-12 V6" fill="none" stroke="#1c201b" stroke-width="4" /></g>
-      <ellipse cx="270" cy="178" rx="13" ry="9" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" transform="rotate(-14 270 178)" />
     </g>
   )}
 
   {step === 3 && (
     <g>
-      <rect width="320" height="260" fill="#b7d2be" />
-      <circle cx="160" cy="150" r="122" fill="#d9e8dc" />
-      <g transform="translate(156 106) scale(1.5)">
-        <Kid who="round" eyes="happy" mouth="grin" arms="none" />
+      <rect width="320" height="260" fill="#2f6a48" />
+      <g transform="translate(116 138)">
+        <rect x="-66" y="-108" width="146" height="260" rx="22" fill="#12201a" opacity="0.3" />
+        <rect x="-74" y="-116" width="146" height="260" rx="22" fill="#1c201b" />
+        <rect x="-65" y="-107" width="128" height="250" rx="14" fill="#fcfcf8" />
+        {slots.map((photo, i) => (
+          <g transform={`translate(${-58 + (i % 2) * 59} ${-92 + Math.floor(i / 2) * 74})`}>
+            <EventPhoto name={photo} width={56} height={70} />
+            {i < 4 && <g transform="translate(43 13)"><g class="tick-on" style={`--i:${i}`}><circle r="9.5" fill="#fcfcf8" /><circle r="7.8" fill="#2f6a48" /><path d="M-3.6 0.2 L-0.9 3 L4 -2.8" fill="none" stroke="#fcfcf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></g></g>}
+          </g>
+        ))}
       </g>
-      <g class="hug">
-        <g transform="translate(158 214) rotate(-4) scale(0.72)"><rect x="-56" y="-52" width="112" height="124" fill="#fcfcf8" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.6" /><use href="#party-mini" transform="scale(2.35)" /></g>
-        <path d="M100 166 L74 214 L108 238 L120 214 Z M212 166 L240 212 L206 238 L194 214 Z" fill="#c24a3a" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
-        <g fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8"><circle cx="118" cy="226" r="14" /><circle cx="126" cy="214" r="6.5" /><circle cx="196" cy="224" r="14" /><circle cx="188" cy="212" r="6.5" /></g>
+      <g transform="translate(254 84)">
+        <circle r="38" fill="#fcfcf8" /><circle r="29" fill="none" stroke="#d9dccf" stroke-width="8" />
+        <circle class="run-down" r="29" fill="none" stroke="#c24a3a" stroke-width="8" pathLength="1" transform="rotate(-90)" />
+        <text y="7" text-anchor="middle" font-size="19" font-weight="800" fill="#1c201b">24h</text>
       </g>
-      <g transform="translate(272 54)"><circle r="30" fill="#fcfcf8" stroke="#1c201b" stroke-width="6" /><path class="hand" d="M0 0 V-19" stroke="#c24a3a" stroke-width="5" stroke-linecap="round" /><path d="M0 0 L11 7" stroke="#1c201b" stroke-width="5" stroke-linecap="round" /></g>
+      <g transform="translate(254 184)">
+        <path class="save" d="M0 -24 V8 M-13 -4 L0 9 L13 -4" fill="none" stroke="#fcfcf8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M-26 12 V26 H26 V12" fill="none" stroke="#fcfcf8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+      </g>
     </g>
   )}
 </svg>
 
 <style>
+  /* The still version shows each step finished. */
+  .run-down {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0.3;
+  }
+
+  .fill-bar {
+    stroke-dasharray: 1;
+  }
+
   @media (prefers-reduced-motion: no-preference) {
-    .drop {
-      animation: drop 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate;
-    }
-
-    .drop-late {
-      animation-delay: -1.6s;
-    }
-
-    .hand {
-      animation: tick 12s steps(12) infinite;
-    }
+    .land { animation: land 6s cubic-bezier(0.16, 1, 0.3, 1) infinite both; animation-delay: calc(var(--i) * 0.32s); }
+    .fill-bar { animation: fill-bar 6s linear infinite; }
+    .scanner { animation: scanner 6s cubic-bezier(0.3, 0, 0.2, 1) infinite; }
+    .beam { animation: beam 1.5s ease-in-out infinite alternate; }
+    .opened { animation: opened 6s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+    .tick-on { animation: tick-on 6s cubic-bezier(0.16, 1, 0.3, 1) infinite both; animation-delay: calc(var(--i) * 0.4s); }
+    .run-down { animation: run-down 6s linear infinite; }
+    .save { animation: save 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
   }
 
-  @keyframes drop {
-    from { transform: translateY(-14px); }
-    to { transform: translateY(12px); }
+  @keyframes land {
+    0% { transform: translateY(-60px); opacity: 0; }
+    10%, 70% { transform: translateY(0); opacity: 1; }
+    75%, 100% { transform: translateY(0); opacity: 0; }
   }
 
-  @keyframes tick {
-    to { transform: rotate(360deg); }
+  @keyframes fill-bar {
+    0%, 4% { stroke-dashoffset: 1; opacity: 1; }
+    44%, 88% { stroke-dashoffset: 0; opacity: 1; }
+    94%, 100% { stroke-dashoffset: 0; opacity: 0; }
+  }
+
+  @keyframes scanner {
+    0% { transform: translate(60px, 90px) rotate(14deg); }
+    16%, 88% { transform: translate(0, 0) rotate(5deg); }
+    100% { transform: translate(60px, 90px) rotate(14deg); }
+  }
+
+  @keyframes beam {
+    from { transform: translateY(-26px); }
+    to { transform: translateY(26px); }
+  }
+
+  @keyframes opened {
+    0%, 44% { transform: translateY(170px); }
+    54%, 94% { transform: translateY(0); }
+    100% { transform: translateY(170px); }
+  }
+
+  @keyframes tick-on {
+    0%, 8% { transform: scale(0); }
+    16%, 70% { transform: scale(1); }
+    76%, 100% { transform: scale(0); }
+  }
+
+  @keyframes run-down {
+    from { stroke-dashoffset: 0; }
+    to { stroke-dashoffset: 1; }
+  }
+
+  @keyframes save {
+    from { transform: translateY(-6px); }
+    to { transform: translateY(5px); }
   }
 </style>

@@ -1,11 +1,12 @@
 ---
-import PartyCast from './Home/PartyCast.astro';
 import PricingArt from './Home/PricingArt.astro';
 import FaqArt from './Home/FaqArt.astro';
 import ClosingParty from './Home/ClosingParty.astro';
----
+import { getLang, useTranslations } from '@/i18n';
 
-<PartyCast />
+const lang = getLang(Astro.url.pathname);
+const t = useTranslations(lang);
+---
 
 <!-- Hero Section - Full Viewport Height -->
 <section class="relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24 text-white" style="background-color: #a83b2d">
@@ -13,22 +14,22 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-[1.05fr_1fr] gap-12 lg:gap-6 items-center">
     <div>
     <div class="mb-5 text-base font-semibold text-red-50">
-      Free plan available • No credit card required
+      {t("Free plan available • No credit card required")}
     </div>
     
     <h1 class="display hero-title">
-      Simple, Transparent 
-      <span>Pricing</span>
+      {t("Simple, Transparent")} 
+      <span>{t("Pricing")}</span>
     </h1>
     <p class="mt-6 max-w-lg text-lg sm:text-xl text-red-50 leading-relaxed">
-      Sharing your event memories shouldn't be complicated, and neither should our pricing. 
-      <span class="font-semibold text-white">Choose the plan that fits your vibe.</span>
+      {t("Sharing your event memories shouldn't be complicated, and neither should our pricing.")} 
+      <span class="font-semibold text-white">{t("Choose the plan that fits your vibe.")}</span>
     </p>
     
     <div class="mt-10 flex flex-col sm:flex-row gap-4">
       <a href="#pricing" class="group inline-flex items-center justify-center bg-white text-slate-900 hover:bg-amber-300 font-semibold text-lg py-4 px-8 rounded-md transition-colors">
         <span class="flex items-center justify-center gap-2">
-          View Plans
+          {t("View Plans")}
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
             <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd"></path>
           </svg>
@@ -37,7 +38,7 @@ import ClosingParty from './Home/ClosingParty.astro';
     </div>
     </div>
 
-    <PricingArt scene="tug" />
+    <PricingArt scene="film" />
   </div>
   <div class="box-stripe absolute inset-x-0 bottom-0" aria-hidden="true"></div>
 </section>
@@ -47,27 +48,27 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <div class="grid gap-x-20 lg:grid-cols-[1.15fr_1fr] lg:grid-rows-[auto_1fr]">
       <h2 class="display section-title text-slate-900 dark:text-white mb-8">
-        How EversPass Works
+        {t("How EversPass Works")}
       </h2>
       <p class="max-w-xl text-xl text-slate-600 dark:text-slate-400 leading-relaxed">
-        Every EversPass session gives you a <span class="font-semibold text-slate-900 dark:text-white">private, temporary photo-sharing page</span> accessible via a unique link and QR code. Guests can view and download photos for up to 7 days before the session automatically expires, ensuring <span class="font-semibold text-slate-900 dark:text-white">total privacy</span> and convenience.
+        {t("Every EversPass session gives you a")} <span class="font-semibold text-slate-900 dark:text-white">{t("private, temporary photo-sharing page")}</span> {t("accessible via a unique link and QR code. Guests can view and download photos for 24 hours before the session automatically expires, ensuring")} <span class="font-semibold text-slate-900 dark:text-white">{t("total privacy")}</span> {t("and convenience.")}
       </p>
       
       <div class="mt-12 grid content-start gap-10 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:mt-2">
         <div class="grid grid-cols-[5rem_1fr] items-start gap-x-4">
           <div class="display row-span-2 text-7xl text-red-500">1</div>
-          <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-1">Upload Photos</h3>
-          <p class="text-lg text-slate-600 dark:text-slate-400">Choose photos from your device to share</p>
+          <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-1">{t("Upload Photos")}</h3>
+          <p class="text-lg text-slate-600 dark:text-slate-400">{t("Choose photos from your device to share")}</p>
         </div>
         <div class="grid grid-cols-[5rem_1fr] items-start gap-x-4">
           <div class="display row-span-2 text-7xl text-red-500">2</div>
-          <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-1">Share QR Code</h3>
-          <p class="text-lg text-slate-600 dark:text-slate-400">Guests scan to access instantly</p>
+          <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-1">{t("Share QR Code")}</h3>
+          <p class="text-lg text-slate-600 dark:text-slate-400">{t("Guests scan to access instantly")}</p>
         </div>
         <div class="grid grid-cols-[5rem_1fr] items-start gap-x-4">
           <div class="display row-span-2 text-7xl text-red-500">3</div>
-          <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-1">Auto-Delete</h3>
-          <p class="text-lg text-slate-600 dark:text-slate-400">Complete privacy guaranteed</p>
+          <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-1">{t("Auto-Delete")}</h3>
+          <p class="text-lg text-slate-600 dark:text-slate-400">{t("Complete privacy guaranteed")}</p>
         </div>
       </div>
     </div>
@@ -79,10 +80,10 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <div class="max-w-5xl mb-20">
       <h2 class="display section-title text-slate-900 dark:text-white mb-6">
-        Choose Your Plan
+        {t("Choose Your Plan")}
       </h2>
       <p class="text-xl text-slate-600 dark:text-slate-400">
-        From intimate gatherings to epic celebrations, we've got you covered.
+        {t("From intimate gatherings to epic celebrations, we've got you covered.")}
       </p>
     </div>
     
@@ -91,17 +92,17 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="film-box film-box-small flex flex-col p-7 sm:p-9">
         
         <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
-          <h3 class="display text-3xl sm:text-4xl text-slate-950">Free Starter</h3>
+          <h3 class="display text-3xl sm:text-4xl text-slate-950">{t("Free Starter")}</h3>
           <div class="text-sm font-semibold text-slate-800">
-            Personal
+            {t("Personal")}
           </div>
         </div>
         
-        <p class="text-slate-800 mb-8 text-lg">Perfect for trying out EversPass with small gatherings and personal events.</p>
+        <p class="text-slate-800 mb-8 text-lg">{t("Perfect for trying out EversPass with small gatherings and personal events.")}</p>
         
         <div class="film-box-price flex items-baseline mb-9">
           <span class="display text-7xl sm:text-8xl text-slate-950">$0</span>
-          <span class="ml-3 text-xl font-semibold text-slate-800">forever</span>
+          <span class="ml-3 text-xl font-semibold text-slate-800">{t("forever")}</span>
         </div>
         
         <ul class="space-y-4 mb-10 flex-grow">
@@ -110,8 +111,8 @@ import ClosingParty from './Home/ClosingParty.astro';
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">Photos Only</span>
-              <p class="text-sm text-slate-800">High-quality photo sharing (no videos)</p>
+              <span class="font-bold text-lg text-slate-950">{t("Photos Only")}</span>
+              <p class="text-sm text-slate-800">{t("High-quality photo sharing (no videos)")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -119,8 +120,8 @@ import ClosingParty from './Home/ClosingParty.astro';
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">1GB Storage</span>
-              <p class="text-sm text-slate-800">~300 high-res photos per session</p>
+              <span class="font-bold text-lg text-slate-950">{t("1GB Storage")}</span>
+              <p class="text-sm text-slate-800">{t("~300 high-res photos per session")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -128,8 +129,8 @@ import ClosingParty from './Home/ClosingParty.astro';
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">3 Active Sessions</span>
-              <p class="text-sm text-slate-800">Perfect for occasional events</p>
+              <span class="font-bold text-lg text-slate-950">{t("3 Active Sessions")}</span>
+              <p class="text-sm text-slate-800">{t("Perfect for occasional events")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -137,14 +138,14 @@ import ClosingParty from './Home/ClosingParty.astro';
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">24-Hour Expiration</span>
-              <p class="text-sm text-slate-800">Automatic privacy protection</p>
+              <span class="font-bold text-lg text-slate-950">{t("24-Hour Expiration")}</span>
+              <p class="text-sm text-slate-800">{t("Automatic privacy protection")}</p>
             </div>
           </li>
         </ul>
         
         <a href="/sessions" class="block w-full bg-slate-900 text-white font-semibold text-lg py-4 px-6 rounded-md text-center hover:bg-sky-700 transition-colors mt-auto">
-          Start Free Now
+          {t("Start Free Now")}
         </a>
       </div>
 
@@ -152,27 +153,26 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="film-box film-box-large flex flex-col p-7 sm:p-10">
         
         <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
-          <h3 class="display text-3xl sm:text-4xl text-slate-950">Standard Monthly</h3>
+          <h3 class="display text-3xl sm:text-4xl text-slate-950">{t("Standard Monthly")}</h3>
           <div class="bg-red-600 px-3 py-1 text-sm font-semibold text-white">
-            Recommended
+            {t("Recommended")}
           </div>
         </div>
         
-        <p class="text-slate-800 mb-8 text-lg">Ideal for regular event hosts, small businesses, and anyone who wants the full EversPass experience.</p>
+        <p class="text-slate-800 mb-8 text-lg">{t("Ideal for regular event hosts, small businesses, and anyone who wants the full EversPass experience.")}</p>
         
         <div class="film-box-price flex items-baseline mb-9">
-          <span class="display text-6xl sm:text-9xl lg:text-8xl xl:text-9xl text-slate-950">$9.99</span>
-          <span class="ml-3 text-xl font-semibold whitespace-nowrap text-slate-800">/ month</span>
+          <span class="display text-[8.2vw] sm:text-6xl xl:text-7xl text-slate-950">{t("Coming Soon")}</span>
         </div>
         
-        <ul class="grid gap-x-8 gap-y-5 sm:grid-cols-2 mb-10 flex-grow">
+        <ul class="grid gap-x-8 gap-y-5 sm:grid-cols-2 flex-grow">
           <li class="flex items-start">
             <svg class="h-6 w-6 text-sky-700 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">Photos + Videos</span>
-              <p class="text-sm text-slate-800">Full media support with HD quality</p>
+              <span class="font-bold text-lg text-slate-950">{t("Photos + Videos")}</span>
+              <p class="text-sm text-slate-800">{t("Full media support with HD quality")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -180,8 +180,8 @@ import ClosingParty from './Home/ClosingParty.astro';
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">100GB Storage</span>
-              <p class="text-sm text-slate-800">~10,000 photos or 100+ videos</p>
+              <span class="font-bold text-lg text-slate-950">{t("100GB Storage")}</span>
+              <p class="text-sm text-slate-800">{t("~10,000 photos or 100+ videos")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -189,8 +189,8 @@ import ClosingParty from './Home/ClosingParty.astro';
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">Unlimited Sessions</span>
-              <p class="text-sm text-slate-800">Host as many events as you want</p>
+              <span class="font-bold text-lg text-slate-950">{t("Unlimited Sessions")}</span>
+              <p class="text-sm text-slate-800">{t("Host as many events as you want")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -198,8 +198,8 @@ import ClosingParty from './Home/ClosingParty.astro';
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">Up to 7-Day Expiration</span>
-              <p class="text-sm text-slate-800">Flexible session duration</p>
+              <span class="font-bold text-lg text-slate-950">{t("Up to 7-Day Expiration")}</span>
+              <p class="text-sm text-slate-800">{t("Flexible session duration")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -207,8 +207,8 @@ import ClosingParty from './Home/ClosingParty.astro';
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">Analytics Dashboard</span>
-              <p class="text-sm text-slate-800">Track views, downloads & engagement</p>
+              <span class="font-bold text-lg text-slate-950">{t("Analytics Dashboard")}</span>
+              <p class="text-sm text-slate-800">{t("Track views, downloads & engagement")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -216,19 +216,11 @@ import ClosingParty from './Home/ClosingParty.astro';
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg text-slate-950">Priority Support</span>
-              <p class="text-sm text-slate-800">Fast response when you need help</p>
+              <span class="font-bold text-lg text-slate-950">{t("Priority Support")}</span>
+              <p class="text-sm text-slate-800">{t("Fast response when you need help")}</p>
             </div>
           </li>
         </ul>
-        
-        <div class="mt-auto">
-          <p class="text-sm text-slate-800 mb-5">Requires creating an EversPass account. Cancel anytime.</p>
-          
-          <button class="block w-full border-2 border-slate-900 text-slate-900 font-semibold text-lg py-4 px-6 rounded-md text-center cursor-not-allowed opacity-70">
-            Coming Soon
-          </button>
-        </div>
       </div>
     </div>
     
@@ -236,17 +228,17 @@ import ClosingParty from './Home/ClosingParty.astro';
     <div class="mt-24">
       <div class="grid items-end gap-x-10 overflow-hidden bg-red-600 lg:grid-cols-[1fr_1.15fr]">
         <div class="p-8 sm:p-12">
-          <h3 class="display text-4xl sm:text-5xl text-white mb-5">Need Something Bigger?</h3>
-          <p class="max-w-md text-lg text-red-50 mb-8">Hosting a mega-event? Wedding with 500+ guests? We've got enterprise solutions.</p>
+          <h3 class="display text-4xl sm:text-5xl text-white mb-5">{t("Need Something Bigger?")}</h3>
+          <p class="max-w-md text-lg text-red-50 mb-8">{t("Hosting a mega-event? Wedding with 500+ guests? We've got enterprise solutions.")}</p>
           <a href="mailto:enterprise@everspass.com" class="group inline-flex items-center justify-center bg-white text-slate-900 font-semibold py-4 px-7 rounded-md hover:bg-amber-300 transition-colors gap-2">
-            Contact Enterprise Sales
+            {t("Contact Enterprise Sales")}
             <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
               <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"></path>
               <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"></path>
             </svg>
           </a>
         </div>
-        <PricingArt scene="crowd" />
+        <PricingArt scene="wall" />
       </div>
     </div>
   </div>
@@ -257,10 +249,10 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
     <div class="self-start lg:sticky lg:top-28">
       <h2 class="display section-title text-slate-900 dark:text-white mb-6">
-        Frequently Asked Questions
+        {t("Frequently Asked Questions")}
       </h2>
       <p class="max-w-md text-xl text-slate-600 dark:text-slate-400">
-        Everything you need to know about EversPass pricing.
+        {t("Everything you need to know about EversPass pricing.")}
       </p>
       <div class="mt-10 max-w-sm">
         <FaqArt scene="billing" />
@@ -272,8 +264,8 @@ import ClosingParty from './Home/ClosingParty.astro';
         <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
           <div class="flex items-start gap-4">
             <div>
-              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">What happens after sessions expire?</h3>
-              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">After expiration, your photos are permanently deleted from our servers. This ensures complete privacy and keeps things clutter-free. Make sure guests download what they want!</p>
+              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("What happens after sessions expire?")}</h3>
+              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("After expiration, your photos are permanently deleted from our servers. This ensures complete privacy and keeps things clutter-free. Make sure guests download what they want!")}</p>
             </div>
           </div>
         </div>
@@ -281,8 +273,8 @@ import ClosingParty from './Home/ClosingParty.astro';
         <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
           <div class="flex items-start gap-4">
             <div>
-              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Do guests need accounts?</h3>
-              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Absolutely not! That's the magic of EversPass. Guests simply scan your QR code or click the link to instantly view and download photos. Zero friction, maximum convenience.</p>
+              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Do guests need accounts?")}</h3>
+              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Absolutely not! That's the magic of EversPass. Guests simply scan your QR code or click the link to instantly view and download photos. Zero friction, maximum convenience.")}</p>
             </div>
           </div>
         </div>
@@ -290,35 +282,8 @@ import ClosingParty from './Home/ClosingParty.astro';
         <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
           <div class="flex items-start gap-4">
             <div>
-              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Can I extend sessions?</h3>
-              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">With the Standard plan, you can extend sessions up to 7 days. Free plan sessions are fixed at 24 hours to maintain our privacy-first approach.</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
-          <div class="flex items-start gap-4">
-            <div>
-              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">What payment methods do you accept?</h3>
-              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">We accept all major credit cards (Visa, MasterCard, Amex, Discover) and PayPal. All payments are processed securely through Stripe.</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
-          <div class="flex items-start gap-4">
-            <div>
-              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Is there a money-back guarantee?</h3>
-              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Yes! We offer a 30-day money-back guarantee. If you're not completely satisfied with EversPass, we'll refund your subscription, no questions asked.</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
-          <div class="flex items-start gap-4">
-            <div>
-              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Can I upgrade or downgrade anytime?</h3>
-              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Absolutely! You can upgrade, downgrade, or cancel your subscription at any time. Changes take effect at your next billing cycle.</p>
+              <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Can I extend sessions?")}</h3>
+              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Not yet. Free plan sessions are fixed at 24 hours to maintain our privacy-first approach. Sessions of up to 7 days are coming soon with the Standard plan.")}</p>
             </div>
           </div>
         </div>
@@ -332,27 +297,27 @@ import ClosingParty from './Home/ClosingParty.astro';
   
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <h2 class="display closing-title text-white">
-      Ready to Simplify Your Event Sharing?
+      {t("Ready to Simplify Your Event Sharing?")}
     </h2>
 
     <div class="mt-10 grid items-end gap-12 lg:grid-cols-[1fr_1.35fr]">
     <div class="lg:pb-24">
     <div>
       <p class="max-w-md text-xl text-sky-100 mb-8 leading-relaxed">
-        Join thousands of event hosts who've ditched the hassle of zip files and complicated galleries. 
-        <span class="font-semibold text-white">Start your first session today!</span>
+        {t("Join thousands of event hosts who've ditched the hassle of zip files and complicated galleries.")} 
+        <span class="font-semibold text-white">{t("Start your first session today!")}</span>
       </p>
     </div>
     
     <div class="flex flex-col sm:flex-row lg:max-w-xs lg:flex-col gap-4">
       <a href="/sessions" class="group inline-flex items-center justify-center gap-3 bg-white text-sky-800 font-semibold py-4 px-7 rounded-md hover:bg-amber-300 transition-colors">
-        <span class="text-lg">Start Free Session</span>
+        <span class="text-lg">{t("Start Free Session")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>
         </svg>
       </a>
       <a href="mailto:support@everspass.com" class="group inline-flex items-center justify-center gap-3 border-2 border-white/50 text-white font-semibold py-4 px-7 rounded-md hover:bg-white/10 transition-colors">
-        <span class="text-lg">Questions? Contact Us</span>
+        <span class="text-lg">{t("Questions? Contact Us")}</span>
         <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
           <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"></path>
           <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"></path>
@@ -362,7 +327,7 @@ import ClosingParty from './Home/ClosingParty.astro';
     
     <div class="mt-8">
       <p class="text-sky-200 text-sm">
-        No credit card required for free plan • 30-day money back guarantee • Cancel anytime
+        {t("No credit card required for free plan")}
       </p>
     </div>
     </div>

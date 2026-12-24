@@ -1,5 +1,5 @@
 ---
-import Kid from './Kid.astro';
+import EventPhoto from './EventPhoto.astro';
 
 interface Props {
   scene: 'account' | 'zip' | 'quality' | 'privacy';
@@ -7,95 +7,91 @@ interface Props {
 
 const { scene } = Astro.props;
 
-const pixelColors: Record<string, string> = {
-  '.': '#82b391', P: '#ecc3b9', B: '#c24a3a', S: '#a86c49', D: '#8f5a3c', K: '#1c201b', G: '#2f6a48', W: '#fcfcf8',
-};
+// The cake photo, averaged down to ten by ten.
 const pixelRows = [
-  '....PP....',
-  '..BBBBBB..',
-  '.BBBBBBBB.',
-  '.PPPPPPPP.',
-  '.SWWWWWWS.',
-  '.SWKWWKWS.',
-  '.SWWWWWWS.',
-  '..SSSSSS..',
-  '..SSKKSS..',
-  '..GGGGGG..',
+  '3b1c1c 46211e 512621 592a22 5e2d23 5e2d23 5a2a22 512620 502922 40201e',
+  '4f2a23 653729 5f2d23 6a3426 723928 723928 693326 623025 764530 5e3528',
+  '552c24 6d3b2b 6a3325 7b3e29 85452b 86462b 7a3e28 6c3526 683628 532b23',
+  '4d241f 5e2c22 915b3d c89867 cb9661 ce9a66 c69462 a4714c 612e23 4c231f',
+  '4c231f 683527 9b653e bc9465 ca9762 c49867 bd8f5e 87593e 5f2c22 4d241f',
+  '4a221e 5e2e26 b58a75 d7cab1 e6d2b5 dfd3bb dccaaf ab9184 5e2f26 4a221d',
+  '421e1c 5c2f28 d8a896 e2aa99 e9c1ae e5b7a6 e4b09e d9af9d 623a33 421e1b',
+  '391a1a 522d28 d6b59d dbad95 dbaf97 d6a48c ddb198 d0ab93 56312b 391a19',
+  '2c1517 745e58 cbb29f d0b29b cfae96 d0af97 d0b29b cab19e 766059 2b1316',
+  '291418 301c1e 402d2e 4b3938 503d3d 503d3c 4b3938 412d2e 301c1e 291418',
 ];
-const pixels = pixelRows.flatMap((row, y) =>
-  [...row].map((key, x) => ({ x, y, fill: pixelColors[key], shade: ((x * 7 + y * 13) % 5) * 0.045 }))
-);
+const pixels = pixelRows.flatMap((row, y) => row.split(' ').map((hex, x) => ({ x, y, fill: `#${hex}` })));
 
-const eyes = [
-  { x: 48, y: 52, s: 1.1 }, { x: 146, y: 34, s: 0.8 }, { x: 246, y: 60, s: 1.2 }, { x: 34, y: 152, s: 0.8 },
-  { x: 266, y: 162, s: 0.9 }, { x: 58, y: 256, s: 1.2 }, { x: 240, y: 258, s: 1 },
+const files = [
+  { x: 72, y: 214, turn: -16, photo: 'concert' }, { x: 150, y: 234, turn: 5, photo: 'family' }, { x: 226, y: 212, turn: 18, photo: 'lights' },
+] as const;
+const viewers = [
+  { x: 46, y: 58 }, { x: 118, y: 34 }, { x: 196, y: 38 }, { x: 260, y: 74 }, { x: 34, y: 142 }, { x: 268, y: 156 }, { x: 52, y: 226 }, { x: 254, y: 232 },
 ];
+const counts = ['3', '48', '912', '7,204'];
 ---
 
 <svg class="block h-auto w-full" viewBox="0 0 300 300" aria-hidden="true">
   {scene === 'account' && (
     <g>
-      <rect width="300" height="300" fill="#a9c9cf" />
-      <rect x="56" y="34" width="196" height="170" rx="8" fill="#1c201b" opacity="0.18" />
-      <rect x="50" y="28" width="196" height="170" rx="8" fill="#fcfcf8" />
-      <path d="M132 62 V52 Q132 38 148 38 Q164 38 164 52 V62" fill="none" stroke="#41473d" stroke-width="7" />
-      <rect x="123" y="60" width="50" height="36" rx="6" fill="#d9a93f" />
-      <circle cx="148" cy="77" r="6" fill="#5c3f10" />
-      <rect x="70" y="108" width="156" height="22" rx="4" fill="#eceee6" stroke="#9ca394" stroke-width="2" />
-      <rect x="70" y="138" width="156" height="22" rx="4" fill="#f6e1db" stroke="#c24a3a" stroke-width="3" />
-      <g fill="#1c201b">{[0, 1, 2, 3, 4, 5, 6].map((i) => <circle cx={84 + i * 13} cy="149" r="4" />)}</g>
-      <rect x="70" y="170" width="156" height="16" rx="4" fill="#9ca394" />
-      <g transform="translate(148 224) scale(1.2)">
-        <Kid who="round" eyes="worried" mouth="wobble" look={[0, -8]} />
+      <EventPhoto name="lights" width={300} />
+      <rect width="300" height="300" fill="#141b18" opacity="0.62" />
+      <g class="nudge">
+        <rect x="50" y="42" width="200" height="216" rx="10" fill="#fcfcf8" />
+        <circle cx="150" cy="78" r="17" fill="#d9dccf" /><path d="M143 77 V71 a7 7 0 0 1 14 0 V77 M140 77 H160 V90 H140 Z" fill="#5c665b" stroke="none" />
+        <g fill="none" stroke="#b9bfae" stroke-width="2.5"><rect x="70" y="108" width="160" height="30" rx="5" /><rect x="70" y="148" width="160" height="30" rx="5" /></g>
+        <path d="M82 123 H150" stroke="#5c665b" stroke-width="6" stroke-linecap="round" />
+        <g fill="#1c201b">{[0, 1, 2, 3, 4, 5].map((i) => <circle class="type" style={`--i:${i}`} cx={86 + i * 14} cy="163" r="4" />)}</g>
+        <g class="refuse"><rect x="70" y="148" width="160" height="30" rx="5" fill="none" stroke="#c24a3a" stroke-width="4" /><path d="M70 189 H176" stroke="#c24a3a" stroke-width="5" stroke-linecap="round" /></g>
+        <rect x="70" y="204" width="160" height="34" rx="6" fill="#9aa394" /><path d="M118 221 H182" stroke="#fcfcf8" stroke-width="6" stroke-linecap="round" />
       </g>
     </g>
   )}
 
   {scene === 'zip' && (
     <g>
-      <rect width="300" height="300" fill="#e3bf66" />
-      <g transform="translate(86 122) rotate(-24)"><rect x="-30" y="-34" width="60" height="68" fill="#fcfcf8" /><use href="#party-mini" transform="translate(0 -6) scale(1.2)" /></g>
-      <g transform="translate(222 124) rotate(20)"><rect x="-30" y="-34" width="60" height="68" fill="#fcfcf8" /><use href="#party-mini" transform="translate(0 -6) scale(1.2)" /></g>
-      <g class="kick">
-        <path d="M104 150 L114 94 Q150 84 188 94 L198 150 Z" fill="#4f828c" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" />
-        <path d="M118 96 L104 46 L132 40 L150 88 L164 34 L192 42 L184 96 Q150 86 118 96 Z" fill="#41473d" stroke="#1c201b" stroke-opacity="0.28" stroke-width="1.8" stroke-linejoin="round" />
-        <path d="M94 50 Q92 30 116 28 Q134 28 136 42 Z M160 36 Q164 18 184 20 Q202 24 200 44 Z" fill="#1c201b" />
+      <rect width="300" height="300" fill="#4f828c" />
+      {files.map(({ x, y, turn, photo }, i) => (
+        <g transform={`translate(${x} ${y}) rotate(${turn})`}>
+          <g class="spill" style={`--i:${i}`}>
+            <path d="M-32 -42 H18 L34 -26 V42 H-32 Z" fill="#fcfcf8" /><path d="M18 -42 L34 -26 H18 Z" fill="#c3c8b9" />
+            <EventPhoto name={photo} x={-24} y={-18} width={50} height={38} />
+            <path d="M-24 30 H14" stroke="#9aa394" stroke-width="5" stroke-linecap="round" />
+          </g>
+        </g>
+      ))}
+      <g class="rattle">
+        <path d="M82 40 Q82 32 90 32 H132 L144 46 H210 Q218 46 218 54 V152 Q218 160 210 160 H90 Q82 160 82 152 Z" fill="#e3b04b" />
+        <path d="M82 62 H218 V152 Q218 160 210 160 H90 Q82 160 82 152 Z" fill="#f0c766" />
+        <path d="M150 62 V112" stroke="#3a3a30" stroke-width="13" stroke-dasharray="6 5" /><rect x="139" y="108" width="22" height="30" rx="5" fill="#3a3a30" /><rect x="145" y="120" width="10" height="12" rx="2" fill="#f0c766" />
       </g>
-      <path d="M44 146 H118 L132 132 H256 V276 H44 Z" fill="#c08a22" />
-      <rect x="44" y="154" width="212" height="122" rx="6" fill="#f6e9c8" />
-      <path d="M150 154 V276" stroke="#41473d" stroke-width="22" />
-      <path d="M150 156 V276" stroke="#dcdfd4" stroke-width="16" stroke-dasharray="5 6" />
-      <rect x="138" y="196" width="24" height="18" rx="4" fill="#c24a3a" />
-      <rect x="144" y="212" width="12" height="34" rx="6" fill="#c24a3a" />
     </g>
   )}
 
   {scene === 'quality' && (
-    <g shape-rendering="crispEdges">
-      {pixels.map(({ x, y, fill, shade }) => (
-        <g>
-          <rect x={x * 30} y={y * 30} width="30" height="30" fill={fill} />
-          <rect x={x * 30} y={y * 30} width="30" height="30" fill="#1c201b" opacity={shade} />
-        </g>
-      ))}
+    <g>
+      <EventPhoto name="cake" width={300} />
+      <clipPath id="crushed"><rect class="wipe" x="150" width="300" height="300" /></clipPath>
+      <g clip-path="url(#crushed)" shape-rendering="crispEdges">
+        {pixels.map(({ x, y, fill }) => <rect x={x * 30} y={y * 30} width="30" height="30" {fill} />)}
+      </g>
+      <g class="wipe"><path d="M150 0 V300" stroke="#fcfcf8" stroke-width="5" /><circle cx="150" cy="238" r="17" fill="#fcfcf8" /><path d="M144 231 L137 238 L144 245 M156 231 L163 238 L156 245" fill="none" stroke="#1c201b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /></g>
     </g>
   )}
 
   {scene === 'privacy' && (
     <g>
-      <rect width="300" height="300" fill="#2a2f28" />
-      <g transform="translate(150 152) rotate(-5)">
-        <rect x="-62" y="-62" width="124" height="142" fill="#fcfcf8" />
-        <use href="#party-mini" transform="translate(0 -4) scale(2.55)" />
-        <circle cy="-60" r="7" fill="#c24a3a" />
+      <rect width="300" height="300" fill="#26382f" />
+      <rect x="83" y="72" width="140" height="164" fill="#0f1713" opacity="0.4" />
+      <rect x="78" y="66" width="140" height="164" rx="3" fill="#fcfcf8" />
+      <EventPhoto name="family" x={88} y={76} width={120} />
+      <g transform="translate(112 213)">
+        <path d="M-14 0 Q0 -14 14 0 Q0 14 -14 0 Z" fill="none" stroke="#1c201b" stroke-width="3.5" /><circle r="4.5" fill="#1c201b" />
+        {counts.map((count, i) => <text class="count" style={`--i:${i}`} x="24" y="7" font-size="20" font-weight="700" fill="#1c201b">{count}</text>)}
       </g>
-      {eyes.map(({ x, y, s }, i) => (
-        <g transform={`translate(${x} ${y}) scale(${s})`}>
-          <g class="peek" style={`animation-delay:${-i * 0.9}s`}>
-            <ellipse cx="-13" rx="11" ry="13" fill="#fbf5e6" /><ellipse cx="13" rx="11" ry="13" fill="#fbf5e6" />
-            <circle cx={-13 + (150 - x) / 26} cy={(150 - y) / 22} r="5" fill="#1c201b" />
-            <circle cx={13 + (150 - x) / 26} cy={(150 - y) / 22} r="5" fill="#1c201b" />
-          </g>
+      {viewers.map(({ x, y }, i) => (
+        <g transform={`translate(${x} ${y})`}>
+          <g class="viewer" style={`--i:${i}`}><circle r="22" fill={i % 3 === 0 ? '#c24a3a' : i % 3 === 1 ? '#e3b04b' : '#a9c9cf'} /><circle cy="-6" r="7" fill="#1c201b" /><path d="M-13 14 Q-12 3 0 3 Q12 3 13 14 Q0 25 -13 14 Z" fill="#1c201b" /></g>
         </g>
       ))}
     </g>
@@ -113,15 +109,20 @@ const eyes = [
     stroke-dashoffset: 0;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .peek {
-      animation: peek 6s linear infinite;
-    }
+  .count:not(:last-child) {
+    opacity: 0;
+  }
 
-    .kick {
-      transform-origin: 150px 150px;
-      animation: kick 0.7s steps(1, end) infinite;
-    }
+  @media (prefers-reduced-motion: no-preference) {
+    .nudge { animation: nudge 5s linear infinite; }
+    .type { animation: type 5s steps(1, end) infinite; animation-delay: calc(var(--i) * 0.18s); }
+    .refuse { animation: refuse 5s steps(1, end) infinite; }
+    .rattle { transform-origin: 150px 100px; animation: rattle 4.5s linear infinite; }
+    .spill { animation: spill 4.5s cubic-bezier(0.3, 0, 0.3, 1) infinite both; animation-delay: calc(var(--i) * 0.16s); }
+    .wipe { animation: wipe 5s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate; }
+    .viewer { transform-origin: 0 0; animation: viewer 6s cubic-bezier(0.16, 1, 0.3, 1) infinite both; animation-delay: calc(var(--i) * 0.28s); }
+    .count { animation: count 6s steps(1, end) infinite both; animation-delay: calc(var(--i) * 0.7s); }
+    .count:last-child { animation-name: count-last; }
 
     @supports (animation-timeline: view()) {
       .cross {
@@ -142,13 +143,53 @@ const eyes = [
     to { stroke-dashoffset: 0; opacity: 1; }
   }
 
-  @keyframes peek {
-    0%, 46%, 50%, 100% { transform: scaleY(1); }
-    48% { transform: scaleY(0.06); }
+  @keyframes type {
+    0%, 14% { opacity: 0; }
+    15%, 100% { opacity: 1; }
   }
 
-  @keyframes kick {
-    0% { transform: rotate(-4deg); }
-    50% { transform: rotate(5deg); }
+  @keyframes refuse {
+    0% { opacity: 0; }
+    52%, 100% { opacity: 1; }
+  }
+
+  @keyframes nudge {
+    0%, 52%, 60%, 100% { transform: translateX(0); }
+    53.5%, 56.5% { transform: translateX(-7px); }
+    55%, 58% { transform: translateX(7px); }
+  }
+
+  @keyframes rattle {
+    0%, 8%, 20%, 100% { transform: rotate(0); }
+    10%, 14%, 18% { transform: rotate(-3deg); }
+    12%, 16% { transform: rotate(3deg); }
+  }
+
+  @keyframes spill {
+    0%, 18% { transform: translateY(-110px) scale(0.6); }
+    34%, 92% { transform: translateY(0) scale(1); }
+    100% { transform: translateY(90px) scale(1); }
+  }
+
+  @keyframes wipe {
+    from { transform: translateX(110px); }
+    to { transform: translateX(-120px); }
+  }
+
+  @keyframes viewer {
+    0%, 6% { transform: scale(0); }
+    16%, 88% { transform: scale(1); }
+    94%, 100% { transform: scale(0); }
+  }
+
+  @keyframes count {
+    0% { opacity: 1; }
+    11.67%, 100% { opacity: 0; }
+  }
+
+  @keyframes count-last {
+    0% { opacity: 0; }
+    1%, 60% { opacity: 1; }
+    65%, 100% { opacity: 0; }
   }
 </style>

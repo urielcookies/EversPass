@@ -1,0 +1,15 @@
+---
+interface Props {
+  class?: string;
+}
+
+const { class: className } = Astro.props;
+---
+
+<span class:list={['inline-flex items-center gap-2 text-slate-900 dark:text-white', className]}>
+  <svg class="h-7 w-auto text-sky-600 dark:text-sky-300" viewBox="9 3 46 58" fill="currentColor" aria-hidden="true">
+    <path fill-rule="evenodd" d="M15 4H49Q54 4 54 9V54C54 61.5 45 61.5 42.6 54.5C41 49.5 37.6 49.5 36 54.5C34 61 30 61 28 54.5C26.4 49.5 23 49.5 21.4 54.5C19 61.5 10 61.5 10 54V9Q10 4 15 4ZM17 11V38H47V11Z" />
+    <circle cx="26.5" cy="24" r="3.7" /><circle cx="37.5" cy="24" r="3.7" />
+  </svg>
+  <span class="text-[1.35rem] font-extrabold leading-none tracking-tight" style="font-stretch: 112%">EversPass</span>
+</span>

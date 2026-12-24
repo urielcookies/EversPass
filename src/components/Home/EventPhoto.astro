@@ -1,0 +1,181 @@
+---
+/**
+ * The drawn event photos used by every scene on the public pages.
+ */
+export type EventPhotoName = 'toast' | 'concert' | 'cake' | 'lights' | 'family' | 'sparklers';
+
+interface Props {
+  name: EventPhotoName;
+  x?: number;
+  y?: number;
+  width: number;
+  height?: number;
+}
+
+const { name, x = 0, y = 0, width, height = width } = Astro.props;
+const id = (part: string) => `photo-${name}-${part}`;
+const fill = (part: string) => `url(#${id(part)})`;
+
+const bokeh = [
+  [12, 16, 9], [31, 8, 6], [52, 19, 10], [74, 9, 8], [91, 24, 10], [6, 42, 7], [95, 50, 6], [40, 34, 5], [68, 33, 6],
+];
+const flutes = [
+  { x: 17, y: 98, turn: 25, skin: '#8a5134', sleeve: '#1d2b38' },
+  { x: 40, y: 106, turn: 7, skin: '#dca37c', sleeve: '#efe6d6' },
+  { x: 63, y: 107, turn: -9, skin: '#5d3524', sleeve: '#7d2f28' },
+  { x: 86, y: 97, turn: -27, skin: '#c4855c', sleeve: '#2c4a3b' },
+];
+const crowd = [
+  [4, 76, 1.25], [17, 82, 1.1], [29, 75, 1.2], [42, 83, 1.15], [55, 77, 1.25], [68, 83, 1.1], [80, 76, 1.2], [94, 81, 1.3],
+];
+const candles = [30, 38, 46, 54, 62, 70];
+const strings = ['M-4 14 Q24 36 52 17 Q78 2 104 24', 'M-4 34 Q30 47 58 33 Q82 22 104 40'];
+const bulbs = [
+  [6, 20.5], [16, 24.5], [27, 26], [38, 23.5], [49, 18.7], [60, 14], [71, 12], [82, 13.5], [93, 18],
+  [8, 38], [20, 40.6], [32, 40.5], [44, 38], [56, 33.8], [68, 30.6], [80, 30.6], [92, 34],
+];
+const guests = [
+  [13, 63, 0.95], [27, 61, 1], [41, 63, 0.92], [57, 62, 0.98], [71, 60, 1.02], [86, 63, 0.95],
+];
+const people = [
+  { x: 23, h: 37, dress: true }, { x: 36, h: 41 }, { x: 47, h: 23, dress: true }, { x: 58, h: 37, dress: true }, { x: 68, h: 18 }, { x: 79, h: 40 },
+];
+const sparks = Array.from({ length: 26 }, (_, i) => ({ turn: i * 13.85, length: 9 + ((i * 7) % 6) }));
+---
+
+<svg {x} {y} {width} {height} viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
+  {name === 'toast' && (
+    <g>
+      <defs>
+        <linearGradient id={id('room')} x1="0" y1="0" x2="0.3" y2="1"><stop offset="0" stop-color="#4b2a1b" /><stop offset="0.6" stop-color="#8c4f28" /><stop offset="1" stop-color="#3a1d14" /></linearGradient>
+        <radialGradient id={id('light')}><stop offset="0" stop-color="#ffe3a3" stop-opacity="0.75" /><stop offset="0.82" stop-color="#ffc566" stop-opacity="0.5" /><stop offset="1" stop-color="#ffc566" stop-opacity="0" /></radialGradient>
+        <linearGradient id={id('wine')} x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f7d98a" /><stop offset="0.5" stop-color="#e9ae45" /><stop offset="1" stop-color="#fbe8b4" /></linearGradient>
+      </defs>
+      <rect width="100" height="100" fill={fill('room')} />
+      {bokeh.map(([cx, cy, r]) => <circle {cx} {cy} {r} fill={fill('light')} />)}
+      {flutes.map(({ x: cx, y: cy, turn, skin, sleeve }) => (
+        <g transform={`translate(${cx} ${cy}) rotate(${turn})`}>
+          <path d="M-9 34 L-6.5 3 H7.5 L10 34 Z" fill={sleeve} />
+          <path d="M-5.5 5 L-5 -13 Q-4 -18 1 -18 Q6.5 -18 6.5 -12 L6.5 5 Z" fill={skin} />
+          <path d="M-0.7 -10 V-30 H0.9 V-10 Z" fill="#fff4da" opacity="0.8" />
+          <path d="M-4.6 -62 L-4 -38 Q-3 -31 0 -30 Q3 -31 4 -38 L4.6 -62 Z" fill="#fff8e6" opacity="0.32" />
+          <path d="M-4.35 -53 L-4 -38 Q-3 -31 0 -30 Q3 -31 4 -38 L4.35 -53 Z" fill={fill('wine')} />
+          <path d="M-3 -59 L-2.6 -39" stroke="#fffdf5" stroke-width="0.9" stroke-linecap="round" opacity="0.85" />
+          <ellipse cy="-62" rx="4.6" ry="0.9" fill="none" stroke="#fffdf5" stroke-width="0.5" opacity="0.9" />
+          <g fill={skin} stroke="#2a130b" stroke-opacity="0.28" stroke-width="0.4"><rect x="-5.5" y="-18.5" width="10.5" height="4.3" rx="2.1" /><rect x="-6" y="-14.4" width="11" height="4.3" rx="2.1" /><rect x="-5.8" y="-10.3" width="10.6" height="4.2" rx="2.1" /></g>
+        </g>
+      ))}
+    </g>
+  )}
+
+  {name === 'concert' && (
+    <g>
+      <defs>
+        <linearGradient id={id('hall')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1f2c" /><stop offset="1" stop-color="#2d6f78" /></linearGradient>
+        <linearGradient id={id('beam')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9fff2" stop-opacity="0.85" /><stop offset="1" stop-color="#8fe0cf" stop-opacity="0" /></linearGradient>
+        <radialGradient id={id('glow')} cx="0.5" cy="1" r="0.8"><stop offset="0" stop-color="#ffd9a0" /><stop offset="0.45" stop-color="#e88a5b" stop-opacity="0.6" /><stop offset="1" stop-color="#e88a5b" stop-opacity="0" /></radialGradient>
+      </defs>
+      <rect width="100" height="100" fill={fill('hall')} />
+      <rect y="24" width="100" height="58" fill={fill('glow')} />
+      <g fill={fill('beam')}><path d="M18 0 L-14 74 H14 Z" /><path d="M38 0 L22 78 H46 Z" opacity="0.75" /><path d="M60 0 L54 78 H78 Z" opacity="0.75" /><path d="M82 0 L86 74 H116 Z" /></g>
+      <g fill="#fbffe9"><circle cx="18" cy="2" r="2.4" /><circle cx="38" cy="2" r="2.4" /><circle cx="60" cy="2" r="2.4" /><circle cx="82" cy="2" r="2.4" /></g>
+      <g fill="#07131a">
+        <path d="M46.5 47 a3 3 0 1 1 6 0 a3 3 0 0 1 -6 0 M44 70 L45 54 Q45.5 51 49.5 51 Q53.5 51 54.5 54 L60 49 L61.5 51 L55 59 L55.5 70 Z" />
+        <rect y="68" width="100" height="4" />
+        {crowd.map(([cx, cy, s]) => <g transform={`translate(${cx} ${cy}) scale(${s})`}><circle r="4" /><path d="M-9 26 V11 Q-9 5.5 -2.5 5 V2 H2.5 V5 Q9 5.5 9 11 V26 Z" /></g>)}
+        <path d="M22 96 L15 62 L18.5 61 L28 88 Z M47 98 L54 58 L57.5 59 L54 92 Z M88 96 L78 60 L81.5 59 L94 86 Z M10 94 L6 60 L9.5 59.5 L15 88 Z" />
+        <rect x="68" y="52" width="9" height="14" rx="1.2" transform="rotate(6 72 59)" /><path d="M72 64 H77 L74 90 H67 Z" />
+      </g>
+      <rect x="69" y="53.5" width="7" height="11" fill="#ffd08a" transform="rotate(6 72 59)" />
+    </g>
+  )}
+
+  {name === 'cake' && (
+    <g>
+      <defs>
+        <radialGradient id={id('room')} cx="0.5" cy="0.4" r="0.75"><stop offset="0" stop-color="#a65b35" /><stop offset="0.5" stop-color="#5a2a22" /><stop offset="1" stop-color="#1f1016" /></radialGradient>
+        <radialGradient id={id('flame')}><stop offset="0" stop-color="#ffedb5" stop-opacity="0.95" /><stop offset="1" stop-color="#ffb347" stop-opacity="0" /></radialGradient>
+        <linearGradient id={id('icing')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3df" /><stop offset="1" stop-color="#c99a7d" /></linearGradient>
+      </defs>
+      <rect width="100" height="100" fill={fill('room')} />
+      <g fill="#ffb86b" opacity="0.22"><circle cx="12" cy="20" r="7" /><circle cx="88" cy="16" r="9" /><circle cx="78" cy="38" r="5" /><circle cx="20" cy="45" r="5" /></g>
+      <rect y="84" width="100" height="16" fill="#2a1518" />
+      <ellipse cx="50" cy="86" rx="38" ry="5.5" fill="#e8dccb" />
+      <path d="M20 58 V83 Q50 92 80 83 V58 Z" fill={fill('icing')} />
+      <ellipse cx="50" cy="58" rx="30" ry="6.5" fill="#fff6e6" />
+      <path d="M20 58 Q22 70 26 65 Q30 61 33 70 Q37 76 41 67 Q45 62 49 72 Q53 78 57 68 Q61 62 65 71 Q69 75 72 66 Q76 62 80 58 Q70 66 50 65.5 Q30 65 20 58 Z" fill="#b8463a" />
+      {candles.map((cx, i) => (
+        <g transform={`translate(${cx} ${i % 2 ? 58 : 60})`}>
+          <rect x="-1" y="-16" width="2" height="16" fill={i % 2 ? '#8fc0b4' : '#f3c969'} />
+          <circle cy="-20" r="9" fill={fill('flame')} />
+          <path d="M0 -25 Q3 -20 0 -17 Q-3 -20 0 -25 Z" fill="#fff7d8" />
+        </g>
+      ))}
+    </g>
+  )}
+
+  {name === 'lights' && (
+    <g>
+      <defs>
+        <linearGradient id={id('dusk')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d3550" /><stop offset="0.45" stop-color="#6d6f86" /><stop offset="0.68" stop-color="#eba678" /></linearGradient>
+        <radialGradient id={id('bulb')}><stop offset="0" stop-color="#fff2c4" /><stop offset="0.3" stop-color="#ffd37a" stop-opacity="0.65" /><stop offset="1" stop-color="#ffc566" stop-opacity="0" /></radialGradient>
+      </defs>
+      <rect width="100" height="100" fill={fill('dusk')} />
+      <path d="M0 62 Q14 50 28 58 Q44 48 60 57 Q78 49 100 60 V80 H0 Z" fill="#243a35" />
+      {strings.map((d) => <path {d} fill="none" stroke="#1a2733" stroke-width="0.7" />)}
+      {bulbs.map(([cx, cy]) => <circle {cx} cy={cy + 2} r="4.6" fill={fill('bulb')} />)}
+      <g fill="#14201f">{guests.map(([cx, cy, s]) => <g transform={`translate(${cx} ${cy}) scale(${s})`}><circle r="3.7" /><path d="M-7.5 22 V10 Q-7.5 5 -2 4.6 V2 H2 V4.6 Q7.5 5 7.5 10 V22 Z" /></g>)}</g>
+      <path d="M-2 79 H102 V100 H-2 Z" fill="#efe3cf" /><path d="M-2 79 H102 V82 H-2 Z" fill="#fff6e3" />
+      <g fill="#ffd98a">{[14, 34, 50, 66, 88].map((cx) => <circle {cx} cy="76.5" r="1.7" />)}</g>
+      <g fill="#4d7a55"><path d="M22 80 q2 -9 5 -1 q3 -7 4 1 Z" /><path d="M54 80 q2 -9 5 -1 q3 -7 4 1 Z" /><path d="M76 80 q2 -9 5 -1 q3 -7 4 1 Z" /></g>
+    </g>
+  )}
+
+  {name === 'family' && (
+    <g>
+      <defs>
+        <linearGradient id={id('sky')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb0b8" /><stop offset="0.45" stop-color="#f3d9a4" /><stop offset="0.75" stop-color="#ee9a5c" /></linearGradient>
+        <radialGradient id={id('sun')}><stop offset="0" stop-color="#fffbe6" /><stop offset="0.3" stop-color="#ffeeb5" stop-opacity="0.8" /><stop offset="1" stop-color="#ffd98a" stop-opacity="0" /></radialGradient>
+      </defs>
+      <rect width="100" height="100" fill={fill('sky')} />
+      <circle cx="54" cy="55" r="32" fill={fill('sun')} />
+      <path d="M0 73 Q28 63 52 70 T100 66 V100 H0 Z" fill="#8a6a4d" />
+      <path d="M0 84 Q36 76 100 83 V100 H0 Z" fill="#3c3b2f" />
+      <g fill="#25211d">
+        {people.map(({ x: cx, h, dress }) => (
+          <g transform={`translate(${cx} 87) scale(${h / 40})`}>
+            <ellipse cy="-36.8" rx="2.5" ry="3" />
+            {dress && <path d="M-2.7 -37 Q-3 -40.5 0 -40.4 Q3 -40.5 2.8 -36 Q3.4 -32.5 2.2 -31.5 H-2.2 Q-3.5 -33 -2.7 -37 Z" />}
+            <path d="M-1 -35 H1 V-32 Q4.2 -31.7 4.5 -28.5 L5.3 -17.5 Q4.6 -16.6 4 -17.5 L3.1 -26 L2.9 -19 H-2.9 L-3.1 -26 L-4 -17.5 Q-4.6 -16.6 -5.3 -17.5 L-4.5 -28.5 Q-4.2 -31.7 -1 -32 Z" />
+            {dress
+              ? <path d="M-2.8 -20 H2.8 L5 -8 H2 L1.8 0 H0.5 L0.2 -8 H-0.5 L-0.8 0 H-2.1 L-2.2 -8 H-5 Z" />
+              : <path d="M-3 -20 H3 L3.2 0 H0.9 L0.1 -15 L-1.1 0 H-3.4 Z" />}
+          </g>
+        ))}
+        <path d="M27.6 70.2 L31 69.6 M41 70 L44.5 77 M49.5 77 L53.5 71.5 M62.5 71.5 L66 79 M70 79 L74 70.5" stroke="#25211d" stroke-width="1.3" stroke-linecap="round" />
+      </g>
+    </g>
+  )}
+
+  {name === 'sparklers' && (
+    <g>
+      <defs>
+        <linearGradient id={id('night')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14263a" /><stop offset="0.7" stop-color="#4a4a5e" /><stop offset="1" stop-color="#8a5d4a" /></linearGradient>
+        <radialGradient id={id('spark')}><stop offset="0" stop-color="#fffbe0" /><stop offset="0.35" stop-color="#ffd37a" stop-opacity="0.65" /><stop offset="1" stop-color="#ffb347" stop-opacity="0" /></radialGradient>
+      </defs>
+      <rect width="100" height="100" fill={fill('night')} />
+      {[[22, 34], [78, 30], [50, 20]].map(([cx, cy], i) => (
+        <g transform={`translate(${cx} ${cy}) rotate(${i * 9})`}>
+          <circle r="25" fill={fill('spark')} />
+          <g stroke="#fff3c4" stroke-width="0.7" stroke-linecap="round">{sparks.map(({ turn, length }) => <path d={`M0 -3 V-${length}`} transform={`rotate(${turn})`} />)}</g>
+        </g>
+      ))}
+      <g fill="#0f1721">
+        <path d="M22 35 L29 70 L25 71 L20.5 35 Z M78 31 L73 68 L77 69 L79.5 31 Z M50 21 L51 66 L47 66 L48.7 21 Z" />
+        <g transform="translate(27 70) scale(1.5)"><circle r="4" /><path d="M-9 26 V11 Q-9 5.5 -2.5 5 V2 H2.5 V5 Q9 5.5 9 11 V26 Z" /></g>
+        <g transform="translate(51 66) scale(1.5)"><circle r="4" /><path d="M-5 -1 Q-5 -5.5 0 -5.3 Q5.5 -5.5 5.3 1 Q6 7 4 10 H-4 Q-6 6 -5 -1 Z" /><path d="M-8 26 V11 Q-8 5.5 -2.5 5 H2.5 Q8 5.5 8 11 V26 Z" /></g>
+        <g transform="translate(76 69) scale(1.5)"><circle r="4" /><path d="M-9 26 V11 Q-9 5.5 -2.5 5 V2 H2.5 V5 Q9 5.5 9 11 V26 Z" /></g>
+      </g>
+    </g>
+  )}
+</svg>

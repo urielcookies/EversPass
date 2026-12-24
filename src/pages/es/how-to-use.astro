@@ -1,0 +1,9 @@
+---
+export const prerender = true;
+import Layout from '@/layouts/Layout.astro';
+import HowToUseComponent from '@/components/HowToUse.astro';
+---
+
+<Layout title="Cómo usar" currentPage="/how-to-use" isFullWidth={true} description="Aprende a usar EversPass: crea una sesión, sube fotos, comparte un código QR y deja que tus invitados descarguen en segundos.">
+  <HowToUseComponent />
+</Layout>

@@ -1,0 +1,9 @@
+---
+export const prerender = true;
+import Layout from '@/layouts/Layout.astro';
+import PricingComponent from '@/components/Pricing.astro';
+---
+
+<Layout title="Precios" currentPage="/pricing" isFullWidth={true} description="Precios simples y transparentes para las galerías de fotos de eventos de EversPass. Comparte fotos con privacidad que expira sola.">
+  <PricingComponent />
+</Layout>

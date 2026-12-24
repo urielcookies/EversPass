@@ -1,7 +1,19 @@
 ---
 import { SignInButton, SignUpButton, SignedIn } from "@clerk/astro/components";
+import Logo from '@/components/Logo.astro';
+import { getBasePath, getLang, isTranslated, localizePath, useTranslations } from '@/i18n';
 
 const { currentPage } = Astro.props;
+
+const { pathname } = Astro.url;
+const lang = getLang(pathname);
+const t = useTranslations(lang);
+const otherLang = lang === 'es' ? 'en' : 'es';
+const languageSwitch = isTranslated(pathname) && {
+  href: localizePath(getBasePath(pathname), otherLang),
+  label: otherLang === 'es' ? 'Ver en español' : 'View in English',
+};
+const languageSwitchClasses = "h-10 w-10 items-center justify-center rounded-full text-sm font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500";
 
 const linkClasses = "px-3 py-2 rounded-md text-sm font-medium transition-colors duration-300";
 const activeLinkClasses = "bg-slate-200 dark:bg-slate-700 text-sky-600 dark:text-sky-400";
@@ -44,27 +56,30 @@ const appearanceConfig = {
       <div class="flex items-center flex-shrink-0">
         {/* Theme Toggle for Mobile/Tablet - visible when hamburger menu is shown */}
         <button id="theme-toggle-mobile" class="lg:hidden p-2 rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-50 dark:focus:ring-offset-slate-900 focus:ring-sky-500">
-          <span class="sr-only">Toggle theme</span>
+          <span class="sr-only">{t('Toggle theme')}</span>
           <svg id="theme-toggle-light-icon-mobile" class="h-6 w-6 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
           <svg id="theme-toggle-dark-icon-mobile" class="h-6 w-6 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
         </button>
+        {languageSwitch && (
+          <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} aria-label={languageSwitch.label} data-lang-switch={otherLang} class:list={["flex lg:hidden", languageSwitchClasses]}>{otherLang.toUpperCase()}</a>
+        )}
         
         {/* Desktop Navigation Links - Only visible on large screens */}
         <div class="hidden lg:flex items-center space-x-4">
-          <a href="/" class:list={[linkClasses, currentPage === "/" ? activeLinkClasses : inactiveLinkClasses]}>Home</a>
-          <a href="/sessions" class:list={[linkClasses, currentPage === "/sessions" ? activeLinkClasses : inactiveLinkClasses]}>Sessions</a>
-          <a href="/pricing" class:list={[linkClasses, currentPage === "/pricing" ? activeLinkClasses : inactiveLinkClasses]}>Pricing</a>
+          <a href={localizePath('/', lang)} class:list={[linkClasses, currentPage === "/" ? activeLinkClasses : inactiveLinkClasses]}>{t('Home')}</a>
+          <a href="/sessions" class:list={[linkClasses, currentPage === "/sessions" ? activeLinkClasses : inactiveLinkClasses]}>{t('Sessions')}</a>
+          <a href={localizePath('/pricing', lang)} class:list={[linkClasses, currentPage === "/pricing" ? activeLinkClasses : inactiveLinkClasses]}>{t('Pricing', 'nav')}</a>
         </div>
       </div>
 
       {/* CENTER GROUP: EversPass Logo/Title */}
       {/* Desktop Centered: Absolute positioning for precision, hidden on smaller screens */}
       <div class="hidden lg:flex absolute left-1/2 transform -translate-x-1/2 pointer-events-none">
-        <span class="text-2xl font-bold text-slate-800 dark:text-white pointer-events-auto">EversPass</span>
+        <Logo class="pointer-events-auto" />
       </div>
       {/* Mobile/Medium Centered: Simple flex-grow text-center, visible on smaller screens */}
       <div class="flex lg:hidden flex-grow justify-center">
-        <span class="text-2xl font-bold text-slate-800 dark:text-white">EversPass</span>
+        <Logo />
       </div>
 
       {/* RIGHT GROUP: Auth Buttons, Theme Toggle, Mobile Menu Toggle */}
@@ -72,16 +87,21 @@ const appearanceConfig = {
         {/* Auth buttons for desktop - visible only on large screens */}
         <div class="hidden lg:flex items-center space-x-3">
             <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
-              <button id="login-button" class:list={[authButtonClasses, loginButtonClasses]}>Login</button>
+              <button id="login-button" class:list={[authButtonClasses, loginButtonClasses]}>{t('Login')}</button>
             </SignInButton>
             <SignUpButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
-              <button id="signup-button" class:list={[authButtonClasses, signupButtonClasses]}>Sign Up</button>
+              <button id="signup-button" class:list={[authButtonClasses, signupButtonClasses]}>{t('Sign Up')}</button>
             </SignUpButton>
         </div>
 
+        {/* Language switch, next to the theme toggle */}
+        {languageSwitch && (
+          <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} aria-label={languageSwitch.label} data-lang-switch={otherLang} class:list={["hidden lg:flex ml-3", languageSwitchClasses]}>{otherLang.toUpperCase()}</a>
+        )}
+
         {/* Theme Toggle for Desktop - Universal (visible only on large screens) */}
-        <button id="theme-toggle" class="hidden lg:block p-2 rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-50 dark:focus:ring-offset-slate-900 focus:ring-sky-500 ml-4">
-          <span class="sr-only">Toggle theme</span>
+        <button id="theme-toggle" class="hidden lg:block p-2 rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-50 dark:focus:ring-offset-slate-900 focus:ring-sky-500 ml-1">
+          <span class="sr-only">{t('Toggle theme')}</span>
           <svg id="theme-toggle-light-icon" class="h-6 w-6 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
           <svg id="theme-toggle-dark-icon" class="h-6 w-6 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
         </button>
@@ -89,7 +109,7 @@ const appearanceConfig = {
         {/* Mobile Menu Toggle - Visible from md screens and below */}
         <div class="flex lg:hidden ml-4">
           <button id="menu-button" class="inline-flex items-center justify-center p-2 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none">
-            <span class="sr-only">Open main menu</span>
+            <span class="sr-only">{t('Open main menu')}</span>
             <svg id="menu-open-icon" class="block h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
             <svg id="menu-close-icon" class="hidden h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
@@ -102,18 +122,18 @@ const appearanceConfig = {
   {/* MOBILE MENU DROPDOWN - Visible from md screens and below */}
   <div id="mobile-menu" class="absolute top-16 left-0 right-0 z-40 bg-white dark:bg-slate-900 p-4 lg:hidden transition-all duration-300 ease-in-out transform origin-top opacity-0 scale-95 pointer-events-none">
     <div class="space-y-1">
-      <a href="/" class:list={["block", linkClasses, currentPage === "/" ? activeLinkClasses : inactiveLinkClasses]}>Home</a>
-      <a href="/sessions" class:list={["block", linkClasses, currentPage === "/sessions" ? activeLinkClasses : inactiveLinkClasses]}>Sessions</a>
-      <a href="/pricing" class:list={["block", linkClasses, currentPage === "/pricing" ? activeLinkClasses : inactiveLinkClasses]}>Pricing</a>
+      <a href={localizePath('/', lang)} class:list={["block", linkClasses, currentPage === "/" ? activeLinkClasses : inactiveLinkClasses]}>{t('Home')}</a>
+      <a href="/sessions" class:list={["block", linkClasses, currentPage === "/sessions" ? activeLinkClasses : inactiveLinkClasses]}>{t('Sessions')}</a>
+      <a href={localizePath('/pricing', lang)} class:list={["block", linkClasses, currentPage === "/pricing" ? activeLinkClasses : inactiveLinkClasses]}>{t('Pricing', 'nav')}</a>
       <hr class="border-t border-slate-200 dark:border-slate-700 my-2" />
       
       {/* Auth buttons for mobile dropdown */}
       <div class="pt-4 space-y-2">
         <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
-          <button id="mobile-login-button" class:list={["block w-full text-left", authButtonClasses, loginButtonClasses]}>Login</button>
+          <button id="mobile-login-button" class:list={["block w-full text-left", authButtonClasses, loginButtonClasses]}>{t('Login')}</button>
         </SignInButton>
         <SignUpButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl="/app">
-          <button id="mobile-signup-button" class:list={["block w-full text-left", authButtonClasses, signupButtonClasses]}>Sign Up</button>
+          <button id="mobile-signup-button" class:list={["block w-full text-left", authButtonClasses, signupButtonClasses]}>{t('Sign Up')}</button>
         </SignUpButton>
       </div>
     </div>

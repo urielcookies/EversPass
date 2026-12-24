@@ -1,27 +1,31 @@
 ---
 import Film from './Film.astro';
-import Kid, { type Guest } from './Kid.astro';
+import EventPhoto from './EventPhoto.astro';
 import type { Curve } from './filmPath';
 
 interface Props {
-  scene: 'tug' | 'crowd';
+  scene: 'film' | 'wall';
 }
 
 const { scene } = Astro.props;
 
-const film: Curve[] = [[[170, 208], [270, 130], [330, 352], [462, 326]]];
-
-const guests: { who: Guest; x: number; y: number; s: number }[] = [
-  { who: 'braids', x: 62, y: 112, s: 0.82 }, { who: 'tall', x: 160, y: 104, s: 0.82 }, { who: 'glasses', x: 258, y: 108, s: 0.82 },
-  { who: 'small', x: 358, y: 108, s: 0.8 }, { who: 'cap', x: 458, y: 106, s: 0.82 }, { who: 'spiky', x: 556, y: 110, s: 0.82 },
-  { who: 'cap', x: 96, y: 206, s: 1 }, { who: 'scarf', x: 206, y: 204, s: 1 }, { who: 'round', x: 318, y: 206, s: 1 },
-  { who: 'spiky', x: 428, y: 208, s: 1 }, { who: 'braids', x: 534, y: 204, s: 1 },
+const film: Curve[] = [
+  [[170, 208], [270, 130], [330, 352], [462, 326]],
+  [[462, 326], [580, 303], [600, 120], [800, 150]],
 ];
+
+const names = ['concert', 'toast', 'family', 'lights', 'cake', 'sparklers'] as const;
+const wall = Array.from({ length: 24 }, (_, i) => ({
+  x: (i % 6) * 102 + 6,
+  y: Math.floor(i / 6) * 102 - 46 + (i % 2) * 34,
+  photo: names[(i * 5 + Math.floor(i / 6) * 2) % 6],
+  order: (i * 7) % 24,
+}));
 ---
 
-{scene === 'tug' && (
+{scene === 'film' && (
   <svg class="block h-auto w-full overflow-visible" viewBox="0 30 748 430" aria-hidden="true">
-    <ellipse cx="380" cy="440" rx="355" ry="14" fill="#2b100c" opacity="0.35" />
+    <ellipse cx="104" cy="440" rx="104" ry="14" fill="#2b100c" opacity="0.35" />
     <Film curves={film} width={118} />
     <g>
       <rect x="66" y="66" width="60" height="40" rx="6" fill="#0b0d0b" />
@@ -34,46 +38,40 @@ const guests: { who: Guest; x: number; y: number; s: number }[] = [
       <text x="96" y="212" text-anchor="middle" fill="#1c201b" style="font-size:66px;font-weight:800;font-stretch:122%;letter-spacing:-3px">24</text>
       <rect x="28" y="410" width="136" height="30" rx="8" fill="#1c201b" />
     </g>
-    <g class="tug"><g transform="translate(600 440) scale(-1.7 1.7)"><use href="#cast-dog" /></g></g>
   </svg>
 )}
 
-{scene === 'crowd' && (
-  <svg class="block h-auto w-full" viewBox="0 0 620 290" aria-hidden="true">
-    {guests.map(({ who, x, y, s }, i) => (
-      <g class="bob" style={`animation-delay:${-i * 0.37}s`}>
-        <g transform={`translate(${x} ${y}) scale(${s})`}>
-          <Kid who={who} coat={i > 5 && ['cap', 'spiky', 'braids'].includes(who) ? ['#4f828c', '#ecc3b9', '#2f6a48'][i % 3] : undefined} mouth={i % 2 ? 'grin' : 'smile'} eyes={i % 5 === 3 ? 'happy' : 'open'} look={[(i % 3) * 3 - 3, 0]} />
+{scene === 'wall' && (
+  <svg class="block h-full min-h-64 w-full self-stretch" viewBox="0 0 620 290" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <g transform="rotate(-6 310 145)">
+      {wall.map(({ x, y, photo, order }) => (
+        <g transform={`translate(${x} ${y})`}>
+          <g class="join" style={`--i:${order}`}>
+            <rect width="94" height="94" rx="4" fill="#fcfcf8" />
+            <EventPhoto name={photo} x={5} y={5} width={84} />
+          </g>
         </g>
-      </g>
-    ))}
+      ))}
+    </g>
   </svg>
 )}
 
 <style>
+  .join {
+    transform-origin: 47px 47px;
+  }
+
+  /* A big event: photos keep arriving until the wall is full. */
   @media (prefers-reduced-motion: no-preference) {
-    .tug {
-      animation: tug 0.7s steps(1, end) infinite;
-    }
-
-    .bob {
-      transform-box: fill-box;
-      transform-origin: 50% 100%;
-      animation: bob 0.8s steps(1, end) infinite;
+    .join {
+      animation: join 12s cubic-bezier(0.16, 1, 0.3, 1) infinite both;
+      animation-delay: calc(var(--i) * 0.13s);
     }
   }
 
-  /* Held poses instead of smooth motion, like paper moved by hand. */
-  @keyframes tug {
-    0% { transform: translateX(-4px); }
-    33% { transform: translateX(3px) rotate(0.6deg); }
-    66% { transform: translateX(9px); }
-  }
-
-  @keyframes bob {
-    0% { transform: rotate(-3deg); }
-    25% { transform: translateY(-5px); }
-    50% { transform: rotate(3deg); }
-    75% { transform: translateY(-5px); }
+  @keyframes join {
+    0% { transform: translateY(40px) scale(0.7); opacity: 0; }
+    7%, 70% { transform: translateY(0) scale(1); opacity: 1; }
+    74%, 100% { transform: translateY(0) scale(1); opacity: 0; }
   }
 </style>

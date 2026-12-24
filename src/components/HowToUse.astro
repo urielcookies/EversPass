@@ -1,12 +1,13 @@
 ---
-import PartyCast from './Home/PartyCast.astro';
 import GuideArt from './Home/GuideArt.astro';
 import StepArt from './Home/StepArt.astro';
 import GuestPhone from './Home/GuestPhone.astro';
 import ClosingParty from './Home/ClosingParty.astro';
----
+import { getLang, localizePath, useTranslations } from '@/i18n';
 
-<PartyCast />
+const lang = getLang(Astro.url.pathname);
+const t = useTranslations(lang);
+---
 
 <!-- Hero Section -->
 <section class="relative overflow-x-clip pt-14 pb-20 lg:pt-16 lg:pb-24 text-slate-950" style="background-color: #a9c9cf">
@@ -14,29 +15,29 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-[1.05fr_1fr] gap-12 lg:gap-6 items-center">
     <div>
     <div class="mb-5 text-base font-semibold text-slate-800">
-      Up and running in under 2 minutes
+      {t("Up and running in under 2 minutes")}
     </div>
 
     <h1 class="display hero-title">
-      How to Use
+      {t("How to Use")}
       <span class="block">EversPass</span>
     </h1>
     <p class="mt-6 max-w-lg text-lg sm:text-xl text-slate-800 leading-relaxed">
-      From creating your first session to sharing with guests, here's everything you need to know.
-      <span class="font-semibold text-slate-950"> It really is this simple.</span>
+      {t("From creating your first session to sharing with guests, here's everything you need to know.")}
+      <span class="font-semibold text-slate-950"> {t("It really is this simple.")}</span>
     </p>
 
     <div class="mt-10 flex flex-col sm:flex-row gap-4">
       <a href="#for-hosts" class="group inline-flex items-center justify-center bg-slate-900 text-white hover:bg-sky-700 font-semibold text-lg py-4 px-8 rounded-md transition-colors">
         <span class="flex items-center justify-center gap-2">
-          I'm a Host
+          {t("I'm a Host")}
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
             <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd"></path>
           </svg>
         </span>
       </a>
       <a href="#for-guests" class="inline-flex items-center justify-center border-2 border-slate-900 text-slate-900 font-semibold text-lg py-4 px-8 rounded-md hover:bg-slate-900 hover:text-white transition-colors">
-        I'm a Guest
+        {t("I'm a Guest")}
       </a>
     </div>
     </div>
@@ -53,10 +54,10 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <div class="max-w-5xl mb-14">
       <h2 class="display section-title text-slate-900 dark:text-white mb-6">
-        For
-        <span> Hosts</span>
+        {t("For")}
+        <span> {t("Hosts")}</span>
       </h2>
-      <p class="text-xl text-slate-600 dark:text-slate-400 mb-4">Create a session, upload photos, and share. Done.</p>
+      <p class="text-xl text-slate-600 dark:text-slate-400 mb-4">{t("Create a session, upload photos, and share. Done.")}</p>
     </div>
 
     <div>
@@ -67,8 +68,8 @@ import ClosingParty from './Home/ClosingParty.astro';
           <div class="display text-6xl text-red-500">
             <span>1</span>
           </div>
-          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">Create an Account</h3>
-          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">Sign up for free, no credit card required. Your account lets you manage sessions and track your sharing history.</p>
+          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Create an Account")}</h3>
+          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">{t("Sign up for free, no credit card required. Your account lets you manage sessions and track your sharing history.")}</p>
         </div>
 
         <!-- Step 2 -->
@@ -77,8 +78,8 @@ import ClosingParty from './Home/ClosingParty.astro';
           <div class="display text-6xl text-red-500">
             <span>2</span>
           </div>
-          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">Start a New Session</h3>
-          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">From your dashboard, hit "New Session." Give it a name (like "Sarah's Birthday") and your gallery is instantly created.</p>
+          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Start a New Session")}</h3>
+          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">{t("From your dashboard, hit \"New Session.\" Give it a name (like \"Sarah's Birthday\") and your gallery is instantly created.")}</p>
         </div>
 
         <!-- Step 3 -->
@@ -87,8 +88,8 @@ import ClosingParty from './Home/ClosingParty.astro';
           <div class="display text-6xl text-red-500">
             <span>3</span>
           </div>
-          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">Upload Your Photos</h3>
-          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">Drag and drop or tap to select photos from your device. Upload from your phone, tablet, or computer. All formats supported.</p>
+          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Upload Your Photos")}</h3>
+          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">{t("Drag and drop or tap to select photos from your device. Upload from your phone, tablet, or computer. All formats supported.")}</p>
         </div>
       </div>
 
@@ -99,8 +100,8 @@ import ClosingParty from './Home/ClosingParty.astro';
           <div class="display text-6xl text-red-500">
             <span>4</span>
           </div>
-          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">Share the Link or QR Code</h3>
-          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">Copy your unique gallery link and send it via text or email, or display the QR code on your phone or a TV screen at the event.</p>
+          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Share the Link or QR Code")}</h3>
+          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">{t("Copy your unique gallery link and send it via text or email, or display the QR code on your phone or a TV screen at the event.")}</p>
         </div>
 
         <!-- Step 5 -->
@@ -109,8 +110,8 @@ import ClosingParty from './Home/ClosingParty.astro';
           <div class="display text-6xl text-red-500">
             <span>5</span>
           </div>
-          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">Let It Run, Then Relax</h3>
-          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">Guests access photos in seconds. When the session expires, everything auto-deletes. Nothing to clean up, nothing to manage.</p>
+          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Let It Run, Then Relax")}</h3>
+          <p class="mt-2 text-lg text-slate-600 dark:text-slate-400">{t("Guests access photos in seconds. When the session expires, everything auto-deletes. Nothing to clean up, nothing to manage.")}</p>
         </div>
       </div>
 
@@ -120,25 +121,25 @@ import ClosingParty from './Home/ClosingParty.astro';
           <svg class="w-6 h-6 text-sky-600 dark:text-amber-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
           </svg>
-          Session ready in seconds
+          {t("Session ready in seconds")}
         </div>
         <div class="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-white">
           <svg class="w-6 h-6 text-sky-600 dark:text-amber-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
           </svg>
-          Original quality preserved
+          {t("Original quality preserved")}
         </div>
         <div class="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-white">
           <svg class="w-6 h-6 text-sky-600 dark:text-amber-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path>
           </svg>
-          Multi-person uploads
+          {t("Multi-person uploads")}
         </div>
         <div class="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-white">
           <svg class="w-6 h-6 text-sky-600 dark:text-amber-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
           </svg>
-          Auto-deletes at expiry
+          {t("Auto-deletes at expiry")}
         </div>
       </div>
     </div>
@@ -150,47 +151,53 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <div class="max-w-5xl mb-12">
       <h2 class="display section-title text-slate-950 mb-6">
-        For
-        <span> Guests</span>
+        {t("For")}
+        <span> {t("Guests")}</span>
       </h2>
-      <p class="text-xl text-slate-800">No account. No app. Just tap and get your photos.</p>
+      <p class="text-xl text-slate-800">{t("No account. No app. Just tap and get your photos.")}</p>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-x-10 gap-y-14">
+    <div class="walk grid grid-cols-1 md:grid-cols-3 gap-x-10 gap-y-14">
       <!-- Step 1 -->
-      <div>
-        <div class="mb-6 border-b-4 border-slate-900 px-6">
+      <div class="walk-step walk-step-1">
+        <div class="walk-phone mb-6 border-b-4 border-slate-900 px-6">
           <GuestPhone screen="scan" />
         </div>
+        <div class="walk-text">
         <div class="display text-6xl text-red-700">
           <span>1</span>
         </div>
-        <h3 class="mt-2 text-2xl font-bold text-slate-950">Scan or Tap the Link</h3>
-        <p class="mt-2 text-lg text-slate-800">Your host will show you a QR code or send you a link. Scan it with your phone camera or tap the link. That's all. No app download needed.</p>
+        <h3 class="mt-2 text-2xl font-bold text-slate-950">{t("Scan or Tap the Link")}</h3>
+        <p class="mt-2 text-lg text-slate-800">{t("Your host will show you a QR code or send you a link. Scan it with your phone camera or tap the link. That's all. No app download needed.")}</p>
+        </div>
       </div>
 
       <!-- Step 2 -->
-      <div>
-        <div class="mb-6 border-b-4 border-slate-900 px-6">
+      <div class="walk-step walk-step-2">
+        <div class="walk-phone mb-6 border-b-4 border-slate-900 px-6">
           <GuestPhone screen="browse" />
         </div>
+        <div class="walk-text">
         <div class="display text-6xl text-red-700">
           <span>2</span>
         </div>
-        <h3 class="mt-2 text-2xl font-bold text-slate-950">Browse the Gallery</h3>
-        <p class="mt-2 text-lg text-slate-800">You'll instantly see the full gallery in your browser. Scroll through all the photos and tap any one to view it full-size.</p>
+        <h3 class="mt-2 text-2xl font-bold text-slate-950">{t("Browse the Gallery")}</h3>
+        <p class="mt-2 text-lg text-slate-800">{t("You'll instantly see the full gallery in your browser. Scroll through all the photos and tap any one to view it full-size.")}</p>
+        </div>
       </div>
 
       <!-- Step 3 -->
-      <div>
-        <div class="mb-6 border-b-4 border-slate-900 px-6">
+      <div class="walk-step walk-step-3">
+        <div class="walk-phone mb-6 border-b-4 border-slate-900 px-6">
           <GuestPhone screen="save" />
         </div>
+        <div class="walk-text">
         <div class="display text-6xl text-red-700">
           <span>3</span>
         </div>
-        <h3 class="mt-2 text-2xl font-bold text-slate-950">Download Your Favorites</h3>
-        <p class="mt-2 text-lg text-slate-800">Tap the download button on any photo or select multiple at once. Photos save directly to your camera roll in full, original quality.</p>
+        <h3 class="mt-2 text-2xl font-bold text-slate-950">{t("Download Your Favorites")}</h3>
+        <p class="mt-2 text-lg text-slate-800">{t("Tap the download button on any photo or select multiple at once. Photos save directly to your camera roll in full, original quality.")}</p>
+        </div>
       </div>
     </div>
 
@@ -199,8 +206,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="flex flex-col items-start gap-7 sm:flex-row sm:items-center">
         <div class="w-24 shrink-0 sm:w-32"><GuideArt scene="clock" /></div>
         <div>
-          <h3 class="text-2xl font-bold text-white mb-3">Heads up: sessions are temporary</h3>
-          <p class="text-lg text-slate-300">Sessions expire automatically (after 24 hours on the free plan, up to 7 days on Standard). Once expired, the photos are permanently deleted. Make sure you download everything you want before the timer runs out. You'll see the expiry time right in the gallery.</p>
+          <h3 class="text-2xl font-bold text-white mb-3">{t("Heads up: sessions are temporary")}</h3>
+          <p class="text-lg text-slate-300">{t("Sessions expire automatically after 24 hours. Once expired, the photos are permanently deleted. Make sure you download everything you want before the timer runs out. You'll see the expiry time right in the gallery.")}</p>
         </div>
       </div>
     </div>
@@ -212,10 +219,10 @@ import ClosingParty from './Home/ClosingParty.astro';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
     <div class="self-start lg:sticky lg:top-28">
       <h2 class="display section-title text-slate-900 dark:text-white mb-6">
-        Tips &
-        <span>Tricks</span>
+        {t("Tips &")}
+        <span>{t("Tricks")}</span>
       </h2>
-      <p class="max-w-md text-xl text-slate-600 dark:text-slate-400">Get the most out of your EversPass sessions.</p>
+      <p class="max-w-md text-xl text-slate-600 dark:text-slate-400">{t("Get the most out of your EversPass sessions.")}</p>
       <div class="mt-10 max-w-md">
         <GuideArt scene="tv" />
       </div>
@@ -225,8 +232,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Display your QR code on a TV</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">At events, open your session page on a laptop and mirror it to a TV. Guests can scan the QR code right from the screen, with no need to send the link to each person individually.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Display your QR code on a TV")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("At events, open your session page on a laptop and mirror it to a TV. Guests can scan the QR code right from the screen, with no need to send the link to each person individually.")}</p>
           </div>
         </div>
       </div>
@@ -234,8 +241,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Let guests upload too</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Anyone with your session link can also upload their own photos. Great for weddings or group events where you want everyone's perspective captured in one place.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Let guests upload too")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Anyone with your session link can also upload their own photos. Great for weddings or group events where you want everyone's perspective captured in one place.")}</p>
           </div>
         </div>
       </div>
@@ -243,8 +250,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Transfer phone photos to PC</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">No cable? No AirDrop? Upload photos from your phone to a session, then download them from the gallery on your computer. Instant wireless transfer, no apps required.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Transfer phone photos to PC")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("No cable? No AirDrop? Upload photos from your phone to a session, then download them from the gallery on your computer. Instant wireless transfer, no apps required.")}</p>
           </div>
         </div>
       </div>
@@ -252,8 +259,8 @@ import ClosingParty from './Home/ClosingParty.astro';
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">Create the session before the event</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">Set up your session ahead of time and save the QR code or link. Start uploading photos the moment the event begins, with no scrambling at the venue.</p>
+            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Create the session before the event")}</h3>
+            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Set up your session ahead of time and save the QR code or link. Start uploading photos the moment the event begins, with no scrambling at the venue.")}</p>
           </div>
         </div>
       </div>
@@ -266,24 +273,24 @@ import ClosingParty from './Home/ClosingParty.astro';
 
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <h2 class="display closing-title text-white">
-      Ready to Try It?
+      {t("Ready to Try It?")}
     </h2>
 
     <div class="mt-10 grid items-end gap-12 lg:grid-cols-[1fr_1.35fr]">
     <div class="lg:pb-24">
     <p class="max-w-md text-xl text-sky-100 mb-8 leading-relaxed">
-      Create your first session in seconds. No setup, no credit card, no hassle.
-      <span class="font-semibold text-white"> Just works.</span>
+      {t("Create your first session in seconds. No setup, no credit card, no hassle.")}
+      <span class="font-semibold text-white"> {t("Just works.")}</span>
     </p>
     <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-4">
       <a href="/sessions" class="group inline-flex items-center justify-center gap-3 bg-white text-sky-800 font-semibold py-4 px-7 rounded-md hover:bg-amber-300 transition-colors">
-        <span class="text-lg">Create a Session</span>
+        <span class="text-lg">{t("Create a Session")}</span>
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>
         </svg>
       </a>
-      <a href="/faq" class="group inline-flex items-center justify-center gap-3 border-2 border-white/50 text-white font-semibold py-4 px-7 rounded-md hover:bg-white/10 transition-colors">
-        <span class="text-lg">Read the FAQ</span>
+      <a href={localizePath('/faq', lang)} class="group inline-flex items-center justify-center gap-3 border-2 border-white/50 text-white font-semibold py-4 px-7 rounded-md hover:bg-white/10 transition-colors">
+        <span class="text-lg">{t("Read the FAQ")}</span>
       </a>
     </div>
     <div class="mt-8 flex flex-wrap items-center gap-6 text-sky-200 text-sm">
@@ -291,19 +298,19 @@ import ClosingParty from './Home/ClosingParty.astro';
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path>
         </svg>
-        No credit card required
+        {t("No credit card required")}
       </span>
       <span class="flex items-center gap-1.5">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
         </svg>
-        Privacy-first
+        {t("Privacy-first")}
       </span>
       <span class="flex items-center gap-1.5">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
         </svg>
-        Works instantly
+        {t("Works instantly")}
       </span>
     </div>
     </div>
@@ -312,3 +319,58 @@ import ClosingParty from './Home/ClosingParty.astro';
     </div>
   </div>
 </section>
+
+<style>
+  /* On large screens one phone stays put and changes screen as each step scrolls by. */
+  @media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) and (timeline-scope: --a) {
+      .walk {
+        grid-template-columns: 1fr 1fr;
+        row-gap: 0;
+        timeline-scope: --walk-2, --walk-3;
+      }
+
+      .walk-step {
+        display: contents;
+      }
+
+      .walk-text {
+        grid-column: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        min-height: 68vh;
+        max-width: 30rem;
+      }
+
+      .walk-phone {
+        grid-column: 2;
+        grid-row: 1 / span 3;
+        position: sticky;
+        top: 14vh;
+        align-self: start;
+        justify-self: center;
+        width: min(30rem, 78vh);
+        margin-bottom: 0;
+      }
+
+      .walk-step-1 .walk-text { grid-row: 1; }
+      .walk-step-2 .walk-text { grid-row: 2; view-timeline: --walk-2; }
+      .walk-step-3 .walk-text { grid-row: 3; view-timeline: --walk-3; }
+
+      .walk-step-2 .walk-phone,
+      .walk-step-3 .walk-phone {
+        animation: next-screen linear both;
+        animation-range: cover 34% cover 42%;
+      }
+
+      .walk-step-2 .walk-phone { animation-timeline: --walk-2; }
+      .walk-step-3 .walk-phone { animation-timeline: --walk-3; }
+    }
+  }
+
+  @keyframes next-screen {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+</style>

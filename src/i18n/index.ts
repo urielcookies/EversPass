@@ -1,0 +1,30 @@
+import { es } from './es';
+
+export type Lang = 'en' | 'es';
+
+const TRANSLATED_PATHS = ['/', '/pricing', '/how-to-use', '/faq'];
+
+const trimSlash = (path: string): string => path.replace(/\/+$/, '') || '/';
+
+export const getLang = (pathname: string): Lang => (/^\/es(\/|$)/.test(pathname) ? 'es' : 'en');
+
+/** The English address of a page, whichever language it is shown in. */
+export const getBasePath = (pathname: string): string => trimSlash(pathname.replace(/^\/es(?=\/|$)/, ''));
+
+export const isTranslated = (pathname: string): boolean => TRANSLATED_PATHS.includes(getBasePath(pathname));
+
+/** Pages without a Spanish version keep their English address. */
+export const localizePath = (path: string, lang: Lang): string => {
+  if (lang === 'en' || !isTranslated(path)) {
+    return path;
+  }
+  return path === '/' ? '/es' : `/es${path}`;
+};
+
+/** Looks up text by its English wording. Context separates words that translate differently per place. */
+export const useTranslations = (lang: Lang) => (text: string, context?: string): string => {
+  if (lang === 'en') {
+    return text;
+  }
+  return (context && es[`${text}|${context}`]) || es[text] || text;
+};

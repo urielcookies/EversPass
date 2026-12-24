@@ -1,4 +1,5 @@
 ---
+import EventPhoto from './EventPhoto.astro';
 import { framesAlong, toPath, type Curve } from './filmPath';
 
 interface Props {
@@ -10,7 +11,8 @@ interface Props {
 
 const { curves, width, turn = 0 } = Astro.props;
 const path = toPath(curves);
-const scale = (width * 0.56) / 40;
+const names = ['toast', 'family', 'concert', 'cake', 'lights', 'sparklers'] as const;
+const size = width * 0.56;
 const frames = framesAlong(curves, width * 0.7);
 ---
 
@@ -18,7 +20,29 @@ const frames = framesAlong(curves, width * 0.7);
   <path d={path} stroke="#0b0d0b" stroke-width={width}></path>
   <path d={path} stroke="#fbf5e6" stroke-width={width * 0.86} stroke-dasharray={`${width * 0.09} ${width * 0.11}`}></path>
   <path d={path} stroke="#0b0d0b" stroke-width={width * 0.66}></path>
-  {frames.map(({ x, y, angle }) => (
-    <use href="#party-mini" transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(angle + turn).toFixed(1)}) scale(${scale.toFixed(2)})`} />
+  {frames.map(({ x, y, angle }, i) => (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(angle + turn).toFixed(1)})`}>
+      <EventPhoto name={names[i % 6]} x={-size / 2} y={-size / 2} width={size} />
+      <rect class="undeveloped" style={`--i:${i}`} x={-size / 2} y={-size / 2} width={size} height={size} fill="#a4582f" />
+    </g>
   ))}
 </g>
+
+<style>
+  .undeveloped {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .undeveloped {
+      animation: develop 9s ease-in-out infinite both;
+      animation-delay: calc(var(--i) * 0.35s);
+    }
+  }
+
+  @keyframes develop {
+    0%, 4% { opacity: 1; }
+    20%, 88% { opacity: 0; }
+    100% { opacity: 1; }
+  }
+</style>
