@@ -13,7 +13,9 @@ import MaskPanel, { type BrushSettings } from '@/components/Editor/MaskPanel';
 import PhotoLibrary from '@/components/Editor/PhotoLibrary';
 import PhotoStrip from '@/components/Editor/PhotoStrip';
 import PresetStrip from '@/components/Editor/PresetStrip';
+import RetouchPanel from '@/components/Editor/RetouchPanel';
 import SendToSession from '@/components/Editor/SendToSession';
+import type { RetouchHandlers } from '@/components/Editor/SpotOverlay';
 import StartScreen from '@/components/Editor/StartScreen';
 import ToolRail, { type Tool } from '@/components/Editor/ToolRail';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
@@ -26,6 +28,7 @@ import { createMask, DEFAULT_SOFTNESS, hasMaskEffect } from '@/lib/editor/masks'
 import type { Preset } from '@/lib/editor/presets';
 import { PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
 import { getSessionFileName, sendToSession, type SessionChoice } from '@/lib/editor/session';
+import { findSources } from '@/lib/editor/spots';
 import {
   createProject,
   deletePreset,
@@ -55,6 +58,7 @@ import {
   type Edits,
   type Mask,
   type MaskKind,
+  type Spot,
 } from '@/lib/editor/types';
 import { createZip } from '@/lib/editor/zip';
 import { cn } from '@/lib/utils';
@@ -63,6 +67,8 @@ const SAVE_DELAY_MS = 400;
 // Phones hold the whole file in memory, so large sets are split into several downloads.
 const MAX_ZIP_BYTES = 400_000_000;
 const NO_MASKS: Mask[] = [];
+const NO_SPOTS: Spot[] = [];
+const DEFAULT_SPOT_SIZE = 0.012;
 const SIZE_SHOWN_MS = 800;
 /** Closer together than this, as a share of the brush size, points only take up space. */
 const STROKE_SPACING = 0.15;
@@ -123,6 +129,9 @@ const Editor = () => {
   const [isBrushSizeShown, setIsBrushSizeShown] = useState(false);
   /** The stroke being painted. It joins the edits once finished, as one undo step. */
   const [stroke, setStroke] = useState<BrushStroke | null>(null);
+  const [spotSize, setSpotSize] = useState(DEFAULT_SPOT_SIZE);
+  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  const [areSpotMarksShown, setAreSpotMarksShown] = useState(true);
   const [isComparing, setIsComparing] = useState(false);
   const [isShowingOriginal, setIsShowingOriginal] = useState(false);
   const [isMarkingLost, setIsMarkingLost] = useState(false);
@@ -141,7 +150,7 @@ const Editor = () => {
 
   const history = useEditHistory(photo !== null && cropDraft === null);
   const { edits } = history;
-  const { adjustments, masks } = edits;
+  const { adjustments, masks, spots } = edits;
   const { change: changeEdits } = history;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -246,6 +255,7 @@ const Editor = () => {
     setPhoto(next);
     setCropDraft(null);
     setOpenMaskId(null);
+    setSelectedSpotId(null);
     setReplacedLooks(null);
     setSentNotice(null);
     history.reset(nextEdits);
@@ -714,13 +724,59 @@ const Editor = () => {
     }
   };
 
+  const showBrushSize = () => {
+    setIsBrushSizeShown(true);
+    window.clearTimeout(sizeTimerRef.current);
+    sizeTimerRef.current = window.setTimeout(() => setIsBrushSizeShown(false), SIZE_SHOWN_MS);
+  };
+
   const changeBrush = (next: BrushSettings) => {
     if (next.size !== brush.size) {
-      setIsBrushSizeShown(true);
-      window.clearTimeout(sizeTimerRef.current);
-      sizeTimerRef.current = window.setTimeout(() => setIsBrushSizeShown(false), SIZE_SHOWN_MS);
+      showBrushSize();
     }
     setBrush(next);
+  };
+
+  const changeSpots = (update: (current: Spot[]) => Spot[], group: string | null = null) =>
+    changeEdits((current) => ({ ...current, spots: update(current.spots) }), group);
+
+  const changeSpot = (spot: Spot, group: string | null = null) =>
+    changeSpots((current) => current.map((item) => (item.id === spot.id ? spot : item)), group);
+
+  const removeSpot = (id: string) => {
+    changeSpots((current) => current.filter((spot) => spot.id !== id));
+    setSelectedSpotId(null);
+  };
+
+  const finishSpot = () => {
+    const finished = strokeRef.current;
+    updateStroke(null);
+    if (!finished || !photo) {
+      return;
+    }
+    const { points, size } = finished;
+    const [offset] = findSources(photo.preview, { points, size }, spots);
+    if (!offset) {
+      setMessage("That's too large to remove. Try a smaller size.");
+      return;
+    }
+    const spot: Spot = { id: createId(), points, size, offset };
+    changeSpots((current) => [...current, spot]);
+    setSelectedSpotId(spot.id);
+  };
+
+  const tryAnotherSource = (spot: Spot) => {
+    if (!photo) {
+      return;
+    }
+    const others = spots.filter(({ id }) => id !== spot.id);
+    const places = findSources(photo.preview, spot, others);
+    // Starts over at the best one after the last, or after it was dragged somewhere else.
+    const current = places.findIndex((place) => isEqual(place, spot.offset));
+    const offset = places[(current + 1) % places.length];
+    if (offset) {
+      changeSpot({ ...spot, offset });
+    }
   };
 
   const isToolChanged = (keys: (keyof Adjustments)[]): boolean =>
@@ -739,6 +795,9 @@ const Editor = () => {
   if (masks.length > 0) {
     changedTools.push('Masks');
   }
+  if (spots.length > 0) {
+    changedTools.push('Retouch');
+  }
   if (!isEqual(edits.crop, FULL_CROP)) {
     changedTools.push('Crop');
   }
@@ -747,6 +806,8 @@ const Editor = () => {
   const isAdjusting = activeTool === 'Light' || activeTool === 'Color' || activeTool === 'Detail';
   const isCurveOnPhoto = isPhoneCurveOpen && activeTool === 'Light';
   const isMasking = activeTool === 'Masks';
+  const isRetouching = activeTool === 'Retouch';
+  const isRetouchEditable = isRetouching && !isShowingOriginal && !isComparing;
   const openMask = isMasking && !isShowingOriginal ? masks.find(({ id }) => id === openMaskId) : undefined;
   const isMaskEditable = openMask !== undefined && !isComparing;
   const shownMaskId = isMaskEditable && (isMaskAreaShown || !hasMaskEffect(openMask)) ? openMask.id : null;
@@ -763,25 +824,55 @@ const Editor = () => {
       : masks;
   }, [isShowingOriginal, masks, openMaskId, stroke]);
 
-  const brushHandlers: BrushHandlers | null =
-    isMaskEditable && openMask.kind === 'brush'
-      ? {
-          size: brush.size,
-          isSizeShown: isBrushSizeShown,
-          onStart: (point) => updateStroke({ ...brush, points: [roundPoint(point)] }),
-          onMove: extendStroke,
-          onEnd: finishStroke,
-          onCancel: () => updateStroke(null),
-        }
-      : null;
+  const getBrushHandlers = (): BrushHandlers | null => {
+    const shared = {
+      isSizeShown: isBrushSizeShown,
+      onMove: extendStroke,
+      onCancel: () => updateStroke(null),
+    };
+    if (isRetouchEditable) {
+      return {
+        ...shared,
+        size: spotSize,
+        onStart: (point) => {
+          setSelectedSpotId(null);
+          updateStroke({ size: spotSize, softness: 0, isErasing: false, points: [roundPoint(point)] });
+        },
+        onEnd: finishSpot,
+      };
+    }
+    if (isMaskEditable && openMask.kind === 'brush') {
+      return {
+        ...shared,
+        size: brush.size,
+        onStart: (point) => updateStroke({ ...brush, points: [roundPoint(point)] }),
+        onEnd: finishStroke,
+      };
+    }
+    return null;
+  };
 
-  const canReset = isAdjusting || isMasking ? changedTools.includes(activeTool) : changedTools.length > 0;
+  const retouchHandlers: RetouchHandlers | null = isRetouchEditable
+    ? {
+        spots: areSpotMarksShown ? spots : NO_SPOTS,
+        selectedId: selectedSpotId,
+        draft: stroke,
+        onSelect: setSelectedSpotId,
+        onChange: (spot) => changeSpot(spot, 'spot-source'),
+        onRemove: removeSpot,
+      }
+    : null;
+
+  const hasOwnReset = isAdjusting || isMasking || isRetouching;
+  const canReset = hasOwnReset ? changedTools.includes(activeTool) : changedTools.length > 0;
 
   const resetAll = () => changeEdits(() => DEFAULT_EDITS);
 
   const resetTool = () => {
     if (isMasking) {
       changeMasks(() => []);
+    } else if (isRetouching) {
+      changeSpots(() => []);
     } else if (isAdjusting) {
       changeAdjustments((current) => ({ ...current, ...pick(DEFAULT_ADJUSTMENTS, TOOL_KEYS[activeTool]) }));
     } else {
@@ -879,7 +970,9 @@ const Editor = () => {
                 masks={drawnMasks}
                 openMask={isMaskEditable ? openMask : undefined}
                 shownMaskId={shownMaskId}
-                brush={brushHandlers}
+                spots={isShowingOriginal ? NO_SPOTS : spots}
+                retouch={retouchHandlers}
+                brush={getBrushHandlers()}
                 onMaskChange={(mask) => changeMask(mask, 'mask-shape')}
                 onStepEnd={history.endStep}
                 crop={edits.crop}
@@ -942,7 +1035,7 @@ const Editor = () => {
                     disabled={!canReset}
                     className="text-sm text-slate-600 hover:text-slate-950 disabled:pointer-events-none disabled:opacity-40 dark:text-slate-400 dark:hover:text-white"
                   >
-                    {isAdjusting || isMasking ? 'Reset' : 'Reset all'}
+                    {hasOwnReset ? 'Reset' : 'Reset all'}
                   </button>
                 )}
               </div>
@@ -983,8 +1076,23 @@ const Editor = () => {
                   onStepEnd={history.endStep}
                 />
               )}
+              {isRetouching && (
+                <RetouchPanel
+                  spots={spots}
+                  selected={spots.find(({ id }) => id === selectedSpotId)}
+                  size={spotSize}
+                  areMarksShown={areSpotMarksShown}
+                  onSizeChange={(size) => {
+                    setSpotSize(size);
+                    showBrushSize();
+                  }}
+                  onMarksShownChange={setAreSpotMarksShown}
+                  onTryAnother={tryAnotherSource}
+                  onRemove={removeSpot}
+                />
+              )}
               {/* Kept while other tools are open, so its pictures aren't drawn again each time. */}
-              <div className={cn((cropDraft || isAdjusting || isMasking) && 'hidden')}>
+              <div className={cn((cropDraft || hasOwnReset) && 'hidden')}>
                 <PresetStrip
                   key={photo.id}
                   image={photo.preview}

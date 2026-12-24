@@ -24,13 +24,15 @@ import { $histogram, measureHistogram } from '@/lib/editor/histogram';
 import { isRawImage, type EditorImage } from '@/lib/editor/rawDecoder';
 import { createRenderer, type EditorRenderer, type Region } from '@/lib/editor/renderer';
 import { toPhotoPoint } from '@/lib/editor/masks';
-import type { Adjustments, Crop, Mask } from '@/lib/editor/types';
+import { createHealer } from '@/lib/editor/spots';
+import type { Adjustments, Crop, Mask, Spot } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
 import CropOverlay from './CropOverlay';
 import MaskOverlay from './MaskOverlay';
+import SpotOverlay, { type RetouchHandlers } from './SpotOverlay';
 import { useZoom, type Size } from './useZoom';
 
-/** Set while a brush mask is open: one finger or the mouse paints instead of moving the photo. */
+/** Set while a brush mask is open or while retouching: one finger or the mouse paints instead of moving the photo. */
 export interface BrushHandlers {
   /** Radius as a share of the photo's longest side. */
   size: number;
@@ -48,6 +50,9 @@ interface EditorCanvasProps {
   photoSize: Size;
   adjustments: Adjustments;
   masks: Mask[];
+  spots: Spot[];
+  /** Set while retouching, to show the spots. */
+  retouch: RetouchHandlers | null;
   /** The mask with handles on the photo. */
   openMask: Mask | undefined;
   /** Tints the area this mask covers. */
@@ -72,6 +77,9 @@ const DETAIL_PADDING = 0.1;
 const MAX_DETAIL_EDGE = 6000;
 const MAX_PHONE_PIXELS = 40_000_000;
 const CROP_PADDING = 28;
+/** Slower than this, retouching in full detail waits for a pause instead of holding up every move. */
+const SLOW_HEAL_MS = 40;
+const SLOW_HEAL_DELAY_MS = 200;
 
 const ignoreDrag = () => undefined;
 
@@ -127,6 +135,8 @@ const EditorCanvas = ({
   photoSize,
   adjustments,
   masks,
+  spots,
+  retouch,
   openMask,
   shownMaskId,
   brush,
@@ -148,6 +158,9 @@ const EditorCanvas = ({
   const detailRegionRef = useRef<Region | null>(null);
   const renderDetailRef = useRef<() => void>(() => undefined);
 
+  const healMsRef = useRef(0);
+  const healer = useMemo(() => createHealer(image), [image]);
+
   const brushCursorRef = useRef<HTMLDivElement>(null);
   const pointersRef = useRef(new Set<number>());
   const paintingPointerRef = useRef<number | null>(null);
@@ -160,6 +173,7 @@ const EditorCanvas = ({
   // Kept after zooming out, so zooming back in doesn't decode the photo again.
   const [detailFile, setDetailFile] = useState<Blob | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const fullHealer = useMemo(() => full && createHealer(full), [full]);
 
   const handleSplitDrag = (clientX: number) => {
     const bounds = surfaceRef.current?.getBoundingClientRect();
@@ -263,9 +277,10 @@ const EditorCanvas = ({
       return;
     }
     // Drawn on its own first, so the compare line and the marks below don't get counted.
+    rendererRef.current.setPatches(healer.update(spots));
     rendererRef.current.render(adjustments, masks);
     $histogram.set(measureHistogram(canvas, crop));
-  }, [image, adjustments, masks, crop, contextVersion]);
+  }, [image, adjustments, masks, spots, healer, crop, contextVersion]);
 
   useEffect(() => {
     rendererRef.current?.render(adjustments, masks, {
@@ -273,7 +288,7 @@ const EditorCanvas = ({
       isMarkingLost,
       shownMaskId,
     });
-  }, [image, adjustments, masks, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
+  }, [image, adjustments, masks, spots, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
 
   useEffect(() => {
     if (needsDetail) {
@@ -338,10 +353,30 @@ const EditorCanvas = ({
     }
   }, [adjustments, masks, shownMaskId, crop, full, isMarkingLost, originalShare, photoSize]);
 
-  useEffect(() => {
-    renderDetailRef.current = renderDetail;
+  const drawDetail = useCallback(() => {
+    if (fullHealer && detailRegionRef.current) {
+      const startedAt = performance.now();
+      detailRendererRef.current?.setPatches(fullHealer.update(spots));
+      healMsRef.current = performance.now() - startedAt;
+    }
     renderDetail();
-  }, [renderDetail]);
+  }, [fullHealer, renderDetail, spots]);
+
+  const healedSpotsRef = useRef(spots);
+  useEffect(() => {
+    renderDetailRef.current = drawDetail;
+    const isSlow = spots !== healedSpotsRef.current && healMsRef.current > SLOW_HEAL_MS;
+    if (!isSlow) {
+      healedSpotsRef.current = spots;
+      drawDetail();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      healedSpotsRef.current = spots;
+      drawDetail();
+    }, SLOW_HEAL_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [drawDetail, spots]);
 
   useEffect(() => {
     const canvas = detailCanvasRef.current;
@@ -593,6 +628,15 @@ const EditorCanvas = ({
                 photo={photoSize}
                 toPoint={toPoint}
                 onChange={onMaskChange}
+                onStepEnd={onStepEnd}
+              />
+            )}
+            {retouch && (
+              <SpotOverlay
+                {...retouch}
+                photo={photoSize}
+                scale={layout.width / cropSize.width}
+                toPoint={toPoint}
                 onStepEnd={onStepEnd}
               />
             )}

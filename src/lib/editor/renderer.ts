@@ -10,6 +10,7 @@ import {
   VERTEX_SHADER,
   type PhotoSource,
 } from './shaders';
+import type { Patch } from './spots';
 import { bakeCurves, isStraight } from './curve';
 import {
   DEFAULT_ADJUSTMENTS,
@@ -67,6 +68,7 @@ const MAX_NOISE = 0.14;
 const MAX_COLOR_NOISE = 0.22;
 const MAX_SHARPNESS = 2.5;
 const POSITION = 0;
+const NO_PATCHES: Patch[] = [];
 const NO_SPLIT: SplitLine = { x: 0, y: 0, limit: 1 };
 
 export interface Region {
@@ -109,6 +111,8 @@ export interface EditorRenderer {
    * sharpening look the same at any size. At 0 they are left out.
    */
   setImage: (image: EditorImage, scale: number, region?: Region, photo?: Dimensions) => void;
+  /** Draws these over the photo itself, before any adjustments. Replaces the ones from before. */
+  setPatches: (patches: Patch[]) => void;
   /** With a split, the side of the line it keeps shows the unedited photo. */
   render: (adjustments: Adjustments, masks?: Mask[], options?: RenderOptions) => void;
   dispose: () => void;
@@ -403,6 +407,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   let photoScale = 0;
   let photoSize: Dimensions = { width: 1, height: 1 };
   let piece: Region = { x: 0, y: 0, width: 1, height: 1 };
+  let patches = NO_PATCHES;
   /** The detail settings the kept result was made with; null when the photo has changed since. */
   let detailKey: string | null = null;
 
@@ -434,6 +439,32 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     };
     programs.set(programKey, created);
     return created;
+  };
+
+  const uploadPatches = (list: Patch[], version: 'healed' | 'original'): void => {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+    list.forEach((patch) => {
+      // Only the part inside the piece that is loaded.
+      const left = Math.max(patch.x, piece.x);
+      const top = Math.max(patch.y, piece.y);
+      const width = Math.min(patch.x + patch.width, piece.x + piece.width) - left;
+      const height = Math.min(patch.y + patch.height, piece.y + piece.height) - top;
+      if (width <= 0 || height <= 0) {
+        return;
+      }
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, patch.width);
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, left - patch.x);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, top - patch.y);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D, 0, left - piece.x, top - piece.y, width, height,
+        isRaw ? gl.RGB_INTEGER : gl.RGBA, isRaw ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE, patch[version],
+      );
+    });
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
   };
 
   const prepareDetail = (adjustments: Adjustments): boolean => {
@@ -550,6 +581,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       isRaw = isRawImage(image);
       photoScale = Math.min(1, scale);
       detailKey = null;
+      patches = NO_PATCHES;
       gl.activeTexture(gl.TEXTURE0);
 
       if (isRawImage(image)) {
@@ -570,10 +602,22 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
       }
     },
+    setPatches: (next) => {
+      if (next === patches || (next.length === 0 && patches.length === 0)) {
+        return;
+      }
+      uploadPatches(patches.filter((patch) => !next.includes(patch)), 'original');
+      uploadPatches(next, 'healed');
+      patches = next;
+      detailKey = null;
+    },
     render: (adjustments, masks = [], { split, ...options } = {}) => {
       draw(adjustments, masks, options);
       if (split) {
+        // The original side also shows what was removed.
+        uploadPatches(patches, 'original');
         draw(DEFAULT_ADJUSTMENTS, [], { split });
+        uploadPatches(patches, 'healed');
       }
     },
     dispose: () => {

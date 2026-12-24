@@ -2,6 +2,7 @@ import { isEqual } from 'lodash-es';
 import { applyCropTransform, getOutputSize, getPhotoBounds, type Dimensions } from './crop';
 import { decodeRaw, isRawFile, isRawImage, reduceRaw, type EditorImage, type RawDecodeResult } from './rawDecoder';
 import { createRenderer, DETAIL_REACH, hasDetail } from './renderer';
+import { createHealer } from './spots';
 import { DEFAULT_EDITS, type Adjustments, type Edits } from './types';
 
 const PREVIEW_MAX_EDGE = 2048;
@@ -96,13 +97,14 @@ const createOutputCanvas = (
 /** Draws the edited photo, cropped to fill the canvas. */
 const renderTiles = async (
   image: EditorImage,
-  { adjustments, crop, masks }: Edits,
+  { adjustments, crop, masks, spots }: Edits,
   context: CanvasRenderingContext2D,
   /** Size compared with the full photo; 0 leaves out noise reduction and sharpening. */
   photoScale: number,
 ): Promise<void> => {
   const bounds = getPhotoBounds(crop, image);
   applyCropTransform(context, crop, image);
+  const patches = createHealer(image).update(spots);
   const tileCanvas = document.createElement('canvas');
   const renderer = createRenderer(tileCanvas);
   // Those two look at the pixels around each pixel, so tiles bring some along that aren't drawn.
@@ -136,6 +138,7 @@ const renderTiles = async (
           renderer.setImage(tile, photoScale, region, image);
           tile.close();
         }
+        renderer.setPatches(patches);
         renderer.render(adjustments, masks);
         context.drawImage(tileCanvas, x - left, y - top, width, height, x, y, width, height);
       }

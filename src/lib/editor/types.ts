@@ -117,10 +117,23 @@ export interface RadialMask extends MaskBase {
 export type Mask = BrushMask | LinearMask | RadialMask;
 export type MaskKind = Mask['kind'];
 
+/** Something removed from the photo, by copying a clean part of it over. */
+export interface Spot {
+  id: string;
+  /** One point for a tap, more for a painted line. */
+  points: MaskPoint[];
+  /** Radius as a share of the photo's longest side. */
+  size: number;
+  /** How far away the clean part is. */
+  offset: MaskPoint;
+}
+
 export interface Edits {
   adjustments: Adjustments;
   crop: Crop;
   masks: Mask[];
+  /** Later ones can cover or copy from earlier ones. */
+  spots: Spot[];
 }
 
 export interface SliderConfig {
@@ -176,7 +189,7 @@ export const ADJUSTMENT_KEYS = Object.keys(DEFAULT_ADJUSTMENTS).filter(
 
 export const FULL_CROP: Crop = { turns: 0, angle: 0, centerX: 0.5, centerY: 0.5, width: 1, height: 1 };
 
-export const DEFAULT_EDITS: Edits = { adjustments: DEFAULT_ADJUSTMENTS, crop: FULL_CROP, masks: [] };
+export const DEFAULT_EDITS: Edits = { adjustments: DEFAULT_ADJUSTMENTS, crop: FULL_CROP, masks: [], spots: [] };
 
 export const percentSlider = (key: AdjustmentKey, label: string, track?: string): SliderConfig => ({
   key,
