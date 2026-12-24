@@ -73,7 +73,8 @@ const PhotoViewModal = ({
             </DialogTitle>
 
             {(isEqual(roleId, 'EDITOR') || isEqual(roleId, 'OWNER')) && (
-              <DropdownMenu>
+              // Both this menu and the dialog can block the page's clicks. Closing together left them blocked.
+              <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button
                     className="ml-2 p-1 rounded hover:bg-gray-200 dark:hover:bg-slate-800"
