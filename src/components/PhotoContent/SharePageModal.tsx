@@ -133,9 +133,9 @@ const SharePageModal = ({
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{t('Share This Page')}</DialogTitle>
+          <DialogTitle>{t('Share {name}', { name: sessionName })}</DialogTitle>
           <DialogDescription>
-            {t('Scan the QR code or copy the link to share the current page.')}
+            {t('Scan the QR code or copy the link to open this album.')}
           </DialogDescription>
         </DialogHeader>
 

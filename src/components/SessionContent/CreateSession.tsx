@@ -1,85 +1,37 @@
-import { useEffect, useState } from 'react';
-import type { Dispatch, FormEvent, SetStateAction } from 'react';
-import { isEmpty } from 'lodash-es';
-import { setDataParam } from '@/lib/encryptRole';
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-
-import { createSession, type SessionData } from '@/services/createSession';
+import CreateAlbumForm from './CreateAlbumForm';
 import { usePageText } from '@/i18n/usePageText';
-import NewSessionDialog from './NewSessionDialog';
+import type { User } from '@/types/user';
 
-interface SessionContentProps {
+interface CreateSessionProps {
   deviceId: string;
-  setHasCreatedSessionTrueHandler: () => void;
+  user?: User | null;
+  setHasCreatedSessionTrueHandler?: () => void;
 }
 
-const SessionContent = ({ deviceId, setHasCreatedSessionTrueHandler }: SessionContentProps) => {
+const PRINT_CLASS = 'absolute inset-0 rounded-sm border-[9px] border-b-[30px] border-slate-200 shadow-md';
+
+/** Shown while there are no albums. */
+const CreateSession = ({ deviceId, user = null, setHasCreatedSessionTrueHandler }: CreateSessionProps) => {
   const { t } = usePageText();
-  const [isCreationLoading, setIsCreationLoading] = useState(false);
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [sessionName, setSessionName] = useState('');
-
-  useEffect(() => {
-    if (!isDialogOpen) {
-      resetForm();
-    }
-  }, [isDialogOpen]);
-
-  const resetForm = () => setSessionName('');
-
-  const formSubmitHandler = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    const data: SessionData = {
-      device_id: deviceId,
-      name: sessionName,
-    };
-
-    setIsCreationLoading(true)
-    await createSession(data);
-    setDataParam({ deviceId }, 'useURL');
-    setHasCreatedSessionTrueHandler()
-    setIsCreationLoading(false)
-    setIsDialogOpen(false);
-    resetForm();
-  };
 
   return (
-    <>
-      <div className="text-center">
-        <h1 className="text-4xl font-bold">{t('Create a New Album')}</h1>
-        <p className="mt-4 text-lg">{t('Click the button below to begin.')}</p>
-        <div className="mt-8">
-          <Button
-            variant="primary-cta"
-            size="lg"
-            rounded="lg"
-            onClick={() => setIsDialogOpen(true)}>
-            {t('Create Album')}
-          </Button>
-        </div>
+    <div className="-mt-14 flex items-center gap-16 pb-10 lg:-mt-4">
+      <div className="w-full max-w-xl">
+        <h1 className="text-4xl font-bold leading-[1.05] text-slate-950 [font-stretch:115%] dark:text-white sm:text-5xl">
+          {t('What are you celebrating?')}
+        </h1>
+        <p className="mb-7 mt-4 leading-relaxed text-slate-600 dark:text-slate-400">
+          {t("Name an album, share the QR code, and everyone's photos land in one place. It deletes itself after 24 hours.")}
+        </p>
+        <CreateAlbumForm isInline deviceId={deviceId} user={user} onCreated={setHasCreatedSessionTrueHandler} />
       </div>
-
-      <NewSessionDialog
-        isOpen={isDialogOpen}
-        setIsOpen={setIsDialogOpen}
-        sessionName={sessionName}
-        setSessionName={setSessionName}
-        isCreating={isCreationLoading}
-        onSubmit={formSubmitHandler} />
-    </>
+      <div aria-hidden className="relative mx-auto hidden h-56 w-48 shrink-0 lg:block">
+        <span className={`${PRINT_CLASS} -translate-x-14 -rotate-[11deg] bg-[#e3b04b]`} />
+        <span className={`${PRINT_CLASS} translate-x-14 rotate-[11deg] bg-[#b5533c]`} />
+        <span className={`${PRINT_CLASS} bg-sky-600`} />
+      </div>
+    </div>
   );
 };
 
-export default SessionContent;
+export default CreateSession;

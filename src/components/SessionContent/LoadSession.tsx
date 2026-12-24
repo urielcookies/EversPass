@@ -1,7 +1,13 @@
-import { useState, type FormEvent } from "react";
-import { isEmpty, reduce } from "lodash-es";
-import { CassetteTape, Folder, PlusCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState } from 'react';
+import { useStore } from '@nanostores/react';
+import { isEmpty, sumBy } from 'lodash-es';
+import { Plus, QrCode } from 'lucide-react';
+import AlbumCard from './AlbumCard';
+import CreateAlbumForm, { getAlbumUrl } from './CreateAlbumForm';
+import CreateSession from './CreateSession';
+import InvitedSessions from './InvitedSessions';
+import NewSessionDialog from './NewSessionDialog';
+import SharePageModal from '@/components/PhotoContent/SharePageModal';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,21 +17,16 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Progress } from "@/components/ui/progress";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import SessionsTable from "./SessionsTable";
-import { createSession, type SessionData } from "@/services/createSession";
-import { type SessionRecord } from "@/services/loadSessions";
-import { deleteSessionById } from "@/services/deleteSession";
-import { getDataParam, setDataParam } from "@/lib/encryptRole";
-import { maxSessions, storageLimitGB } from "@/lib/constants";
-import InvitedSessionsGrid from "./InvitedSessions";
-import NewSessionDialog from "./NewSessionDialog";
-import { navigate } from "astro:transitions/client";
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
+import { maxSessions, storageLimitGB } from '@/lib/constants';
+import { getDataParam } from '@/lib/encryptRole';
+import { cn } from '@/lib/utils';
+import { deleteSessionById } from '@/services/deleteSession';
+import type { SessionRecord } from '@/services/loadSessions';
+import { $sessions, fetchSessions } from '@/stores/sessionsStore';
 import type { User } from '@/types/user';
-
 
 interface LoadSessionContentProps {
   deviceId: string;
@@ -33,232 +34,211 @@ interface LoadSessionContentProps {
   user: User | null;
 }
 
+const NEARLY_FULL = 0.8;
+
 const LoadSessionContent = ({ deviceId, sessions, user }: LoadSessionContentProps) => {
   const { t, localize } = usePageText();
-  const [showLimitAlert, setShowLimitAlert] = useState(false);
-  const [isCreationLoading, setIsCreationLoading] = useState(false);
+  const { deviceId: loadedDeviceId, error } = useStore($sessions);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSessionDeleting, setIsSessionDeleting] = useState(false);
   const [sessionToDelete, setSessionToDelete] = useState<SessionRecord | null>(null);
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [sessionName, setSessionName] = useState('');
-  const [key, setKey] = useState(false);
+  const [hasDeleteFailed, setHasDeleteFailed] = useState(false);
+  const [sharedSession, setSharedSession] = useState<SessionRecord | null>(null);
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [, setInvitedVersion] = useState(0);
 
-  const handleOpenCreateSessionDialog = () => {
-    if (sessions.length >= maxSessions) {
-      setShowLimitAlert(true);
-    } else {
-      setIsDialogOpen(true);
-    }
-  };
-
-  const formSubmitHandler = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    const data: SessionData = {
-      device_id: deviceId,
-      name: sessionName,
-    };
-    setIsCreationLoading(true);
-    await createSession(data);
-
-    setIsCreationLoading(false);
-    setIsDialogOpen(false);
-    setSessionName('');
-  };
-
-  const handleOpenDeleteDialog = (session: SessionRecord) => {
-    setSessionToDelete(session);
-    setIsDeleteDialogOpen(true);
-  };
+  // The list is kept between pages, so it may be missing photos added since it was loaded.
+  useEffect(() => {
+    void fetchSessions(deviceId, 1, 10, true);
+  }, [deviceId]);
 
   const handleConfirmDelete = async () => {
     if (!sessionToDelete) return;
     try {
       setIsSessionDeleting(true);
+      setHasDeleteFailed(false);
       await deleteSessionById(sessionToDelete.id);
+      await fetchSessions(deviceId, 1, 10, true);
     } catch (error) {
       console.error("Delete failed:", error);
+      setHasDeleteFailed(true);
     } finally {
       setIsDeleteDialogOpen(false);
-      setSessionToDelete(null);
       setIsSessionDeleting(false);
     }
   };
 
-  const formatBytesToGB = (bytes: number) => {
-    if (bytes === 0) return "0.00 GB";
-    const gigabytes = bytes / 1024 ** 3;
-    return gigabytes.toFixed(2);
-  };
+  const invitedSessions = getDataParam('useLocalStorage')?.invitedSessions ?? {};
+  const hasInvited = !isEmpty(invitedSessions);
+  const hasAlbums = sessions.length > 0;
+  const isFull = sessions.length >= maxSessions;
+  const usedGB = sumBy(sessions, 'total_photos_bytes') / 1024 ** 3;
+  const isNearlyOutOfSpace = usedGB >= storageLimitGB * NEARLY_FULL;
 
-  const allSessionsSize = reduce(sessions, (total, { total_photos_bytes }) => total + total_photos_bytes, 0);
-  const allSessionsSizeInGB = allSessionsSize / 1024 ** 3;
-  const remainingGB = (storageLimitGB - allSessionsSizeInGB).toFixed(2);
-  const sessionsRemaining = Math.max(0, maxSessions - sessions.length);
-  const progressBarValue =
-    storageLimitGB > 0
-      ? Math.max(0, Math.min(100, (allSessionsSizeInGB / storageLimitGB) * 100))
-      : 0;
+  const storageText = t('{used} of {limit} GB used', { used: usedGB.toFixed(2), limit: storageLimitGB });
+  const usageText = isFull
+    ? `${t('{count} of {max} albums. Delete one to make room.', { count: sessions.length, max: maxSessions })} ${storageText}.`
+    : storageText;
 
-  // Only get localStorage data if user is not logged in
-  // const localStorageData = !user ? getDataParam('useLocalStorage') : null;
-  const localStorageData = getDataParam('useLocalStorage') || null;
-  const invitedSessions = localStorageData?.invitedSessions || null;
+  if (!hasAlbums && loadedDeviceId !== deviceId) {
+    return (
+      <div className="py-20 text-center text-slate-600 dark:text-slate-400">
+        {error ? (
+          <>
+            <p role="alert">{t("Your albums couldn't be loaded. Check your connection and try again.")}</p>
+            <Button
+              variant="secondary-cta"
+              className="mt-5"
+              onClick={() => void fetchSessions(deviceId, 1, 10, true)}
+            >
+              {t('Try again')}
+            </Button>
+          </>
+        ) : (
+          <p>{t('Loading Albums...')}</p>
+        )}
+      </div>
+    );
+  }
 
-  const activeTab =
-    !isEmpty(sessions)
-      ? 'my-sessions'
-      // : !user && !isEmpty(invitedSessions) && !isEmpty(Object.keys(invitedSessions))
-      : !isEmpty(invitedSessions) && !isEmpty(Object.keys(invitedSessions))
-      ? 'invited'
-      : 'my-sessions';
+  if (!hasAlbums && !hasInvited) {
+    return <CreateSession deviceId={deviceId} user={user} />;
+  }
+
+  const createTile = !isFull && (
+    <li className="hidden h-72 list-none flex-col justify-end rounded-md border border-slate-300 p-6 dark:border-slate-700 sm:max-lg:h-56 sm:max-lg:p-4 sm:flex">
+      <h2 className="text-xl font-bold leading-tight text-slate-950 [font-stretch:112%] dark:text-white">
+        {sessions.length === maxSessions - 1 ? t('Room for one more') : t('Start a new album')}
+      </h2>
+      <p className="mb-4 mt-1.5 text-sm text-slate-600 dark:text-slate-400">{t('It deletes itself after 24 hours.')}</p>
+      <CreateAlbumForm deviceId={deviceId} user={user} />
+    </li>
+  );
+  const invited = hasInvited && (
+    <InvitedSessions
+      user={user}
+      invitedSessions={invitedSessions}
+      onChange={() => setInvitedVersion((version) => version + 1)}
+    />
+  );
 
   return (
-    <Tabs defaultValue={activeTab} className="w-full">
-      <TabsList className="mb-6 w-full lg:w-1/2">
-        <TabsTrigger value="my-sessions" className="flex-1">
-          {t('My Albums')}
-        </TabsTrigger>
-        {/* Only show invited tab for anonymous users */}
-        {/* {!user && (
-          <TabsTrigger value="invited" className="flex-1">
-            Invited
-          </TabsTrigger>
-        )} */}
-        {(
-          <TabsTrigger value="invited" className="flex-1">
-            {t('Invited')}
-          </TabsTrigger>
-        )}
-      </TabsList>
-
-      {/* --- My Sessions Tab --- */}
-      <TabsContent value="my-sessions" className="space-y-8">
-        <header className="flex flex-col gap-6 pb-6 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex flex-col items-center sm:flex-row sm:items-start sm:justify-between gap-6">
-            <div className="flex-grow text-center sm:text-left">
-              <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-                {t('Your Albums')}
-              </h1>
-
-              <div className="mt-2 flex flex-col gap-1 text-sm text-slate-600 dark:text-slate-400">
-                <div className="flex items-start gap-1.5 justify-center sm:justify-normal">
-                  <Folder className="h-4 w-4 shrink-0" />
-                  <span>
-                    {t('{count} albums of {max} total', { count: sessions.length, max: maxSessions })}
-                  </span>
-                  <span className="ml-1 whitespace-nowrap">({t('{count} remaining', { count: sessionsRemaining })})</span>
-                </div>
-
-                <div className="flex items-start gap-1.5 justify-center sm:justify-normal">
-                  <CassetteTape className="h-4 w-4 shrink-0" />
-                  <span className="font-semibold whitespace-nowrap">
-                    {formatBytesToGB(allSessionsSize)} GB
-                  </span>
-                  <span className="whitespace-nowrap"> {t('of {limit} GB used', { limit: storageLimitGB })}</span>
-                  <span className="ml-1 whitespace-nowrap">({t('{size} GB remaining', { size: remainingGB })})</span>
-                </div>
-              </div>
-
-              <div className="mt-4 w-full sm:max-w-sm mx-auto sm:mx-0">
-                <div className="flex items-center justify-between gap-2">
-                  <Progress value={progressBarValue} className="flex-grow" />
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                    {progressBarValue.toFixed(0)}%
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="inline-flex flex-col items-stretch gap-2 mt-4 sm:mt-0 w-full sm:w-auto">
-              <div className="flex items-center justify-center w-full">
-                <Button
-                  variant="primary-cta"
-                  size="lg"
-                  onClick={handleOpenCreateSessionDialog}
-                  className="w-full">
-                  <PlusCircle className="mr-2 h-5 w-5" />
-                  {t('Create Album')}
-                </Button>
-              </div>
-            </div>
+    <div className="-mt-[72px] space-y-12 pb-10 lg:-mt-12">
+      <div>
+        <header className="mb-6 flex flex-wrap items-end gap-4 max-[374px]:gap-2 lg:mb-7">
+          <div className="mr-auto">
+            <h1 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
+              {t('Albums')}
+            </h1>
+            <p
+              className={cn(
+                'mt-2.5 text-sm',
+                isNearlyOutOfSpace
+                  ? 'font-semibold text-amber-800 dark:text-[#e3b04b]'
+                  : 'text-slate-600 dark:text-slate-400',
+              )}
+            >
+              {usageText}
+            </p>
           </div>
+          {!isFull && (
+            <Button
+              variant="primary-cta"
+              className="h-11 shrink-0 text-[15px] shadow-none max-[374px]:px-3 sm:hidden"
+              onClick={() => setIsDialogOpen(true)}
+            >
+              <Plus />
+              {t('New album')}
+            </Button>
+          )}
         </header>
 
-        <SessionsTable
-          sessions={sessions}
-          isSessionDeleting={isSessionDeleting}
-          onDeleteSession={handleOpenDeleteDialog}
-          user={user} />
+        {hasDeleteFailed && (
+          <p role="alert" className="mb-5 text-sm text-red-700 dark:text-red-400">
+            {t("The album couldn't be deleted. Check your connection and try again.")}
+          </p>
+        )}
 
-        <NewSessionDialog
-          isOpen={isDialogOpen}
-          setIsOpen={setIsDialogOpen}
-          sessionName={sessionName}
-          setSessionName={setSessionName}
-          isCreating={isCreationLoading}
-          onSubmit={formSubmitHandler} />
-
-        <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('Are you absolutely sure?')}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t('This action cannot be undone. This will permanently delete the album named')}{" "}
-                <span className="font-semibold text-slate-900 dark:text-white">
-                  "{sessionToDelete?.name}"
-                </span>{" "}
-                {t('and all of its data.')}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={handleConfirmDelete}
-                className="bg-red-600 hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-800">
-                {t('Continue')}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-
-        <AlertDialog open={showLimitAlert} onOpenChange={setShowLimitAlert}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('Album Limit Reached')}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t('To have more than 3 albums, you need to upgrade to a subscription plan.')}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t('Close')}</AlertDialogCancel>
-              <AlertDialogAction asChild>
-                <Button variant="primary-cta" onClick={() => navigate(localize('/pricing'))}>
-                  {t('Upgrade')}
+        {hasAlbums ? (
+          <ul className="grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+            {sessions.map((session) => (
+              <AlbumCard
+                key={session.id}
+                sessionId={session.id}
+                name={session.name}
+                href={getAlbumUrl(session.id, deviceId, user, localize)}
+                expiresAt={session.expires_at}
+                photoCount={session.total_photos}
+                version={`${session.total_photos} ${session.updated}`}
+                canAddPhotos
+                removeLabel={t('Delete album')}
+                isDisabled={isSessionDeleting}
+                onRemove={() => {
+                  setSessionToDelete(session);
+                  setIsDeleteDialogOpen(true);
+                }}
+              >
+                <Button
+                  variant="outline"
+                  className="h-10 border-slate-300 bg-transparent px-3 font-semibold shadow-none dark:border-slate-700"
+                  aria-label={t('Share {name}', { name: session.name })}
+                  onClick={() => {
+                    setSharedSession(session);
+                    setIsShareOpen(true);
+                  }}
+                >
+                  <QrCode />
+                  {t('Share')}
                 </Button>
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </TabsContent>
+              </AlbumCard>
+            ))}
+            {createTile}
+          </ul>
+        ) : (
+          invited
+        )}
+      </div>
 
-      {/* --- Invited Tab (only for anonymous users) --- */}
-      {/* {!user && (
-        <TabsContent value="invited">
-        <InvitedSessionsGrid
-          invitedSessions={invitedSessions}
-          setKey={() => setKey(!key)} />
-      </TabsContent>
-      )} */}
+      {hasAlbums ? invited : <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{createTile}</ul>}
 
-      <TabsContent value="invited">
-        <InvitedSessionsGrid
-          user={user}
-          invitedSessions={invitedSessions}
-          setKey={() => setKey(!key)} />
-      </TabsContent>
-    </Tabs>
+      <NewSessionDialog isOpen={isDialogOpen} setIsOpen={setIsDialogOpen} deviceId={deviceId} user={user} />
+
+      {sharedSession && (
+        <SharePageModal
+          isOpen={isShareOpen}
+          onClose={() => setIsShareOpen(false)}
+          sessionId={sharedSession.id}
+          sessionName={sharedSession.name}
+          expireAt={sharedSession.expires_at}
+          roleId="OWNER"
+          deviceId={sharedSession.device_id}
+        />
+      )}
+
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('Are you absolutely sure?')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('This action cannot be undone. This will permanently delete the album named')}{" "}
+              <span className="font-semibold text-slate-900 dark:text-white">
+                "{sessionToDelete?.name}"
+              </span>{" "}
+              {t('and all of its data.')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-red-600 hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-800">
+              {t('Continue')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 };
 
