@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { usePageText } from '@/i18n/usePageText';
 import { downloadBlob, getEditedName } from '@/lib/editor/download';
 import { exportPhoto } from '@/lib/editor/exportImage';
 import type { Edits } from '@/lib/editor/types';
@@ -14,6 +15,7 @@ interface ExportButtonProps {
 }
 
 const ExportButton = ({ file, name, edits, isDisabled, onMessage }: ExportButtonProps) => {
+  const { t } = usePageText('editor');
   const [isExporting, setIsExporting] = useState(false);
 
   const handleExport = async () => {
@@ -24,7 +26,10 @@ const ExportButton = ({ file, name, edits, isDisabled, onMessage }: ExportButton
       downloadBlob(result.blob, getEditedName(name));
       if (result.wasDownscaled) {
         onMessage(
-          `This photo was too large for this device at full size, so it was saved at ${result.width} × ${result.height}.`,
+          t('This photo was too large for this device at full size, so it was saved at {width} × {height}.', {
+            width: result.width,
+            height: result.height,
+          }),
         );
       }
     } catch (error) {
@@ -41,11 +46,11 @@ const ExportButton = ({ file, name, edits, isDisabled, onMessage }: ExportButton
       onClick={handleExport}
       loading={isExporting}
       disabled={isDisabled}
-      aria-label="Download"
-      title="Download"
+      aria-label={t('Download')}
+      title={t('Download')}
     >
       <Download />
-      <span className="max-[389px]:hidden">Download</span>
+      <span className="max-[389px]:hidden">{t('Download')}</span>
     </Button>
   );
 };

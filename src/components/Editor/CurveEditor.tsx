@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { clamp, minBy, range, upperFirst } from 'lodash-es';
+import { usePageText } from '@/i18n/usePageText';
 import { createCurve, MAX_POINTS, MIN_GAP } from '@/lib/editor/curve';
 import { CURVE_CHANNELS, type CurveChannel, type CurvePoint, type Curves } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
@@ -48,8 +49,10 @@ const GRID = [25, 50, 75];
 
 const clampShare = (value: number): number => clamp(value, 0, 1);
 
-export const CurveChannels = ({ curves, channel, onChannelChange }: CurveChannelsProps) => (
-  <div role="group" aria-label="Curve to change" className="flex gap-1">
+export const CurveChannels = ({ curves, channel, onChannelChange }: CurveChannelsProps) => {
+  const { t } = usePageText('editor');
+  return (
+  <div role="group" aria-label={t('Curve to change')} className="flex gap-1">
     {CURVE_CHANNELS.map((item) => {
       const isChanged = curves[item].length > 2 || curves[item].some(({ x, y }) => x !== y);
       return (
@@ -66,16 +69,18 @@ export const CurveChannels = ({ curves, channel, onChannelChange }: CurveChannel
           )}
         >
           <span className={cn('h-2 w-2 rounded-full', CHANNEL_COLORS[item])} />
-          {upperFirst(item)}
-          {isChanged && <span className="sr-only">, changed</span>}
+          {t(upperFirst(item))}
+          {isChanged && <span className="sr-only">{t(', changed')}</span>}
           {item === channel && <span className="absolute inset-x-1.5 bottom-0.5 h-0.5 bg-sky-500" />}
         </button>
       );
     })}
   </div>
-);
+  );
+};
 
 const CurveEditor = ({ curves, channel, onChange, onStepEnd, isOverPhoto = false }: CurveEditorProps) => {
+  const { t } = usePageText('editor');
   const areaRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
   const lastPressRef = useRef({ index: -1, time: 0 });
@@ -204,7 +209,9 @@ const CurveEditor = ({ curves, channel, onChange, onStepEnd, isOverPhoto = false
     <div
       ref={areaRef}
       role="group"
-      aria-label={`${upperFirst(channel)} curve. Click to add a point, double click a point to remove it`}
+      aria-label={t('{channel} curve. Click to add a point, double click a point to remove it', {
+        channel: t(upperFirst(channel)),
+      })}
       tabIndex={-1}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -239,11 +246,14 @@ const CurveEditor = ({ curves, channel, onChange, onStepEnd, isOverPhoto = false
           key={index}
           role="slider"
           tabIndex={0}
-          aria-label={`Point ${index + 1} of ${points.length}`}
+          aria-label={t('Point {number} of {total}', { number: index + 1, total: points.length })}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(y * 100)}
-          aria-valuetext={`Brightness ${Math.round(x * 100)} becomes ${Math.round(y * 100)}`}
+          aria-valuetext={t('Brightness {before} becomes {after}', {
+            before: Math.round(x * 100),
+            after: Math.round(y * 100),
+          })}
           onFocus={() => setSelected(index)}
           onKeyDown={(event) => handleKeyDown(event, index)}
           className={cn(

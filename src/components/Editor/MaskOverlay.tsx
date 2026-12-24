@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { clamp } from 'lodash-es';
+import { usePageText } from '@/i18n/usePageText';
 import type { Dimensions, Point } from '@/lib/editor/crop';
 import type { LinearMask, Mask, RadialMask } from '@/lib/editor/types';
 
@@ -32,6 +33,7 @@ const ARROWS: Record<string, Point> = {
 };
 
 const Handle = ({ label, position, isLarge = false, toPoint, onMove, onStepEnd }: HandleProps) => {
+  const { t } = usePageText('editor');
   /** Where the handle was grabbed, so it doesn't jump to the pointer. */
   const gripRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
 
@@ -77,7 +79,7 @@ const Handle = ({ label, position, isLarge = false, toPoint, onMove, onStepEnd }
   return (
     <button
       type="button"
-      aria-label={`${label}. Arrow keys move it.`}
+      aria-label={t('{name}. Arrow keys move it.', { name: t(label) })}
       data-mask-handle={label}
       onPointerDown={startDrag}
       onPointerMove={drag}

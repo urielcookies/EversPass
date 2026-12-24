@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { isEqual, upperFirst } from 'lodash-es';
+import { isEqual } from 'lodash-es';
+import { usePageText } from '@/i18n/usePageText';
 import { isStraight } from '@/lib/editor/curve';
 import type { LensFix } from '@/lib/editor/lens';
 import {
@@ -17,7 +18,7 @@ import {
 } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
 import AdjustmentSlider, { AdjustmentValue, formatValue } from './AdjustmentSlider';
-import ColorMixer, { getMixerSliders, isColorMixed, MixerSwatches } from './ColorMixer';
+import ColorMixer, { getMixerName, getMixerSliders, isColorMixed, MixerSwatches } from './ColorMixer';
 import CurveEditor, { CurveChannels } from './CurveEditor';
 
 export interface CameraOptions {
@@ -65,11 +66,14 @@ const DOUBLE_CLICK_MS = 500;
 const valueClass = (isChanged: boolean): string =>
   isChanged ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400';
 
-const DoneButton = ({ onClick }: { onClick: () => void }) => (
+const DoneButton = ({ onClick }: { onClick: () => void }) => {
+  const { t } = usePageText('editor');
+  return (
   <button type="button" onClick={onClick} className="h-10 px-2 text-sm font-semibold text-slate-950 dark:text-white">
-    Done
+    {t('Done')}
   </button>
-);
+  );
+};
 
 const SwitchRow = ({ label, isOn, onChange }: { label: string; isOn: boolean; onChange: (isOn: boolean) => void }) => (
   <label className="flex h-10 cursor-pointer items-center justify-between text-sm font-medium text-slate-900 dark:text-slate-100">
@@ -102,21 +106,22 @@ const describeLensFix = ({ bend, light }: LensFix): string => {
   return bend ? 'Straightens lines' : 'Brightens corners';
 };
 
-const LensSettings = ({ camera: { settings, isRaw, lensFix, onChange } }: { camera: CameraOptions }) =>
-  lensFix ? (
+const LensSettings = ({ camera: { settings, isRaw, lensFix, onChange } }: { camera: CameraOptions }) => {
+  const { t } = usePageText('editor');
+  return lensFix ? (
     <>
       <SwitchRow
-        label="Fix lens"
+        label={t('Fix lens')}
         isOn={settings.hasLensFix}
         onChange={(hasLensFix) => onChange({ ...settings, hasLensFix })}
       />
       <p className="text-xs text-slate-600 dark:text-slate-400">
         {isRaw
-          ? `${describeLensFix(lensFix)} for ${lensFix.name}.`
-          : 'Most cameras already fix their JPEGs, so only use this if lines look bent.'}
+          ? t('{change} for {lens}.', { change: t(describeLensFix(lensFix)), lens: t(lensFix.name) })
+          : t('Most cameras already fix their JPEGs, so only use this if lines look bent.')}
         {lensFix.isFromLensfun && (
           <>
-            {' Data: '}
+            {` ${t('Data')}: `}
             <a href="https://lensfun.github.io" target="_blank" rel="noreferrer" className="underline">
               Lensfun
             </a>
@@ -134,8 +139,11 @@ const LensSettings = ({ camera: { settings, isRaw, lensFix, onChange } }: { came
       </p>
     </>
   ) : (
-    <p className="py-2 text-xs text-slate-600 dark:text-slate-400">There's no data to fix this photo's lens with.</p>
+    <p className="py-2 text-xs text-slate-600 dark:text-slate-400">
+      {t("There's no data to fix this photo's lens with.")}
+    </p>
   );
+};
 
 /** One setting at a time for phones: pick it by name, then move one large slider. */
 export const SettingPicker = ({
@@ -143,10 +151,12 @@ export const SettingPicker = ({
   selected,
   adjustments,
   extras = [],
-  getName = ({ label }) => label,
+  getName,
   onSelect,
   onChange,
-}: SettingPickerProps) => (
+}: SettingPickerProps) => {
+  const { t } = usePageText('editor');
+  return (
   <>
     <div className="flex gap-1 overflow-x-auto px-2 [scrollbar-width:none]">
       {extras.map((extra) => (
@@ -156,9 +166,9 @@ export const SettingPicker = ({
           onClick={extra.onOpen}
           className="flex h-14 shrink-0 flex-col items-center justify-center px-2.5 text-sm font-medium text-slate-600 dark:text-slate-300"
         >
-          {extra.label}
+          {t(extra.label)}
           <span className={cn('text-xs font-normal leading-5', valueClass(extra.isChanged))}>
-            {extra.isChanged ? 'On' : 'Off'}
+            {t(extra.isChanged ? 'On' : 'Off')}
           </span>
         </button>
       ))}
@@ -179,14 +189,14 @@ export const SettingPicker = ({
                 isSelected ? 'text-slate-950 dark:text-white' : 'text-slate-600 dark:text-slate-300',
               )}
             >
-              {slider.label}
+              {t(slider.label)}
               {isSelected && <span className="absolute inset-x-2.5 bottom-0 h-0.5 bg-sky-600 dark:bg-sky-300" />}
             </button>
             {isSelected ? (
               // 16px text stops iPhones from zooming the page in when this is tapped.
               <AdjustmentValue
                 config={slider}
-                name={getName(slider)}
+                name={getName?.(slider)}
                 value={value}
                 onChange={(next) => onChange(slider.key, next)}
                 className={cn('h-5 w-16 text-center text-base leading-5', valueClass(value !== 0))}
@@ -204,14 +214,15 @@ export const SettingPicker = ({
       <AdjustmentSlider
         key={selected.key}
         config={selected}
-        name={getName(selected)}
+        name={getName?.(selected)}
         value={adjustments[selected.key] ?? 0}
         onChange={(value) => onChange(selected.key, value)}
         isBare
       />
     </div>
   </>
-);
+  );
+};
 
 /** Starts a new undo step whenever a slider is grabbed or a key is pressed. */
 export const useStepHandlers = (onStepEnd: () => void) => {
@@ -248,6 +259,7 @@ const AdjustmentPanel = ({
   onCurvesChange,
   onStepEnd,
 }: AdjustmentPanelProps) => {
+  const { t } = usePageText('editor');
   const stepHandlers = useStepHandlers(onStepEnd);
   const [mixerColor, setMixerColor] = useState<MixerColor>('red');
   const [isPhoneMixerOpen, setIsPhoneMixerOpen] = useState(false);
@@ -260,18 +272,17 @@ const AdjustmentPanel = ({
   const isColor = tool === 'Color';
   const sliders = SLIDER_GROUPS.find(({ title }) => title === tool)?.sliders ?? [];
   const mixerSliders = getMixerSliders(mixerColor);
-  const getMixerName = ({ label }: SliderConfig) => `${upperFirst(mixerColor)} ${label.toLowerCase()}`;
   const hasCurveEdits = !isEqual(curves, DEFAULT_CURVES);
 
   const curveHint = (
     <p className="mt-2 flex min-h-6 items-center justify-between gap-3 px-1.5 text-xs text-slate-600 dark:text-slate-400 lg:px-0">
       {hasCurveEdits ? (
         <span>
-          Double <span className="[@media(hover:none)]:hidden">click</span>
-          <span className="hidden [@media(hover:none)]:inline">tap</span> a point to remove it.
+          <span className="[@media(hover:none)]:hidden">{t('Double click a point to remove it.')}</span>
+          <span className="hidden [@media(hover:none)]:inline">{t('Double tap a point to remove it.')}</span>
         </span>
       ) : (
-        'Press the line and drag to change the tones.'
+        t('Press the line and drag to change the tones.')
       )}
       {hasCurveEdits && (
         <button
@@ -279,7 +290,7 @@ const AdjustmentPanel = ({
           onClick={() => onCurvesChange(DEFAULT_CURVES)}
           className="shrink-0 py-1 font-medium text-slate-900 hover:underline dark:text-slate-100"
         >
-          Reset curve
+          {t('Reset curve')}
         </button>
       )}
     </p>
@@ -329,7 +340,7 @@ const AdjustmentPanel = ({
               sliders={mixerSliders}
               selected={mixerSliders[selectedMixerIndex]}
               adjustments={adjustments}
-              getName={getMixerName}
+              getName={(slider) => getMixerName(mixerColor, slider, t)}
               onSelect={(key) => setSelectedMixerIndex(mixerSliders.findIndex((slider) => slider.key === key))}
               onChange={onChange}
             />
@@ -344,7 +355,7 @@ const AdjustmentPanel = ({
       return (
         <div className="px-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">Lens</h3>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">{t('Lens')}</h3>
             <DoneButton onClick={() => setIsPhoneLensOpen(false)} />
           </div>
           <LensSettings camera={camera} />
@@ -369,7 +380,7 @@ const AdjustmentPanel = ({
       <div className="lg:hidden">{renderPhone()}</div>
       <div className="hidden lg:block">
         {isColor && camera.canMatchColors && (
-          <SwitchRow label="Camera colors" isOn={camera.settings.hasCameraColors} onChange={setCameraColors} />
+          <SwitchRow label={t('Camera colors')} isOn={camera.settings.hasCameraColors} onChange={setCameraColors} />
         )}
         {sliders.map((config) => (
           <AdjustmentSlider
@@ -381,9 +392,9 @@ const AdjustmentPanel = ({
         ))}
         {(isLight || isColor) && <hr className="my-4 border-slate-200 dark:border-slate-800" />}
         {isLight && (
-          <section aria-label="Curve">
+          <section aria-label={t('Curve')}>
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">Curve</h3>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">{t('Curve')}</h3>
               <CurveChannels curves={curves} channel={curveChannel} onChannelChange={onCurveChannelChange} />
             </div>
             <CurveEditor curves={curves} channel={curveChannel} onChange={onCurvesChange} onStepEnd={onStepEnd} />
@@ -400,10 +411,10 @@ const AdjustmentPanel = ({
         )}
         {tool === 'Detail' && (
           <>
-            <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">Zoom to 100% to see these clearly.</p>
+            <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">{t('Zoom to 100% to see these clearly.')}</p>
             <hr className="my-4 border-slate-200 dark:border-slate-800" />
-            <section aria-label="Lens">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">Lens</h3>
+            <section aria-label={t('Lens')}>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">{t('Lens')}</h3>
               <LensSettings camera={camera} />
             </section>
           </>

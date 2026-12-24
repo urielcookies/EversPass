@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Sunset, Trash2, type LucideIcon } from 'lucide-react';
+import { usePageText, type Translate } from '@/i18n/usePageText';
 import { hasMaskEffect, MAX_MASKS } from '@/lib/editor/masks';
 import {
   MASK_KEYS,
@@ -62,9 +63,9 @@ const toBrushSize = (position: number): number =>
 const toBrushPosition = (size: number): number =>
   Math.round(Math.sqrt((size - MIN_BRUSH_SIZE) / (MAX_BRUSH_SIZE - MIN_BRUSH_SIZE)) * 100);
 
-const getName = (masks: Mask[], mask: Mask): string => {
+const getName = (masks: Mask[], mask: Mask, t: Translate): string => {
   const sameKind = masks.filter(({ kind }) => kind === mask.kind);
-  return `${KINDS[mask.kind].label} ${sameKind.indexOf(mask) + 1}`;
+  return `${t(KINDS[mask.kind].label)} ${sameKind.indexOf(mask) + 1}`;
 };
 
 const toggleClass =
@@ -73,7 +74,6 @@ const toggleClass =
 const ShapeSlider = ({ label, value, min = 0, onChange }: ShapeSliderProps) => (
   <AdjustmentSlider
     config={{ key: `mask-${label.toLowerCase()}`, label, min, max: 100, step: 1 }}
-    name={label}
     value={value}
     onChange={onChange}
   />
@@ -92,6 +92,7 @@ const MaskPanel = ({
   onAreaShownChange,
   onStepEnd,
 }: MaskPanelProps) => {
+  const { t } = usePageText('editor');
   const [isPhoneAreaOpen, setIsPhoneAreaOpen] = useState(true);
   const [phoneKey, setPhoneKey] = useState<AdjustmentKey>('exposure');
   const stepHandlers = useStepHandlers(onStepEnd);
@@ -121,7 +122,7 @@ const MaskPanel = ({
             className="flex h-14 flex-col items-center justify-center gap-1 rounded-md bg-slate-100 text-xs font-medium text-slate-800 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-40 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
-            {label}
+            {t(label)}
           </button>
         );
       })}
@@ -137,7 +138,7 @@ const MaskPanel = ({
         className={toggleClass}
       >
         <Brush className="h-4 w-4" />
-        Paint
+        {t('Paint')}
       </button>
       <button
         type="button"
@@ -146,7 +147,7 @@ const MaskPanel = ({
         className={toggleClass}
       >
         <Eraser className="h-4 w-4" />
-        Erase
+        {t('Erase')}
       </button>
     </>
   );
@@ -156,24 +157,24 @@ const MaskPanel = ({
       <button
         type="button"
         aria-pressed={selected.isInverted}
-        title="Change everything outside the area instead"
+        title={t('Change everything outside the area instead')}
         onClick={() => onChange({ ...selected, isInverted: !selected.isInverted })}
         className={toggleClass}
       >
         <Contrast className="h-4 w-4" />
-        Invert
+        {t('Invert')}
       </button>
       <button
         type="button"
         aria-pressed={isAreaShown || !hasMaskEffect(selected)}
         // Always shown until a slider moves, or there would be nothing to see.
         disabled={!hasMaskEffect(selected)}
-        title="Show the area in red"
+        title={t('Show the area in red')}
         onClick={() => onAreaShownChange(!isAreaShown)}
         className={toggleClass}
       >
         <Eye className="h-4 w-4" />
-        Show
+        {t('Show')}
       </button>
     </>
   );
@@ -210,17 +211,17 @@ const MaskPanel = ({
         <div className="flex flex-col gap-3 px-4">
           {addButtons}
           {masks.length > 0 ? (
-            <ul aria-label="Masks" className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+            <ul aria-label={t('Masks')} className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
               {masks.map((mask) => (
                 <li key={mask.id} className="shrink-0">
                   <button type="button" onClick={() => onSelect(mask.id)} className={cn(toggleClass, 'h-10')}>
-                    {getName(masks, mask)}
+                    {getName(masks, mask, t)}
                   </button>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-slate-600 dark:text-slate-400">Edit only one part of the photo.</p>
+            <p className="text-sm text-slate-600 dark:text-slate-400">{t('Edit only one part of the photo.')}</p>
           )}
         </div>
       );
@@ -230,19 +231,19 @@ const MaskPanel = ({
         <div className="flex h-8 items-center justify-between pl-1 pr-3">
           <button
             type="button"
-            aria-label="All masks"
+            aria-label={t('All masks')}
             onClick={() => onSelect(null)}
             className="flex h-8 items-center text-sm font-semibold text-slate-950 dark:text-white"
           >
             <ChevronLeft className="h-5 w-5" />
-            {getName(masks, selected)}
+            {getName(masks, selected, t)}
           </button>
           <button
             type="button"
             onClick={() => setIsPhoneAreaOpen(!isPhoneAreaOpen)}
             className="h-8 px-2 text-sm font-semibold text-sky-700 dark:text-sky-300"
           >
-            {isPhoneAreaOpen ? 'Sliders' : 'Area'}
+            {t(isPhoneAreaOpen ? 'Sliders' : 'Area')}
           </button>
         </div>
         {isPhoneAreaOpen ? (
@@ -252,7 +253,7 @@ const MaskPanel = ({
               {areaTools}
               <button
                 type="button"
-                aria-label={`Delete ${getName(masks, selected)}`}
+                aria-label={t('Delete {name}', { name: getName(masks, selected, t) })}
                 onClick={() => onRemove(selected.id)}
                 className={cn(toggleClass, 'ml-auto')}
               >
@@ -261,7 +262,7 @@ const MaskPanel = ({
             </div>
             {shapeSliders}
             {selected.kind === 'linear' && (
-              <p className="px-2 pt-2 text-sm text-slate-600 dark:text-slate-400">Drag the dots on the photo.</p>
+              <p className="px-2 pt-2 text-sm text-slate-600 dark:text-slate-400">{t('Drag the dots on the photo.')}</p>
             )}
           </div>
         ) : (
@@ -284,15 +285,17 @@ const MaskPanel = ({
         {addButtons}
         {masks.length === 0 && (
           <p className="mt-4 text-sm text-slate-600 dark:text-slate-400">
-            Edit only one part of the photo. Paint it with the brush, use a gradient for skies, or a circle for faces.
+            {t(
+              'Edit only one part of the photo. Paint it with the brush, use a gradient for skies, or a circle for faces.',
+            )}
           </p>
         )}
         {masks.length > 0 && (
-          <ul aria-label="Masks" className="mt-4">
+          <ul aria-label={t('Masks')} className="mt-4">
             {masks.map((mask) => {
               const { icon: Icon } = KINDS[mask.kind];
               const isSelected = mask.id === selected?.id;
-              const name = getName(masks, mask);
+              const name = getName(masks, mask, t);
               return (
                 <li
                   key={mask.id}
@@ -314,8 +317,8 @@ const MaskPanel = ({
                   </button>
                   <button
                     type="button"
-                    aria-label={`Delete ${name}`}
-                    title="Delete"
+                    aria-label={t('Delete {name}', { name })}
+                    title={t('Delete')}
                     onClick={() => onRemove(mask.id)}
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-400 dark:hover:text-white"
                   >

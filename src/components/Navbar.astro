@@ -2,37 +2,42 @@
 import { SignInButton, SignUpButton, UserButton } from "@clerk/astro/components";
 import Logo from '@/components/Logo.astro';
 import ThemeIcons from '@/components/ThemeIcons.astro';
-import { getBasePath, getLang, isTranslated, localizePath, useTranslations } from '@/i18n';
+import { getAccountLang, getBasePath, getLang, isAccountPath, isTranslated, LANG_COOKIE, localizePath, useTranslations } from '@/i18n';
 import { SITE_URL } from '@/lib/constants';
 
 const { currentPage, isAppSubdomain } = Astro.props;
 
 const { pathname } = Astro.url;
-const lang = getLang(pathname);
+const isAccountPage = isAccountPath(pathname);
+// Pages built ahead of time have no cookies to read.
+const lang = isAccountPage
+  ? getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request.headers.get('accept-language'))
+  : getLang(pathname);
 const t = useTranslations(lang);
 const otherLang = lang === 'es' ? 'en' : 'es';
 const basePath = getBasePath(pathname);
-const languageSwitch = isTranslated(pathname) && {
+const languageSwitch = (isTranslated(pathname) || isAccountPage) && {
   href: localizePath(basePath, otherLang),
   label: otherLang === 'es' ? 'Ver en español' : 'View in English',
 };
 
-const isAccountPage = /^\/app(\/|$)/.test(basePath);
 const isEditor = basePath === '/editor';
+// The editor has a router of its own, and logged-in pages keep their address, so both need a full page load.
+const isSwitchFullLoad = isEditor || isAccountPage || undefined;
 const isApp = isAppSubdomain || isAccountPage || isEditor || /^\/albums(\/|$)/.test(basePath);
 
 const links = isEditor
   ? [
       // The editor has a router of its own, so leaving it needs a full page load.
-      { href: '/albums', label: t('Albums'), isActive: false, isFullLoad: true, when: 'signed-out' },
+      { href: localizePath('/albums', lang), label: t('Albums'), isActive: false, isFullLoad: true, when: 'signed-out' },
       { href: '/app', label: t('Albums'), isActive: false, isFullLoad: true, when: 'signed-in' },
-      { href: '/editor', label: t('Photo Editor'), isActive: true, isFullLoad: true },
+      { href: localizePath('/editor', lang), label: t('Photo Editor'), isActive: true, isFullLoad: true },
     ]
   : isApp
   ? [
       { href: isAccountPage ? '/app' : localizePath('/albums', lang), label: t('Albums'), isActive: true },
       // The editor has a router of its own, so it needs a full page load.
-      { href: '/editor', label: t('Photo Editor'), isActive: false, isFullLoad: true },
+      { href: localizePath('/editor', lang), label: t('Photo Editor'), isActive: false, isFullLoad: true },
     ]
   : [
       { href: localizePath('/how-to-use', lang), label: t('How to Use'), isActive: currentPage === '/how-to-use' },
@@ -122,6 +127,61 @@ const userButtonAppearanceConfig = {
 };
 ---
 
+<!-- Opens the Spanish page for visitors who chose Spanish before, or whose browser is in Spanish, only when they land on an English one -->
+<script is:inline>
+  (() => {
+    if (window.languageChoiceReady) {
+      return;
+    }
+    window.languageChoiceReady = true;
+    const KEY = 'everspass-lang';
+    const translatedPaths = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos', '/editor'];
+    // The server reads this one, for pages that have the same address in both languages.
+    const saveCookie = (lang) => {
+      document.cookie = `${KEY}=${lang}; path=/; max-age=31536000; samesite=lax`;
+    };
+
+    const openChosenLanguage = () => {
+      const path = location.pathname.replace(/\/+$/, '') || '/';
+      if (/^\/app(\/|$)/.test(path)) {
+        // Choices made before the cookie existed are only in this browser's storage.
+        const saved = localStorage.getItem(KEY);
+        if (saved && !document.cookie.includes(`${KEY}=`)) {
+          saveCookie(saved);
+          if (saved !== document.documentElement.lang && document.cookie.includes(`${KEY}=`)) {
+            location.reload();
+          }
+        }
+        return;
+      }
+      const isSpanish = /^\/es(\/|$)/.test(path);
+      if (!isSpanish && !translatedPaths.includes(path)) {
+        return;
+      }
+      const chosen = localStorage.getItem(KEY) ?? (/^es\b/i.test(navigator.language) ? 'es' : 'en');
+      if (!isSpanish && chosen === 'es') {
+        saveCookie('es');
+        location.replace((path === '/' ? '/es' : `/es${path}`) + location.search + location.hash);
+        return;
+      }
+      // Logging in then continues in the language of the last page.
+      saveCookie(isSpanish ? 'es' : 'en');
+    };
+
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest?.('[data-lang-switch]');
+      if (link) {
+        localStorage.setItem(KEY, link.dataset.langSwitch);
+        saveCookie(link.dataset.langSwitch);
+        // Guest sessions are identified by the address, so switching must not drop it.
+        link.search = location.search;
+      }
+    }, true);
+    document.addEventListener('astro:after-swap', openChosenLanguage);
+    openChosenLanguage();
+  })();
+</script>
+
 <script is:inline>
   // Clerk's cookie already says whether someone is logged in, so the right buttons show from the first paint.
   (() => {
@@ -184,7 +244,7 @@ const userButtonAppearanceConfig = {
 
     <div class="ml-auto flex items-center gap-2">
       {languageSwitch && (
-        <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} aria-label={languageSwitch.label} data-lang-switch={otherLang} class:list={["hidden lg:flex", iconButtonClasses]}>{otherLang.toUpperCase()}</a>
+        <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} aria-label={languageSwitch.label} data-lang-switch={otherLang} data-astro-reload={isSwitchFullLoad} class:list={["hidden lg:flex", iconButtonClasses]}>{otherLang.toUpperCase()}</a>
       )}
       <button type="button" data-install aria-label={t('Install app')} title={t('Install app')} class:list={["hidden lg:flex", iconButtonClasses]}>
         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" /></svg>
@@ -195,7 +255,7 @@ const userButtonAppearanceConfig = {
 
       <div data-when="signed-out" class="flex items-center gap-2">
         <div class:list={[!isApp && 'hidden lg:block']}>
-          <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl={isEditor ? '/editor' : '/app'}>
+          <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl={isEditor ? localizePath('/editor', lang) : '/app'}>
             <button type="button" class={isApp ? mainButtonClasses : quietButtonClasses}>{t('Login')}</button>
           </SignInButton>
         </div>
@@ -236,7 +296,7 @@ const userButtonAppearanceConfig = {
     )}
     <div class="mx-3 mt-3 flex flex-wrap gap-2 border-t border-slate-200 pt-4 dark:border-slate-700">
       {languageSwitch && (
-        <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} data-lang-switch={otherLang} class:list={["-ml-3", quietButtonClasses]}>{otherLang === 'es' ? 'Español' : 'English'}</a>
+        <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} data-lang-switch={otherLang} data-astro-reload={isSwitchFullLoad} class:list={["-ml-3", quietButtonClasses]}>{otherLang === 'es' ? 'Español' : 'English'}</a>
       )}
       <button type="button" data-theme-toggle class:list={["flex items-center gap-2", !languageSwitch && '-ml-3', quietButtonClasses]}>
         <ThemeIcons />
@@ -266,6 +326,7 @@ const userButtonAppearanceConfig = {
 </dialog>
 
 <script>
+  import { $isLoadedStore, updateClerkOptions } from '@clerk/astro/client';
   import { runInjectionScript } from '@clerk/astro/internal';
 
   // Listeners are on the document, so they keep working after moving to another page.
@@ -314,6 +375,21 @@ const userButtonAppearanceConfig = {
       setMenuOpen(false);
     }
   });
+
+  let isLoginSpanish = false;
+  const setLoginLanguage = async () => {
+    const isSpanish = document.documentElement.lang === 'es';
+    // Clerk replaces its options while it loads, so anything set before that is lost.
+    if (!window.Clerk?.loaded || isSpanish === isLoginSpanish) {
+      return;
+    }
+    isLoginSpanish = isSpanish;
+    const { esMX } = await import('@clerk/localizations/es-MX');
+    updateClerkOptions({ localization: isSpanish ? esMX : {} });
+  };
+
+  $isLoadedStore.subscribe(() => void setLoginLanguage());
+  document.addEventListener('astro:page-load', () => void setLoginLanguage());
 
   const watchLogin = async () => {
     // Clerk waits for the page's load event, but sometimes starts listening after it has passed.

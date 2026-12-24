@@ -1,6 +1,8 @@
 import axios from 'axios';
 import { compact } from 'lodash-es';
 import { BACKEND_API, sessionsPerRequest } from '@/lib/constants';
+import { localizePath } from '@/i18n';
+import { getPageLang } from '@/i18n/usePageText';
 import { decryptString, getDataParam, setDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 import findSession from '@/services/findSession';
 import { loadSessionsByDeviceId, type SessionRecord } from '@/services/loadSessions';
@@ -40,7 +42,7 @@ export const getSessionUrl = (
     return `/app/albums/photos/${sessionId}`;
   }
   const data = setDataParam({ deviceId, sessionId, roleId });
-  return `${userId ? '/app/albums/invited' : '/albums/photos'}?data=${data}`;
+  return `${userId ? '/app/albums/invited' : localizePath('/albums/photos', getPageLang())}?data=${data}`;
 };
 
 const loadShared = async (userId?: string): Promise<SessionChoice[]> => {

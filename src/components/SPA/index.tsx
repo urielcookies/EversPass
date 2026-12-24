@@ -1,7 +1,8 @@
 import { ClerkProvider, useUser } from '@clerk/clerk-react'
 import { createRoute, createRootRoute, createRouter, RouterProvider, Outlet, useLocation, lazyRouteComponent } from '@tanstack/react-router';
 import NotFoundPage from '@/components/NotFound';
-import { useEffect } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
+import { getPageLang } from '@/i18n/usePageText';
 import { SITE_URL } from '@/lib/constants';
 import { includes } from 'lodash-es';
 
@@ -18,7 +19,7 @@ const Root = () => {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    if (isLoaded && !isSignedIn && !includes(['/signin', '/signup', '/editor'], pathname)) {
+    if (isLoaded && !isSignedIn && !includes(['/signin', '/signup', '/editor', '/es/editor'], pathname)) {
       window.location.href = SITE_URL;
     }
   }, [isLoaded]);
@@ -68,10 +69,18 @@ const signUpRoute = createRoute({
   component: SignUp,
 });
 
+const Editor = lazyRouteComponent(() => import('@/components/SPA/pages/Editor'));
+
 const editorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/editor',
-  component: lazyRouteComponent(() => import('@/components/SPA/pages/Editor')),
+  component: Editor,
+});
+
+const spanishEditorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/es/editor',
+  component: Editor,
 });
 
 const routeTree = rootRoute.addChildren([
@@ -82,6 +91,7 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   signUpRoute,
   editorRoute,
+  spanishEditorRoute,
 ]);
 
 const router = createRouter({ routeTree });
@@ -92,8 +102,16 @@ if (!PUBLISHABLE_KEY) {
 }
 
 const App = () => {
+  const [localization, setLocalization] = useState<ComponentProps<typeof ClerkProvider>['localization']>();
+
+  useEffect(() => {
+    if (getPageLang() === 'es') {
+      void import('@clerk/localizations/es-MX').then(({ esMX }) => setLocalization(esMX));
+    }
+  }, []);
+
   return (
-    <ClerkProvider publishableKey={PUBLISHABLE_KEY}>
+    <ClerkProvider publishableKey={PUBLISHABLE_KEY} localization={localization}>
       <RouterProvider router={router} />
     </ClerkProvider>
   );

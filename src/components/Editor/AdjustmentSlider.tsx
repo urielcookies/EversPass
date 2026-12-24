@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { clamp } from 'lodash-es';
+import { usePageText } from '@/i18n/usePageText';
 import type { SliderConfig } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
 
@@ -35,6 +36,7 @@ const roundToStep = (value: number, step: number): number =>
 
 /** The number, which can be clicked to type a new one. */
 export const AdjustmentValue = ({ config, value, name, onChange, className }: AdjustmentValueProps) => {
+  const { t } = usePageText('editor');
   const { label, min, max, step } = config;
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -58,7 +60,7 @@ export const AdjustmentValue = ({ config, value, name, onChange, className }: Ad
     <input
       type="text"
       value={draft ?? formatValue(value, config)}
-      aria-label={`${name ?? label} value`}
+      aria-label={t('{name} value', { name: name ?? t(label) })}
       onFocus={(event) => {
         setDraft(formatValue(value, config));
         event.target.select();
@@ -82,6 +84,7 @@ const largeThumbClass =
   '[&::-moz-range-thumb]:h-7 [&::-moz-range-thumb]:w-7 [&::-webkit-slider-thumb]:h-7 [&::-webkit-slider-thumb]:w-7';
 
 const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: AdjustmentSliderProps) => {
+  const { t } = usePageText('editor');
   const { key, label, min, max, step, track } = config;
   const inputId = useId();
 
@@ -142,9 +145,9 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
         max={max}
         step={step}
         value={value}
-        aria-label={name ?? label}
+        aria-label={name ?? t(label)}
         data-slider={key}
-        title="Double-click to reset. Hold Shift for fine control."
+        title={t('Double-click to reset. Hold Shift for fine control.')}
         onPointerDown={(event) => startDrag(event.shiftKey)}
         onPointerMove={(event) => {
           isShiftHeldRef.current = event.shiftKey;
@@ -171,7 +174,7 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
         onDoubleClick={() => onChange(0)}
         className="select-none truncate text-sm text-slate-600 dark:text-slate-300"
       >
-        {label}
+        {t(label)}
       </label>
       {slider}
       <AdjustmentValue

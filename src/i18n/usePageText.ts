@@ -1,23 +1,31 @@
 import { useMemo } from 'react';
-import { getLang, localizePath, useTranslations, type Lang } from '@/i18n';
+import { localizePath, useTranslations, type Lang } from '@/i18n';
+
+/** Looks up text by its English wording, filling in {names} from the values. */
+export type Translate = (text: string, values?: Record<string, string | number>) => string;
 
 interface PageText {
   lang: Lang;
-  /** Looks up text by its English wording, filling in {names} from the values. */
-  t: (text: string, values?: Record<string, string | number>) => string;
+  t: Translate;
   localize: (path: string) => string;
 }
 
-/** The language of the page a component is on, for components that only run in the browser. */
-export const usePageText = (): PageText => {
-  const lang = getLang(window.location.pathname);
+/** The page's own language, which logged-in pages don't show in their address. */
+export const getPageLang = (): Lang => (document.documentElement.lang === 'es' ? 'es' : 'en');
+
+/**
+ * The language of the page a component is on, for components that only run in the browser.
+ * Context separates words that translate differently in one part of the site.
+ */
+export const usePageText = (context?: string): PageText => {
+  const lang = getPageLang();
   return useMemo(() => {
     const translate = useTranslations(lang);
     return {
       lang,
       t: (text, values = {}) =>
-        translate(text).replace(/\{(\w+)\}/g, (match, name: string) => String(values[name] ?? match)),
+        translate(text, context).replace(/\{(\w+)\}/g, (match, name: string) => String(values[name] ?? match)),
       localize: (path) => localizePath(path, lang),
     };
-  }, [lang]);
+  }, [context, lang]);
 };

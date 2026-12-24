@@ -1,4 +1,5 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { usePageText } from '@/i18n/usePageText';
 import type { Dimensions, Point } from '@/lib/editor/crop';
 import { limitOffset } from '@/lib/editor/spots';
 import type { Spot } from '@/lib/editor/types';
@@ -48,6 +49,7 @@ const SpotOverlay = ({
   onRemove,
   onStepEnd,
 }: SpotOverlayProps) => {
+  const { t } = usePageText('editor');
   const gripRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const longEdge = Math.max(photo.width, photo.height);
   const selected = spots.find(({ id }) => id === selectedId);
@@ -168,7 +170,7 @@ const SpotOverlay = ({
         <button
           key={spot.id}
           type="button"
-          aria-label={`Spot ${index + 1}. Delete removes it.`}
+          aria-label={t('Spot {number}. Delete removes it.', { number: index + 1 })}
           aria-pressed={spot.id === selectedId}
           data-spot={spot.id}
           onPointerDown={(event) => event.stopPropagation()}
@@ -189,7 +191,7 @@ const SpotOverlay = ({
       {selected && source && (
         <button
           type="button"
-          aria-label="Place it copies from. Arrow keys move it."
+          aria-label={t('Place it copies from. Arrow keys move it.')}
           data-spot-source
           onPointerDown={(event) => startDrag(event, selected)}
           onPointerMove={(event) => drag(event, selected)}

@@ -2,7 +2,10 @@ import { es } from './es';
 
 export type Lang = 'en' | 'es';
 
-const TRANSLATED_PATHS = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos'];
+const TRANSLATED_PATHS = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos', '/editor'];
+
+/** Remembers the language for pages that keep one address in both languages. */
+export const LANG_COOKIE = 'everspass-lang';
 
 const trimSlash = (path: string): string => path.replace(/\/+$/, '') || '/';
 
@@ -10,6 +13,17 @@ export const getLang = (pathname: string): Lang => (/^\/es(\/|$)/.test(pathname)
 
 /** The English address of a page, whichever language it is shown in. */
 export const getBasePath = (pathname: string): string => trimSlash(pathname.replace(/^\/es(?=\/|$)/, ''));
+
+/** Logged-in pages are private and built on each visit, so a cookie picks their language instead of the address. */
+export const isAccountPath = (pathname: string): boolean => /^\/app(\/|$)/.test(pathname);
+
+/** The language of a logged-in page. Without a cookie yet, it follows the browser's own language. */
+export const getAccountLang = (cookie: string | undefined, acceptLanguage: string | null): Lang => {
+  if (cookie === 'es' || cookie === 'en') {
+    return cookie;
+  }
+  return /^es\b/i.test(acceptLanguage ?? '') ? 'es' : 'en';
+};
 
 export const isTranslated = (pathname: string): boolean => TRANSLATED_PATHS.includes(getBasePath(pathname));
 

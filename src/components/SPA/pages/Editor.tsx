@@ -21,6 +21,7 @@ import ToolRail, { type Tool } from '@/components/Editor/ToolRail';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
 import { Button } from '@/components/ui/button';
+import { usePageText, type Translate } from '@/i18n/usePageText';
 import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/lib/editor/crop';
 import { downloadBlob, getEditedName } from '@/lib/editor/download';
 import { createThumbnail, decodePhoto, exportPhoto } from '@/lib/editor/exportImage';
@@ -112,12 +113,15 @@ interface SentNotice {
   alreadyThere: number;
 }
 
-const describeSent = ({ sent, alreadyThere, sessionName }: SentNotice): string => {
+const describeSent = ({ sent, alreadyThere, sessionName }: SentNotice, t: Translate): string => {
   if (sent === 0) {
-    return `Already in ${sessionName}`;
+    return t('Already in {name}', { name: sessionName });
   }
-  const already = alreadyThere > 0 ? `, ${alreadyThere} already there` : '';
-  return `${sent} ${sent === 1 ? 'photo' : 'photos'} sent to ${sessionName}${already}`;
+  const text = t(sent === 1 ? '1 photo sent to {name}' : '{count} photos sent to {name}', {
+    count: sent,
+    name: sessionName,
+  });
+  return alreadyThere > 0 ? `${text}, ${t('{count} already there', { count: alreadyThere })}` : text;
 };
 
 const getStartEdits = (file: File): Edits =>
@@ -126,6 +130,7 @@ const getStartEdits = (file: File): Edits =>
 const createId = (time = Date.now()): string => `${time}-${Math.random().toString(36).slice(2)}`;
 
 const Editor = () => {
+  const { t } = usePageText('editor');
   const [projects, setProjects] = useState<EditorProject[]>([]);
   const [savedPresets, setSavedPresets] = useState<SavedPreset[]>([]);
   const [photo, setPhoto] = useState<OpenPhoto | null>(null);
@@ -394,7 +399,10 @@ const Editor = () => {
       await refreshSaved();
       if (failed > 0) {
         setMessage(
-          `${failed} of ${files.length} photos couldn't be added. They may not be supported, or this browser may be out of space.`,
+          t(
+            "{failed} of {total} photos couldn't be added. They may not be supported, or this browser may be out of space.",
+            { failed, total: files.length },
+          ),
         );
       }
     });
@@ -443,11 +451,13 @@ const Editor = () => {
   const askToRemove = (targets: EditorProject[]) => {
     const isOne = targets.length === 1;
     setConfirmation({
-      title: isOne ? 'Remove this photo?' : `Remove ${targets.length} photos?`,
+      title: isOne ? t('Remove this photo?') : t('Remove {count} photos?', { count: targets.length }),
       description: isOne
-        ? `${targets[0].name} and its edits will be gone from the editor. Your original file stays where it is.`
-        : 'They and their edits will be gone from the editor. Your original files stay where they are.',
-      action: isOne ? 'Remove' : `Remove ${targets.length}`,
+        ? t('{name} and its edits will be gone from the editor. Your original file stays where it is.', {
+            name: targets[0].name,
+          })
+        : t('They and their edits will be gone from the editor. Your original files stay where they are.'),
+      action: isOne ? t('Remove') : t('Remove {count}', { count: targets.length }),
       onConfirm: () => void removeProjects(targets),
     });
   };
@@ -580,7 +590,7 @@ const Editor = () => {
     saveZip();
     setSelectedIds(null);
     if (failed > 0) {
-      setMessage(`${failed} of ${targets.length} photos couldn't be exported.`);
+      setMessage(t("{failed} of {total} photos couldn't be exported.", { failed, total: targets.length }));
     }
   };
 
@@ -615,9 +625,16 @@ const Editor = () => {
     }
     const missing = targets.length - sent - alreadyThere;
     if (stopReason) {
-      setMessage(`${stopReason} ${missing} of ${targets.length} photos weren't sent.`);
+      setMessage(
+        `${t(stopReason)} ${t("{missing} of {total} photos weren't sent.", { missing, total: targets.length })}`,
+      );
     } else if (failed > 0) {
-      setMessage(`${failed} of ${targets.length} photos couldn't be sent. You can try again; nothing is sent twice.`);
+      setMessage(
+        t("{failed} of {total} photos couldn't be sent. You can try again; nothing is sent twice.", {
+          failed,
+          total: targets.length,
+        }),
+      );
     }
   };
 
@@ -681,9 +698,9 @@ const Editor = () => {
 
   const askToRemovePreset = (preset: Preset) =>
     setConfirmation({
-      title: `Delete "${preset.label}"?`,
-      description: 'Photos that already use this preset keep their look.',
-      action: 'Delete',
+      title: t('Delete "{name}"?', { name: preset.label }),
+      description: t('Photos that already use this preset keep their look.'),
+      action: t('Delete'),
       onConfirm: () => void removePreset(preset),
     });
 
@@ -991,9 +1008,9 @@ const Editor = () => {
         accept={PHOTO_ACCEPT}
         onChange={handleFileChange}
         className="hidden"
-        aria-label="Choose photos"
+        aria-label={t('Choose photos')}
       />
-      <h1 className="sr-only">Photo Editor</h1>
+      <h1 className="sr-only">{t('Photo Editor')}</h1>
       <div className="relative min-h-0 flex-1">
         {photo && image ? (
           <div className="flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem_4.5rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
@@ -1098,7 +1115,7 @@ const Editor = () => {
               )}
               <div className="mb-3 mt-4 hidden items-baseline justify-between lg:flex">
                 <h2 className="text-xl font-bold text-slate-950 [font-stretch:115%] dark:text-white">
-                  {activeTool === 'Photos' ? 'Presets' : activeTool}
+                  {t(activeTool === 'Photos' ? 'Presets' : activeTool)}
                 </h2>
                 {!cropDraft && (
                   <button
@@ -1107,7 +1124,7 @@ const Editor = () => {
                     disabled={!canReset}
                     className="text-sm text-slate-600 hover:text-slate-950 disabled:pointer-events-none disabled:opacity-40 dark:text-slate-400 dark:hover:text-white"
                   >
-                    {hasOwnReset ? 'Reset' : 'Reset all'}
+                    {t(hasOwnReset ? 'Reset' : 'Reset all')}
                   </button>
                 )}
               </div>
@@ -1238,13 +1255,17 @@ const Editor = () => {
         >
           {isOpening && !progress && (
             <p role="status" className="rounded-md bg-black/80 px-3 py-2 text-sm text-white">
-              Opening photo. RAW files can take a few seconds.
+              {t('Opening photo. RAW files can take a few seconds.')}
             </p>
           )}
           {progress && (
             <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
               <p role="status">
-                {progress.label}: {progress.done + 1} of {progress.total}
+                {t('{label}: {number} of {total}', {
+                  label: t(progress.label),
+                  number: progress.done + 1,
+                  total: progress.total,
+                })}
               </p>
               <button
                 type="button"
@@ -1253,50 +1274,52 @@ const Editor = () => {
                   isCancelledRef.current = true;
                 }}
               >
-                Stop
+                {t('Stop')}
               </button>
             </div>
           )}
           {replacedLooks && (
             <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
               <p role="status">
-                Look applied to {replacedLooks.length} {replacedLooks.length === 1 ? 'photo' : 'photos'}
+                {t(replacedLooks.length === 1 ? 'Look applied to 1 photo' : 'Look applied to {count} photos', {
+                  count: replacedLooks.length,
+                })}
               </p>
               <button
                 type="button"
                 className="font-medium underline underline-offset-2"
                 onClick={() => void undoLook(replacedLooks)}
               >
-                Undo
+                {t('Undo')}
               </button>
-              <button type="button" onClick={() => setReplacedLooks(null)} aria-label="Dismiss">
+              <button type="button" onClick={() => setReplacedLooks(null)} aria-label={t('Dismiss')}>
                 <X className="h-4 w-4" />
               </button>
             </div>
           )}
           {sentNotice && (
             <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
-              <p role="status">{describeSent(sentNotice)}</p>
+              <p role="status">{describeSent(sentNotice, t)}</p>
               <a
                 href={sentNotice.url}
                 target="_blank"
                 rel="noreferrer"
                 className="shrink-0 font-medium underline underline-offset-2"
               >
-                Open
+                {t('Open')}
               </a>
-              <button type="button" onClick={() => setSentNotice(null)} aria-label="Dismiss">
+              <button type="button" onClick={() => setSentNotice(null)} aria-label={t('Dismiss')}>
                 <X className="h-4 w-4" />
               </button>
             </div>
           )}
           {(photo || projects.length > 0) && isDragging && (
-            <p className="rounded-md bg-sky-600 px-3 py-2 text-sm text-white">{photo ? 'Drop to open' : 'Drop to add'}</p>
+            <p className="rounded-md bg-sky-600 px-3 py-2 text-sm text-white">{t(photo ? 'Drop to open' : 'Drop to add')}</p>
           )}
           {message && (
             <div className="pointer-events-auto flex max-w-xl items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900 shadow-lg">
-              <p role="status">{message}</p>
-              <button type="button" onClick={() => setMessage(null)} aria-label="Dismiss">
+              <p role="status">{t(message)}</p>
+              <button type="button" onClick={() => setMessage(null)} aria-label={t('Dismiss')}>
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -1312,7 +1335,7 @@ const Editor = () => {
         >
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="ghost" className="px-4" onClick={() => setConfirmation(null)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button
               className="bg-red-700 px-4 text-white hover:bg-red-800"

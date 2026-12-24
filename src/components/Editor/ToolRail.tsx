@@ -1,4 +1,5 @@
 import { Bandage, Blend, CircleDashed, Crop, Images, Sparkles, SunMedium, SwatchBook, type LucideIcon } from 'lucide-react';
+import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 
 export type Tool = 'Photos' | 'Presets' | 'Light' | 'Color' | 'Detail' | 'Masks' | 'Retouch' | 'Crop';
@@ -23,8 +24,10 @@ const TOOLS: { tool: Tool; icon: LucideIcon }[] = [
 ];
 
 /** Along the bottom on phones, and down the right side on larger screens. */
-const ToolRail = ({ tool, changed, onChange, className }: ToolRailProps) => (
-  <nav aria-label="Editing tools" className={cn('flex overflow-x-auto [scrollbar-width:none] lg:flex-col lg:pt-2', className)}>
+const ToolRail = ({ tool, changed, onChange, className }: ToolRailProps) => {
+  const { t } = usePageText('editor');
+  return (
+  <nav aria-label={t('Editing tools')} className={cn('flex overflow-x-auto [scrollbar-width:none] lg:flex-col lg:pt-2', className)}>
     {TOOLS.map(({ tool: item, icon: Icon }) => {
       const isChanged = changed.includes(item);
       return (
@@ -50,8 +53,8 @@ const ToolRail = ({ tool, changed, onChange, className }: ToolRailProps) => (
               <span className="absolute -right-1.5 -top-1 h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-300" />
             )}
           </span>
-          {item}
-          {isChanged && <span className="sr-only">, changed</span>}
+          {t(item)}
+          {isChanged && <span className="sr-only">{t(', changed')}</span>}
           {item === tool && (
             <span className="absolute inset-x-4 top-0 h-0.5 bg-sky-600 dark:bg-sky-300 lg:inset-x-auto lg:inset-y-3 lg:right-0 lg:h-auto lg:w-0.5" />
           )}
@@ -59,6 +62,7 @@ const ToolRail = ({ tool, changed, onChange, className }: ToolRailProps) => (
       );
     })}
   </nav>
-);
+  );
+};
 
 export default ToolRail;

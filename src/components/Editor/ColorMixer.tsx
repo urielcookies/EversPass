@@ -1,4 +1,5 @@
 import { upperFirst } from 'lodash-es';
+import { usePageText, type Translate } from '@/i18n/usePageText';
 import {
   getMixerKeys,
   MIXER_CHANNELS,
@@ -58,8 +59,14 @@ interface MixerSwatchesProps {
   onColorChange: (color: MixerColor) => void;
 }
 
-export const MixerSwatches = ({ adjustments, color, onColorChange }: MixerSwatchesProps) => (
-  <div role="group" aria-label="Color to change" className="flex justify-between">
+/** For example "Red hue", for screen readers. */
+export const getMixerName = (color: MixerColor, { label }: SliderConfig, t: Translate): string =>
+  t('{color} {setting}', { color: t(upperFirst(color)), setting: t(label).toLowerCase() });
+
+export const MixerSwatches = ({ adjustments, color, onColorChange }: MixerSwatchesProps) => {
+  const { t } = usePageText('editor');
+  return (
+  <div role="group" aria-label={t('Color to change')} className="flex justify-between">
     {MIXER_COLORS.map((item) => {
       const isMixed = isColorMixed(adjustments, item);
       return (
@@ -67,8 +74,8 @@ export const MixerSwatches = ({ adjustments, color, onColorChange }: MixerSwatch
           key={item}
           type="button"
           aria-pressed={item === color}
-          aria-label={isMixed ? `${upperFirst(item)}, changed` : upperFirst(item)}
-          title={upperFirst(item)}
+          aria-label={isMixed ? t('{name}, changed', { name: t(upperFirst(item)) }) : t(upperFirst(item))}
+          title={t(upperFirst(item))}
           onClick={() => onColorChange(item)}
           className="group relative flex h-11 w-9 items-center justify-center focus:outline-none lg:h-10 lg:w-8"
         >
@@ -85,19 +92,21 @@ export const MixerSwatches = ({ adjustments, color, onColorChange }: MixerSwatch
       );
     })}
   </div>
-);
+  );
+};
 
 interface ColorMixerProps extends MixerSwatchesProps {
   onChange: (key: AdjustmentKey, value: number) => void;
 }
 
 const ColorMixer = ({ onChange, ...swatches }: ColorMixerProps) => {
+  const { t } = usePageText('editor');
   const { adjustments, color } = swatches;
   return (
-    <section aria-label="Color mixer">
+    <section aria-label={t('Color mixer')}>
       <h3 className="flex items-baseline justify-between text-sm font-semibold text-slate-900 dark:text-slate-50">
-        Color mixer
-        <span className="font-normal text-slate-600 dark:text-slate-400">{upperFirst(color)}</span>
+        {t('Color mixer')}
+        <span className="font-normal text-slate-600 dark:text-slate-400">{t(upperFirst(color))}</span>
       </h3>
       <div className="-mx-1.5 my-2">
         <MixerSwatches {...swatches} />
@@ -106,7 +115,7 @@ const ColorMixer = ({ onChange, ...swatches }: ColorMixerProps) => {
         <AdjustmentSlider
           key={config.key}
           config={config}
-          name={`${upperFirst(color)} ${config.label.toLowerCase()}`}
+          name={getMixerName(color, config, t)}
           value={adjustments[config.key]}
           onChange={(value) => onChange(config.key, value)}
         />

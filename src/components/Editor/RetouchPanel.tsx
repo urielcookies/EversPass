@@ -1,4 +1,5 @@
 import { Eye, RefreshCw, Trash2 } from 'lucide-react';
+import { usePageText } from '@/i18n/usePageText';
 import type { Spot } from '@/lib/editor/types';
 import AdjustmentSlider from './AdjustmentSlider';
 
@@ -37,6 +38,7 @@ const RetouchPanel = ({
   onTryAnother,
   onRemove,
 }: RetouchPanelProps) => {
+  const { t } = usePageText('editor');
   const getHint = (): string => {
     if (selected) {
       return 'Not a good match? Drag the green outline, or try another place.';
@@ -47,7 +49,7 @@ const RetouchPanel = ({
   };
 
   return (
-    <section aria-label="Retouch" className="flex flex-col gap-1 px-4 lg:gap-3 lg:p-0">
+    <section aria-label={t('Retouch')} className="flex flex-col gap-1 px-4 lg:gap-3 lg:p-0">
       <AdjustmentSlider
         config={SIZE_SLIDER}
         value={toPosition(size)}
@@ -61,7 +63,7 @@ const RetouchPanel = ({
           className={buttonClass}
         >
           <RefreshCw className="h-4 w-4" />
-          Try another
+          {t('Try another')}
         </button>
         <button
           type="button"
@@ -70,21 +72,21 @@ const RetouchPanel = ({
           className={buttonClass}
         >
           <Trash2 className="h-4 w-4" />
-          Delete
+          {t('Delete')}
         </button>
         <button
           type="button"
           aria-pressed={areMarksShown}
           disabled={spots.length === 0}
-          title="Show the dots on the photo"
+          title={t('Show the dots on the photo')}
           onClick={() => onMarksShownChange(!areMarksShown)}
           className={buttonClass}
         >
           <Eye className="h-4 w-4" />
-          Dots
+          {t('Dots')}
         </button>
       </div>
-      <p className="text-sm text-slate-600 dark:text-slate-400">{getHint()}</p>
+      <p className="text-sm text-slate-600 dark:text-slate-400">{t(getHint())}</p>
     </section>
   );
 };

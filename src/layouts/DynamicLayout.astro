@@ -2,15 +2,17 @@
 import '@/styles/global.css'
 import { ClientRouter } from "astro:transitions";
 import Navbar from '@/components/Navbar.astro';
+import { getAccountLang, LANG_COOKIE, useTranslations } from '@/i18n';
 
 const { title, currentPage, isAppSubdomain, isFullWidth } = Astro.props;
+const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request.headers.get('accept-language'));
 ---
 <!DOCTYPE html>
-<html lang="en" class="scroll-smooth dark">
+<html lang={lang} class="scroll-smooth dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>{title || 'EversPass'}</title>
+    <title>{title ? useTranslations(lang)(title) : 'EversPass'}</title>
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />

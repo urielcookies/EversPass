@@ -3,6 +3,7 @@ import { Check, ImagePlus, X } from 'lucide-react';
 import PhotoActions, { type PhotoActionsProps } from '@/components/Editor/PhotoActions';
 import Thumbnail from '@/components/Editor/Thumbnail';
 import { Button } from '@/components/ui/button';
+import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 
 interface PhotoLibraryProps extends Omit<PhotoActionsProps, 'openId' | 'onApplyLook'> {
@@ -58,6 +59,7 @@ const layOutRows = (ratios: number[], width: number, gap: number): Tile[] => {
 
 const PhotoLibrary = ({ onOpen, onChoose, ...actions }: PhotoLibraryProps) => {
   const { projects, isDisabled, selectedIds, onSelectedChange, onRemove } = actions;
+  const { t } = usePageText('editor');
   const listRef = useRef<HTMLUListElement>(null);
   const [width, setWidth] = useState(0);
   const [ratios, setRatios] = useState<Record<string, number>>({});
@@ -86,22 +88,25 @@ const PhotoLibrary = ({ onOpen, onChoose, ...actions }: PhotoLibraryProps) => {
   };
 
   return (
-    <section aria-label="Saved photos" className="h-full overflow-y-auto overscroll-contain">
+    <section aria-label={t('Saved photos')} className="h-full overflow-y-auto overscroll-contain">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-12">
         <div className="mb-5 flex flex-wrap items-end gap-x-2 gap-y-4 lg:mb-7">
           <div className="mr-auto w-full max-lg:-order-2 lg:w-auto">
             <h2 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
-              {isSelecting ? `${selectedIds.size} selected` : `${projects.length} ${projects.length === 1 ? 'photo' : 'photos'}`}
+              {isSelecting
+                ? t(selectedIds.size === 1 ? '1 selected' : '{count} selected', { count: selectedIds.size })
+                : t(projects.length === 1 ? '1 photo' : '{count} photos', { count: projects.length })}
             </h2>
             <p className="mt-2.5 text-sm text-slate-600 dark:text-slate-400">
               {isSelecting ? (
-                'Pick the photos to download, send or remove.'
+                t('Pick the photos to download, send or remove.')
               ) : (
                 <>
                   <span className="[@media(hover:none)]:hidden">
-                    Click one to edit it, or drop more anywhere on this page.
+                    {t('Click one to edit it, or drop more anywhere on this page.')}
                   </span>
-                  <span className="hidden [@media(hover:none)]:inline">Tap one to edit it.</span> Saved in this browser.
+                  <span className="hidden [@media(hover:none)]:inline">{t('Tap one to edit it.')}</span>{' '}
+                  {t('Saved in this browser.')}
                 </>
               )}
             </p>
@@ -110,7 +115,7 @@ const PhotoLibrary = ({ onOpen, onChoose, ...actions }: PhotoLibraryProps) => {
           {!isSelecting && (
             <Button variant="primary-cta" onClick={onChoose} disabled={isDisabled} className="max-lg:-order-1 max-lg:w-full">
               <ImagePlus />
-              Open photos
+              {t('Open photos')}
             </Button>
           )}
         </div>
@@ -126,7 +131,7 @@ const PhotoLibrary = ({ onOpen, onChoose, ...actions }: PhotoLibraryProps) => {
                   onClick={() => (isSelecting ? toggle(project.id) : onOpen(project.id))}
                   disabled={isDisabled}
                   aria-pressed={isSelecting ? isSelected : undefined}
-                  aria-label={isSelecting ? `Select ${project.name}` : `Edit ${project.name}`}
+                  aria-label={isSelecting ? t('Select {name}', { name: project.name }) : t('Edit {name}', { name: project.name })}
                   className={cn(
                     'block h-full w-full overflow-hidden rounded bg-slate-200 outline outline-2 outline-offset-2 outline-transparent transition-[outline-color] dark:bg-slate-900',
                     isSelected ? 'outline-sky-500' : 'hover:outline-slate-400 focus-visible:outline-sky-500',
@@ -163,8 +168,8 @@ const PhotoLibrary = ({ onOpen, onChoose, ...actions }: PhotoLibraryProps) => {
                       type="button"
                       onClick={() => onRemove([project])}
                       disabled={isDisabled}
-                      aria-label={`Remove ${project.name}`}
-                      title="Remove"
+                      aria-label={t('Remove {name}', { name: project.name })}
+                      title={t('Remove')}
                       className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity hover:bg-red-600 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden"
                     >
                       <X className="h-4 w-4" />

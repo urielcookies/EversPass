@@ -1,6 +1,7 @@
 import { RectangleVertical, RotateCwSquare } from 'lucide-react';
 import { isEqual } from 'lodash-es';
 import { Button } from '@/components/ui/button';
+import { usePageText } from '@/i18n/usePageText';
 import {
   flipDraftAspect,
   MAX_ANGLE,
@@ -35,8 +36,10 @@ const ASPECTS: { key: AspectKey; label: string }[] = [
 
 const STRAIGHTEN = { key: 'straighten', label: 'Straighten', min: -MAX_ANGLE, max: MAX_ANGLE, step: 0.1 };
 
-const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps) => (
-  <section aria-label="Crop" className="space-y-2 px-4 py-3 lg:space-y-5 lg:p-0">
+const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps) => {
+  const { t } = usePageText('editor');
+  return (
+  <section aria-label={t('Crop')} className="space-y-2 px-4 py-3 lg:space-y-5 lg:p-0">
     <div className="flex gap-1.5 overflow-x-auto lg:grid lg:grid-cols-3">
       {ASPECTS.map(({ key, label }) => (
         <button
@@ -51,7 +54,7 @@ const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps)
               : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800',
           )}
         >
-          {label}
+          {t(label)}
         </button>
       ))}
     </div>
@@ -63,7 +66,7 @@ const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps)
     <div className="flex gap-2">
       <Button variant="secondary-cta" className="flex-1 px-2" onClick={() => onChange(turnDraft(draft))}>
         <RotateCwSquare />
-        Rotate
+        {t('Rotate')}
       </Button>
       <Button
         variant="secondary-cta"
@@ -71,7 +74,7 @@ const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps)
         onClick={() => onChange(flipDraftAspect(draft, photo))}
       >
         <RectangleVertical className={cn(draft.isTall && 'rotate-90')} />
-        {draft.isTall ? 'Make wide' : 'Make tall'}
+        {t(draft.isTall ? 'Make wide' : 'Make tall')}
       </Button>
     </div>
     <div className="flex gap-2">
@@ -81,16 +84,17 @@ const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps)
         disabled={isEqual(draft.crop, FULL_CROP)}
         onClick={() => onChange(startCropDraft(FULL_CROP, photo))}
       >
-        Reset crop
+        {t('Reset crop')}
       </Button>
       <Button variant="ghost" className="ml-auto px-3" onClick={onCancel}>
-        Cancel
+        {t('Cancel')}
       </Button>
       <Button variant="primary-cta" className="px-5" onClick={onDone}>
-        Done
+        {t('Done')}
       </Button>
     </div>
   </section>
-);
+  );
+};
 
 export default CropPanel;

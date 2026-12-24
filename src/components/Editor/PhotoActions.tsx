@@ -1,3 +1,4 @@
+import { usePageText } from '@/i18n/usePageText';
 import type { EditorProject } from '@/lib/editor/storage';
 import { cn } from '@/lib/utils';
 
@@ -35,6 +36,7 @@ const PhotoActions = ({
   onSend,
   isLarge = false,
 }: Props) => {
+  const { t } = usePageText('editor');
   const isSelecting = selectedIds !== null;
   const targets = isSelecting ? projects.filter(({ id }) => selectedIds.has(id)) : projects;
   const others = targets.filter(({ id }) => id !== openId);
@@ -68,7 +70,7 @@ const PhotoActions = ({
           className={className}
           onClick={() => onSelectedChange(new Set(areAllSelected ? [] : projects.map(({ id }) => id)))}
         >
-          {areAllSelected ? 'Select none' : 'Select all'}
+          {t(areAllSelected ? 'Select none' : 'Select all')}
         </button>
       )}
       {onApplyLook && !isOne && !isCollapsed && (
@@ -76,10 +78,10 @@ const PhotoActions = ({
           type="button"
           className={className}
           disabled={isDisabled || others.length === 0}
-          title="Copy this photo's light and color to the others. Crops stay as they are."
+          title={t("Copy this photo's light and color to the others. Crops stay as they are.")}
           onClick={() => onApplyLook(others)}
         >
-          Apply look
+          {t('Apply look')}
         </button>
       )}
       {(!isOne || isLarge) && !isCollapsed && (
@@ -89,7 +91,7 @@ const PhotoActions = ({
           disabled={isDisabled || isEmpty}
           onClick={() => onDownload(targets)}
         >
-          {isSelecting || isOne ? 'Download' : 'Download all'}
+          {t(isSelecting || isOne ? 'Download' : 'Download all')}
         </button>
       )}
       {!isCollapsed && (
@@ -97,10 +99,10 @@ const PhotoActions = ({
           type="button"
           className={className}
           disabled={isDisabled || isEmpty}
-          title="Add the edited photos to one of your albums"
+          title={t('Add the edited photos to one of your albums')}
           onClick={() => onSend(targets)}
         >
-          {getSendLabel()}
+          {t(getSendLabel())}
         </button>
       )}
       {isSelecting && (
@@ -110,7 +112,7 @@ const PhotoActions = ({
           disabled={isDisabled || isEmpty}
           onClick={() => onRemove(targets)}
         >
-          Remove
+          {t('Remove')}
         </button>
       )}
       {(!isOne || isLarge) && (
@@ -121,7 +123,7 @@ const PhotoActions = ({
           aria-pressed={isSelecting}
           onClick={() => onSelectedChange(isSelecting ? null : new Set())}
         >
-          {isSelecting ? 'Cancel' : 'Select'}
+          {t(isSelecting ? 'Cancel' : 'Select')}
         </button>
       )}
     </>

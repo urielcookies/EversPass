@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { usePageText } from '@/i18n/usePageText';
 
 interface EditorToolbarProps {
   photoName: string;
@@ -50,6 +51,7 @@ const EditorToolbar = ({
   onShowOriginal,
   exportButton,
 }: EditorToolbarProps) => {
+  const { t } = usePageText('editor');
   const hideOriginal = () => onShowOriginal(false);
 
   return (
@@ -61,8 +63,8 @@ const EditorToolbar = ({
           className="shrink-0"
           onClick={onShowAll}
           disabled={isOpening}
-          aria-label="All photos"
-          title="All photos"
+          aria-label={t('All photos')}
+          title={t('All photos')}
         >
           <ArrowLeft />
         </Button>
@@ -75,8 +77,8 @@ const EditorToolbar = ({
         className="shrink-0"
         onClick={onUndo}
         disabled={!canUndo || isCropping}
-        aria-label="Undo"
-        title="Undo"
+        aria-label={t('Undo')}
+        title={t('Undo')}
       >
         <Undo2 />
       </Button>
@@ -86,8 +88,8 @@ const EditorToolbar = ({
         className="shrink-0"
         onClick={onRedo}
         disabled={!canRedo || isCropping}
-        aria-label="Redo"
-        title="Redo"
+        aria-label={t('Redo')}
+        title={t('Redo')}
       >
         <Redo2 />
       </Button>
@@ -97,8 +99,8 @@ const EditorToolbar = ({
         className="shrink-0"
         onClick={onReset}
         disabled={!canReset || isCropping}
-        aria-label="Reset all edits"
-        title="Reset all edits"
+        aria-label={t('Reset all edits')}
+        title={t('Reset all edits')}
       >
         <RotateCcw />
       </Button>
@@ -106,9 +108,9 @@ const EditorToolbar = ({
         variant={isComparing ? 'primary-cta' : 'ghost'}
         size="icon"
         className="shrink-0"
-        aria-label="Compare"
+        aria-label={t('Compare')}
         aria-pressed={isComparing}
-        title="Compare before and after"
+        title={t('Compare before and after')}
         onClick={onToggleCompare}
         disabled={isCropping}
       >
@@ -118,9 +120,9 @@ const EditorToolbar = ({
         variant={isShowingOriginal ? 'primary-cta' : 'ghost'}
         size="icon"
         className="shrink-0 touch-none select-none"
-        aria-label="Hold to see original"
+        aria-label={t('Hold to see original')}
         aria-pressed={isShowingOriginal}
-        title="Hold to see original"
+        title={t('Hold to see original')}
         disabled={isCropping}
         onPointerDown={() => onShowOriginal(true)}
         onPointerUp={hideOriginal}
@@ -143,16 +145,16 @@ const EditorToolbar = ({
           variant="ghost"
           className="hidden px-3 lg:inline-flex"
           disabled={!canSend}
-          title="Add the edited photo to one of your albums"
+          title={t('Add the edited photo to one of your albums')}
           onClick={onSend}
         >
           <Send />
-          Send to album
+          {t('Send to album')}
         </Button>
         {/* Larger screens have these in the photo row and the panel. */}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="shrink-0 lg:hidden" aria-label="More" disabled={isCropping}>
+            <Button variant="ghost" size="icon" className="shrink-0 lg:hidden" aria-label={t('More')} disabled={isCropping}>
               <Ellipsis />
             </Button>
           </DropdownMenuTrigger>
@@ -162,11 +164,11 @@ const EditorToolbar = ({
           >
             <DropdownMenuItem onSelect={onOpen} disabled={isOpening}>
               <ImagePlus />
-              Open photos
+              {t('Open photos')}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onSend} disabled={!canSend}>
               <Send />
-              Send to album
+              {t('Send to album')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

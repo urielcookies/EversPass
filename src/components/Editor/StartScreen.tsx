@@ -1,3 +1,4 @@
+import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 
 interface StartScreenProps {
@@ -10,7 +11,9 @@ const PRINT_CLASS =
   'absolute inset-0 rounded-sm border-[5px] border-b-[16px] border-white shadow-md transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none dark:border-slate-200';
 
 /** Shown only while there are no saved photos. */
-const StartScreen = ({ isDragging, isOpening, onChoose }: StartScreenProps) => (
+const StartScreen = ({ isDragging, isOpening, onChoose }: StartScreenProps) => {
+  const { t } = usePageText('editor');
+  return (
   <button
     type="button"
     onClick={onChoose}
@@ -41,19 +44,20 @@ const StartScreen = ({ isDragging, isOpening, onChoose }: StartScreenProps) => (
     </span>
     <span className="mt-9 text-2xl font-bold text-slate-950 [font-stretch:115%] dark:text-white lg:text-3xl">
       {isDragging ? (
-        'Let go to add them'
+        t('Let go to add them')
       ) : (
         <>
-          <span className="[@media(hover:none)]:hidden">Drop your photos here</span>
-          <span className="hidden [@media(hover:none)]:inline">Choose your photos</span>
+          <span className="[@media(hover:none)]:hidden">{t('Drop your photos here')}</span>
+          <span className="hidden [@media(hover:none)]:inline">{t('Choose your photos')}</span>
         </>
       )}
     </span>
     <span className="mt-2.5 max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-      <span className="[@media(hover:none)]:hidden">Or click to choose them. </span>
-      JPEG, PNG, WebP or camera RAW. They stay in this browser until you share them.
+      <span className="[@media(hover:none)]:hidden">{t('Or click to choose them.')} </span>
+      {t('JPEG, PNG, WebP or camera RAW. They stay in this browser until you share them.')}
     </span>
   </button>
-);
+  );
+};
 
 export default StartScreen;

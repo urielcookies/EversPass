@@ -39,37 +39,6 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
     <slot name="head" />
     <ClientRouter />
 
-    <!-- Opens the Spanish page for visitors who chose Spanish before, only when they land on an English one -->
-    <script is:inline>
-      (() => {
-        const KEY = 'everspass-lang';
-        const translatedPaths = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos'];
-
-        const openChosenLanguage = () => {
-          const path = location.pathname.replace(/\/+$/, '') || '/';
-          if (localStorage.getItem(KEY) === 'es' && translatedPaths.includes(path)) {
-            location.replace((path === '/' ? '/es' : `/es${path}`) + location.search + location.hash);
-          }
-        };
-
-        if (window.languageChoiceReady) {
-          return;
-        }
-        window.languageChoiceReady = true;
-
-        document.addEventListener('click', (event) => {
-          const link = event.target.closest?.('[data-lang-switch]');
-          if (link) {
-            localStorage.setItem(KEY, link.dataset.langSwitch);
-            // Guest sessions are identified by the address, so switching must not drop it.
-            link.search = location.search;
-          }
-        }, true);
-        document.addEventListener('astro:after-swap', openChosenLanguage);
-        openChosenLanguage();
-      })();
-    </script>
-
     <!-- Theme application script - in head to prevent FOUC -->
     <script>
       import { initThemeSystem } from '@/scripts/theme';

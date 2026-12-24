@@ -1,4 +1,5 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { usePageText } from '@/i18n/usePageText';
 import { getBox, moveCrop, resizeCrop, type Dimensions, type Point } from '@/lib/editor/crop';
 import type { Crop } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
@@ -46,6 +47,7 @@ const ARROWS: Record<string, Point> = {
 };
 
 const CropOverlay = ({ crop, photo, container, scale, ratio, onChange }: CropOverlayProps) => {
+  const { t } = usePageText('editor');
   const dragRef = useRef<Drag | null>(null);
   const box = getBox(crop, photo);
 
@@ -105,7 +107,7 @@ const CropOverlay = ({ crop, photo, container, scale, ratio, onChange }: CropOve
       <div
         role="group"
         tabIndex={0}
-        aria-label="Crop area. Arrow keys move it, Shift with arrow keys resizes it."
+        aria-label={t('Crop area. Arrow keys move it, Shift with arrow keys resizes it.')}
         onKeyDown={handleKeyDown}
         onPointerDown={(event) => startDrag(event, null)}
         onPointerMove={drag}

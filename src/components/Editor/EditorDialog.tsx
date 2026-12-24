@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
+import { usePageText } from '@/i18n/usePageText';
 
 interface EditorDialogProps {
   title: string;
@@ -10,7 +11,9 @@ interface EditorDialogProps {
 }
 
 /** The shared dialog opens underneath the editor, which covers the whole site. */
-const EditorDialog = ({ title, description, onClose, children }: EditorDialogProps) => (
+const EditorDialog = ({ title, description, onClose, children }: EditorDialogProps) => {
+  const { t } = usePageText('editor');
+  return (
   <DialogPrimitive.Root open onOpenChange={(isOpen) => !isOpen && onClose()}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/70" />
@@ -31,11 +34,12 @@ const EditorDialog = ({ title, description, onClose, children }: EditorDialogPro
         {children}
         <DialogPrimitive.Close className="absolute right-3 top-1 p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
           <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">{t('Close')}</span>
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   </DialogPrimitive.Root>
-);
+  );
+};
 
 export default EditorDialog;

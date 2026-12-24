@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { isEqual } from 'lodash-es';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { usePageText } from '@/i18n/usePageText';
 import { renderLooks } from '@/lib/editor/exportImage';
 import { applyStrength, findStrength, PRESETS, type Preset } from '@/lib/editor/presets';
 import type { EditorImage } from '@/lib/editor/rawDecoder';
@@ -29,6 +30,7 @@ const PresetStrip = ({
   onSave,
   onRemove,
 }: PresetStripProps) => {
+  const { t } = usePageText('editor');
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [lastUsedId, setLastUsedId] = useState<string | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
@@ -74,13 +76,13 @@ const PresetStrip = ({
 
   const strengthSlider = canAdjust && (
     <label className="flex w-full items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-      <span className="lg:hidden">Strength</span>
+      <span className="lg:hidden">{t('Strength')}</span>
       <input
         type="range"
         min={0}
         max={100}
         value={strength}
-        aria-label="Preset strength"
+        aria-label={t('Preset strength')}
         onPointerDown={onStepEnd}
         onKeyDown={(event) => {
           if (!event.repeat) {
@@ -98,7 +100,7 @@ const PresetStrip = ({
   );
 
   return (
-    <section className="flex flex-col gap-1 px-4 pb-3 pt-1 lg:gap-4 lg:p-0" aria-label="Presets">
+    <section className="flex flex-col gap-1 px-4 pb-3 pt-1 lg:gap-4 lg:p-0" aria-label={t('Presets')}>
       <div className="flex h-11 items-center gap-3 lg:order-last lg:h-9">
         <div className="min-w-0 flex-1 lg:hidden">{strengthSlider}</div>
         {newName === null ? (
@@ -109,7 +111,7 @@ const PresetStrip = ({
             onClick={() => setNewName('')}
           >
             <Plus />
-            Save this look
+            {t('Save this look')}
           </Button>
         ) : (
           <form onSubmit={handleSave} className="flex shrink-0 items-center gap-1 lg:w-full">
@@ -117,8 +119,8 @@ const PresetStrip = ({
               autoFocus
               value={newName}
               maxLength={30}
-              placeholder="Preset name"
-              aria-label="Preset name"
+              placeholder={t('Preset name')}
+              aria-label={t('Preset name')}
               onChange={(event) => setNewName(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') {
@@ -128,9 +130,9 @@ const PresetStrip = ({
               className="h-9 w-32 min-w-0 rounded-md border border-slate-300 bg-transparent px-2 text-base text-slate-900 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:text-white lg:flex-1 lg:text-sm"
             />
             <Button type="submit" variant="primary-cta" className="px-3" disabled={!newName.trim()}>
-              Save
+              {t('Save')}
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Cancel" onClick={() => setNewName(null)}>
+            <Button variant="ghost" size="icon" aria-label={t('Cancel')} onClick={() => setNewName(null)}>
               <X />
             </Button>
           </form>
@@ -179,8 +181,8 @@ const PresetStrip = ({
                 <button
                   type="button"
                   onClick={() => onRemove(preset)}
-                  aria-label={`Delete preset ${preset.label}`}
-                  title="Delete preset"
+                  aria-label={t('Delete preset {name}', { name: preset.label })}
+                  title={t('Delete preset')}
                   className="absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600"
                 >
                   <X className="h-3.5 w-3.5" />

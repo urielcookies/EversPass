@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { MoveHorizontal } from 'lucide-react';
+import { usePageText } from '@/i18n/usePageText';
 import {
   getCropSize,
   getPhotoBounds,
@@ -152,6 +153,7 @@ const EditorCanvas = ({
   overlay,
   onMessage,
 }: EditorCanvasProps) => {
+  const { t } = usePageText('editor');
   const surfaceRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const detailCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -622,7 +624,7 @@ const EditorCanvas = ({
             <canvas
               ref={canvasRef}
               role="img"
-              aria-label="Photo preview"
+              aria-label={t('Photo preview')}
               className="absolute inset-0 h-full w-full"
             />
             <canvas ref={detailCanvasRef} aria-hidden className="absolute" style={{ display: 'none' }} />
@@ -663,7 +665,7 @@ const EditorCanvas = ({
           <div
             role="slider"
             tabIndex={0}
-            aria-label="Compare original and edited"
+            aria-label={t('Compare original and edited')}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(split * 100)}
@@ -716,7 +718,7 @@ const EditorCanvas = ({
           {Math.round(zoom * 100)}%
         </span>
         <button type="button" onClick={zoomToFit} aria-pressed={isFit} className={zoomButtonClass}>
-          Fit
+          {t('Fit')}
         </button>
         <button
           type="button"

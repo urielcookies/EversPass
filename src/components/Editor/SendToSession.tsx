@@ -4,6 +4,7 @@ import { reject, sumBy } from 'lodash-es';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { usePageText, type Translate } from '@/i18n/usePageText';
 import { maxSessions, storageLimitGB } from '@/lib/constants';
 import {
   getLocalDeviceId,
@@ -41,10 +42,13 @@ const signInAppearance = {
 /** Kept until the page is reloaded, so a link is only pasted once. */
 let rememberedLink: SessionOwner | null = null;
 
-const describe = ({ session: { total_photos: total }, isShared }: SessionChoice): string =>
-  `${isShared ? 'Shared with you, ' : ''}${total === 1 ? '1 photo' : `${total} photos`}`;
+const describe = ({ session: { total_photos: total }, isShared }: SessionChoice, t: Translate): string => {
+  const count = t(total === 1 ? '1 photo' : '{count} photos', { count: total });
+  return isShared ? t('Shared with you, {count}', { count }) : count;
+};
 
 const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
+  const { t, localize } = usePageText('editor');
   const { openSignIn } = useClerk();
   const { isLoaded, user } = useUser();
   const [choices, setChoices] = useState<SessionChoice[] | null>(null);
@@ -123,14 +127,19 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
   const handleSignIn = () => {
     // This dialog blocks clicks outside of it, which would include the login window.
     onClose();
-    openSignIn({ fallbackRedirectUrl: '/editor', signUpFallbackRedirectUrl: '/editor', appearance: signInAppearance });
+    const editorPath = localize('/editor');
+    openSignIn({
+      fallbackRedirectUrl: editorPath,
+      signUpFallbackRedirectUrl: editorPath,
+      appearance: signInAppearance,
+    });
   };
 
   const renderLink = () => {
     if (linked) {
       return (
         <button type="button" className={`${noteClass} ${linkButtonClass}`} onClick={() => changeLinked(null)}>
-          Back to your albums
+          {t('Back to your albums')}
         </button>
       );
     }
@@ -138,15 +147,15 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
       return (
         <p className={noteClass}>
           <button type="button" className={linkButtonClass} onClick={() => setIsAskingLink(true)}>
-            Use an album link
+            {t('Use an album link')}
           </button>
           {isLoaded && !user && (
             <>
-              {' or '}
+              {` ${t('or')} `}
               <button type="button" className={linkButtonClass} onClick={handleSignIn}>
-                sign in
+                {t('sign in')}
               </button>
-              {' to see the albums in your account.'}
+              {` ${t('to see the albums in your account.')}`}
             </>
           )}
         </p>
@@ -159,17 +168,17 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
             autoFocus
             value={link}
             onChange={(event) => setLink(event.target.value)}
-            placeholder="Paste an album link"
-            aria-label="Album link"
+            placeholder={t('Paste an album link')}
+            aria-label={t('Album link')}
             autoComplete="off"
           />
           <Button type="submit" variant="secondary-cta" loading={isReadingLink} disabled={!link.trim()}>
-            Continue
+            {t('Continue')}
           </Button>
         </form>
         {linkError && (
           <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-            {linkError}
+            {t(linkError)}
           </p>
         )}
       </>
@@ -181,16 +190,16 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
       return (
         <>
           <p role="alert" className={noteClass}>
-            {error}
+            {t(error)}
           </p>
           <Button variant="secondary-cta" className="w-full" onClick={() => void load()}>
-            Try again
+            {t('Try again')}
           </Button>
         </>
       );
     }
     if (!choices) {
-      return <p className={noteClass}>Loading your albums...</p>;
+      return <p className={noteClass}>{t('Loading your albums...')}</p>;
     }
 
     const own = reject(choices, 'isShared');
@@ -211,7 +220,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
                   className="flex w-full items-center justify-between gap-3 rounded-md border border-slate-300 px-3 py-2.5 text-left text-sm hover:border-sky-500 dark:border-slate-700"
                 >
                   <span className="min-w-0 truncate font-medium">{choice.session.name}</span>
-                  <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">{describe(choice)}</span>
+                  <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">{describe(choice, t)}</span>
                 </button>
               </li>
             ))}
@@ -219,8 +228,10 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
         ) : (
           <p className={noteClass}>
             {isSingle
-              ? 'That album has expired or was deleted.'
-              : "You don't have an album yet. Name one and your photos go straight into it. Albums are deleted after 24 hours."}
+              ? t('That album has expired or was deleted.')
+              : t(
+                  "You don't have an album yet. Name one and your photos go straight into it. Albums are deleted after 24 hours.",
+                )}
           </p>
         )}
         {!isSingle && (isUnlimited || own.length < maxSessions) && (
@@ -229,8 +240,8 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={200}
-              placeholder="Album name"
-              aria-label="New album name"
+              placeholder={t('Album name')}
+              aria-label={t('New album name')}
             />
             <Button
               type="submit"
@@ -238,13 +249,13 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
               loading={isCreating}
               disabled={!name.trim()}
             >
-              Create and send
+              {t('Create and send')}
             </Button>
           </form>
         )}
         <p className="text-xs text-slate-600 dark:text-slate-400">
-          {isSingle ? '' : `About ${freeMB} MB of storage left. `}
-          Photos are sent at full size.
+          {isSingle ? '' : `${t('About {size} MB of storage left.', { size: freeMB })} `}
+          {t('Photos are sent at full size.')}
         </p>
       </>
     );
@@ -252,8 +263,13 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
 
   return (
     <EditorDialog
-      title="Send to album"
-      description={`${count === 1 ? 'Your edited photo' : `${count} edited photos`} will be added for everyone in it to see.`}
+      title={t('Send to album')}
+      description={t(
+        count === 1
+          ? 'Your edited photo will be added for everyone in it to see.'
+          : '{count} edited photos will be added for everyone in it to see.',
+        { count },
+      )}
       onClose={onClose}
     >
       {renderChoices()}

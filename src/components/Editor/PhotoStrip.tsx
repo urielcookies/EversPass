@@ -1,6 +1,7 @@
 import { Check, Plus, X } from 'lucide-react';
 import PhotoActions, { type PhotoActionsProps } from '@/components/Editor/PhotoActions';
 import Thumbnail from '@/components/Editor/Thumbnail';
+import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 
 interface PhotoStripProps extends PhotoActionsProps {
@@ -10,14 +11,15 @@ interface PhotoStripProps extends PhotoActionsProps {
 }
 
 const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
+  const { t } = usePageText('editor');
   const { projects, openId, isDisabled, selectedIds, onSelectedChange, onRemove } = actions;
   const isSelecting = selectedIds !== null;
 
   const getTitle = (): string => {
     if (isSelecting) {
-      return `${selectedIds.size} selected`;
+      return t(selectedIds.size === 1 ? '1 selected' : '{count} selected', { count: selectedIds.size });
     }
-    return projects.length > 1 ? `${projects.length} saved photos` : 'Saved in this browser';
+    return projects.length > 1 ? t('{count} saved photos', { count: projects.length }) : t('Saved in this browser');
   };
 
   const toggle = (id: string) => {
@@ -30,7 +32,7 @@ const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
 
   return (
     <section
-      aria-label="Saved photos"
+      aria-label={t('Saved photos')}
       className={cn(
         'flex flex-col gap-1 px-4 pb-3 pt-1',
         // Picking photos adds more buttons, which only fit beside the photos on wide screens.
@@ -89,8 +91,8 @@ const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
                       type="button"
                       onClick={() => onRemove([project])}
                       disabled={isDisabled}
-                      aria-label={`Remove ${project.name}`}
-                      title="Remove"
+                      aria-label={t('Remove {name}', { name: project.name })}
+                      title={t('Remove')}
                       className="absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -105,8 +107,8 @@ const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
           type="button"
           onClick={onChoose}
           disabled={isDisabled}
-          aria-label="Open photos"
-          title="Open one or more photos"
+          aria-label={t('Open photos')}
+          title={t('Open one or more photos')}
           className="flex h-16 w-14 shrink-0 items-center justify-center rounded-sm border border-dashed border-slate-400 text-slate-600 hover:border-slate-600 hover:text-slate-950 disabled:opacity-40 dark:border-slate-600 dark:text-slate-400 dark:hover:border-slate-400 dark:hover:text-white lg:h-14"
         >
           <Plus className="h-5 w-5" />
