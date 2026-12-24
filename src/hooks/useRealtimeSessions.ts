@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isEqual, isUndefined } from "lodash-es";
-import pb from "@/services/pocketbase";
+import { BACKEND_API } from "@/lib/constants";
 import { fetchSessions } from '@/stores/sessionsStore'; 
 import checkDeviceIdExists from "@/services/checkDeviceIdExists";
 import { getDataParam, setDataParam, updateLocalSessionData } from "@/lib/encryptRole";
@@ -93,17 +93,29 @@ const useRealtimeSessions = (user: User | null = null) => {
 
       setIsLoading(false);
     })();
+  }, [hasCreatedSessionBefore, sessions.length, user]);
 
-    // Setup real-time subscription
-    pb.collection('everspass_sessions').subscribe('*', (e) => {
-      if (!isEqual(e.record.device_id, deviceId)) return;
+  // Setup real-time subscription
+  useEffect(() => {
+    const events = new EventSource(`${BACKEND_API}/device/${encodeURIComponent(deviceId)}/live`);
+    const refresh = () => {
       fetchSessions(deviceId, 1, 10, true);
+    };
+    let hasConnected = false;
+
+    // Events sent while disconnected are lost, so a reconnect has to refetch
+    events.addEventListener('connected', () => {
+      if (hasConnected) {
+        refresh();
+      }
+      hasConnected = true;
     });
+    events.onmessage = refresh;
 
     return () => {
-      pb.collection('everspass_sessions').unsubscribe('*');
+      events.close();
     };
-  }, [hasCreatedSessionBefore, sessions.length, user]);
+  }, [deviceId]);
 
   return { deviceId, isLoading, hasCreatedSessionBefore, setHasCreatedSessionTrueHandler };
 };

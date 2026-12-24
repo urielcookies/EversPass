@@ -1,20 +1,19 @@
 import { useEffect, useState } from 'react';
 import { isEqual } from 'lodash-es';
-import { type RecordSubscription } from 'pocketbase';
-import pb from "@/services/pocketbase";
+import { BACKEND_API } from '@/lib/constants';
 import { fetchPhotoSession } from '@/stores/photoSessionStore';
 // import { toast } from 'sonner';
 
 export interface NewlyCreated {
-  collectionId: string;
-  collectionName: string;
-  created: string;
   id: string;
-  image_url: string;
-  likes: number;
   originalFilename: string;
   session_id: string;
-  updated: string;
+}
+
+interface LiveEvent {
+  collection: 'photos' | 'sessions';
+  action: 'create' | 'update' | 'delete';
+  record: NewlyCreated;
 }
 
 // declare global {
@@ -34,56 +33,65 @@ const useSessionSubscription = (sessionId: string) => {
   useEffect(() => {
     if (!sessionId) return;
 
-    let unsubscribe: (() => void) | null = null;
     const position = window.innerWidth <= 768 ? 'topCenter' : 'topRight';
+    const events = new EventSource(`${BACKEND_API}/photosession/${sessionId}/live`);
+    let hasConnected = false;
 
-    const setupSubscription = async () => {
-      unsubscribe = await pb
-        .collection('everspass_photos')
-        .subscribe('*', (e: RecordSubscription) => {
-          if (e.record.session_id !== sessionId) return;
+    // Events sent while disconnected are lost, so a reconnect has to refetch
+    events.addEventListener('connected', () => {
+      if (hasConnected) {
+        fetchPhotoSession(sessionId, 1);
+      }
+      hasConnected = true;
+    });
 
-          if (isEqual(e.action, 'create') && e.record) {
-            const record = e.record as NewlyCreated;
-            // toast.success(`Uploaded ${record.originalFilename}`)
-            // window.showToast(`Uploaded ${record.originalFilename}`, 'success')
-            // window.iziToast.success({
-            //   title: 'Uploaded',
-            //   message: `Uploaded ${record.originalFilename}`,
-            //   position,
-            // });
-            window.showLimitedToast?.({
-              title: 'Uploaded',
-              message: `Uploaded ${record.originalFilename}`,
-              position,
-              color: 'green',
-            });
-            setNewlyCreated(record);
-          }
-          if (isEqual(e.action, 'delete') && e.record) {
-            const record = e.record as NewlyCreated;
-            // toast.success(`Photo deleted ${record.originalFilename}`);
-            // window.showToast(`Photo deleted ${record.originalFilename}`, 'success');
-            // window.iziToast.success({
-            //   title: 'Deleted',
-            //   message: `Photo deleted ${record.originalFilename}`,
-            //   position,
-            // });
-            window.showLimitedToast?.({
-              title: 'Deleted',
-              message: `Photo deleted ${record.originalFilename}`,
-              position,
-              color: 'red',
-            });
-          }
+    events.onmessage = ({ data }: MessageEvent<string>) => {
+      const e: LiveEvent = JSON.parse(data);
+      if (isEqual(e.collection, 'sessions')) {
+        if (isEqual(e.action, 'delete')) {
           fetchPhotoSession(sessionId, 1);
+        }
+        return;
+      }
+
+      if (isEqual(e.action, 'create') && e.record) {
+        const record = e.record as NewlyCreated;
+        // toast.success(`Uploaded ${record.originalFilename}`)
+        // window.showToast(`Uploaded ${record.originalFilename}`, 'success')
+        // window.iziToast.success({
+        //   title: 'Uploaded',
+        //   message: `Uploaded ${record.originalFilename}`,
+        //   position,
+        // });
+        window.showLimitedToast?.({
+          title: 'Uploaded',
+          message: `Uploaded ${record.originalFilename}`,
+          position,
+          color: 'green',
         });
+        setNewlyCreated(record);
+      }
+      if (isEqual(e.action, 'delete') && e.record) {
+        const record = e.record as NewlyCreated;
+        // toast.success(`Photo deleted ${record.originalFilename}`);
+        // window.showToast(`Photo deleted ${record.originalFilename}`, 'success');
+        // window.iziToast.success({
+        //   title: 'Deleted',
+        //   message: `Photo deleted ${record.originalFilename}`,
+        //   position,
+        // });
+        window.showLimitedToast?.({
+          title: 'Deleted',
+          message: `Photo deleted ${record.originalFilename}`,
+          position,
+          color: 'red',
+        });
+      }
+      fetchPhotoSession(sessionId, 1);
     };
 
-    setupSubscription();
-
     return () => {
-      if (unsubscribe) unsubscribe();
+      events.close();
       setNewlyCreated(null);
     };
   }, []);

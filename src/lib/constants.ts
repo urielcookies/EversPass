@@ -8,7 +8,7 @@ const APP_SITE_URL = import.meta.env.DEV
 
 const BACKEND_API = import.meta.env.DEV
   ? import.meta.env.PUBLIC_DEV_API
-  : import.meta.env.PUBLIC_RAILWAY_API;
+  : import.meta.env.PUBLIC_EVERSCODE_API;
 
 const storageLimitGB = 1;
 const maxSessions = 3;

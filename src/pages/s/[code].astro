@@ -3,7 +3,7 @@ const { code } = Astro.params;
 
 const BACKEND_API = import.meta.env.DEV
   ? import.meta.env.PUBLIC_DEV_API
-  : import.meta.env.PUBLIC_RAILWAY_API;
+  : import.meta.env.PUBLIC_EVERSCODE_API;
 
 let fullUrl: string | null = null;
 
