@@ -217,6 +217,7 @@ export const es: Record<string, string> = {
   'Product': 'Producto',
   'FAQ': 'Preguntas frecuentes',
   'Photo Editor': 'Editor de fotos',
+  'Video Editor': 'Editor de video',
   'Legal': 'Legal',
   'Privacy Policy': 'Política de privacidad',
   'Terms of Use': 'Términos de uso',
@@ -751,4 +752,7 @@ export const es: Record<string, string> = {
   'Guests scan and join in': 'Los invitados escanean y participan',
   'The QR code stays next to the photos. Anyone in the room can scan it with their phone.': 'El código QR se queda junto a las fotos. Cualquiera en el lugar puede escanearlo con su teléfono.',
   'The show starts from a computer, not a phone. Phones are for scanning and adding photos.': 'Se empieza desde una computadora, no desde un teléfono. Los teléfonos son para escanear y agregar fotos.',
+  'Turn your clips into a video': 'Convierte tus clips en un video',
+  "We're still building this. Soon you'll cut clips, add music and export in up to 4K, right in your browser.": 'Todavía estamos creando esto. Pronto podrás cortar clips, agregar música y exportar hasta en 4K, directo en tu navegador.',
+  'Your clips will stay on this device.': 'Tus clips se quedarán en este dispositivo.',
 };

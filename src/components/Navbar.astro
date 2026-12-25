@@ -21,7 +21,9 @@ const languageSwitch = (isTranslated(pathname) || isAccountPage) && {
   label: otherLang === 'es' ? 'Ver en español' : 'View in English',
 };
 
-const isEditor = basePath === '/editor';
+const isPhotoEditor = basePath === '/editor';
+const isVideoEditor = basePath === '/video-editor';
+const isEditor = isPhotoEditor || isVideoEditor;
 // The editor has a router of its own, and logged-in pages keep their address, so both need a full page load.
 const isSwitchFullLoad = isEditor || isAccountPage || undefined;
 const isApp = isAppSubdomain || isAccountPage || isEditor || /^\/albums(\/|$)/.test(basePath);
@@ -31,13 +33,15 @@ const links = isEditor
       // The editor has a router of its own, so leaving it needs a full page load.
       { href: localizePath('/albums', lang), label: t('Albums'), isActive: false, isFullLoad: true, when: 'signed-out' },
       { href: '/app', label: t('Albums'), isActive: false, isFullLoad: true, when: 'signed-in' },
-      { href: localizePath('/editor', lang), label: t('Photo Editor'), isActive: true, isFullLoad: true },
+      { href: localizePath('/editor', lang), label: t('Photo Editor'), isActive: isPhotoEditor, isFullLoad: true },
+      { href: localizePath('/video-editor', lang), label: t('Video Editor'), isActive: isVideoEditor, isFullLoad: true },
     ]
   : isApp
   ? [
       { href: isAccountPage ? '/app' : localizePath('/albums', lang), label: t('Albums'), isActive: true },
       // The editor has a router of its own, so it needs a full page load.
       { href: localizePath('/editor', lang), label: t('Photo Editor'), isActive: false, isFullLoad: true },
+      { href: localizePath('/video-editor', lang), label: t('Video Editor'), isActive: false, isFullLoad: true },
     ]
   : [
       { href: localizePath('/how-to-use', lang), label: t('How to Use'), isActive: currentPage === '/how-to-use' },
@@ -135,7 +139,7 @@ const userButtonAppearanceConfig = {
     }
     window.languageChoiceReady = true;
     const KEY = 'everspass-lang';
-    const translatedPaths = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos', '/editor'];
+    const translatedPaths = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos', '/editor', '/video-editor'];
     // The server reads this one, for pages that have the same address in both languages.
     const saveCookie = (lang) => {
       document.cookie = `${KEY}=${lang}; path=/; max-age=31536000; samesite=lax`;
@@ -274,7 +278,7 @@ const userButtonAppearanceConfig = {
 
       <div data-when="signed-out" class="flex items-center gap-2">
         <div class:list={[!isApp && 'hidden lg:block']}>
-          <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl={isEditor ? localizePath('/editor', lang) : '/app'}>
+          <SignInButton asChild mode="modal" appearance={appearanceConfig} fallbackRedirectUrl={isEditor ? localizePath(basePath, lang) : '/app'}>
             <button type="button" class={isApp ? mainButtonClasses : quietButtonClasses}>{t('Login')}</button>
           </SignInButton>
         </div>

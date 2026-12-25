@@ -19,7 +19,7 @@ const Root = () => {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    if (isLoaded && !isSignedIn && !includes(['/signin', '/signup', '/editor', '/es/editor'], pathname)) {
+    if (isLoaded && !isSignedIn && !includes(['/signin', '/signup', '/editor', '/es/editor', '/video-editor', '/es/video-editor'], pathname)) {
       window.location.href = SITE_URL;
     }
   }, [isLoaded]);
@@ -83,6 +83,20 @@ const spanishEditorRoute = createRoute({
   component: Editor,
 });
 
+const VideoEditor = lazyRouteComponent(() => import('@/components/SPA/pages/VideoEditor'));
+
+const videoEditorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/video-editor',
+  component: VideoEditor,
+});
+
+const spanishVideoEditorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/es/video-editor',
+  component: VideoEditor,
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   photoRoute,
@@ -92,6 +106,8 @@ const routeTree = rootRoute.addChildren([
   signUpRoute,
   editorRoute,
   spanishEditorRoute,
+  videoEditorRoute,
+  spanishVideoEditorRoute,
 ]);
 
 const router = createRouter({ routeTree });

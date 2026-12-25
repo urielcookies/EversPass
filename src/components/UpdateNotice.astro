@@ -7,7 +7,7 @@ interface Props {
 }
 
 const t = useTranslations(Astro.props.lang);
-const isEditor = getBasePath(Astro.url.pathname) === '/editor';
+const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pathname));
 ---
 {/* Below open windows, which block it, so it can't interrupt an upload */}
 <div

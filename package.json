@@ -40,6 +40,7 @@
     "libraw-wasm-nothread": "1.6.0-nothread.1",
     "lodash-es": "^4.17.21",
     "lucide-react": "^0.513.0",
+    "mediabunny": "^1.66.5",
     "nanostores": "^1.0.1",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
