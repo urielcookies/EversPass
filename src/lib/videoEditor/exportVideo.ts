@@ -11,7 +11,7 @@ import {
   VideoSampleSink,
   type VideoEncodingConfig,
 } from 'mediabunny';
-import { labelAsNarrow, savesFullRange } from './colorLabels';
+import { hasWrongLabel, labelAsNarrow, savesFullRange } from './colorLabels';
 import { AUDIO_BITRATE, getExportSize, getVideoBitrate, saveSpeed, type ExportSettings } from './exportSettings';
 import { getTrackSize, type OpenMedia } from './media';
 import { lendToEncoder, readPictures } from './opening';
@@ -150,13 +150,17 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
   const canvas = document.createElement('canvas');
   Object.assign(canvas, getExportSize(timeline.shape, settings.resolution));
   const encoding: VideoEncodingConfig = { codec: 'avc', bitrate: getVideoBitrate(settings, rate), keyFrameInterval: 2 };
-  const endTest = lendToEncoder();
-  const isNarrow = await savesFullRange(canvas.width, canvas.height, encoding).finally(endTest);
+  const isLabelWrong = hasWrongLabel();
+  let isNarrow = false;
+  if (!isLabelWrong) {
+    const endTest = lendToEncoder();
+    isNarrow = await savesFullRange(canvas.width, canvas.height, encoding).finally(endTest);
+  }
   const painter = createPainter(canvas, true, isNarrow);
 
   const { target, getFile } = await createDestination();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'reserve' }), target });
-  const pictures = new CanvasSource(canvas, { ...encoding, onEncodedPacket: isNarrow ? labelAsNarrow : undefined });
+  const pictures = new CanvasSource(canvas, { ...encoding, onEncodedPacket: isNarrow || isLabelWrong ? labelAsNarrow : undefined });
   output.addVideoTrack(pictures, { frameRate: rate, maximumPacketCount: frameCount + 10 });
 
   const hasSound = timeline.clips.some((clip) => getMedia(clip.mediaId)?.audio && !getTrack(timeline, clip.trackId)?.isMuted);

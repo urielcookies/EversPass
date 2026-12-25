@@ -204,3 +204,6 @@ export const savesFullRange = async (width: number, height: number, config: Vide
   }
   return isFull;
 };
+
+/** Safari saves the usual range but describes it as the full one, so there only the label has to change. */
+export const hasWrongLabel = (): boolean => navigator.vendor.startsWith('Apple');
