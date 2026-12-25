@@ -9,14 +9,11 @@ const { isAuth = false } = Astro.props;
 
 <script type="module" define:vars={{ isAuth }}>
   import { initThemeSystem } from '/src/scripts/theme.ts';
-  import { initToastSystem } from '/src/scripts/toast.ts';
   
-  // Always load theme and toast
+  // Always load theme
   window.initThemeSystem = initThemeSystem;
-  window.initToastSystem = initToastSystem;
   
   initThemeSystem();
-  initToastSystem();
 
   // Always load URL processor (might be needed on auth pages too)
   const { processURLDataAndSave } = await import('/src/scripts/urlProcessor.ts');

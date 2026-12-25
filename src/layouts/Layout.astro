@@ -66,16 +66,6 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
   <UpdateNotice lang={lang} />
 
   </body>
-  
-  <!-- Toast notifications -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/izitoast/dist/css/iziToast.min.css">
-  <script src="https://cdn.jsdelivr.net/npm/izitoast/dist/js/iziToast.min.js"></script>
-  
-  <!-- Toast system initialization -->
-  <script>
-    import { initToastSystem } from '@/scripts/toast';
-    initToastSystem();
-  </script>
 
   <!-- URL processor script -->
   <script>
