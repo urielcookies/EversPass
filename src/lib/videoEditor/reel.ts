@@ -1,5 +1,6 @@
 import { VideoSampleSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 
+/** Phones stop decoding when too many pictures are kept, so this stays low. */
 const READY_FRAMES = 3;
 
 /** Reads one clip's pictures a little ahead of when they are needed. */
@@ -16,6 +17,7 @@ export class Reel {
     track: InputVideoTrack,
     from: number,
     to: number,
+    private readonly readyFrames = READY_FRAMES,
   ) {
     this.frames = new VideoSampleSink(track).samples(from, to);
     void this.pull();
@@ -58,7 +60,7 @@ export class Reel {
     }
     this.isPulling = true;
     try {
-      while (!this.isDone && !this.isClosed && this.queue.length < READY_FRAMES) {
+      while (!this.isDone && !this.isClosed && this.queue.length < this.readyFrames) {
         const next = await this.frames.next();
         if (next.done) {
           this.isDone = true;

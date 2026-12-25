@@ -1,8 +1,11 @@
 import { clamp } from 'lodash-es';
-import { AudioBufferSink, VideoSampleSink, type VideoSample } from 'mediabunny';
+import { AudioBufferSink, type VideoSample } from 'mediabunny';
+import { SteadyClock } from './clock';
 import type { OpenMedia } from './media';
 import type { Painter } from './painter';
 import { Reel } from './reel';
+import { createClipVolume, createMix } from './sound';
+import { StillReader } from './stills';
 import { getLength, getTrack, getVideoClipAt, getVideoClips } from './timeline';
 import { toSeconds, toTicks, type Clip, type Timeline } from './types';
 
@@ -12,8 +15,8 @@ const CLIP_AHEAD = 1.5;
 const FIRST_FRAME_WAIT_MS = 2_000;
 /** Later than this, skipping ahead beats catching up. */
 const MAX_DELAY = 0.6;
-/** Short enough to not hear, and stops clicks at cuts. */
-const EDGE_FADE = 0.004;
+/** While moving faster than this, a close picture now beats the exact one later. */
+const QUICK_MS = 140;
 
 interface PlayerHandlers {
   onTime: (time: number) => void;
@@ -30,12 +33,17 @@ export class Player {
   /** Changes on every start and stop, so work from an earlier one knows to end. */
   private run = 0;
   private sound: AudioContext | null = null;
+  private mix: GainNode | null = null;
   private output: GainNode | null = null;
   private startedAt = 0;
+  private clock = new SteadyClock();
   private startTime = 0;
   private reel: Reel | null = null;
   private nextReel: Reel | null = null;
   private soundingClips = new Set<string>();
+  private reader: { mediaId: string; stills: StillReader } | null = null;
+  private askedAt = 0;
+  private exactTimer: number | undefined;
   private still: { key: string; sample: VideoSample } | null = null;
   private peeked: { clip: Clip; time: number } | null = null;
   private isDrawing = false;
@@ -69,13 +77,13 @@ export class Player {
   seek(time: number): void {
     this.pause();
     this.setTime(time);
-    this.redraw();
+    this.redraw(true);
   }
 
   /** Shows a moment of a clip without moving there, for trimming. */
   peek(clip: Clip | null, time = 0): void {
     this.peeked = clip && { clip, time };
-    this.redraw();
+    this.redraw(clip !== null);
   }
 
   toggle(): void {
@@ -110,6 +118,8 @@ export class Player {
     const { run } = this;
     this.isPlaying = true;
     this.peeked = null;
+    // Phones can only have a few decoders open at once
+    this.closeReader();
     this.handlers.onPlayingChange(true);
     if (this.time >= length - toTicks(0.05)) {
       this.setTime(0);
@@ -119,7 +129,8 @@ export class Player {
     this.sound ??= new AudioContext({ latencyHint: 'playback' });
     void this.sound.resume();
     this.output = this.sound.createGain();
-    this.output.connect(this.sound.destination);
+    this.mix ??= createMix(this.sound);
+    this.output.connect(this.mix);
     this.soundingClips.clear();
 
     const clip = getVideoClipAt(this.timeline, this.time);
@@ -133,10 +144,14 @@ export class Player {
     }
     this.startTime = toSeconds(this.time);
     this.startedAt = this.sound.currentTime + 0.06;
+    this.clock = new SteadyClock();
     this.tick(run);
   }
 
-  redraw(): void {
+  redraw(isMoving = false): void {
+    if (isMoving) {
+      this.askedAt = performance.now();
+    }
     if (this.isDrawing) {
       this.needsDrawing = true;
       return;
@@ -148,6 +163,8 @@ export class Player {
     this.isDisposed = true;
     this.pause();
     document.removeEventListener('visibilitychange', this.handleHidden);
+    window.clearTimeout(this.exactTimer);
+    this.closeReader();
     this.still?.sample.close();
     this.still = null;
     void this.sound?.close().catch(() => undefined);
@@ -173,6 +190,11 @@ export class Player {
     return new Reel(clip.id, video, toSeconds(from), toSeconds(clip.offset + clip.duration));
   }
 
+  private closeReader(): void {
+    this.reader?.stills.close();
+    this.reader = null;
+  }
+
   private closeReels(): void {
     this.reel?.close();
     this.nextReel?.close();
@@ -186,7 +208,7 @@ export class Player {
     }
     // What is heard now left the page a moment ago, most of all with Bluetooth
     const latency = Math.min(this.sound.outputLatency || 0, 0.4);
-    const seconds = this.startTime + Math.max(0, this.sound.currentTime - this.startedAt - latency);
+    const seconds = this.startTime + Math.max(0, this.clock.read(this.sound.currentTime) - this.startedAt - latency);
     const length = getLength(this.timeline);
     if (toTicks(seconds) >= length) {
       this.setTime(length);
@@ -259,12 +281,7 @@ export class Player {
     /** Turns a time on the timeline into one on the sound's own clock. */
     const toClock = (time: number): number => this.startedAt + time - this.startTime;
 
-    const volume = sound.createGain();
-    volume.connect(output);
-    volume.gain.setValueAtTime(0, Math.max(0, toClock(from)));
-    volume.gain.linearRampToValueAtTime(1, toClock(from) + EDGE_FADE);
-    volume.gain.setValueAtTime(1, Math.max(toClock(from) + EDGE_FADE, toClock(to) - EDGE_FADE));
-    volume.gain.linearRampToValueAtTime(0, toClock(to));
+    const volume = createClipVolume(sound, output, toClock(from), toClock(to));
 
     try {
       for await (const { buffer, timestamp } of new AudioBufferSink(audio).buffers(offset + from - clipStart, offset + to - clipStart)) {
@@ -315,15 +332,24 @@ export class Player {
       return;
     }
     const mediaTime = Math.max(firstPicture, toSeconds(clip.offset + clamp(time - clip.start, 0, clip.duration - 1)));
+    window.clearTimeout(this.exactTimer);
+    const isQuick = performance.now() - this.askedAt < QUICK_MS;
     const key = `${clip.mediaId}:${mediaTime}`;
     if (this.still?.key !== key) {
-      const sample = await new VideoSampleSink(video).getSample(mediaTime).catch(() => null);
+      if (this.reader?.mediaId !== clip.mediaId) {
+        this.closeReader();
+        this.reader = { mediaId: clip.mediaId, stills: new StillReader(video) };
+      }
+      const sample = await this.reader.stills.read(mediaTime, isQuick).catch(() => null);
       if (!sample || this.isDisposed) {
         sample?.close();
         return;
       }
       this.still?.sample.close();
-      this.still = { key, sample };
+      this.still = { key: isQuick ? '' : key, sample };
+      if (isQuick) {
+        this.exactTimer = window.setTimeout(() => this.redraw(), QUICK_MS);
+      }
     }
     if (!this.isPlaying) {
       this.painter.paint(this.still.sample, clip.fit);

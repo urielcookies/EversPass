@@ -47,10 +47,15 @@ const createProgram = (gl: WebGL2RenderingContext): WebGLProgram => {
 export interface Painter {
   paint: (sample: VideoSample, fit: Clip['fit']) => void;
   clear: () => void;
+  /** Gives the graphics chip back, since pages can only use it a few times at once. */
+  dispose: () => void;
 }
 
-/** Draws video on a canvas with the graphics chip. */
-export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas): Painter => {
+/** Shrinking by more than this skips pixels, unless smaller versions are made first. */
+const MAX_SHRINK = 2.05;
+
+/** Draws video on a canvas with the graphics chip. Fine drawing is slower, for the finished video. */
+export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFine = false): Painter => {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
   if (!gl) {
     throw new Error('This browser does not support WebGL2, which the editor needs.');
@@ -90,6 +95,12 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas): Pain
     const frame = sample.toVideoFrame();
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
     frame.close();
+    const shrink = Math.min(sample.displayWidth / canvas.width, sample.displayHeight / canvas.height);
+    const isShrunk = isFine && shrink > MAX_SHRINK;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isShrunk ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    if (isShrunk) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
     const ratio = sample.displayWidth / sample.displayHeight / (canvas.width / canvas.height);
     const isWider = ratio > 1;
     // Filling makes the short side reach the edges, and fitting the long one
@@ -102,5 +113,10 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas): Pain
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
 
-  return { paint, clear };
+  const dispose = () => {
+    canvas.removeEventListener('webglcontextrestored', prepare);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  };
+
+  return { paint, clear, dispose };
 };

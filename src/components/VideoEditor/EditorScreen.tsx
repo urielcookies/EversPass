@@ -13,6 +13,7 @@ import {
   SquareSplitHorizontal,
   Trash2,
   Undo2,
+  Upload,
   X,
   ZoomIn,
   ZoomOut,
@@ -38,6 +39,7 @@ import {
 } from '@/lib/videoEditor/timeline';
 import { SHAPE_RATIOS, TICKS_PER_SECOND, type Media, type VideoProject } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
+import ExportDialog from './ExportDialog';
 import FailedFiles from './FailedFiles';
 import { formatTime } from './formatTime';
 import MediaPanel from './MediaPanel';
@@ -73,13 +75,14 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
   const { t } = usePageText();
   const isCompact = useMediaQuery('(max-width: 899px)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
-  const { media, byId, isLoading, progress, isStorageLow, getOpen, add } = useProjectMedia(project.id);
+  const { media, byId, isLoading, progress, isStorageLow, getOpen, add, setIsPaused } = useProjectMedia(project.id);
   const [name, setName] = useState(project.name);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [player, setPlayer] = useState<Player | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSnapping, setIsSnapping] = useState(true);
   const [isPickingShape, setIsPickingShape] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [failed, setFailed] = useState<FailedFile[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -127,6 +130,7 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
     }
   }, [getOpen]);
 
+  useEffect(() => setIsPaused(isPlaying || isExportOpen), [isExportOpen, isPlaying, setIsPaused]);
   useEffect(() => player?.setTimeline(timeline), [player, timeline]);
   useEffect(() => {
     if (!isLoading) {
@@ -332,6 +336,15 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
     }
   };
 
+  const openExport = () => {
+    player?.pause();
+    if (timeline.clips.some(({ mediaId }) => isFileMissing(mediaId))) {
+      setMessage('Remove the clips with missing files first.');
+      return;
+    }
+    setIsExportOpen(true);
+  };
+
   const pressKey = (event: KeyboardEvent): boolean => {
     const isCommand = event.metaKey || event.ctrlKey;
     const key = event.key.toLowerCase();
@@ -438,6 +451,10 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
               className={cn('!size-5 transition-transform', timeline.shape === 'portrait' && 'rotate-90', timeline.shape === 'square' && 'scale-x-75')}
             />
             <span className="hidden sm:inline">{t(timeline.shape === 'landscape' ? 'Landscape' : timeline.shape === 'portrait' ? 'Portrait' : 'Square')}</span>
+          </Button>
+          <Button variant="primary-cta" className="ml-1 h-10 px-3.5" disabled={length === 0 || progress !== null} onClick={openExport}>
+            <Upload />
+            {t('Export')}
           </Button>
         </div>
       </header>
@@ -580,6 +597,9 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
             }}
           />
         </EditorDialog>
+      )}
+      {isExportOpen && (
+        <ExportDialog name={name} timeline={timeline} byId={byId} getMedia={getOpen} onClose={() => setIsExportOpen(false)} />
       )}
       {failed.length > 0 && <FailedFiles files={failed} onClose={() => setFailed([])} />}
     </div>

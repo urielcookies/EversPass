@@ -7,14 +7,16 @@ interface EditorDialogProps {
   title: string;
   description: string;
   onClose: () => void;
+  /** Off while something is being made, so a stray tap doesn't stop it. */
+  canClose?: boolean;
   children: ReactNode;
 }
 
 /** The shared dialog opens underneath the editor, which covers the whole site. */
-const EditorDialog = ({ title, description, onClose, children }: EditorDialogProps) => {
+const EditorDialog = ({ title, description, onClose, canClose = true, children }: EditorDialogProps) => {
   const { t } = usePageText('editor');
   return (
-  <DialogPrimitive.Root open onOpenChange={(isOpen) => !isOpen && onClose()}>
+  <DialogPrimitive.Root open onOpenChange={(isOpen) => !isOpen && canClose && onClose()}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/70" />
       <DialogPrimitive.Content
@@ -32,10 +34,12 @@ const EditorDialog = ({ title, description, onClose, children }: EditorDialogPro
           </DialogPrimitive.Description>
         </div>
         {children}
-        <DialogPrimitive.Close className="absolute -top-0.5 right-1.5 p-3.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
-          <X className="h-4 w-4" />
-          <span className="sr-only">{t('Close')}</span>
-        </DialogPrimitive.Close>
+        {canClose && (
+          <DialogPrimitive.Close className="absolute -top-0.5 right-1.5 p-3.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+            <X className="h-4 w-4" />
+            <span className="sr-only">{t('Close')}</span>
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   </DialogPrimitive.Root>

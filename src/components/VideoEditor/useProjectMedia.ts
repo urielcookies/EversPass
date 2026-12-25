@@ -27,6 +27,26 @@ export const useProjectMedia = (projectId: string) => {
   const jobsRef = useRef(Promise.resolve());
   const savesRef = useRef(0);
   const isClosedRef = useRef(false);
+  const pauseRef = useRef<{ promise: Promise<void>; end: () => void } | null>(null);
+
+  /** Playing needs the whole device, so drawing the timeline waits for it. */
+  const setIsPaused = useCallback((isPaused: boolean) => {
+    if (isPaused && !pauseRef.current) {
+      let end = () => {};
+      const promise = new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      pauseRef.current = { promise, end };
+    } else if (!isPaused) {
+      pauseRef.current?.end();
+      pauseRef.current = null;
+    }
+  }, []);
+  const waitForTurn = useCallback(async () => {
+    while (pauseRef.current && !isClosedRef.current) {
+      await pauseRef.current.promise;
+    }
+  }, []);
 
   const getOpen = useCallback((id: string) => openRef.current.get(id), []);
 
@@ -56,17 +76,17 @@ export const useProjectMedia = (projectId: string) => {
         const seconds = toSeconds(item.duration);
         try {
           if (open.video && !item.strip) {
-            await change((await makeStrip(open.video, seconds)) ?? {});
+            await change((await makeStrip(open.video, seconds, waitForTurn)) ?? {});
           }
           if (open.audio && !item.peaks) {
-            await change({ peaks: await makePeaks(open.audio, seconds) });
+            await change({ peaks: await makePeaks(open.audio, seconds, waitForTurn) });
           }
         } catch {
           // The clip still works, just without its picture on the timeline
         }
       });
     },
-    [update],
+    [update, waitForTurn],
   );
 
   useEffect(() => {
@@ -96,10 +116,11 @@ export const useProjectMedia = (projectId: string) => {
     void load();
     return () => {
       isClosedRef.current = true;
+      setIsPaused(false);
       opened.forEach(({ input }) => input.dispose());
       opened.clear();
     };
-  }, [draw, projectId]);
+  }, [draw, projectId, setIsPaused]);
 
   useEffect(() => {
     if (!isSaving) {
@@ -114,6 +135,7 @@ export const useProjectMedia = (projectId: string) => {
     savesRef.current += 1;
     setIsSaving(true);
     try {
+      await waitForTurn();
       await saveFile(item.id, file);
       await saveMedia(mediaRef.current.find(({ id }) => id === item.id) ?? item);
     } catch (error) {
@@ -122,7 +144,7 @@ export const useProjectMedia = (projectId: string) => {
       savesRef.current -= 1;
       setIsSaving(savesRef.current > 0);
     }
-  }, []);
+  }, [waitForTurn]);
 
   const add = useCallback(
     async ({ files, onAdded }: AddOptions): Promise<FailedFile[]> => {
@@ -161,5 +183,5 @@ export const useProjectMedia = (projectId: string) => {
   );
 
   const byId = useMemo(() => keyBy(media, 'id'), [media]);
-  return { media, byId, isLoading, progress, isStorageLow, getOpen, add };
+  return { media, byId, isLoading, progress, isStorageLow, getOpen, add, setIsPaused };
 };

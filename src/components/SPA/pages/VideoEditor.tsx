@@ -3,6 +3,7 @@ import EditorScreen from '@/components/VideoEditor/EditorScreen';
 import StartScreen from '@/components/VideoEditor/StartScreen';
 import { localizePath } from '@/i18n';
 import { getPageLang, usePageText } from '@/i18n/usePageText';
+import { clearExports } from '@/lib/videoEditor/exportVideo';
 import { deleteProject, listProjects, saveProject } from '@/lib/videoEditor/storage';
 import { createId, createTimeline } from '@/lib/videoEditor/timeline';
 import type { Shape, VideoProject } from '@/lib/videoEditor/types';
@@ -57,6 +58,7 @@ const VideoEditor = () => {
       .then((saved) => setOpen(saved.find(({ id }) => id === readOpen()) ?? null))
       .catch(() => setIsBlocked(true))
       .finally(() => setHasLoaded(true));
+    void clearExports();
   }, [refresh]);
 
   const openId = open?.id ?? null;
