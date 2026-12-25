@@ -6,6 +6,7 @@ import type { FailedFile } from './useProjectMedia';
 
 interface FailedFilesProps {
   files: FailedFile[];
+  hasOthers: boolean;
   onClose: () => void;
   onTryAnyway: (files: File[]) => void;
 }
@@ -19,6 +20,10 @@ const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
   device: {
     reason: "This device can't read this kind of video.",
     fix: 'Use the small copy your camera makes, or add it on a computer.',
+  },
+  hevc: {
+    reason: "This browser can't read HEVC video.",
+    fix: 'Open EversPass in Chrome or Edge, or save the clip as an MP4 with H.264.',
   },
   browser: {
     reason: 'This browser is missing the video tools we need.',
@@ -38,13 +43,13 @@ const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
   },
 };
 
-const FailedFiles = ({ files, onClose, onTryAnyway }: FailedFilesProps) => {
+const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway }: FailedFilesProps) => {
   const { t } = usePageText();
   const risky = files.filter(({ problem }) => problem === 'memory').map(({ file }) => file);
   return (
     <EditorDialog
       title={files.length === 1 ? t("1 file wasn't added") : t("{count} files weren't added", { count: files.length })}
-      description={t('Your other clips are safe on the timeline.')}
+      description={hasOthers ? t('Your other clips are safe on the timeline.') : t('Nothing on your device was changed.')}
       onClose={onClose}
     >
       <ul className="max-h-[50dvh] divide-y divide-slate-200 overflow-y-auto dark:divide-slate-700">

@@ -16,6 +16,7 @@
     "@clerk/astro": "^2.10.9",
     "@clerk/clerk-react": "^5.35.4",
     "@clerk/localizations": "3.20.2",
+    "@mediabunny/aac-encoder": "^1.66.5",
     "@nanostores/react": "^1.0.0",
     "@radix-ui/react-alert-dialog": "^1.1.14",
     "@radix-ui/react-dialog": "^1.1.14",

@@ -12,11 +12,13 @@ import {
   type VideoEncodingConfig,
 } from 'mediabunny';
 import { addPicture } from './addPicture';
+import { checkColors, savesMixedColors } from './colorCheck';
 import { hasWrongLabel, labelAsNarrow, savesFullRange } from './colorLabels';
 import { AUDIO_BITRATE, getExportSize, getVideoBitrate, saveSpeed, type ExportSettings } from './exportSettings';
 import { getTrackSize, type OpenMedia } from './media';
 import { lendToEncoder, readPictures } from './opening';
 import { createPainter } from './painter';
+import { createPlaneWriter } from './planeWriter';
 import { createClipVolume, createMix } from './sound';
 import { getLength, getTrack, getVideoClips } from './timeline';
 import { TICKS_PER_SECOND, toSeconds, type Clip, type Timeline } from './types';
@@ -140,9 +142,24 @@ const mixPart = async (timeline: Timeline, getMedia: GetMedia, from: number, to:
   return context.startRendering();
 };
 
+/** Nearly every app plays AAC. Browsers that can't make it get an encoder, only when they need it. */
+const canSaveAac = async (): Promise<boolean> => {
+  if (await canEncodeAudio('aac')) {
+    return true;
+  }
+  try {
+    const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
+    registerAacEncoder();
+    return await canEncodeAudio('aac');
+  } catch {
+    return false;
+  }
+};
+
 /** Makes the finished video from the original files. */
 export const exportVideo = async ({ timeline, getMedia, settings, name, signal, onProgress }: ExportOptions): Promise<File> => {
   await clearExports();
+  await checkColors();
   const length = getLength(timeline);
   const clips = getVideoClips(timeline);
   const rate = settings.frameRate === 'match' ? await findFrameRate(timeline, getMedia) : settings.frameRate;
@@ -161,11 +178,16 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
 
   const { target, getFile } = await createDestination();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'reserve' }), target });
+  const planes = (await savesMixedColors(encoding)) ? createPlaneWriter(canvas, encoding) : null;
   const pictures = new CanvasSource(canvas, { ...encoding, onEncodedPacket: isNarrow || isLabelWrong ? labelAsNarrow : undefined });
-  output.addVideoTrack(pictures, { frameRate: rate, maximumPacketCount: frameCount + 10 });
+  const send = async () => {
+    const [timestamp, duration] = [toSeconds(drawn * frameLength), toSeconds(frameLength)];
+    await (planes ? planes.add(timestamp, duration) : addPicture(pictures, timestamp, duration));
+  };
+  output.addVideoTrack(planes?.source ?? pictures, { frameRate: rate, maximumPacketCount: frameCount + 10 });
 
   const hasSound = timeline.clips.some((clip) => getMedia(clip.mediaId)?.audio && !getTrack(timeline, clip.trackId)?.isMuted);
-  const codec = (['aac', 'opus'] as const)[(await canEncodeAudio('aac')) ? 0 : 1];
+  const codec = hasSound && !(await canSaveAac()) ? 'opus' : 'aac';
   const sounds = hasSound ? new AudioBufferSource({ codec, bitrate: AUDIO_BITRATE }) : null;
   if (sounds) {
     // The smallest packets hold 480 samples
@@ -198,7 +220,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
       };
       const add = async () => {
         signal.throwIfAborted();
-        await addPicture(pictures, toSeconds(drawn * frameLength), toSeconds(frameLength));
+        await send();
         drawn += 1;
         report();
       };
@@ -222,11 +244,11 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     }
     while (drawn < frameCount) {
       signal.throwIfAborted();
-      await addPicture(pictures, toSeconds(drawn * frameLength), toSeconds(frameLength));
+      await send();
       drawn += 1;
       report();
     }
-    pictures.close();
+    (planes?.source ?? pictures).close();
   };
 
   const addSounds = async () => {

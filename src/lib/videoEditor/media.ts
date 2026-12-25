@@ -16,6 +16,7 @@ import {
   type InputVideoTrack,
 } from 'mediabunny';
 import { addPicture } from './addPicture';
+import { checkColors } from './colorCheck';
 import { describeConfig, getDecoderSize } from './decoders';
 import { readGently, readKeyFrames } from './gentleReader';
 import { isAppleTouch, isTooSmallFor8K, LARGEST_4K } from './limits';
@@ -155,7 +156,11 @@ export const inspectMedia = async ({ input, video, audio }: OpenMedia, allowsRis
       throw new MediaError('memory');
     }
     if (!(await canShow(video))) {
-      throw new MediaError((await isHevc422(video)) ? 'chroma' : 'device');
+      if (await isHevc422(video)) {
+        throw new MediaError('chroma');
+      }
+      const isMissingHevc = navigator.maxTouchPoints === 0 && (await video.getCodec()) === 'hevc' && !(await video.canDecode());
+      throw new MediaError(isMissingHevc ? 'hevc' : 'device');
     }
   } else if (!audio) {
     throw new MediaError((await input.getPrimaryAudioTrack()) ? 'device' : 'empty');
@@ -247,6 +252,7 @@ export const makeCopy = async (track: InputVideoTrack, seconds: number, turns: T
   }
 
   const size = await getTrackSize(track);
+  await checkColors();
   // The same drawing as the preview, so colors don't change when the finger stops
   const painter = createPainter(canvas, !isAppleTouch);
   const target = new BufferTarget();

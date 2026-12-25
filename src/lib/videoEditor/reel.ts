@@ -15,6 +15,11 @@ const MOST_BEYOND = 16;
 const SHORTEST_STAY = 0.8;
 const MAX_EARLY = 0.25;
 const MAX_LATE = 0.5;
+/** Screens that refresh faster than 60 times a second can keep a video's exact rhythm. In seconds. */
+const FAST_REFRESH = 0.012;
+const SHORTEST_REFRESH = 0.002;
+/** One odd refresh says nothing about the screen. */
+const SURE_COUNT = 12;
 /** Times that fall right between two pictures belong to the later one. */
 const ROUNDING = 2e-6;
 
@@ -32,6 +37,10 @@ export class Reel {
   private queue: PictureCopy[] = [];
   private shown: PictureCopy | null = null;
   private shownAt = -Infinity;
+  private takenAt = -Infinity;
+  /** How often the screen refreshes, and how many times in a row that was fast. */
+  private refresh = Infinity;
+  private fastCount = 0;
   private job: DecoderJob | null = null;
   private line: DecoderLine | null = null;
   private rotation: VideoSample['rotation'] = 0;
@@ -95,13 +104,24 @@ export class Reel {
   /** The picture for this moment of the file, only when it's a new one. Now is when the screen refreshes, in seconds. */
   take(time: number, now: number): PictureCopy | null {
     this.prepare();
+    const passed = now - this.takenAt;
+    this.takenAt = now;
+    if (passed > SHORTEST_REFRESH && passed < FAST_REFRESH) {
+      this.fastCount += 1;
+      this.refresh = this.fastCount === 1 ? passed : this.refresh + (passed - this.refresh) / Math.min(this.fastCount, 20);
+    } else if (passed >= FAST_REFRESH) {
+      this.fastCount = Math.max(0, this.fastCount - 4);
+    }
+    const isFast = this.fastCount >= SURE_COUNT;
     let hasMoved = false;
     while (this.queue.length > 1) {
       const [current, next] = this.queue;
       const duration = next.timestamp - current.timestamp;
       const early = next.timestamp - time;
       const isLate = early <= -duration * MAX_LATE;
-      const isDue = !hasMoved && early <= duration * MAX_EARLY && now - this.shownAt >= duration * SHORTEST_STAY;
+      const mostEarly = isFast ? this.refresh / 2 : duration * MAX_EARLY;
+      const shortestStay = isFast ? duration - this.refresh * 1.5 : duration * SHORTEST_STAY;
+      const isDue = !hasMoved && early <= mostEarly && now - this.shownAt >= shortestStay;
       if (!isLate && !isDue) {
         break;
       }

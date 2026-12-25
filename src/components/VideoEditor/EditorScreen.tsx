@@ -22,6 +22,7 @@ import {
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
+import { checkColors } from '@/lib/videoEditor/colorCheck';
 import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { Player } from '@/lib/videoEditor/player';
@@ -60,6 +61,7 @@ interface EditorScreenProps {
 }
 
 const SAVE_DELAY_MS = 400;
+const COVER_DELAY_MS = 4_000;
 const MESSAGE_MS = 4_000;
 /** The preview stays light. Exporting uses every pixel. */
 const LONGEST_PREVIEW_SIDE = 1280;
@@ -214,6 +216,31 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       save();
     };
   }, [flushSave]);
+
+  // Someone can close the browser without leaving the video first
+  const needsCover = !project.thumbnail && !isEmpty && !isPlaying;
+  useEffect(() => {
+    if (!needsCover || !player) {
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      const canvas = canvasRef.current;
+      const thumbnail = canvas && (await makeThumbnail(canvas).catch(() => null));
+      if (thumbnail) {
+        await updateProject(project.id, { thumbnail }).catch(() => undefined);
+      }
+    }, COVER_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [needsCover, player, project.id]);
+
+  // Some browsers mix up colors, which is known a moment after the first picture
+  useEffect(() => {
+    void checkColors().then((isMixedUp) => {
+      if (isMixedUp) {
+        player?.redraw();
+      }
+    });
+  }, [player]);
 
   const close = async () => {
     player?.pause();
@@ -619,6 +646,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       {failed.length > 0 && (
         <FailedFiles
           files={failed}
+          hasOthers={!isEmpty}
           onClose={() => setFailed([])}
           onTryAnyway={(files) => {
             setFailed([]);

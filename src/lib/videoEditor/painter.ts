@@ -1,4 +1,5 @@
 import type { VideoSample } from 'mediabunny';
+import { hasMixedColors, MIXED_COLOR_FIX } from './colorCheck';
 import type { StripCell } from './strips';
 import type { Clip } from './types';
 
@@ -25,9 +26,12 @@ precision highp float;
 in vec2 place;
 uniform sampler2D picture;
 uniform bool isNarrow;
+uniform bool isMixed;
+uniform mat3 mixedFix;
 out vec4 color;
 void main() {
   vec3 rgb = texture(picture, place).rgb;
+  if (isMixed) { rgb = clamp(mixedFix * rgb, 0.0, 1.0); }
   if (isNarrow) {
     // From 0 to 255 into 16 to 235, where color itself has a little more room than brightness
     float light = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -69,7 +73,7 @@ export interface PictureCopy {
 export interface Painter {
   paint: (sample: VideoSample, fit: Clip['fit']) => void;
   /** Copies a picture, so the original can go back to the decoder. Phones stop decoding when too many are kept. */
-  copy: (sample: VideoSample, longestSide?: number) => PictureCopy;
+  copy: (sample: VideoSample, longestSide?: number, hasRightColors?: boolean) => PictureCopy;
   paintCopy: (copy: PictureCopy, fit: Clip['fit']) => void;
   release: (copy: PictureCopy) => void;
   /** Draws one of the timeline's small pictures, which are always ready. */
@@ -96,6 +100,7 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
   let turn: WebGLUniformLocation | null = null;
   let isCopy: WebGLUniformLocation | null = null;
   let part: WebGLUniformLocation | null = null;
+  let isMixed: WebGLUniformLocation | null = null;
   let strip: { bitmap: ImageBitmap; texture: WebGLTexture } | null = null;
   let source: WebGLTexture | null = null;
   let framebuffer: WebGLFramebuffer | null = null;
@@ -119,6 +124,8 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     part = gl.getUniformLocation(program, 'part');
     gl.uniform4f(part, 0, 0, 1, 1);
     gl.uniform1i(gl.getUniformLocation(program, 'isNarrow'), isNarrow ? 1 : 0);
+    isMixed = gl.getUniformLocation(program, 'isMixed');
+    gl.uniformMatrix3fv(gl.getUniformLocation(program, 'mixedFix'), false, MIXED_COLOR_FIX);
     strip = null;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -172,10 +179,12 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     }
     gl.uniform1i(turn, sample.rotation);
     gl.uniform1i(isCopy, 0);
+    gl.uniform1i(isMixed, hasMixedColors(sample.colorSpace.matrix) ? 1 : 0);
     drawIn(sample.displayWidth, sample.displayHeight, fit);
+    gl.uniform1i(isMixed, 0);
   };
 
-  const copy: Painter['copy'] = (sample, longestSide = Infinity) => {
+  const copy: Painter['copy'] = (sample, longestSide = Infinity, hasRightColors = false) => {
     // Large enough to cover the canvas, and never larger than the original
     const scale = Math.min(
       1,
@@ -197,7 +206,9 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.uniform2f(size, 1, 1);
     gl.uniform1i(turn, sample.rotation);
     gl.uniform1i(isCopy, 0);
+    gl.uniform1i(isMixed, !hasRightColors && hasMixedColors(sample.colorSpace.matrix) ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.uniform1i(isMixed, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return { texture, width, height, timestamp: sample.timestamp };
   };

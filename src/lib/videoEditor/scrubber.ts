@@ -98,7 +98,7 @@ export class Scrubber {
   private copyOriginals(): void {
     this.originals.splice(0, this.isCopy ? MOST_OF_COPY : COPIES_PER_REFRESH).forEach(({ frame, time }) => {
       const sample = new VideoSample(frame, { rotation: this.rotation, timestamp: time });
-      this.pictures.push(this.painter.copy(sample, LONGEST_SIDE));
+      this.pictures.push(this.painter.copy(sample, LONGEST_SIDE, this.isCopy));
       sample.close();
     });
     this.forgetFarthest();

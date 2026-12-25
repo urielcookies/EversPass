@@ -51,7 +51,7 @@ export interface VideoProject {
 }
 
 /** Why a file can't be used here. */
-export type MediaProblem = 'format' | 'chroma' | 'device' | 'browser' | 'empty' | 'memory';
+export type MediaProblem = 'format' | 'chroma' | 'device' | 'browser' | 'empty' | 'memory' | 'hevc';
 
 /** What is known about a file someone added. The file itself is stored apart. */
 export interface Media {

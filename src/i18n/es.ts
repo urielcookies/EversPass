@@ -810,6 +810,10 @@ export const es: Record<string, string> = {
     'Este video es 8K y es posible que este iPad no tenga suficiente memoria. La página podría cerrarse.',
   'Use a 4K version, or add it on a computer.': 'Usa una versión en 4K o agrégalo en una computadora.',
   'Try it anyway': 'Intentarlo de todos modos',
+  "This browser can't read HEVC video.": 'Este navegador no puede leer video HEVC.',
+  'Open EversPass in Chrome or Edge, or save the clip as an MP4 with H.264.':
+    'Abre EversPass en Chrome o Edge, o guarda el clip como MP4 con H.264.',
+  'Nothing on your device was changed.': 'No se cambió nada en tu dispositivo.',
   "This device can't read this kind of video.": 'Este dispositivo no puede leer este tipo de video.',
   'Use the small copy your camera makes, or add it on a computer.': 'Usa la copia pequeña que crea tu cámara o agrégalo en una computadora.',
   'This browser is missing the video tools we need.': 'A este navegador le faltan las herramientas de video que necesitamos.',
