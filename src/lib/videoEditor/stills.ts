@@ -1,6 +1,7 @@
 import { sortBy } from 'lodash-es';
 import { EncodedPacketSink, VideoSample, type EncodedPacket, type InputVideoTrack } from 'mediabunny';
 import type { DecoderJob, DecoderLine, DecoderPool } from './decoders';
+import { protectStill } from './opening';
 
 /** Going on from the last picture is quicker than starting over, up to this many seconds. */
 const NEAR = 0.7;
@@ -32,7 +33,13 @@ export class StillReader {
   }
 
   /** The picture at a time, in seconds. */
-  async read(wanted: number): Promise<VideoSample | null> {
+  read(wanted: number): Promise<VideoSample | null> {
+    const still = this.readStill(wanted);
+    protectStill(still);
+    return still;
+  }
+
+  private async readStill(wanted: number): Promise<VideoSample | null> {
     const line = await this.decoders.getLine(this.track);
     const endTurn = await line?.takeTurn();
     try {

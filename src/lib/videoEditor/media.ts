@@ -7,9 +7,17 @@ import {
   EncodedPacketSink,
   Input,
   VideoSampleSink,
+  BufferTarget,
+  CanvasSource,
+  canEncodeVideo,
+  Mp4OutputFormat,
+  Output,
   type InputAudioTrack,
   type InputVideoTrack,
 } from 'mediabunny';
+import { describeConfig, getDecoderSize } from './decoders';
+import { borrowDecoder, isDecoderWanted, readPictures, waitUntilWanted } from './opening';
+import { createPainter } from './painter';
 import { STRIP_COLUMNS } from './strips';
 import { PEAKS_PER_SECOND, toTicks, type Media, type MediaProblem } from './types';
 
@@ -20,6 +28,8 @@ export interface OpenMedia {
   audio: InputAudioTrack | null;
   /** When the first picture shows, in seconds. Some cameras start a little after zero. */
   firstPicture: number;
+  /** The small version of it, when that is ready. */
+  copy?: OpenMedia;
 }
 
 export type MediaInfo = Pick<Media, 'kind' | 'duration' | 'width' | 'height' | 'hasSound'>;
@@ -36,11 +46,29 @@ const MAX_STRIP_PICTURES = 120;
 /** How much of each file stays in memory. A trip can have a hundred clips open at once. */
 const CACHE_BYTES = 2 ** 21;
 const FIRST_FRAME_WAIT_MS = 10_000;
+const COPY_SIDE = 640;
+/** Seconds between key frames. Short, so any moment is quick to reach. */
+const COPY_KEY_FRAMES = 1 / 3;
+/** Pictures closer together than this, in seconds, are left out. */
+const COPY_SPACING = 1 / 32;
+const COPY_BITRATE = 1_500_000;
+/** Copies are made in memory, so long videos get smaller ones. */
+const LONG_VIDEO = 180;
+const LONG_COPY_BITRATE = 800_000;
 /** Where the kind of color sits in an HEVC file's settings, and its value for 4:2:2. */
 const HEVC_CHROMA_BYTE = 16;
 const CHROMA_422 = 2;
 
 export const MEDIA_ACCEPT = 'video/*,audio/*,.mp4,.mov,.m4v,.mkv,.webm,.mp3,.m4a,.wav,.aac,.flac,.ogg';
+
+/** Kinds of video that already showed a picture. Clips from one camera are all the same kind. */
+const shownKinds = new Set<string>();
+
+/** Lets background work wait while the device is needed for something else. */
+export interface Turns {
+  wait: () => Promise<void>;
+  isPaused: () => boolean;
+}
 
 const canUseVideo = (): boolean => 'VideoDecoder' in window && 'AudioDecoder' in window;
 
@@ -60,6 +88,11 @@ export const openMedia = async (file: Blob): Promise<OpenMedia> => {
   }
 };
 
+export const getTrackSize = async (track: InputVideoTrack): Promise<number> => {
+  const config = await track.getDecoderConfig();
+  return config ? getDecoderSize(config) : 1;
+};
+
 const isHevc422 = async (track: InputVideoTrack): Promise<boolean> => {
   const description = (await track.getDecoderConfig().catch(() => null))?.description;
   if (!description || (await track.getCodec()) !== 'hevc') {
@@ -76,6 +109,12 @@ const canShow = async (track: InputVideoTrack): Promise<boolean> => {
   if (!(await track.canDecode())) {
     return false;
   }
+  const config = await track.getDecoderConfig();
+  const kind = config && describeConfig(config);
+  if (kind && shownKinds.has(kind)) {
+    return true;
+  }
+  const loan = await borrowDecoder(config ? getDecoderSize(config) : 1);
   const frames = new VideoSampleSink(track).samples();
   let timer: number | undefined;
   const giveUp = new Promise<null>((resolve) => {
@@ -87,12 +126,16 @@ const canShow = async (track: InputVideoTrack): Promise<boolean> => {
       return false;
     }
     first.value.close();
+    if (kind) {
+      shownKinds.add(kind);
+    }
     return true;
   } catch {
     return false;
   } finally {
     window.clearTimeout(timer);
-    void frames.return(undefined).catch(() => undefined);
+    await frames.return(undefined).catch(() => undefined);
+    loan.giveBack();
   }
 };
 
@@ -124,15 +167,17 @@ export const inspectMedia = async ({ input, video, audio }: OpenMedia): Promise<
 };
 
 /** Small pictures for the timeline, in rows on one image. */
-export const makeStrip = async (track: InputVideoTrack, seconds: number, waitForTurn: () => Promise<void>): Promise<{ strip: Blob; stripCount: number } | null> => {
+export const makeStrip = async (track: InputVideoTrack, seconds: number, turns: Turns): Promise<{ strip: Blob; stripCount: number } | null> => {
   const count = clamp(Math.ceil(seconds), 1, MAX_STRIP_PICTURES);
   const width = Math.max(2, Math.round((STRIP_HEIGHT * (await track.getDisplayWidth())) / (await track.getDisplayHeight())));
   const packets = new EncodedPacketSink(track);
 
   // Key frames can be read without the ones before them, which is many times faster
-  const getTimes = async function* () {
-    for (let index = 0; index < count; index += 1) {
-      await waitForTurn();
+  const getTimes = async function* (from: number) {
+    for (let index = from; index < count; index += 1) {
+      if (index > from && (turns.isPaused() || isDecoderWanted())) {
+        return;
+      }
       const wanted = ((index + 0.5) / count) * seconds;
       const packet = (await packets.getKeyPacket(wanted, { metadataOnly: true })) ?? (await packets.getFirstPacket({ metadataOnly: true }));
       yield packet?.timestamp ?? 0;
@@ -147,21 +192,97 @@ export const makeStrip = async (track: InputVideoTrack, seconds: number, waitFor
     return null;
   }
   const sink = new CanvasSink(track, { width, height: STRIP_HEIGHT, fit: 'cover', poolSize: 2 });
+  const size = await getTrackSize(track);
   let index = 0;
-  for await (const picture of sink.canvasesAtTimestamps(getTimes())) {
-    if (picture) {
-      context.drawImage(picture.canvas, (index % STRIP_COLUMNS) * width, Math.floor(index / STRIP_COLUMNS) * STRIP_HEIGHT);
+  while (index < count) {
+    await turns.wait();
+    const from = index;
+    for await (const picture of readPictures(size, () => sink.canvasesAtTimestamps(getTimes(from)))) {
+      if (picture) {
+        context.drawImage(picture.canvas, (index % STRIP_COLUMNS) * width, Math.floor(index / STRIP_COLUMNS) * STRIP_HEIGHT);
+      }
+      index += 1;
     }
-    index += 1;
+    if (index === from) {
+      return null;
+    }
   }
   const strip = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
   return strip && { strip, stripCount: count };
 };
 
-export const makePeaks = async (track: InputAudioTrack, seconds: number, waitForTurn: () => Promise<void>): Promise<Uint8Array> => {
+/** A small version of a video for following a finger, or null when this browser can't make one. */
+export const makeCopy = async (track: InputVideoTrack, seconds: number, turns: Turns): Promise<Blob | null> => {
+  const [fullWidth, fullHeight] = [await track.getDisplayWidth(), await track.getDisplayHeight()];
+  const scale = Math.min(1, COPY_SIDE / Math.max(fullWidth, fullHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(2, Math.round((fullWidth * scale) / 2) * 2);
+  canvas.height = Math.max(2, Math.round((fullHeight * scale) / 2) * 2);
+  const { width, height } = canvas;
+  const bitrate = seconds > LONG_VIDEO ? LONG_COPY_BITRATE : COPY_BITRATE;
+  // The device's own encoder counts as a decoder on some tablets
+  const hardwareAcceleration = 'prefer-software';
+  if (!(await canEncodeVideo('avc', { width, height, bitrate, hardwareAcceleration }))) {
+    return null;
+  }
+
+  const size = await getTrackSize(track);
+  // The same drawing as the preview, so colors don't change when the finger stops
+  const painter = createPainter(canvas, true);
+  const target = new BufferTarget();
+  const output = new Output({ format: new Mp4OutputFormat(), target });
+  const pictures = new CanvasSource(canvas, {
+    codec: 'avc',
+    bitrate,
+    hardwareAcceleration,
+    keyFrameInterval: COPY_KEY_FRAMES,
+    latencyMode: 'realtime',
+  });
+  output.addVideoTrack(pictures);
+  try {
+    await output.start();
+    const sink = new VideoSampleSink(track);
+    let last = -Infinity;
+    let isDone = false;
+    while (!isDone) {
+      await turns.wait();
+      isDone = true;
+      const from = Math.max(0, last);
+      for await (const sample of readPictures(size, () => sink.samples(from), true)) {
+        const { timestamp } = sample;
+        const isKept = timestamp >= 0 && timestamp - last > COPY_SPACING;
+        if (isKept) {
+          painter.paint(sample, 'fill');
+        }
+        sample.close();
+        if (isKept) {
+          await pictures.add(timestamp, COPY_SPACING);
+          last = timestamp;
+          // Stays where it is while something plays, since starting again takes a moment
+          if (turns.isPaused()) {
+            await Promise.race([turns.wait(), waitUntilWanted()]);
+          }
+          if (isDecoderWanted()) {
+            isDone = false;
+            break;
+          }
+        }
+      }
+    }
+    await output.finalize();
+    return target.buffer && new Blob([target.buffer], { type: 'video/mp4' });
+  } catch (error) {
+    await output.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    painter.dispose();
+  }
+};
+
+export const makePeaks = async (track: InputAudioTrack, seconds: number, turns: Turns): Promise<Uint8Array> => {
   const peaks = new Uint8Array(Math.max(1, Math.ceil(seconds * PEAKS_PER_SECOND)));
   for await (const { buffer, timestamp } of new AudioBufferSink(track).buffers()) {
-    await waitForTurn();
+    await turns.wait();
     const samples = buffer.getChannelData(0);
     const perPeak = buffer.sampleRate / PEAKS_PER_SECOND;
     const first = timestamp * PEAKS_PER_SECOND;

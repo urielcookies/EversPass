@@ -69,6 +69,8 @@ export interface Media {
   stripCount?: number;
   /** How loud each moment is, from 0 to 255. */
   peaks?: Uint8Array;
+  /** The same video, small and quick to read, to follow a finger. */
+  copy?: Blob;
 }
 
 export const PEAKS_PER_SECOND = 50;

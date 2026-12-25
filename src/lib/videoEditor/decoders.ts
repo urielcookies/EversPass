@@ -1,4 +1,6 @@
+import { sumBy } from 'lodash-es';
 import type { EncodedPacket, InputVideoTrack } from 'mediabunny';
+import { countLent, onDecoderLent, takeOpening, waitForReturn } from './opening';
 
 /** Added to the times of each job, in microseconds, to tell their pictures apart. Longer than any video. */
 const JOB_GAP = 1e11;
@@ -7,8 +9,11 @@ const MAX_JOBS = 1000;
 const MAX_INSIDE = 8;
 /** Broken pictures never come out, so waiting for them has to end. */
 const STUCK_MS = 400;
-/** Phones can only have a few decoders open. */
-const MAX_LINES = 2;
+/** Phones can only have a few decoders open, and some tablets only two. */
+const MAX_OPEN = 2;
+const LARGEST_4K = 4096 * 2304;
+/** Another clip is about to play, so a decoder that is still busy closes after this long. */
+const LONGEST_BUSY_MS = 3_000;
 
 type OnFrame = (frame: VideoFrame, microseconds: number) => void;
 
@@ -34,15 +39,20 @@ export class DecoderLine {
   private lastOutputAt = 0;
   private wakes: (() => void)[] = [];
   private turn: Promise<void> = Promise.resolve();
+  private hasOpened = false;
+  private isFed = false;
+  private endOpening: (() => void) | null = null;
 
   constructor(
     readonly key: string,
     config: VideoDecoderConfig,
+    readonly size: number,
   ) {
     this.decoder = new VideoDecoder({
       output: (frame) => {
         this.inside = Math.max(0, this.inside - 1);
         this.lastOutputAt = performance.now();
+        this.finishOpening();
         const job = Math.round(frame.timestamp / JOB_GAP);
         const onFrame = this.jobs.get(job);
         if (onFrame) {
@@ -54,6 +64,7 @@ export class DecoderLine {
       },
       error: () => {
         this.hasFailed = true;
+        this.finishOpening();
         this.wake();
       },
     });
@@ -68,7 +79,31 @@ export class DecoderLine {
       end = resolve;
     });
     await before;
-    return end;
+    // Browsers only open it when the first packet goes in, which is what comes next
+    if (this.size > 0 && !this.hasOpened && !this.hasFailed) {
+      this.hasOpened = true;
+      this.endOpening = await takeOpening();
+      if (this.hasFailed) {
+        this.finishOpening();
+      }
+    }
+    return () => {
+      // Cancelled before anything went in, so the next one doesn't have to wait
+      if (!this.isFed) {
+        this.finishOpening();
+        this.hasOpened = false;
+      }
+      end();
+    };
+  }
+
+  async waitForIdle(): Promise<void> {
+    let timer: number | undefined;
+    const giveUp = new Promise<void>((resolve) => {
+      timer = window.setTimeout(resolve, LONGEST_BUSY_MS);
+    });
+    await Promise.race([this.turn, giveUp]);
+    window.clearTimeout(timer);
   }
 
   start(onFrame: OnFrame): DecoderJob {
@@ -86,6 +121,7 @@ export class DecoderLine {
           this.lastOutputAt = performance.now();
         }
         this.inside += 1;
+        this.isFed = true;
         this.decoder.decode(
           new EncodedVideoChunk({ type: packet.type, timestamp: packet.microsecondTimestamp + id * JOB_GAP, data: packet.data }),
         );
@@ -119,7 +155,13 @@ export class DecoderLine {
       this.decoder.close();
     }
     this.hasFailed = true;
+    this.finishOpening();
     this.wake();
+  }
+
+  private finishOpening(): void {
+    this.endOpening?.();
+    this.endOpening = null;
   }
 
   private sleep(): Promise<void> {
@@ -137,7 +179,7 @@ export class DecoderLine {
   }
 }
 
-const describe = ({ codec, codedWidth, codedHeight, description }: VideoDecoderConfig): string => {
+export const describeConfig = ({ codec, codedWidth, codedHeight, description }: VideoDecoderConfig): string => {
   const bytes = !description
     ? []
     : ArrayBuffer.isView(description)
@@ -146,29 +188,78 @@ const describe = ({ codec, codedWidth, codedHeight, description }: VideoDecoderC
   return [codec, codedWidth, codedHeight, ...bytes].join();
 };
 
+/** How many decoders a video counts as. One in 8K takes everything some devices have. */
+export const getDecoderSize = ({ codedWidth = 0, codedHeight = 0 }: VideoDecoderConfig): number =>
+  codedWidth * codedHeight > LARGEST_4K ? MAX_OPEN : 1;
+
+const getCopyConfig = async (track: InputVideoTrack): Promise<VideoDecoderConfig | null> => {
+  const config = await track.getDecoderConfig();
+  if (!config) {
+    return null;
+  }
+  const software: VideoDecoderConfig = { ...config, hardwareAcceleration: 'prefer-software' };
+  const { supported } = await VideoDecoder.isConfigSupported(software).catch(() => ({ supported: false }));
+  return supported ? software : config;
+};
+
 /** Clips from the same camera share a decoder. */
 export class DecoderPool {
+  /** The one used last is at the end. */
   private lines: DecoderLine[] = [];
+  private isDisposed = false;
   private readonly configs = new WeakMap<InputVideoTrack, Promise<VideoDecoderConfig | null>>();
+  private readonly stopLending = onDecoderLent(() => this.makeRoom());
 
-  async getLine(track: InputVideoTrack): Promise<DecoderLine | null> {
-    const loading = this.configs.get(track) ?? track.getDecoderConfig();
+  /** Small copies are read without the device's own decoder, so they don't take one from anything else. */
+  async getLine(track: InputVideoTrack, isCopy = false): Promise<DecoderLine | null> {
+    const loading = this.configs.get(track) ?? (isCopy ? getCopyConfig(track) : track.getDecoderConfig());
     this.configs.set(track, loading);
     const config = await loading;
     if (!config) {
       return null;
     }
-    this.lines = this.lines.filter(({ hasFailed }) => !hasFailed);
-    const key = describe(config);
-    const line = this.lines.find((item) => item.key === key) ?? new DecoderLine(key, config);
-    // The one used last goes to the end, so the oldest closes first
-    this.lines = [...this.lines.filter((item) => item !== line), line];
-    this.lines.splice(0, Math.max(0, this.lines.length - MAX_LINES)).forEach((item) => item.close());
-    return line;
+    const key = describeConfig(config);
+    const size = config.hardwareAcceleration === 'prefer-software' ? 0 : getDecoderSize(config);
+    while (!this.isDisposed) {
+      this.lines = this.lines.filter(({ hasFailed }) => !hasFailed);
+      const line = this.lines.find((item) => item.key === key);
+      if (line || this.used + size <= MAX_OPEN - countLent()) {
+        const next = line ?? new DecoderLine(key, config, size);
+        this.lines = [...this.lines.filter((item) => item !== next), next];
+        return next;
+      }
+      const oldest = this.lines.find((item) => item.size > 0);
+      if (countLent() > 0) {
+        await waitForReturn();
+      } else if (oldest) {
+        await oldest.waitForIdle();
+        oldest.close();
+      }
+    }
+    return null;
   }
 
   close(): void {
     this.lines.forEach((line) => line.close());
     this.lines = [];
+  }
+
+  dispose(): void {
+    this.isDisposed = true;
+    this.stopLending();
+    this.close();
+  }
+
+  private get used(): number {
+    return sumBy(this.lines, 'size');
+  }
+
+  private makeRoom(): void {
+    const most = Math.max(0, MAX_OPEN - countLent());
+    while (this.used > most) {
+      const oldest = this.lines.find(({ size }) => size > 0);
+      oldest?.close();
+      this.lines = this.lines.filter((line) => line !== oldest);
+    }
   }
 }

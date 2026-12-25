@@ -24,9 +24,16 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 place;
 uniform sampler2D picture;
+uniform bool isNarrow;
 out vec4 color;
 void main() {
-  color = vec4(texture(picture, place).rgb, 1.0);
+  vec3 rgb = texture(picture, place).rgb;
+  if (isNarrow) {
+    // From 0 to 255 into 16 to 235, where color itself has a little more room than brightness
+    float light = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    rgb = (16.0 + 219.0 * light + 224.0 * (rgb - light)) / 255.0;
+  }
+  color = vec4(rgb, 1.0);
 }`;
 
 const createProgram = (gl: WebGL2RenderingContext): WebGLProgram => {
@@ -76,8 +83,11 @@ export interface Painter {
 const MAX_SHRINK = 2.05;
 const MAX_SPARES = 12;
 
-/** Draws video on a canvas with the graphics chip. Fine drawing is slower, for the finished video. */
-export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFine = false): Painter => {
+/**
+ * Draws video on a canvas with the graphics chip. Fine drawing is slower, for the finished video.
+ * Narrow is for browsers that would save the wrong range of colors.
+ */
+export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFine = false, isNarrow = false): Painter => {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
   if (!gl) {
     throw new Error('This browser does not support WebGL2, which the editor needs.');
@@ -108,6 +118,7 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     isCopy = gl.getUniformLocation(program, 'isCopy');
     part = gl.getUniformLocation(program, 'part');
     gl.uniform4f(part, 0, 0, 1, 1);
+    gl.uniform1i(gl.getUniformLocation(program, 'isNarrow'), isNarrow ? 1 : 0);
     strip = null;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -127,7 +138,8 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
 
   const clear = () => {
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clearColor(0, 0, 0, 1);
+    const black = isNarrow ? 16 / 255 : 0;
+    gl.clearColor(black, black, black, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
   };
 

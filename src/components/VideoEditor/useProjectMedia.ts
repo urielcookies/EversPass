@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keyBy } from 'lodash-es';
 import { createId } from '@/lib/videoEditor/timeline';
-import { inspectMedia, makePeaks, makeStrip, MediaError, openMedia, type OpenMedia } from '@/lib/videoEditor/media';
+import { inspectMedia, makeCopy, makePeaks, makeStrip, MediaError, openMedia, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveMedia } from '@/lib/videoEditor/storage';
 import { toSeconds, type Media, type MediaProblem } from '@/lib/videoEditor/types';
 
@@ -9,6 +9,12 @@ export interface FailedFile {
   name: string;
   problem: MediaProblem;
 }
+
+/** Playing and exporting, or a finger that slides through the video. */
+type PauseReason = 'busy' | 'moving';
+
+/** People often slide a few times in a row, so background work waits this long after each. */
+const AFTER_MOVING_MS = 1_000;
 
 interface AddOptions {
   files: File[];
@@ -25,12 +31,16 @@ export const useProjectMedia = (projectId: string) => {
   const openRef = useRef(new Map<string, OpenMedia>());
   const mediaRef = useRef<Media[]>([]);
   const jobsRef = useRef(Promise.resolve());
+  const copiesRef = useRef(Promise.resolve());
   const savesRef = useRef(0);
   const isClosedRef = useRef(false);
   const pauseRef = useRef<{ promise: Promise<void>; end: () => void } | null>(null);
+  const reasonsRef = useRef(new Set<PauseReason>());
+  const movedTimerRef = useRef<number | undefined>(undefined);
 
   /** Playing needs the whole device, so drawing the timeline waits for it. */
-  const setIsPaused = useCallback((isPaused: boolean) => {
+  const updatePause = useCallback(() => {
+    const isPaused = reasonsRef.current.size > 0;
     if (isPaused && !pauseRef.current) {
       let end = () => {};
       const promise = new Promise<void>((resolve) => {
@@ -42,11 +52,37 @@ export const useProjectMedia = (projectId: string) => {
       pauseRef.current = null;
     }
   }, []);
-  const waitForTurn = useCallback(async () => {
-    while (pauseRef.current && !isClosedRef.current) {
-      await pauseRef.current.promise;
-    }
-  }, []);
+  const setIsPaused = useCallback(
+    (reason: PauseReason, isPaused: boolean) => {
+      const end = () => {
+        reasonsRef.current.delete(reason);
+        updatePause();
+      };
+      if (reason === 'moving') {
+        window.clearTimeout(movedTimerRef.current);
+      }
+      if (isPaused) {
+        reasonsRef.current.add(reason);
+        updatePause();
+      } else if (reason === 'moving') {
+        movedTimerRef.current = window.setTimeout(end, AFTER_MOVING_MS);
+      } else {
+        end();
+      }
+    },
+    [updatePause],
+  );
+  const turns = useMemo<Turns>(
+    () => ({
+      isPaused: () => pauseRef.current !== null,
+      wait: async () => {
+        while (pauseRef.current && !isClosedRef.current) {
+          await pauseRef.current.promise;
+        }
+      },
+    }),
+    [],
+  );
 
   const getOpen = useCallback((id: string) => openRef.current.get(id), []);
 
@@ -56,17 +92,51 @@ export const useProjectMedia = (projectId: string) => {
     setMedia(mediaRef.current);
   }, []);
 
+  const change = useCallback(
+    async (id: string, changes: Partial<Media>) => {
+      const current = mediaRef.current.find((item) => item.id === id);
+      if (current && !isClosedRef.current) {
+        const next = { ...current, ...changes };
+        update(next);
+        await saveMedia(next);
+      }
+    },
+    [update],
+  );
+
+  /** Sliding through a clip is smooth once its copy is ready. The timeline is drawn before. */
+  const copy = useCallback(
+    (id: string) => {
+      copiesRef.current = copiesRef.current.then(async () => {
+        await jobsRef.current;
+        const open = openRef.current.get(id);
+        const item = mediaRef.current.find((current) => current.id === id);
+        if (!open?.video || !item || open.copy || isClosedRef.current) {
+          return;
+        }
+        try {
+          const small = await makeCopy(open.video, toSeconds(item.duration), turns);
+          if (!small || isClosedRef.current) {
+            return;
+          }
+          const opened = await openMedia(small);
+          if (isClosedRef.current) {
+            opened.input.dispose();
+            return;
+          }
+          open.copy = opened;
+          await change(id, { copy: small });
+        } catch {
+          // Sliding still works, only less smoothly
+        }
+      });
+    },
+    [change, turns],
+  );
+
   /** One at a time, so phones don't run out of memory. */
   const draw = useCallback(
     (id: string) => {
-      const change = async (changes: Partial<Media>) => {
-        const current = mediaRef.current.find((item) => item.id === id);
-        if (current && !isClosedRef.current) {
-          const next = { ...current, ...changes };
-          update(next);
-          await saveMedia(next);
-        }
-      };
       jobsRef.current = jobsRef.current.then(async () => {
         const open = openRef.current.get(id);
         const item = mediaRef.current.find((current) => current.id === id);
@@ -76,17 +146,18 @@ export const useProjectMedia = (projectId: string) => {
         const seconds = toSeconds(item.duration);
         try {
           if (open.video && !item.strip) {
-            await change((await makeStrip(open.video, seconds, waitForTurn)) ?? {});
+            await change(id, (await makeStrip(open.video, seconds, turns)) ?? {});
           }
           if (open.audio && !item.peaks) {
-            await change({ peaks: await makePeaks(open.audio, seconds, waitForTurn) });
+            await change(id, { peaks: await makePeaks(open.audio, seconds, turns) });
           }
         } catch {
           // The clip still works, just without its picture on the timeline
         }
       });
+      copy(id);
     },
-    [update, waitForTurn],
+    [change, copy, turns],
   );
 
   useEffect(() => {
@@ -96,10 +167,11 @@ export const useProjectMedia = (projectId: string) => {
       try {
         const saved = await listMedia(projectId);
         await Promise.all(
-          saved.map(async ({ id }) => {
+          saved.map(async ({ id, copy: small }) => {
             const file = await loadFile(id);
             const open = file && (await openMedia(file).catch(() => null));
             if (open) {
+              open.copy = small && (await openMedia(small).catch(() => undefined));
               opened.set(id, open);
             }
           }),
@@ -116,11 +188,16 @@ export const useProjectMedia = (projectId: string) => {
     void load();
     return () => {
       isClosedRef.current = true;
-      setIsPaused(false);
-      opened.forEach(({ input }) => input.dispose());
+      window.clearTimeout(movedTimerRef.current);
+      reasonsRef.current.clear();
+      updatePause();
+      opened.forEach(({ input, copy: small }) => {
+        input.dispose();
+        small?.input.dispose();
+      });
       opened.clear();
     };
-  }, [draw, projectId, setIsPaused]);
+  }, [draw, projectId, updatePause]);
 
   useEffect(() => {
     if (!isSaving) {
@@ -135,7 +212,7 @@ export const useProjectMedia = (projectId: string) => {
     savesRef.current += 1;
     setIsSaving(true);
     try {
-      await waitForTurn();
+      await turns.wait();
       await saveFile(item.id, file);
       await saveMedia(mediaRef.current.find(({ id }) => id === item.id) ?? item);
     } catch (error) {
@@ -144,7 +221,7 @@ export const useProjectMedia = (projectId: string) => {
       savesRef.current -= 1;
       setIsSaving(savesRef.current > 0);
     }
-  }, [waitForTurn]);
+  }, [turns]);
 
   const add = useCallback(
     async ({ files, onAdded }: AddOptions): Promise<FailedFile[]> => {

@@ -16,6 +16,10 @@ import { toSeconds, toTicks, type Clip, type Timeline } from './types';
 const SOUND_AHEAD = 1.2;
 const CLIP_AHEAD = 1.5;
 const FIRST_FRAME_WAIT_MS = 2_000;
+/** iPhones say the sound is on a moment before its clock moves. */
+const SOUND_WAIT_MS = 600;
+/** Longer delays than this, in seconds, are wrong. Safari reports impossible ones at first. */
+const LONGEST_DELAY = 0.6;
 /** Later than this, skipping ahead beats catching up. */
 const MAX_DELAY = 0.6;
 /** Two moves within this time are one movement, and the sharp picture comes this long after the last. */
@@ -28,6 +32,8 @@ const SHARP_LEAD = 0.25;
 interface PlayerHandlers {
   onTime: (time: number) => void;
   onPlayingChange: (isPlaying: boolean) => void;
+  /** A finger began or stopped sliding through the video. */
+  onMovingChange: (isMoving: boolean) => void;
   /** A small picture that is ready for a moment of a file, in seconds. */
   findCell: (mediaId: string, seconds: number) => StripCell | null;
 }
@@ -54,7 +60,7 @@ export class Player {
   private standby: { reel: Reel; time: number } | null = null;
   private soundingClips = new Set<string>();
   private reader: { mediaId: string; stills: StillReader } | null = null;
-  private scrubber: { mediaId: string; pictures: Scrubber } | null = null;
+  private scrubber: { track: InputVideoTrack; mediaId: string; pictures: Scrubber } | null = null;
   private isScrubbing = false;
   /** What the finger sees right now, so nothing is drawn twice. */
   private scrubbed: unknown = null;
@@ -122,13 +128,16 @@ export class Player {
     }
     this.run += 1;
     this.isPlaying = false;
+    const isKept = this.keepReel();
     this.closeReels();
     this.output?.gain.setTargetAtTime(0, this.sound?.currentTime ?? 0, 0.01);
     const output = this.output;
     window.setTimeout(() => output?.disconnect(), 100);
     this.output = null;
     this.handlers.onPlayingChange(false);
-    this.redraw();
+    if (!isKept) {
+      this.redraw();
+    }
   }
 
   async play(): Promise<void> {
@@ -140,7 +149,7 @@ export class Player {
     const { run } = this;
     this.isPlaying = true;
     this.peeked = null;
-    this.isScrubbing = false;
+    this.stopMoving();
     window.clearTimeout(this.exactTimer);
     window.clearTimeout(this.warmTimer);
     this.closeReader();
@@ -159,7 +168,7 @@ export class Player {
     this.soundingClips.clear();
 
     const clip = getVideoClipAt(this.timeline, this.time);
-    if (this.standby?.time === this.time) {
+    if (this.standby?.time === this.time && this.standby.reel.canPlay) {
       this.reel = this.standby.reel;
       this.standby = null;
     } else {
@@ -170,6 +179,12 @@ export class Player {
     while (this.reel && !this.reel.isReady && performance.now() < giveUpAt && run === this.run) {
       this.reel.prepare();
       await wait(8);
+    }
+    const before = this.sound.currentTime;
+    const goOnAt = performance.now() + SOUND_WAIT_MS;
+    while (this.sound.currentTime === before && performance.now() < goOnAt && run === this.run) {
+      this.reel?.prepare();
+      await wait(4);
     }
     if (run !== this.run) {
       return;
@@ -197,12 +212,12 @@ export class Player {
     window.clearTimeout(this.warmTimer);
     this.pause();
     document.removeEventListener('visibilitychange', this.handleHidden);
-    this.isScrubbing = false;
+    this.stopMoving();
     window.clearTimeout(this.exactTimer);
     this.closeReader();
     this.closeScrubber();
     this.closeStandby();
-    this.decoders.close();
+    this.decoders.dispose();
     this.still?.sample.close();
     this.still = null;
     void this.sound?.close().catch(() => undefined);
@@ -248,6 +263,17 @@ export class Player {
     this.standby = null;
   }
 
+  /** The pictures that come next are ready already, so playing again starts right away. */
+  private keepReel(): boolean {
+    const clip = getVideoClipAt(this.timeline, this.time);
+    if (!this.reel?.isReady || !this.reel.canPlay || this.reel.clipId !== clip?.id || document.hidden || this.isDisposed) {
+      return false;
+    }
+    this.standby = { reel: this.reel, time: this.time };
+    this.reel = null;
+    return true;
+  }
+
   private closeReels(): void {
     this.reel?.close();
     this.nextReel?.close();
@@ -260,7 +286,8 @@ export class Player {
       return;
     }
     // What is heard now left the page a moment ago, most of all with Bluetooth
-    const latency = Math.min(this.sound.outputLatency || 0, 0.4);
+    const { outputLatency = 0 } = this.sound;
+    const latency = outputLatency > 0 && outputLatency < LONGEST_DELAY ? outputLatency : 0;
     const seconds = this.startTime + Math.max(0, this.clock.read(this.sound.currentTime, now) - this.startedAt - latency);
     const length = getLength(this.timeline);
     if (toTicks(seconds) >= length) {
@@ -284,7 +311,11 @@ export class Player {
     }
     if (this.reel?.clipId !== clip.id) {
       this.reel?.close();
-      this.reel = this.nextReel?.clipId === clip.id ? this.nextReel : this.openReel(clip, this.time);
+      if (this.nextReel && !(this.nextReel.clipId === clip.id && this.nextReel.canPlay)) {
+        this.nextReel.close();
+        this.nextReel = null;
+      }
+      this.reel = this.nextReel ?? this.openReel(clip, this.time);
       this.nextReel = null;
       if (!this.reel) {
         this.painter.clear();
@@ -389,7 +420,7 @@ export class Player {
     this.closeStandby();
     window.clearTimeout(this.exactTimer);
     this.exactTimer = window.setTimeout(() => {
-      this.isScrubbing = false;
+      this.stopMoving();
       this.scrubber?.pictures.rest();
       this.redraw();
     }, MOVING_MS);
@@ -402,15 +433,25 @@ export class Player {
     }
     if (!this.isScrubbing) {
       this.isScrubbing = true;
+      this.handlers.onMovingChange(true);
       this.scrubbed = null;
       requestAnimationFrame(this.follow);
     }
   }
 
+  private stopMoving(): void {
+    if (this.isScrubbing) {
+      this.isScrubbing = false;
+      this.handlers.onMovingChange(false);
+    }
+  }
+
   private readAround(mediaId: string, video: InputVideoTrack, mediaTime: number): void {
-    if (this.scrubber?.mediaId !== mediaId) {
+    const copy = this.getMedia(mediaId)?.copy?.video;
+    const track = copy ?? video;
+    if (this.scrubber?.track !== track) {
       this.closeScrubber();
-      this.scrubber = { mediaId, pictures: new Scrubber(video, this.decoders, this.painter) };
+      this.scrubber = { track, mediaId, pictures: new Scrubber(track, this.decoders, this.painter, track === copy) };
     }
     this.scrubber.pictures.moveTo(mediaTime);
   }

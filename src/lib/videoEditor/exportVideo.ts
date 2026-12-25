@@ -9,9 +9,12 @@ import {
   Output,
   StreamTarget,
   VideoSampleSink,
+  type VideoEncodingConfig,
 } from 'mediabunny';
+import { labelAsNarrow, savesFullRange } from './colorLabels';
 import { AUDIO_BITRATE, getExportSize, getVideoBitrate, saveSpeed, type ExportSettings } from './exportSettings';
-import type { OpenMedia } from './media';
+import { getTrackSize, type OpenMedia } from './media';
+import { lendToEncoder, readPictures } from './opening';
 import { createPainter } from './painter';
 import { createClipVolume, createMix } from './sound';
 import { getLength, getTrack, getVideoClips } from './timeline';
@@ -146,11 +149,14 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
   const frameCount = Math.max(1, Math.round(length / frameLength));
   const canvas = document.createElement('canvas');
   Object.assign(canvas, getExportSize(timeline.shape, settings.resolution));
-  const painter = createPainter(canvas, true);
+  const encoding: VideoEncodingConfig = { codec: 'avc', bitrate: getVideoBitrate(settings, rate), keyFrameInterval: 2 };
+  const endTest = lendToEncoder();
+  const isNarrow = await savesFullRange(canvas.width, canvas.height, encoding).finally(endTest);
+  const painter = createPainter(canvas, true, isNarrow);
 
   const { target, getFile } = await createDestination();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'reserve' }), target });
-  const pictures = new CanvasSource(canvas, { codec: 'avc', bitrate: getVideoBitrate(settings, rate), keyFrameInterval: 2 });
+  const pictures = new CanvasSource(canvas, { ...encoding, onEncodedPacket: isNarrow ? labelAsNarrow : undefined });
   output.addVideoTrack(pictures, { frameRate: rate, maximumPacketCount: frameCount + 10 });
 
   const hasSound = timeline.clips.some((clip) => getMedia(clip.mediaId)?.audio && !getTrack(timeline, clip.trackId)?.isMuted);
@@ -192,7 +198,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
         report();
       };
       if (video) {
-        for await (const sample of new VideoSampleSink(video).samplesAtTimestamps(getTimes())) {
+        for await (const sample of readPictures(await getTrackSize(video), () => new VideoSampleSink(video).samplesAtTimestamps(getTimes()))) {
           if (sample) {
             painter.paint(sample, clip.fit);
             sample.close();
@@ -230,6 +236,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     sounds.close();
   };
 
+  const endLoan = lendToEncoder();
   try {
     await output.start();
     await Promise.all([addPictures(), addSounds()]);
@@ -243,6 +250,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     await clearExports();
     throw error;
   } finally {
+    endLoan();
     painter.dispose();
   }
 };

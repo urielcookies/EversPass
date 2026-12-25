@@ -52,6 +52,8 @@ import { useTimelineHistory } from './useTimelineHistory';
 
 interface EditorScreenProps {
   project: VideoProject;
+  /** Right away, while saving can take a moment. */
+  onChange: (id: string, changes: Partial<VideoProject>) => void;
   onClose: () => void;
 }
 
@@ -72,7 +74,7 @@ const makeThumbnail = (canvas: HTMLCanvasElement): Promise<Blob | null> => {
   return new Promise((resolve) => small.toBlob(resolve, 'image/jpeg', 0.75));
 };
 
-const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
+const EditorScreen = ({ project, onChange, onClose }: EditorScreenProps) => {
   const { t } = usePageText();
   const isCompact = useMediaQuery('(max-width: 899px)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
@@ -125,6 +127,7 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
           timeListenersRef.current.forEach((listener) => listener(time));
         },
         onPlayingChange: setIsPlaying,
+        onMovingChange: (isMoving) => setIsPaused('moving', isMoving),
         findCell: (mediaId, seconds) => {
           const item = byIdRef.current[mediaId];
           return item ? findStripCell(item, seconds, toSeconds(item.duration)) : null;
@@ -135,9 +138,9 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The video preview could not start.');
     }
-  }, [getOpen]);
+  }, [getOpen, setIsPaused]);
 
-  useEffect(() => setIsPaused(isPlaying || isExportOpen), [isExportOpen, isPlaying, setIsPaused]);
+  useEffect(() => setIsPaused('busy', isPlaying || isExportOpen), [isExportOpen, isPlaying, setIsPaused]);
   useEffect(() => player?.setTimeline(timeline), [player, timeline]);
   useEffect(() => {
     if (!isLoading) {
@@ -194,9 +197,10 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
     }
     savedRef.current = { timeline, name };
     pendingRef.current = { timeline, name };
+    onChange(project.id, { timeline, name });
     window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => void flushSave(), SAVE_DELAY_MS);
-  }, [flushSave, name, timeline]);
+  }, [flushSave, name, onChange, project.id, timeline]);
 
   useEffect(() => {
     const save = () => void flushSave();
@@ -218,15 +222,16 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
       onClose();
       return;
     }
-    await flushSave();
+    // Leaving doesn't wait for any of this, because it can take seconds with large clips
+    void flushSave();
     const canvas = canvasRef.current;
-    if (canvas && !isEmpty) {
-      const thumbnail = await makeThumbnail(canvas).catch(() => null);
-      if (thumbnail) {
-        await updateProject(project.id, { thumbnail }).catch(() => undefined);
-      }
-    }
+    const making = canvas && !isEmpty ? makeThumbnail(canvas).catch(() => null) : null;
     onClose();
+    const thumbnail = await making;
+    if (thumbnail) {
+      onChange(project.id, { thumbnail });
+      await updateProject(project.id, { thumbnail }).catch(() => undefined);
+    }
   };
 
   useEffect(() => {

@@ -46,10 +46,13 @@ const VideoEditor = () => {
   const [isBlocked, setIsBlocked] = useState(false);
   const openRef = useRef(open);
   openRef.current = open;
+  /** The video as it was left, which can be newer than what is saved. */
+  const latestRef = useRef<VideoProject | null>(null);
 
   const refresh = useCallback(async () => {
     const saved = await listProjects();
-    setProjects(saved);
+    const latest = latestRef.current;
+    setProjects(saved.map((item) => (latest?.id === item.id && latest.updatedAt > item.updatedAt ? latest : item)));
     return saved;
   }, []);
 
@@ -62,6 +65,9 @@ const VideoEditor = () => {
   }, [refresh]);
 
   const openId = open?.id ?? null;
+  if (openId && latestRef.current?.id !== openId) {
+    latestRef.current = null;
+  }
   useEffect(() => {
     if (!hasLoaded) {
       return;
@@ -75,8 +81,22 @@ const VideoEditor = () => {
     return () => document.documentElement.removeAttribute('data-photo-open');
   }, [hasLoaded, openId]);
 
+  const change = useCallback((id: string, changes: Partial<VideoProject>) => {
+    const latest = latestRef.current ?? openRef.current;
+    if (latest?.id === id) {
+      latestRef.current = { ...latest, ...changes, updatedAt: Date.now() };
+    }
+    if (openRef.current?.id !== id) {
+      setProjects((current) => current.map((item) => (item.id === id ? { ...item, ...changes } : item)));
+    }
+  }, []);
+
   const close = useCallback(async () => {
     setOpen(null);
+    const latest = latestRef.current;
+    if (latest && latest.timeline.clips.length > 0) {
+      setProjects((current) => [latest, ...current.filter(({ id }) => id !== latest.id)]);
+    }
     await refresh().catch(() => undefined);
   }, [refresh]);
 
@@ -116,7 +136,7 @@ const VideoEditor = () => {
     return null;
   }
   if (open) {
-    return <EditorScreen key={open.id} project={open} onClose={() => void close()} />;
+    return <EditorScreen key={open.id} project={open} onChange={change} onClose={() => void close()} />;
   }
   return (
     <>

@@ -37,6 +37,8 @@ export class Reel {
   private rotation: VideoSample['rotation'] = 0;
   private wake: (() => void) | null = null;
   private isRead = false;
+  /** Its decoder was closed for something else before it had everything. */
+  private isCut = false;
   private isClosed = false;
 
   constructor(
@@ -53,6 +55,10 @@ export class Reel {
       .finally(() => {
         this.isRead = true;
       });
+  }
+
+  get canPlay(): boolean {
+    return !this.isCut;
   }
 
   get isReady(): boolean {
@@ -174,6 +180,7 @@ export class Reel {
         await this.waitForSpace();
         packet = await packets.getNextPacket(packet);
       }
+      this.isCut = line.hasFailed;
       if (!packet) {
         await job.flush();
       }

@@ -11,6 +11,8 @@ const MAX_PICTURES = 120;
 const COPIES_PER_REFRESH = 3;
 /** Originals go back to the decoder quickly, because phones stop when too many are kept. */
 const MAX_ORIGINALS = 5;
+/** Small copies are quick to read and to copy. */
+const MOST_OF_COPY = 8;
 /** Farther away than this, in seconds, a picture says too little about where it is. */
 const MAX_DISTANCE = 1.2;
 
@@ -48,6 +50,7 @@ export class Scrubber {
     private readonly track: InputVideoTrack,
     private readonly decoders: DecoderPool,
     private readonly painter: Pick<Painter, 'copy' | 'release'>,
+    private readonly isCopy: boolean,
   ) {
     this.packets = new EncodedPacketSink(track);
   }
@@ -93,7 +96,7 @@ export class Scrubber {
   }
 
   private copyOriginals(): void {
-    this.originals.splice(0, COPIES_PER_REFRESH).forEach(({ frame, time }) => {
+    this.originals.splice(0, this.isCopy ? MOST_OF_COPY : COPIES_PER_REFRESH).forEach(({ frame, time }) => {
       const sample = new VideoSample(frame, { rotation: this.rotation, timestamp: time });
       this.pictures.push(this.painter.copy(sample, LONGEST_SIDE));
       sample.close();
@@ -165,7 +168,7 @@ export class Scrubber {
       this.sections.push({ start: Math.min(this.target, key.timestamp), end: Infinity });
       return;
     }
-    const line = await this.decoders.getLine(this.track);
+    const line = await this.decoders.getLine(this.track, this.isCopy);
     const endTurn = await line?.takeTurn();
     if (!line || this.isClosed || this.isResting) {
       endTurn?.();
@@ -214,7 +217,8 @@ export class Scrubber {
   }
 
   private async waitForSpace(): Promise<void> {
-    while (!this.isClosed && !this.isResting && this.originals.length >= MAX_ORIGINALS) {
+    const most = this.isCopy ? MOST_OF_COPY : MAX_ORIGINALS;
+    while (!this.isClosed && !this.isResting && this.originals.length >= most) {
       await new Promise<void>((resolve) => {
         this.wake = resolve;
       });
