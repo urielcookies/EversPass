@@ -216,17 +216,21 @@
 // export default PhotoGrid;
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, Heart, Play } from 'lucide-react';
-import { clamp, groupBy, sumBy } from 'lodash-es';
+import { useStore } from '@nanostores/react';
+import { Check, Download, Heart, Play, RotateCw, X } from 'lucide-react';
+import { clamp, groupBy, orderBy, sumBy } from 'lodash-es';
 import { differenceInCalendarDays, differenceInMinutes, parseISO, startOfHour } from 'date-fns';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import type { Lang } from '@/i18n';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
+import { $sentShare, removeUpload, retryUploads, type PhotoUpload } from '@/stores/uploadsStore';
 import { SORT_LABELS, type SortOption } from './AlbumActions';
 
 interface PhotoGridProps {
   photos: PhotoRecord[];
+  /** Photos this person is adding, including the ones that just got to the album. */
+  uploads: PhotoUpload[];
   isPhone: boolean;
   sort: SortOption;
   /** The last group can still grow, so its count isn't shown yet. */
@@ -276,6 +280,23 @@ const getGroupLabel = (hour: Date, now: Date, lang: Lang, t: Translate): string 
   }
   return t('Yesterday, {time}', { time });
 };
+
+/** Lets a photo take its place in the grid before the album has it. */
+const makePlaceholder = ({ id, albumId, name, size, ratio, isVideo, addedAt }: PhotoUpload): PhotoRecord => ({
+  id,
+  media_type: isVideo ? 'video' : 'photo',
+  originalFilename: name,
+  image_url: '',
+  thumbnail_420_url: '',
+  thumbnail_800_url: '',
+  thumbnail_1200_url: '',
+  likes: 0,
+  created: addedAt,
+  session_id: albumId,
+  size,
+  width: (ratio ?? DEFAULT_SHAPE) * 1000,
+  height: 1000,
+});
 
 /** Groups photos by the hour they were added. Photos arrive already sorted. */
 const groupPhotos = (photos: PhotoRecord[], sort: SortOption, lang: Lang, t: Translate): PhotoGroup[] => {
@@ -375,34 +396,79 @@ const makeRows = (photos: PhotoRecord[], shapes: Record<string, number>, width: 
   return rows;
 };
 
+/** The picture comes up as the photo is sent. */
+const DevelopingImage = ({ upload, name }: { upload: PhotoUpload; name: string }) => {
+  const sentShare = useStore($sentShare);
+  const share = upload.status === 'sending' ? sentShare : upload.status === 'done' ? 1 : 0;
+  return (
+    <>
+      {upload.previewUrl && (
+        <img
+          src={upload.previewUrl}
+          alt={name}
+          className="upload-print-image h-full w-full object-cover"
+          style={{ opacity: 0.18 + 0.82 * share, filter: share < 1 ? `grayscale(${1 - share})` : undefined }}
+        />
+      )}
+      {upload.status === 'sending' && <span aria-hidden="true" className="upload-print-bath absolute inset-0" />}
+    </>
+  );
+};
+
 interface TileProps extends Pick<PhotoGridProps, 'isPhone' | 'isSelecting' | 'onOpen' | 'onToggleSelected' | 'onDownload'> {
   photo: PhotoRecord;
+  upload?: PhotoUpload;
+  /** Not in the album yet, so there is nothing to open. */
+  isOnItsWay: boolean;
   isBig?: boolean;
   isSelected: boolean;
   isLiked: boolean;
 }
 
-const Tile = ({ photo, isPhone, isBig, isSelecting, isSelected, isLiked, onOpen, onToggleSelected, onDownload }: TileProps) => {
+const Tile = ({ photo, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelected, isLiked, onOpen, onToggleSelected, onDownload }: TileProps) => {
   const { t } = usePageText();
   const isVideo = photo.media_type === 'video';
   const image = getThumbnail(photo);
   const name = photo.originalFilename || t(isVideo ? 'Video thumbnail' : 'Album photo');
+  const canRetry = upload?.reason === 'broken';
+
+  const handleClick = () => {
+    if (isOnItsWay) {
+      if (upload?.status === 'failed') {
+        if (canRetry) {
+          retryUploads([upload.id]);
+        } else {
+          removeUpload(upload.id);
+        }
+      }
+    } else if (isSelecting) {
+      onToggleSelected(photo.id);
+    } else {
+      onOpen(photo);
+    }
+  };
 
   return (
     <div
-      data-photo-id={photo.id}
+      data-photo-id={isOnItsWay ? undefined : photo.id}
+      data-upload={isOnItsWay ? upload?.status : undefined}
       className={cn(
-        'group relative h-full w-full overflow-hidden bg-slate-200 dark:bg-slate-800',
+        'group relative h-full w-full overflow-hidden',
+        upload ? 'upload-print' : 'bg-slate-200 dark:bg-slate-800',
         isPhone ? 'aspect-square' : 'rounded-[3px]',
       )}
     >
       <button
         type="button"
-        aria-pressed={isSelecting ? isSelected : undefined}
-        onClick={() => (isSelecting ? onToggleSelected(photo.id) : onOpen(photo))}
+        aria-pressed={isSelecting && !isOnItsWay ? isSelected : undefined}
+        disabled={isOnItsWay && upload?.status !== 'failed'}
+        aria-label={upload?.status === 'failed' ? `${name}: ${canRetry ? t('Try again') : t('Not added')}` : undefined}
+        onClick={handleClick}
         className="peer absolute inset-0 focus:outline-none"
       >
-        {image ? (
+        {upload ? (
+          <DevelopingImage upload={upload} name={name} />
+        ) : image ? (
           <img
             src={image}
             alt={name}
@@ -415,7 +481,14 @@ const Tile = ({ photo, isPhone, isBig, isSelecting, isSelected, isLiked, onOpen,
         )}
       </button>
 
-      {isVideo && (
+      {upload?.status === 'failed' && (
+        <span className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 text-center text-sm font-semibold leading-tight text-amber-300">
+          {canRetry ? <RotateCw className="h-7 w-7" aria-hidden="true" /> : <X className="h-7 w-7" aria-hidden="true" />}
+          {canRetry ? t('Try again') : t('Not added')}
+        </span>
+      )}
+
+      {isVideo && upload?.status !== 'failed' && (
         <span className="pointer-events-none absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-slate-950/70 text-white">
           <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />
         </span>
@@ -433,7 +506,7 @@ const Tile = ({ photo, isPhone, isBig, isSelecting, isSelected, isLiked, onOpen,
         </span>
       )}
 
-      {isSelecting ? (
+      {isOnItsWay ? null : isSelecting ? (
         <span
           aria-hidden="true"
           className={cn(
@@ -469,6 +542,7 @@ const Tile = ({ photo, isPhone, isBig, isSelecting, isSelected, isLiked, onOpen,
 
 const PhotoGrid = ({
   photos,
+  uploads,
   isPhone,
   sort,
   hasMore,
@@ -482,12 +556,39 @@ const PhotoGrid = ({
   const { lang, t } = usePageText();
   const { ref, width } = useWidth();
   const shapes = useShapes(photos, !isPhone);
-  const groups = useMemo(() => groupPhotos(photos, sort, lang, t), [photos, sort, lang, t]);
+  const uploadByPhotoId = useMemo(() => new Map(uploads.map((upload) => [upload.recordId ?? upload.id, upload])), [uploads]);
+  const onTheirWay = useMemo(() => {
+    const photoIds = new Set(photos.map(({ id }) => id));
+    // Once the album showed a photo, it's only missing because someone deleted it
+    return uploads.filter(({ recordId, isInAlbum }) => !isInAlbum && !(recordId && photoIds.has(recordId)));
+  }, [photos, uploads]);
+
+  const groups = useMemo(() => {
+    const inAlbum = groupPhotos(photos, sort, lang, t);
+    if (onTheirWay.length === 0) {
+      return inAlbum;
+    }
+    // The last one added ends up first in the album
+    const placeholders = orderBy(onTheirWay, 'order', 'desc').map((upload) => ({
+      ...makePlaceholder(upload),
+      id: upload.recordId ?? upload.id,
+    }));
+    const [first, ...others] = inAlbum;
+    return first?.key === 'now' && sort === 'newest'
+      ? [{ ...first, photos: [...placeholders, ...first.photos] }, ...others]
+      : [{ key: 'uploads', label: t('Just now'), photos: placeholders }, ...inAlbum];
+  }, [photos, onTheirWay, sort, lang, t]);
+  const isPlaceholder = useMemo(() => new Set(onTheirWay.map(({ id, recordId }) => recordId ?? id)), [onTheirWay]);
+
+  /** Stays the same when a photo gets its place in the album, so it doesn't flash. */
+  const getKey = ({ id }: PhotoRecord): string => uploadByPhotoId.get(id)?.id ?? id;
 
   const renderTile = (photo: PhotoRecord, isBig = false) => (
     <Tile
       {...tileProps}
       photo={photo}
+      upload={uploadByPhotoId.get(photo.id)}
+      isOnItsWay={isPlaceholder.has(photo.id)}
       isBig={isBig}
       isPhone={isPhone}
       isSelecting={isSelecting}
@@ -500,19 +601,20 @@ const PhotoGrid = ({
     <div id="photo-grid" ref={ref}>
       {groups.map(({ key, label, photos: groupItems }, index) => {
         const isComplete = !hasMore || index < groups.length - 1;
+        const inAlbumIds = groupItems.map(({ id }) => id).filter((id) => !isPlaceholder.has(id));
         return (
           <section key={key} aria-label={label} className="[&+&]:mt-1 md:[&+&]:mt-4">
             <div className="flex items-baseline gap-2.5 px-3.5 pb-2 pt-3.5 md:px-0">
               <h2 className="text-lg font-extrabold leading-tight text-slate-950 dark:text-white md:text-[1.4rem]">{label}</h2>
-              {isComplete && (
+              {isComplete && inAlbumIds.length > 0 && (
                 <span className="text-sm text-slate-500 dark:text-slate-400">
-                  {groupItems.length === 1 ? t('1 photo') : t('{count} photos', { count: groupItems.length })}
+                  {inAlbumIds.length === 1 ? t('1 photo') : t('{count} photos', { count: inAlbumIds.length })}
                 </span>
               )}
               {isSelecting ? (
                 <button
                   type="button"
-                  onClick={() => onSelectGroup(groupItems.map(({ id }) => id))}
+                  onClick={() => onSelectGroup(inAlbumIds)}
                   className="-my-2 ml-auto rounded-md py-2 text-sm font-semibold text-sky-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-sky-300"
                 >
                   {t('Select all')}
@@ -536,7 +638,7 @@ const PhotoGrid = ({
                 {groupItems.map((photo, position) => {
                   const isBig = position === 0 && groupItems.length >= 3;
                   return (
-                    <div key={photo.id} className={cn(isBig && 'col-span-2 row-span-2')}>
+                    <div key={getKey(photo)} className={cn(isBig && 'col-span-2 row-span-2')}>
                       {renderTile(photo, isBig)}
                     </div>
                   );
@@ -546,9 +648,9 @@ const PhotoGrid = ({
               width > 0 && (
                 <div className="flex flex-col" style={{ gap: ROW_GAP }}>
                   {makeRows(groupItems, shapes, width).map((row) => (
-                    <div key={row.photos[0].photo.id} className="flex" style={{ gap: ROW_GAP, height: row.height }}>
+                    <div key={getKey(row.photos[0].photo)} className="flex" style={{ gap: ROW_GAP, height: row.height }}>
                       {row.photos.map(({ photo, width: photoWidth }) => (
-                        <div key={photo.id} className="h-full shrink-0" style={{ width: photoWidth }}>
+                        <div key={getKey(photo)} className="h-full shrink-0" style={{ width: photoWidth }}>
                           {renderTile(photo)}
                         </div>
                       ))}

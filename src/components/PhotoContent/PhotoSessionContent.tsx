@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { navigate } from 'astro:transitions/client';
 import { useStore } from '@nanostores/react';
+import AlbumMessage, { showMessage } from '@/components/PhotoContent/AlbumMessage';
 import PhotoSession from '@/components/PhotoContent/PhotoSession';
 import checkPhotoSessionExists from '@/services/checkPhotoSessionExists';
 import { $activePhotoSession, clearPhotos, fetchPhotoSession, fetchNextPageForActiveSession } from '@/stores/photoSessionStore';
@@ -113,12 +114,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
           }
         } else {
           // Session doesn't exist
-          window.showLimitedToast?.({
-            title: t('Deleted'),
-            message: t('Album does not exist'),
-            position: window.innerWidth <= 768 ? 'topCenter' : 'topRight',
-            color: 'red',
-          });
+          showMessage({ icon: 'warning', title: t('Album does not exist') });
 
           // Clean up invited sessions only for anonymous users
           if (!isLoggedInUser && sessionIdParams) {
@@ -157,7 +153,8 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
     }
   });
 
-  if (error) {
+  // Losing the internet for a moment shouldn't take away an album that's already on screen
+  if (error && page === 0) {
     return (
       <div className="text-center py-20 bg-red-100 dark:bg-red-900/50 p-8 rounded-xl">
         <p className="text-red-700 dark:text-red-300 font-semibold">{error}</p>
@@ -183,7 +180,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   }
   
   if (!session || !effectiveRoleId) {
-    return null;
+    return <AlbumMessage />;
   }
 
   return (

@@ -1,6 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronLeft, Download, Loader2 } from 'lucide-react';
-import { find, last, orderBy } from 'lodash-es';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+} from 'react';
+import { useStore } from '@nanostores/react';
+import { ChevronLeft, Download, ImagePlus, Loader2 } from 'lucide-react';
+import { find, last, maxBy, orderBy, partition, sumBy, uniqBy } from 'lodash-es';
 import { navigate } from 'astro:transitions/client';
 import {
   AlertDialog,
@@ -31,11 +41,12 @@ import {
   showPendingPhotos,
 } from '@/stores/photoSessionStore';
 import type { SessionRecord } from '@/stores/sessionsStore';
+import { $uploads, addUploads, isActive, markInAlbum, resumeUploads } from '@/stores/uploadsStore';
 import type { User } from '@/types/user';
 import { AlbumMenu, BottomActions, CoverActions, SORT_LABELS, type SortOption } from './AlbumActions';
 import AlbumCover from './AlbumCover';
+import AlbumMessage, { showMessage } from './AlbumMessage';
 import GhostCountdown from './GhostCountdown';
-import NewPhotosButton from './NewPhotosButton';
 import PhotoFeed, { TOP_BARS_HEIGHT } from './PhotoFeed';
 import PhotoGrid from './PhotoGrid';
 import PhotoViewModal from './PhotoViewModal';
@@ -60,6 +71,8 @@ interface PhotoSessionProps {
 
 const PHONE_QUERY = '(max-width: 767px)';
 const NEARLY_FULL = 0.8;
+/** How long it says that photos were added when they're already on screen. */
+const NEW_PHOTOS_SHOWN_MS = 6000;
 /** Roughly what the buttons at the bottom of phones cover. */
 const BOTTOM_BAR_HEIGHT = 90;
 
@@ -79,8 +92,11 @@ const isFeedStep = (state: unknown): boolean =>
 const addFeedStep = (): void =>
   History.prototype.pushState.call(window.history, { ...window.history.state, isAlbumFeed: true }, '', window.location.href);
 
-/** An upload asks not to be interrupted, and already keeps its page when someone goes back. */
-const isUploading = (): boolean => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+const isPhotoOrVideo = ({ type }: File): boolean => type.startsWith('image/') || type.startsWith('video/');
+
+/** Files dragged from the computer, and not a picture dragged from the page itself. */
+const hasFiles = ({ dataTransfer }: DragEvent): boolean =>
+  Boolean(dataTransfer?.types.includes('Files') && !dataTransfer.types.includes('text/html'));
 
 const readLikes = (sessionId: string): string[] =>
   getDataParam('useLocalStorage')?.likedPhotos?.[sessionId]?.likes ?? [];
@@ -93,7 +109,7 @@ const saveLikes = ({ id, expires_at }: SessionRecord, likes: string[]) => {
 const PhotoSession = ({
   session,
   photoSession,
-  pendingPhotos,
+  pendingPhotos: heldPhotos,
   isLoading,
   isLoadingMore,
   hasMore,
@@ -104,7 +120,10 @@ const PhotoSession = ({
 }: PhotoSessionProps) => {
   const { t, localize } = usePageText();
   const isPhone = useIsPhone();
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [pickedFiles, setPickedFiles] = useState<File[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const isPicking = pickedFiles.length > 0;
   const [showShareModal, setShowShareModal] = useState(false);
   const [oneView, setOneView] = useState(() => isFeedStep(window.history.state));
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
@@ -118,6 +137,7 @@ const PhotoSession = ({
   const [isCoverGone, setIsCoverGone] = useState(false);
   const coverRef = useRef<HTMLElement>(null);
   const photosRef = useRef<HTMLElement>(null);
+  const albumRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const saveControllerRef = useRef<AbortController | null>(null);
   const gridScrollRef = useRef(0);
@@ -126,22 +146,109 @@ const PhotoSession = ({
   const isLeavingFeedRef = useRef(false);
 
   // While the cover shows, new photos can show up on their own
-  const shouldHoldNew = () => sort === 'newest' && !isUploadModalOpen && (isCoverGone || activePhotoId !== null);
-  const { createdRecordsState } = useSessionSubscription(session.id, shouldHoldNew);
+  const shouldHoldNew = () => sort === 'newest' && (isCoverGone || activePhotoId !== null);
+  useSessionSubscription(session.id, shouldHoldNew);
 
   const canEdit = roleId === 'EDITOR' || roleId === 'OWNER';
   const usedShare = allSessionsSize / (storageLimitGB * 1024 ** 3);
   const isFull = usedShare >= 1;
   const albumName = session.name || t('Album');
   const isFeed = isPhone && oneView && !isSelecting;
-  const isEmpty = photoSession.length === 0 && pendingPhotos.length === 0;
+
+  const { items: allUploads } = useStore($uploads);
+  const uploads = useMemo(() => allUploads.filter(({ albumId }) => albumId === session.id), [allUploads, session.id]);
+  const isAdding = uploads.some(isActive);
+
+  /** Someone's own photos never wait behind the "new photos" button, and don't show twice while they're being sent. */
+  const { ownPhotos, pendingPhotos } = useMemo(() => {
+    const ownIds = new Set(uploads.map(({ recordId }) => recordId));
+    const sending = find(uploads, { status: 'sending' });
+    const settled = photoSession.concat(heldPhotos).filter(
+      ({ id, originalFilename, size }) =>
+        ownIds.has(id) || !sending || originalFilename !== sending.name || size !== sending.size,
+    );
+    const visibleIds = new Set(settled.map(({ id }) => id));
+    const [ownHeld, pending] = partition(heldPhotos.filter(({ id }) => visibleIds.has(id)), ({ id }) => ownIds.has(id));
+    const shown = photoSession.filter(({ id }) => visibleIds.has(id));
+    return { ownPhotos: uniqBy([...ownHeld, ...shown], 'id'), pendingPhotos: pending };
+  }, [photoSession, heldPhotos, uploads]);
+
+  const isEmpty = ownPhotos.length === 0 && pendingPhotos.length === 0 && !uploads.some(({ isInAlbum }) => !isInAlbum);
 
   const photos = useMemo(() => {
     if (sort === 'most-liked') {
-      return orderBy(photoSession, ['likes', 'created'], ['desc', 'desc']);
+      return orderBy(ownPhotos, ['likes', 'created'], ['desc', 'desc']);
     }
-    return orderBy(photoSession, ['created'], [sort === 'oldest' ? 'asc' : 'desc']);
-  }, [photoSession, sort]);
+    return orderBy(ownPhotos, ['created'], [sort === 'oldest' ? 'asc' : 'desc']);
+  }, [ownPhotos, sort]);
+
+  useEffect(() => markInAlbum(new Set(photos.map(({ id }) => id))), [photos, uploads]);
+
+  useEffect(() => {
+    if (!canEdit) {
+      return;
+    }
+    const resume = () => {
+      if (document.visibilityState === 'visible') {
+        void resumeUploads(session.id);
+      }
+    };
+    resume();
+    document.addEventListener('visibilitychange', resume);
+    return () => document.removeEventListener('visibilitychange', resume);
+  }, [canEdit, session.id]);
+
+  const [justAdded, setJustAdded] = useState<PhotoRecord[]>([]);
+  const newestSeenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isLoading) {
+      return;
+    }
+    const all = [...pendingPhotos, ...ownPhotos];
+    const newestSeen = newestSeenRef.current;
+    newestSeenRef.current = maxBy(all, 'created')?.created ?? newestSeen ?? '';
+    // What was there when the album opened isn't news
+    if (newestSeen === null) {
+      return;
+    }
+    const ownIds = new Set(uploads.map(({ recordId }) => recordId));
+    const added = ownPhotos.filter(({ id, created }) => created > newestSeen && !ownIds.has(id));
+    if (added.length > 0) {
+      setJustAdded((current) => orderBy(uniqBy([...added, ...current], 'id'), 'created', 'desc'));
+    }
+  }, [ownPhotos, pendingPhotos, uploads, isLoading]);
+
+  useEffect(() => {
+    if (justAdded.length === 0) {
+      return;
+    }
+    const timer = setTimeout(() => setJustAdded([]), NEW_PHOTOS_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [justAdded]);
+
+  const isShowingUploadsRef = useRef(false);
+  useEffect(() => {
+    if (!isShowingUploadsRef.current || !isAdding) {
+      return;
+    }
+    isShowingUploadsRef.current = false;
+    // Once the grid is back in place with the new photos in it, to see them come up
+    requestAnimationFrame(() => {
+      const photosTop = (photosRef.current?.getBoundingClientRect().top ?? 0) - TOP_BARS_HEIGHT;
+      const pageEnd = (albumRef.current?.getBoundingClientRect().bottom ?? 0) - window.innerHeight;
+      // No further than the end of the album, or the message would cover the buttons there
+      window.scrollBy({ top: isPhone ? Math.min(photosTop, pageEnd) : photosTop, behavior: 'smooth' });
+    });
+  }, [uploads, isAdding]);
+
+  const wasAddingRef = useRef(false);
+  useEffect(() => {
+    // In case a live update was missed while the internet was away
+    if (wasAddingRef.current && !isAdding) {
+      void fetchPhotoSession(session.id, 1, { isHoldingNew: shouldHoldNew() });
+    }
+    wasAddingRef.current = isAdding;
+  }, [isAdding]);
 
   useEffect(() => {
     if (!coverRef.current) {
@@ -185,14 +292,11 @@ const PhotoSession = ({
   }, [isFeed]);
 
   const handleBack = (event: Event) => {
-    if (isUploading()) {
-      return;
-    }
     const isOnFeedStep = isFeedStep(window.history.state);
     if (isFeed && !isOnFeedStep) {
       event.preventDefault();
-      if (isUploadModalOpen || showShareModal || idsToDelete.length > 0) {
-        setIsUploadModalOpen(false);
+      if (isPicking || showShareModal || idsToDelete.length > 0) {
+        setPickedFiles([]);
         setShowShareModal(false);
         setIdsToDelete([]);
         addFeedStep();
@@ -230,8 +334,7 @@ const PhotoSession = ({
     wasFeedRef.current = isFeed;
   }, [isFeed]);
 
-  const showError = (message: string) =>
-    window.showLimitedToast?.({ title: message, position: 'topCenter', color: 'red' });
+  const showError = (message: string) => showMessage({ icon: 'warning', title: message });
 
   /** Loads the whole album first, for actions that need every photo. */
   const loadAll = async (): Promise<PhotoRecord[]> => {
@@ -254,7 +357,7 @@ const PhotoSession = ({
   const goToPhotos = () => {
     const top = photosRef.current?.getBoundingClientRect().top ?? 0;
     if (top < 0) {
-      window.scrollTo({ top: window.scrollY + top - (isPhone ? 56 : 80), behavior: 'instant' });
+      window.scrollTo({ top: window.scrollY + top - (isPhone ? TOP_BARS_HEIGHT : 80), behavior: 'instant' });
     }
   };
 
@@ -404,12 +507,32 @@ const PhotoSession = ({
   const handleBackArrow = isFeed ? closeFeed : goToAlbums;
   const backLabel = isFeed ? t('Grid View') : t('Albums');
   const handleOpenShare = () => setShowShareModal(true);
-  const handleUploadClose = () => {
-    // Someone's own photos never wait, even when their live updates arrive after this closes
-    if (isUploading()) {
-      void fetchPhotoSession(session.id, 1);
+
+  const pickFiles = (files: File[]) => {
+    const photosAndVideos = files.filter(isPhotoOrVideo);
+    if (photosAndVideos.length < files.length) {
+      showError(t('Only photos and videos can be added.'));
     }
-    setIsUploadModalOpen(false);
+    setPickedFiles((current) =>
+      uniqBy([...current, ...photosAndVideos], ({ name, size, lastModified }) => `${name}-${size}-${lastModified}`),
+    );
+  };
+
+  const handlePick = (event: ChangeEvent<HTMLInputElement>) => {
+    pickFiles(Array.from(event.target.files ?? []));
+    // So the same photo can be picked again
+    event.target.value = '';
+  };
+
+  const handleAddPicked = (files: File[]) => {
+    setPickedFiles([]);
+    stopSelecting();
+    setSort('newest');
+    addUploads(session.id, session.expires_at, files);
+    if (isFeed) {
+      closeFeed();
+    }
+    isShowingUploadsRef.current = true;
   };
 
   const openUpload = () => {
@@ -417,20 +540,55 @@ const PhotoSession = ({
     if (photos.length === 0) {
       void fetchPhotoSession(session.id, 1);
     }
-    setIsUploadModalOpen(true);
+    pickerRef.current?.click();
   };
 
   const handleAdd = canEdit && !isFull ? openUpload : undefined;
+
+  const pickFilesRef = useRef(pickFiles);
+  pickFilesRef.current = pickFiles;
+  const canAdd = handleAdd !== undefined;
+  useEffect(() => {
+    if (!canAdd) {
+      return;
+    }
+    const handleOver = (event: DragEvent) => {
+      if (hasFiles(event)) {
+        event.preventDefault();
+        setIsDragging(true);
+      }
+    };
+    const handleLeave = (event: DragEvent) => {
+      if (!event.relatedTarget) {
+        setIsDragging(false);
+      }
+    };
+    const handleDrop = (event: DragEvent) => {
+      if (hasFiles(event)) {
+        event.preventDefault();
+        pickFilesRef.current(Array.from(event.dataTransfer?.files ?? []));
+      }
+      setIsDragging(false);
+    };
+    window.addEventListener('dragover', handleOver);
+    window.addEventListener('dragleave', handleLeave);
+    window.addEventListener('drop', handleDrop);
+    return () => {
+      window.removeEventListener('dragover', handleOver);
+      window.removeEventListener('dragleave', handleLeave);
+      window.removeEventListener('drop', handleDrop);
+    };
+  }, [canAdd]);
   const selectedPhotos = photos.filter(({ id }) => selectedIds.has(id));
   const toolClasses =
     'rounded-md px-2 py-2 font-semibold text-slate-700 hover:text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-200 dark:hover:text-white';
 
   return (
-    <div data-album-view>
+    <div ref={albumRef} data-album-view>
       <AlbumCover
         ref={coverRef}
         name={albumName}
-        photos={photoSession}
+        photos={ownPhotos}
         totalPhotos={totalPhotos}
         expiresAt={session.expires_at}
         onBack={handleBackArrow}
@@ -485,9 +643,16 @@ const PhotoSession = ({
 
       {isPhone && !isEmpty && !isSelecting && <PhotoViewTabs oneView={oneView} setOneView={handleView} />}
 
-      <section ref={photosRef} className="mx-auto max-w-7xl md:px-6 md:pb-16 md:pt-3 lg:px-8">
+      <section
+        ref={photosRef}
+        className={cn(
+          'mx-auto max-w-7xl md:px-6 md:pb-16 md:pt-3 lg:px-8',
+          // Leaves the last photos in sight above the message
+          uploads.length > 0 && 'max-md:pb-20',
+        )}
+      >
         {isEmpty ? (
-          (!isLoading || isUploadModalOpen) && <UploadPhotosMessage handleOpenUploadModal={handleAdd} />
+          (!isLoading || isPicking) && <UploadPhotosMessage handleOpenUploadModal={handleAdd} />
         ) : (
           <div className="relative">
             {!isPhone && !isSelecting && (
@@ -531,6 +696,7 @@ const PhotoSession = ({
             ) : (
               <PhotoGrid
                 photos={photos}
+                uploads={uploads}
                 isPhone={isPhone}
                 sort={sort}
                 hasMore={hasMore}
@@ -569,8 +735,6 @@ const PhotoSession = ({
         <BottomActions onAdd={handleAdd} onShare={handleOpenShare} isFeed={isFeed} />
       )}
 
-      <NewPhotosButton photos={activePhotoId ? [] : pendingPhotos} onShow={handleShowPending} />
-
       {saving && saving.total > 1 && (
         <div role="status" className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
           <p className="flex items-center gap-3 rounded-full bg-slate-950 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.35)] dark:bg-white dark:text-slate-950">
@@ -587,12 +751,32 @@ const PhotoSession = ({
         </div>
       )}
 
+      <AlbumMessage
+        albumId={session.id}
+        onShare={handleOpenShare}
+        newPhotos={activePhotoId ? [] : pendingPhotos.length > 0 ? pendingPhotos : justAdded}
+        onShowNew={pendingPhotos.length > 0 ? handleShowPending : undefined}
+        isRaised={saving !== null && saving.total > 1}
+      />
+
+      <input ref={pickerRef} type="file" accept="image/*,video/*" multiple onChange={handlePick} className="hidden" />
       <UploadPhotosModal
-        isOpen={isUploadModalOpen}
-        onClose={handleUploadClose}
-        session={session}
-        deviceUsedBytes={allSessionsSize}
-        createdRecordsState={createdRecordsState} />
+        files={pickedFiles}
+        albumName={albumName}
+        usedBytes={allSessionsSize + sumBy(uploads.filter(isActive), 'size')}
+        onChange={setPickedFiles}
+        onAddMore={() => pickerRef.current?.click()}
+        onAdd={handleAddPicked}
+      />
+
+      {isDragging && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-6 text-white duration-150 animate-in fade-in">
+          <p className="flex max-w-xl flex-col items-center gap-4 text-center text-3xl font-extrabold [font-stretch:115%]">
+            <ImagePlus className="h-12 w-12 text-sky-300" strokeWidth={1.75} aria-hidden="true" />
+            {t('Drop them to add to {name}', { name: albumName })}
+          </p>
+        </div>
+      )}
 
       {activePhotoId && !isPhone && (
         <PhotoViewModal

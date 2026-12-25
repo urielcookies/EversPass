@@ -384,3 +384,30 @@ html:not([data-signed-in]) [data-when='signed-in'] {
   [data-editor-closing]::view-transition-old(editor-panel),
   [data-editor-closing]::view-transition-old(editor-tools) { animation-name: editor-to-right; }
 }
+
+/* Picked photos slide up from the bottom of phones, and fade in on bigger screens */
+@keyframes upload-sheet-in { from { transform: translateY(100%); } }
+@keyframes upload-sheet-out { to { transform: translateY(100%); } }
+@keyframes upload-window-in { from { opacity: 0; scale: 0.96; } }
+@keyframes upload-window-out { to { opacity: 0; scale: 0.96; } }
+.upload-sheet[data-state='open'] { animation: upload-sheet-in 420ms cubic-bezier(0.16, 1, 0.3, 1); }
+.upload-sheet[data-state='closed'] { animation: upload-sheet-out 260ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+@media (min-width: 768px) {
+  .upload-sheet[data-state='open'] { animation-name: upload-window-in; animation-duration: 240ms; }
+  .upload-sheet[data-state='closed'] { animation-name: upload-window-out; animation-duration: 180ms; }
+}
+
+/* A photo on its way to the album comes up like a print in developer */
+.upload-print { background: #1a3626; animation: upload-print-in 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.upload-print-image { transition: opacity 500ms linear, filter 500ms linear; }
+.upload-print-bath {
+  background: linear-gradient(180deg, transparent 40%, rgb(156 196 168 / 0.4) 50%, transparent 60%) 0 100% / 100% 300%;
+  animation: upload-print-bath 1.8s linear infinite;
+}
+@keyframes upload-print-in { from { opacity: 0; transform: scale(0.92); } }
+@keyframes upload-print-bath { to { background-position: 0 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-sheet[data-state], .upload-print { animation-duration: 1ms; }
+  .upload-print-bath { animation: none; }
+}
