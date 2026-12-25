@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Film, Music, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
-import { STRIP_COLUMNS } from '@/lib/videoEditor/media';
+import { STRIP_COLUMNS } from '@/lib/videoEditor/strips';
 import type { Media } from '@/lib/videoEditor/types';
 import { formatDuration } from './formatTime';
 

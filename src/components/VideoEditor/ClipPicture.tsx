@@ -1,20 +1,12 @@
 import { memo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { range } from 'lodash-es';
-import { STRIP_COLUMNS } from '@/lib/videoEditor/media';
+import { getStripCell, loadStrip } from '@/lib/videoEditor/strips';
 import { PEAKS_PER_SECOND, toSeconds, type Media } from '@/lib/videoEditor/types';
 
 /** Long clips are drawn in pieces, because browsers limit how wide a canvas can be. */
 export const PIECE_WIDTH = 512;
 const SOUND_HEIGHT = 14;
 const BAR_WIDTH = 3;
-
-const pictures = new WeakMap<Blob, Promise<ImageBitmap>>();
-
-const loadStrip = (strip: Blob): Promise<ImageBitmap> => {
-  const loaded = pictures.get(strip) ?? createImageBitmap(strip);
-  pictures.set(strip, loaded);
-  return loaded;
-};
 
 const watchTheme = (onChange: () => void): (() => void) => {
   const observer = new MutationObserver(onChange);
@@ -54,23 +46,12 @@ const Piece = memo(({ media, offset, pixelsPerSecond, height, index, width }: Pi
       const left = index * PIECE_WIDTH;
 
       if (picture) {
-        const cellWidth = picture.width / Math.min(stripCount, STRIP_COLUMNS);
-        const cellHeight = picture.height / Math.ceil(stripCount / STRIP_COLUMNS);
-        const tileWidth = (height * cellWidth) / cellHeight;
+        const first = getStripCell(picture, stripCount, 0, 1);
+        const tileWidth = (height * first.width) / first.height;
         for (let tile = Math.floor(left / tileWidth); tile * tileWidth < left + width; tile += 1) {
           const time = offset + ((tile + 0.5) * tileWidth) / pixelsPerSecond;
-          const cell = Math.min(stripCount - 1, Math.max(0, Math.floor((time / toSeconds(duration)) * stripCount)));
-          context.drawImage(
-            picture,
-            (cell % STRIP_COLUMNS) * cellWidth,
-            Math.floor(cell / STRIP_COLUMNS) * cellHeight,
-            cellWidth,
-            cellHeight,
-            tile * tileWidth - left,
-            0,
-            tileWidth + 0.5,
-            height,
-          );
+          const cell = getStripCell(picture, stripCount, time, toSeconds(duration));
+          context.drawImage(picture, cell.x, cell.y, cell.width, cell.height, tile * tileWidth - left, 0, tileWidth + 0.5, height);
         }
       }
 

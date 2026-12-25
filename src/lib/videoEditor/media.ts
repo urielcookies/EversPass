@@ -10,6 +10,7 @@ import {
   type InputAudioTrack,
   type InputVideoTrack,
 } from 'mediabunny';
+import { STRIP_COLUMNS } from './strips';
 import { PEAKS_PER_SECOND, toTicks, type Media, type MediaProblem } from './types';
 
 /** A file that is ready to be read. */
@@ -30,8 +31,7 @@ export class MediaError extends Error {
   }
 }
 
-export const STRIP_COLUMNS = 10;
-const STRIP_HEIGHT = 108;
+const STRIP_HEIGHT = 160;
 const MAX_STRIP_PICTURES = 120;
 /** How much of each file stays in memory. A trip can have a hundred clips open at once. */
 const CACHE_BYTES = 2 ** 21;

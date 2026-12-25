@@ -25,6 +25,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { Player } from '@/lib/videoEditor/player';
+import { findStripCell } from '@/lib/videoEditor/strips';
 import { deleteProject, updateProject } from '@/lib/videoEditor/storage';
 import {
   addMedia,
@@ -37,7 +38,7 @@ import {
   setShape,
   splitClip,
 } from '@/lib/videoEditor/timeline';
-import { SHAPE_RATIOS, TICKS_PER_SECOND, type Media, type VideoProject } from '@/lib/videoEditor/types';
+import { SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, type Media, type VideoProject } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import ExportDialog from './ExportDialog';
 import FailedFiles from './FailedFiles';
@@ -93,6 +94,8 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineViewRef = useRef<TimelineHandle>(null);
   const timeListenersRef = useRef(new Set<(time: number) => void>());
+  const byIdRef = useRef(byId);
+  byIdRef.current = byId;
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
 
@@ -122,6 +125,10 @@ const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
           timeListenersRef.current.forEach((listener) => listener(time));
         },
         onPlayingChange: setIsPlaying,
+        findCell: (mediaId, seconds) => {
+          const item = byIdRef.current[mediaId];
+          return item ? findStripCell(item, seconds, toSeconds(item.duration)) : null;
+        },
       });
       setPlayer(created);
       return () => created.dispose();

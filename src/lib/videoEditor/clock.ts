@@ -1,5 +1,5 @@
 /** Small differences are closed little by little, and larger ones at once. */
-const PULL = 0.06;
+const PULL = 0.03;
 const MAX_DRIFT = 0.12;
 
 /**
@@ -9,8 +9,8 @@ const MAX_DRIFT = 0.12;
 export class SteadyClock {
   private offset: number | null = null;
 
-  read(soundTime: number): number {
-    const now = performance.now() / 1000;
+  /** Both in seconds. The screen's time is when it refreshes, which is more even than when code runs. */
+  read(soundTime: number, now: number): number {
     const offset = soundTime - now;
     if (this.offset === null || Math.abs(offset - this.offset) > MAX_DRIFT) {
       this.offset = offset;

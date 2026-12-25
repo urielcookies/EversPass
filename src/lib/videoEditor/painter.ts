@@ -1,16 +1,22 @@
 import type { VideoSample } from 'mediabunny';
+import type { StripCell } from './strips';
 import type { Clip } from './types';
 
 const VERTEX = `#version 300 es
 in vec2 corner;
 uniform vec2 size;
 uniform int turn;
+uniform bool isCopy;
+uniform vec4 part;
 out vec2 place;
 void main() {
   place = corner;
   if (turn == 90) { place = vec2(corner.y, 1.0 - corner.x); }
   if (turn == 180) { place = 1.0 - corner; }
   if (turn == 270) { place = vec2(1.0 - corner.y, corner.x); }
+  // Copies are stored upside down
+  if (isCopy) { place.y = 1.0 - place.y; }
+  place = part.xy + place * part.zw;
   gl_Position = vec4((corner * 2.0 - 1.0) * size * vec2(1.0, -1.0), 0.0, 1.0);
 }`;
 
@@ -44,8 +50,23 @@ const createProgram = (gl: WebGL2RenderingContext): WebGLProgram => {
   return program;
 };
 
+/** A picture kept on the graphics chip, small enough for the preview. */
+export interface PictureCopy {
+  texture: WebGLTexture;
+  width: number;
+  height: number;
+  /** Seconds into the file. */
+  timestamp: number;
+}
+
 export interface Painter {
   paint: (sample: VideoSample, fit: Clip['fit']) => void;
+  /** Copies a picture, so the original can go back to the decoder. Phones stop decoding when too many are kept. */
+  copy: (sample: VideoSample, longestSide?: number) => PictureCopy;
+  paintCopy: (copy: PictureCopy, fit: Clip['fit']) => void;
+  release: (copy: PictureCopy) => void;
+  /** Draws one of the timeline's small pictures, which are always ready. */
+  paintCell: (cell: StripCell, fit: Clip['fit']) => void;
   clear: () => void;
   /** Gives the graphics chip back, since pages can only use it a few times at once. */
   dispose: () => void;
@@ -53,6 +74,7 @@ export interface Painter {
 
 /** Shrinking by more than this skips pixels, unless smaller versions are made first. */
 const MAX_SHRINK = 2.05;
+const MAX_SPARES = 12;
 
 /** Draws video on a canvas with the graphics chip. Fine drawing is slower, for the finished video. */
 export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFine = false): Painter => {
@@ -62,12 +84,31 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
   }
   let size: WebGLUniformLocation | null = null;
   let turn: WebGLUniformLocation | null = null;
+  let isCopy: WebGLUniformLocation | null = null;
+  let part: WebGLUniformLocation | null = null;
+  let strip: { bitmap: ImageBitmap; texture: WebGLTexture } | null = null;
+  let source: WebGLTexture | null = null;
+  let framebuffer: WebGLFramebuffer | null = null;
+  /** Used again instead of making new ones for every picture. */
+  let spares: PictureCopy[] = [];
+
+  const createTexture = (): WebGLTexture => {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((key) => gl.texParameteri(gl.TEXTURE_2D, key, gl.CLAMP_TO_EDGE));
+    [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((key) => gl.texParameteri(gl.TEXTURE_2D, key, gl.LINEAR));
+    return texture;
+  };
 
   const prepare = () => {
     const program = createProgram(gl);
     gl.useProgram(program);
     size = gl.getUniformLocation(program, 'size');
     turn = gl.getUniformLocation(program, 'turn');
+    isCopy = gl.getUniformLocation(program, 'isCopy');
+    part = gl.getUniformLocation(program, 'part');
+    gl.uniform4f(part, 0, 0, 1, 1);
+    strip = null;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
@@ -75,9 +116,9 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.enableVertexAttribArray(corner);
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
 
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((key) => gl.texParameteri(gl.TEXTURE_2D, key, gl.CLAMP_TO_EDGE));
-    [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((key) => gl.texParameteri(gl.TEXTURE_2D, key, gl.LINEAR));
+    source = createTexture();
+    framebuffer = gl.createFramebuffer();
+    spares = [];
   };
   prepare();
   // Phones take the graphics chip away from pages in the background
@@ -90,27 +131,103 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.clear(gl.COLOR_BUFFER_BIT);
   };
 
-  const paint: Painter['paint'] = (sample, fit) => {
-    clear();
+  const upload = (sample: VideoSample) => {
     const frame = sample.toVideoFrame();
+    gl.bindTexture(gl.TEXTURE_2D, source);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
     frame.close();
+  };
+
+  /** Filling makes the short side reach the edges, and fitting the long one. */
+  const drawIn = (width: number, height: number, fit: Clip['fit']) => {
+    const ratio = width / height / (canvas.width / canvas.height);
+    if (ratio > 1 === (fit === 'fill')) {
+      gl.uniform2f(size, ratio, 1);
+    } else {
+      gl.uniform2f(size, 1, 1 / ratio);
+    }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+
+  const paint: Painter['paint'] = (sample, fit) => {
+    clear();
+    upload(sample);
     const shrink = Math.min(sample.displayWidth / canvas.width, sample.displayHeight / canvas.height);
     const isShrunk = isFine && shrink > MAX_SHRINK;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isShrunk ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     if (isShrunk) {
       gl.generateMipmap(gl.TEXTURE_2D);
     }
-    const ratio = sample.displayWidth / sample.displayHeight / (canvas.width / canvas.height);
-    const isWider = ratio > 1;
-    // Filling makes the short side reach the edges, and fitting the long one
-    if (isWider === (fit === 'fill')) {
-      gl.uniform2f(size, ratio, 1);
-    } else {
-      gl.uniform2f(size, 1, 1 / ratio);
-    }
     gl.uniform1i(turn, sample.rotation);
+    gl.uniform1i(isCopy, 0);
+    drawIn(sample.displayWidth, sample.displayHeight, fit);
+  };
+
+  const copy: Painter['copy'] = (sample, longestSide = Infinity) => {
+    // Large enough to cover the canvas, and never larger than the original
+    const scale = Math.min(
+      1,
+      longestSide / Math.max(sample.displayWidth, sample.displayHeight),
+      Math.max(canvas.width / sample.displayWidth, canvas.height / sample.displayHeight),
+    );
+    const width = Math.max(1, Math.round(sample.displayWidth * scale));
+    const height = Math.max(1, Math.round(sample.displayHeight * scale));
+    const spareIndex = spares.findIndex((spare) => spare.width === width && spare.height === height);
+    const [spare] = spareIndex < 0 ? [] : spares.splice(spareIndex, 1);
+    const texture = spare?.texture ?? createTexture();
+    if (!spare) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
+    upload(sample);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.viewport(0, 0, width, height);
+    gl.uniform2f(size, 1, 1);
+    gl.uniform1i(turn, sample.rotation);
+    gl.uniform1i(isCopy, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { texture, width, height, timestamp: sample.timestamp };
+  };
+
+  const paintCopy: Painter['paintCopy'] = (picture, fit) => {
+    clear();
+    gl.bindTexture(gl.TEXTURE_2D, picture.texture);
+    gl.uniform1i(turn, 0);
+    gl.uniform1i(isCopy, 1);
+    drawIn(picture.width, picture.height, fit);
+  };
+
+  const paintCell: Painter['paintCell'] = ({ bitmap, x, y, width, height }, fit) => {
+    if (strip?.bitmap !== bitmap) {
+      if (strip) {
+        gl.deleteTexture(strip.texture);
+      }
+      strip = { bitmap, texture: createTexture() };
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+    }
+    clear();
+    gl.bindTexture(gl.TEXTURE_2D, strip.texture);
+    gl.uniform1i(turn, 0);
+    gl.uniform1i(isCopy, 0);
+    // Half a pixel in, so the pictures beside it don't show at the edges
+    gl.uniform4f(
+      part,
+      (x + 0.5) / bitmap.width,
+      (y + 0.5) / bitmap.height,
+      (width - 1) / bitmap.width,
+      (height - 1) / bitmap.height,
+    );
+    drawIn(width, height, fit);
+    gl.uniform4f(part, 0, 0, 1, 1);
+  };
+
+  const release: Painter['release'] = (picture) => {
+    if (spares.length < MAX_SPARES) {
+      spares.push(picture);
+    } else {
+      gl.deleteTexture(picture.texture);
+    }
   };
 
   const dispose = () => {
@@ -118,5 +235,5 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   };
 
-  return { paint, clear, dispose };
+  return { paint, copy, paintCopy, paintCell, release, clear, dispose };
 };
