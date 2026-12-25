@@ -1,5 +1,136 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import EditorScreen from '@/components/VideoEditor/EditorScreen';
 import StartScreen from '@/components/VideoEditor/StartScreen';
+import { localizePath } from '@/i18n';
+import { getPageLang, usePageText } from '@/i18n/usePageText';
+import { deleteProject, listProjects, saveProject } from '@/lib/videoEditor/storage';
+import { createId, createTimeline } from '@/lib/videoEditor/timeline';
+import type { Shape, VideoProject } from '@/lib/videoEditor/types';
 
-const VideoEditor = () => <StartScreen />;
+const OPEN_VIDEO_KEY = 'everspass-open-video';
+
+/** Kept for this tab only, so reloading opens the same video again. */
+const rememberOpen = (id: string | null): void => {
+  try {
+    if (id) {
+      sessionStorage.setItem(OPEN_VIDEO_KEY, id);
+    } else {
+      sessionStorage.removeItem(OPEN_VIDEO_KEY);
+    }
+  } catch {
+    // The video is still saved. It just won't open by itself.
+  }
+};
+
+const readOpen = (): string | null => {
+  try {
+    return sessionStorage.getItem(OPEN_VIDEO_KEY);
+  } catch {
+    return null;
+  }
+};
+
+const isVideoStep = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && 'isEditorVideo' in state && state.isEditorVideo === true;
+
+/** The routers on this page replace this method, and would load the page again. */
+const setHistoryStep = (method: 'pushState' | 'replaceState', isVideo: boolean, address?: string): void =>
+  History.prototype[method].call(window.history, { ...window.history.state, isEditorVideo: isVideo }, '', address);
+
+const VideoEditor = () => {
+  const { t } = usePageText();
+  const [projects, setProjects] = useState<VideoProject[]>([]);
+  const [open, setOpen] = useState<VideoProject | null>(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [isBlocked, setIsBlocked] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  const refresh = useCallback(async () => {
+    const saved = await listProjects();
+    setProjects(saved);
+    return saved;
+  }, []);
+
+  useEffect(() => {
+    refresh()
+      .then((saved) => setOpen(saved.find(({ id }) => id === readOpen()) ?? null))
+      .catch(() => setIsBlocked(true))
+      .finally(() => setHasLoaded(true));
+  }, [refresh]);
+
+  const openId = open?.id ?? null;
+  useEffect(() => {
+    if (!hasLoaded) {
+      return;
+    }
+    rememberOpen(openId);
+    // The nav bar is shorter while something is being edited
+    document.documentElement.toggleAttribute('data-photo-open', openId !== null);
+    if (openId && !isVideoStep(window.history.state)) {
+      setHistoryStep('pushState', true);
+    }
+    return () => document.documentElement.removeAttribute('data-photo-open');
+  }, [hasLoaded, openId]);
+
+  const close = useCallback(async () => {
+    setOpen(null);
+    await refresh().catch(() => undefined);
+  }, [refresh]);
+
+  // The phone's back button goes back to all videos first
+  useEffect(() => {
+    const handleBack = (event: Event) => {
+      if (!openRef.current) {
+        return;
+      }
+      event.preventDefault();
+      // The language can have changed since this step was made
+      setHistoryStep('replaceState', false, localizePath('/video-editor', getPageLang()));
+      void close();
+    };
+    document.addEventListener('everspass:back', handleBack);
+    return () => document.removeEventListener('everspass:back', handleBack);
+  }, [close]);
+
+  const create = async (shape: Shape) => {
+    const project: VideoProject = {
+      id: createId(),
+      name: t('My video'),
+      timeline: createTimeline(shape),
+      updatedAt: Date.now(),
+    };
+    // Without storage it can still be edited, just not kept
+    await saveProject(project).catch(() => setIsBlocked(true));
+    setOpen(project);
+  };
+
+  const remove = async ({ id }: VideoProject) => {
+    await deleteProject(id);
+    await refresh();
+  };
+
+  if (!hasLoaded) {
+    return null;
+  }
+  if (open) {
+    return <EditorScreen key={open.id} project={open} onClose={() => void close()} />;
+  }
+  return (
+    <>
+      {isBlocked && (
+        <p role="alert" className="mb-4 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
+          {t("This browser is blocking storage, so videos won't be kept after you leave.")}
+        </p>
+      )}
+      <StartScreen
+        projects={projects}
+        onCreate={(shape) => void create(shape)}
+        onOpen={setOpen}
+        onDelete={(project) => void remove(project)}
+      />
+    </>
+  );
+};
 
 export default VideoEditor;

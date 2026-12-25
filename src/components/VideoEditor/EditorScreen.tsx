@@ -1,0 +1,589 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import {
+  ArrowLeft,
+  Copy,
+  Film,
+  Magnet,
+  Music,
+  Pause,
+  Play,
+  Plus,
+  RectangleHorizontal,
+  Redo2,
+  SquareSplitHorizontal,
+  Trash2,
+  Undo2,
+  X,
+  ZoomIn,
+  ZoomOut,
+  type LucideIcon,
+} from 'lucide-react';
+import EditorDialog from '@/components/Editor/EditorDialog';
+import { Button } from '@/components/ui/button';
+import { usePageText } from '@/i18n/usePageText';
+import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
+import { createPainter } from '@/lib/videoEditor/painter';
+import { Player } from '@/lib/videoEditor/player';
+import { deleteProject, updateProject } from '@/lib/videoEditor/storage';
+import {
+  addMedia,
+  canSplit,
+  duplicateClip,
+  getLength,
+  getTrack,
+  getVideoClipAt,
+  removeClips,
+  setShape,
+  splitClip,
+} from '@/lib/videoEditor/timeline';
+import { SHAPE_RATIOS, TICKS_PER_SECOND, type Media, type VideoProject } from '@/lib/videoEditor/types';
+import { cn } from '@/lib/utils';
+import FailedFiles from './FailedFiles';
+import { formatTime } from './formatTime';
+import MediaPanel from './MediaPanel';
+import ShapePicker from './ShapePicker';
+import Timeline, { type TimelineHandle } from './Timeline';
+import { useMediaQuery } from './useMediaQuery';
+import { useProjectMedia, type FailedFile } from './useProjectMedia';
+import { useTimelineHistory } from './useTimelineHistory';
+
+interface EditorScreenProps {
+  project: VideoProject;
+  onClose: () => void;
+}
+
+const SAVE_DELAY_MS = 400;
+const MESSAGE_MS = 4_000;
+/** The preview stays light. Exporting uses every pixel. */
+const LONGEST_PREVIEW_SIDE = 1280;
+const THUMBNAIL_WIDTH = 480;
+
+const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type !== 'range');
+
+const makeThumbnail = (canvas: HTMLCanvasElement): Promise<Blob | null> => {
+  const small = document.createElement('canvas');
+  small.width = THUMBNAIL_WIDTH;
+  small.height = Math.round((THUMBNAIL_WIDTH * canvas.height) / canvas.width);
+  small.getContext('2d')?.drawImage(canvas, 0, 0, small.width, small.height);
+  return new Promise((resolve) => small.toBlob(resolve, 'image/jpeg', 0.75));
+};
+
+const EditorScreen = ({ project, onClose }: EditorScreenProps) => {
+  const { t } = usePageText();
+  const isCompact = useMediaQuery('(max-width: 899px)');
+  const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
+  const { media, byId, isLoading, progress, isStorageLow, getOpen, add } = useProjectMedia(project.id);
+  const [name, setName] = useState(project.name);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [player, setPlayer] = useState<Player | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isSnapping, setIsSnapping] = useState(true);
+  const [isPickingShape, setIsPickingShape] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [failed, setFailed] = useState<FailedFile[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const clockRef = useRef<HTMLSpanElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const timelineViewRef = useRef<TimelineHandle>(null);
+  const timeListenersRef = useRef(new Set<(time: number) => void>());
+  const timelineRef = useRef(timeline);
+  timelineRef.current = timeline;
+
+  const selected = timeline.clips.find(({ id }) => id === selectedId);
+  const length = getLength(timeline);
+  const isEmpty = timeline.clips.length === 0;
+  const ratio = SHAPE_RATIOS[timeline.shape];
+
+  const subscribeTime = useCallback((onTime: (time: number) => void) => {
+    timeListenersRef.current.add(onTime);
+    return () => {
+      timeListenersRef.current.delete(onTime);
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return;
+    }
+    try {
+      const created = new Player(createPainter(canvas), getOpen, timelineRef.current, {
+        onTime: (time) => {
+          if (clockRef.current) {
+            clockRef.current.textContent = formatTime(time, true);
+          }
+          timeListenersRef.current.forEach((listener) => listener(time));
+        },
+        onPlayingChange: setIsPlaying,
+      });
+      setPlayer(created);
+      return () => created.dispose();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'The video preview could not start.');
+    }
+  }, [getOpen]);
+
+  useEffect(() => player?.setTimeline(timeline), [player, timeline]);
+  useEffect(() => {
+    if (!isLoading) {
+      player?.redraw();
+    }
+  }, [isLoading, player]);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const canvas = canvasRef.current;
+    if (!stage || !canvas) {
+      return;
+    }
+    const fit = () => {
+      const width = Math.max(1, Math.min(stage.clientWidth, stage.clientHeight * ratio));
+      const height = width / ratio;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      const density = Math.min(window.devicePixelRatio || 1, LONGEST_PREVIEW_SIDE / Math.max(width, height));
+      const next = { width: Math.round(width * density), height: Math.round(height * density) };
+      if (canvas.width !== next.width || canvas.height !== next.height) {
+        Object.assign(canvas, next);
+        player?.redraw();
+      }
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [player, ratio]);
+
+  // Saves by itself shortly after every change
+  const pendingRef = useRef<Partial<VideoProject> | null>(null);
+  const saveTimerRef = useRef<number | undefined>(undefined);
+  const savedRef = useRef({ timeline: project.timeline, name: project.name });
+
+  const flushSave = useCallback(async () => {
+    window.clearTimeout(saveTimerRef.current);
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    if (!pending) {
+      return;
+    }
+    try {
+      await updateProject(project.id, pending);
+    } catch {
+      setMessage("Your latest changes couldn't be saved in this browser.");
+    }
+  }, [project.id]);
+
+  useEffect(() => {
+    if (savedRef.current.timeline === timeline && savedRef.current.name === name) {
+      return;
+    }
+    savedRef.current = { timeline, name };
+    pendingRef.current = { timeline, name };
+    window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => void flushSave(), SAVE_DELAY_MS);
+  }, [flushSave, name, timeline]);
+
+  useEffect(() => {
+    const save = () => void flushSave();
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', save);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      document.removeEventListener('visibilitychange', save);
+      save();
+    };
+  }, [flushSave]);
+
+  const close = async () => {
+    player?.pause();
+    if (isEmpty && media.length === 0) {
+      // Nothing was ever added, so there's nothing to keep
+      pendingRef.current = null;
+      await deleteProject(project.id).catch(() => undefined);
+      onClose();
+      return;
+    }
+    await flushSave();
+    const canvas = canvasRef.current;
+    if (canvas && !isEmpty) {
+      const thumbnail = await makeThumbnail(canvas).catch(() => null);
+      if (thumbnail) {
+        await updateProject(project.id, { thumbnail }).catch(() => undefined);
+      }
+    }
+    onClose();
+  };
+
+  useEffect(() => {
+    if (isStorageLow) {
+      setMessage("This device is out of space, so new clips won't be here after you leave.");
+    }
+  }, [isStorageLow]);
+
+  useEffect(() => {
+    if (!message) {
+      return;
+    }
+    const timer = window.setTimeout(() => setMessage(null), MESSAGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
+  /** Puts something from the project on the timeline, and says where the next one goes. */
+  const place = (item: Media, time: number, group: string | null): number => {
+    const result = addMedia(timelineRef.current, [item], time);
+    timelineRef.current = result.timeline;
+    change(() => result.timeline, group);
+    const clip = result.timeline.clips.find(({ id }) => id === result.ids[0]);
+    return item.kind === 'video' && clip ? clip.start + clip.duration : time;
+  };
+
+  /** New clips go to the end, unless the red line was moved somewhere else. */
+  const getPlace = (kind: Media['kind']): number => {
+    const time = player?.getTime() ?? 0;
+    if (kind === 'music') {
+      return timelineRef.current.tracks.length > 0 && timelineRef.current.clips.some(({ mediaId }) => byId[mediaId]?.kind === 'music') ? time : 0;
+    }
+    return time === 0 ? getLength(timelineRef.current) : time;
+  };
+
+  const addFiles = async (files: File[]) => {
+    if (files.length === 0 || progress) {
+      return;
+    }
+    player?.pause();
+    const group = `add-${Date.now()}`;
+    let videoTime = getPlace('video');
+    const musicTime = getPlace('music');
+    const wasEmpty = timelineRef.current.clips.length === 0;
+    const problems = await add({
+      files,
+      onAdded: (item) => {
+        if (item.kind === 'video') {
+          videoTime = place(item, videoTime, group);
+        } else {
+          place(item, musicTime, group);
+        }
+      },
+    });
+    endStep();
+    setFailed(problems);
+    if (wasEmpty) {
+      timelineViewRef.current?.fit();
+    }
+  };
+
+  const chooseFiles = (accept: string) => {
+    if (fileInputRef.current) {
+      fileInputRef.current.accept = accept;
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleFiles = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(event.target.files ?? [])];
+    event.target.value = '';
+    void addFiles(files);
+  };
+
+  const handleDrop = (event: DragEvent) => {
+    event.preventDefault();
+    setIsDraggingFiles(false);
+    void addFiles([...event.dataTransfer.files]);
+  };
+
+  const split = () => {
+    const time = player?.getTime() ?? 0;
+    const isUnder = (clip: typeof selected) => clip && time > clip.start && time < clip.start + clip.duration;
+    const target = isUnder(selected) ? selected : getVideoClipAt(timeline, time);
+    if (!target) {
+      setMessage('Move the red line over a clip to split it.');
+      return;
+    }
+    if (getTrack(timeline, target.trackId)?.isLocked) {
+      setMessage('That track is locked.');
+      return;
+    }
+    const result = canSplit(target, time) ? splitClip(timeline, target.id, time) : null;
+    if (!result) {
+      setMessage("That's too close to the edge of the clip.");
+      return;
+    }
+    change(() => result.timeline);
+    setSelectedId(result.newId);
+    navigator.vibrate?.(8);
+  };
+
+  const remove = () => {
+    if (selected) {
+      change((current) => removeClips(current, [selected.id]));
+      setSelectedId(null);
+    }
+  };
+
+  const duplicate = () => {
+    const result = selected && duplicateClip(timeline, selected.id);
+    if (result) {
+      change(() => result.timeline);
+      setSelectedId(result.newId);
+    }
+  };
+
+  const pressKey = (event: KeyboardEvent): boolean => {
+    const isCommand = event.metaKey || event.ctrlKey;
+    const key = event.key.toLowerCase();
+    if (isCommand && key === 'z') {
+      (event.shiftKey ? redo : undo)();
+    } else if (isCommand && key === 'd') {
+      duplicate();
+    } else if (isCommand || event.altKey) {
+      return false;
+    } else if (key === ' ') {
+      player?.toggle();
+    } else if (key === 's') {
+      split();
+    } else if (key === 'delete' || key === 'backspace') {
+      remove();
+    } else if (key === 'escape') {
+      setSelectedId(null);
+    } else if (key === 'arrowleft' || key === 'arrowright') {
+      const step = event.shiftKey ? TICKS_PER_SECOND : TICKS_PER_SECOND / 24;
+      player?.seek(player.getTime() + (key === 'arrowleft' ? -step : step));
+    } else {
+      return false;
+    }
+    return true;
+  };
+  const pressKeyRef = useRef(pressKey);
+  pressKeyRef.current = pressKey;
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (event.defaultPrevented || isTyping(event.target) || target?.closest('[role=dialog], [role=menu]')) {
+        return;
+      }
+      if (pressKeyRef.current(event)) {
+        event.preventDefault();
+        // Space would also press the button that was clicked last
+        if (event.key === ' ' && document.activeElement instanceof HTMLButtonElement) {
+          document.activeElement.blur();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const mediaIds = useMemo(() => new Set(media.map(({ id }) => id)), [media]);
+  const isFileMissing = useCallback((id: string) => !mediaIds.has(id) || !getOpen(id), [getOpen, mediaIds]);
+
+  const iconButton = (label: string, Icon: LucideIcon, onClick: () => void, options: { isDisabled?: boolean; isPressed?: boolean; hint?: string } = {}) => (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={cn('h-10 w-10 shrink-0', options.isPressed && 'text-sky-700 dark:text-sky-300')}
+      onClick={onClick}
+      disabled={options.isDisabled}
+      aria-pressed={options.isPressed}
+      aria-label={t(label)}
+      title={options.hint ? `${t(label)} (${options.hint})` : t(label)}
+    >
+      <Icon className="!size-5" />
+    </Button>
+  );
+
+  const tools: { label: string; icon: LucideIcon; onClick: () => void; isDisabled?: boolean; isRed?: boolean }[] = [
+    { label: 'Add clips', icon: Film, onClick: () => chooseFiles('video/*') },
+    { label: 'Add music', icon: Music, onClick: () => chooseFiles('audio/*') },
+    { label: 'Split', icon: SquareSplitHorizontal, onClick: split, isDisabled: isEmpty },
+    { label: 'Duplicate', icon: Copy, onClick: duplicate, isDisabled: !selected },
+    { label: 'Delete', icon: Trash2, onClick: remove, isDisabled: !selected, isRed: true },
+  ];
+
+  return (
+    <div
+      onDragOver={(event) => {
+        event.preventDefault();
+        setIsDraggingFiles(event.dataTransfer.types.includes('Files'));
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setIsDraggingFiles(false);
+        }
+      }}
+      onDrop={handleDrop}
+      className="fixed inset-x-0 bottom-0 top-[var(--video-editor-top,3rem)] z-40 flex flex-col bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+    >
+      <input ref={fileInputRef} type="file" multiple accept={MEDIA_ACCEPT} onChange={handleFiles} className="hidden" />
+
+      <header className="flex h-14 shrink-0 items-center gap-0.5 px-2 lg:px-3">
+        {iconButton('All videos', ArrowLeft, () => void close())}
+        <input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          onBlur={() => setName((current) => current.trim() || project.name)}
+          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+          aria-label={t('Name of this video')}
+          className="min-w-0 max-w-xs flex-1 truncate rounded bg-transparent px-2 py-1.5 text-base font-semibold hover:bg-slate-100 focus:bg-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:hover:bg-slate-800 dark:focus:bg-slate-800 lg:text-sm"
+        />
+        <div className="ml-auto flex items-center">
+          {iconButton('Undo', Undo2, undo, { isDisabled: !canUndo })}
+          {iconButton('Redo', Redo2, redo, { isDisabled: !canRedo })}
+          <Button variant="ghost" className="h-10 gap-2 px-2.5" onClick={() => setIsPickingShape(true)} aria-label={t('Video shape')} title={t('Video shape')}>
+            <RectangleHorizontal
+              className={cn('!size-5 transition-transform', timeline.shape === 'portrait' && 'rotate-90', timeline.shape === 'square' && 'scale-x-75')}
+            />
+            <span className="hidden sm:inline">{t(timeline.shape === 'landscape' ? 'Landscape' : timeline.shape === 'portrait' ? 'Portrait' : 'Square')}</span>
+          </Button>
+        </div>
+      </header>
+
+      <div className={cn('grid min-h-0 flex-1', !isCompact && 'grid-cols-[17rem_minmax(0,1fr)] border-t border-slate-200 dark:border-slate-800')}>
+        {!isCompact && (
+          <MediaPanel
+            media={media}
+            onAddFiles={() => chooseFiles(MEDIA_ACCEPT)}
+            onUse={(item) => place(item, getPlace(item.kind), null)}
+          />
+        )}
+        <div className="relative min-h-0 bg-slate-100 p-2.5 dark:bg-[#0d0f0d] sm:p-4">
+          <div ref={stageRef} className="flex h-full min-h-0 items-center justify-center overflow-hidden">
+            <canvas
+              ref={canvasRef}
+              aria-label={t('Video preview')}
+              onClick={() => player?.toggle()}
+              className={cn('block bg-black', isEmpty && 'opacity-0')}
+            />
+          </div>
+          {isEmpty && !progress && !isLoading && (
+            <button
+              type="button"
+              onClick={() => chooseFiles(isCompact ? 'video/*' : MEDIA_ACCEPT)}
+              className="absolute inset-2.5 flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 text-center transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:hover:border-slate-500 sm:inset-4"
+            >
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-sky-600 text-white">
+                <Plus className="h-7 w-7" aria-hidden />
+              </span>
+              <span className="mt-5 text-2xl font-bold [font-stretch:115%]">{t('Add your clips')}</span>
+              <span className="mt-2 max-w-sm text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                <span className="[@media(hover:none)]:hidden">{t('Drop them here, or click to choose.')} </span>
+                {t('They stay on this device.')}
+              </span>
+            </button>
+          )}
+          <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4">
+            {progress && (
+              <p role="status" className="rounded-md bg-slate-950/85 px-3 py-2 text-sm font-medium text-white">
+                {t('Adding {done} of {total}', { done: Math.min(progress.done + 1, progress.total), total: progress.total })}
+              </p>
+            )}
+            {!progress && message && (
+              <p role="status" className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md bg-slate-950/85 py-1 pl-3 text-sm font-medium text-white">
+                {t(message)}
+                <button type="button" onClick={() => setMessage(null)} aria-label={t('Close')} className="p-2.5 opacity-80 hover:opacity-100">
+                  <X className="h-4 w-4" />
+                </button>
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
+        <p className="pl-1.5 text-[13px] tabular-nums text-slate-500 dark:text-slate-400">
+          <span ref={clockRef} className="font-semibold text-slate-950 dark:text-white">
+            0:00.0
+          </span>{' '}
+          / {formatTime(length)}
+        </p>
+        <Button
+          variant="ghost"
+          size="icon"
+          rounded="full"
+          className="h-11 w-11"
+          disabled={length === 0}
+          onClick={() => player?.toggle()}
+          aria-label={t(isPlaying ? 'Pause' : 'Play')}
+          title={`${t(isPlaying ? 'Pause' : 'Play')} (${t('Space')})`}
+        >
+          {isPlaying ? <Pause className="!size-6 fill-current" /> : <Play className="!size-6 fill-current" />}
+        </Button>
+        <div className="flex items-center justify-end">
+          {!isCompact && (
+            <>
+              {iconButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: 'S' })}
+              {iconButton('Duplicate', Copy, duplicate, { isDisabled: !selected })}
+              {iconButton('Delete', Trash2, remove, { isDisabled: !selected })}
+            </>
+          )}
+          {iconButton('Snap to edges', Magnet, () => setIsSnapping((current) => !current), { isPressed: isSnapping })}
+          {iconButton('Zoom out', ZoomOut, () => timelineViewRef.current?.zoom(1 / 1.4))}
+          {iconButton('Zoom in', ZoomIn, () => timelineViewRef.current?.zoom(1.4))}
+        </div>
+      </div>
+
+      <Timeline
+        ref={timelineViewRef}
+        timeline={timeline}
+        byId={byId}
+        isLoading={isLoading}
+        isFileMissing={isFileMissing}
+        player={player}
+        subscribeTime={subscribeTime}
+        selectedId={selectedId}
+        isCompact={isCompact}
+        isSnapping={isSnapping}
+        onSelect={setSelectedId}
+        onChange={change}
+        onStepEnd={endStep}
+        onCancel={undo}
+      />
+
+      {isCompact && (
+        <nav aria-label={t('Editing tools')} className="flex shrink-0 border-t border-slate-200 dark:border-slate-800">
+          {tools.map(({ label, icon: Icon, onClick, isDisabled, isRed }) => (
+            <button
+              key={label}
+              type="button"
+              disabled={isDisabled}
+              onClick={onClick}
+              className={cn(
+                'flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-700 transition active:scale-95 disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:text-slate-300',
+                isRed && !isDisabled && 'text-red-600 dark:text-red-400',
+              )}
+            >
+              <Icon className="h-[21px] w-[21px]" strokeWidth={1.75} aria-hidden />
+              {t(label)}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {isDraggingFiles && (
+        <div className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-lg border-2 border-sky-500 bg-sky-500/15">
+          <p className="rounded-md bg-sky-600 px-3 py-2 text-sm font-medium text-white">{t('Let go to add your clips')}</p>
+        </div>
+      )}
+      {isPickingShape && (
+        <EditorDialog title={t('Video shape')} description={t('You can change this any time. Your clips stay as they are.')} onClose={() => setIsPickingShape(false)}>
+          <ShapePicker
+            shape={timeline.shape}
+            onChange={(shape) => {
+              if (shape !== timeline.shape) {
+                change((current) => setShape(current, shape));
+              }
+              setIsPickingShape(false);
+            }}
+          />
+        </EditorDialog>
+      )}
+      {failed.length > 0 && <FailedFiles files={failed} onClose={() => setFailed([])} />}
+    </div>
+  );
+};
+
+export default EditorScreen;

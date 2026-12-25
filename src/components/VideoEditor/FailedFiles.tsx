@@ -1,0 +1,60 @@
+import EditorDialog from '@/components/Editor/EditorDialog';
+import { Button } from '@/components/ui/button';
+import { usePageText } from '@/i18n/usePageText';
+import type { MediaProblem } from '@/lib/videoEditor/types';
+import type { FailedFile } from './useProjectMedia';
+
+interface FailedFilesProps {
+  files: FailedFile[];
+  onClose: () => void;
+}
+
+/** Each says what is really in the way, and what to do instead. */
+const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
+  chroma: {
+    reason: "This device can't read 4:2:2 video.",
+    fix: "Use the small copy your camera makes, or edit this clip on a Mac. For new clips, choose 4:2:0 10-bit on the camera.",
+  },
+  device: {
+    reason: "This device can't read this kind of video.",
+    fix: 'Use the small copy your camera makes, or add it on a computer.',
+  },
+  browser: {
+    reason: 'This browser is missing the video tools we need.',
+    fix: 'Update your browser, or open EversPass in Chrome.',
+  },
+  format: {
+    reason: "EversPass can't open this kind of file yet.",
+    fix: 'Save it as an MP4 with H.264 or HEVC, then add it again.',
+  },
+  empty: {
+    reason: "There's no video or sound in this file.",
+    fix: 'Check that it plays on your device, then add it again.',
+  },
+};
+
+const FailedFiles = ({ files, onClose }: FailedFilesProps) => {
+  const { t } = usePageText();
+  return (
+    <EditorDialog
+      title={files.length === 1 ? t("1 file wasn't added") : t("{count} files weren't added", { count: files.length })}
+      description={t('Your other clips are safe on the timeline.')}
+      onClose={onClose}
+    >
+      <ul className="max-h-[50dvh] divide-y divide-slate-200 overflow-y-auto dark:divide-slate-700">
+        {files.map(({ name, problem }, index) => (
+          <li key={`${name}-${index}`} className="py-3 text-sm first:pt-0">
+            <p className="truncate font-semibold">{name}</p>
+            <p className="mt-0.5">{t(REASONS[problem].reason)}</p>
+            <p className="mt-0.5 text-slate-600 dark:text-slate-400">{t(REASONS[problem].fix)}</p>
+          </li>
+        ))}
+      </ul>
+      <Button variant="primary-cta" className="h-11 w-full" onClick={onClose}>
+        {t('Got it')}
+      </Button>
+    </EditorDialog>
+  );
+};
+
+export default FailedFiles;

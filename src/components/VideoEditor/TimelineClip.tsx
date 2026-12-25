@@ -1,0 +1,115 @@
+import { memo } from 'react';
+import { TriangleAlert } from 'lucide-react';
+import { usePageText } from '@/i18n/usePageText';
+import { toSeconds, type Clip, type Media } from '@/lib/videoEditor/types';
+import { cn } from '@/lib/utils';
+import ClipPicture from './ClipPicture';
+import { formatDuration } from './formatTime';
+
+interface TimelineClipProps {
+  clip: Clip;
+  media?: Media;
+  /** Its file isn't in this browser anymore. */
+  isMissing: boolean;
+  pixelsPerSecond: number;
+  height: number;
+  isSelected: boolean;
+  isLocked: boolean;
+  /** Where it is being dragged to, in pixels. */
+  dragLeft: number | null;
+  isStill: boolean;
+  /** The part of the timeline on screen, in pixels. */
+  visibleFrom: number;
+  visibleTo: number;
+}
+
+const HANDLE_CLASS =
+  'absolute inset-y-0 z-10 w-3.5 cursor-ew-resize touch-none bg-amber-500 after:absolute after:left-1/2 after:top-1/2 after:h-4 after:w-[3px] after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-slate-950 before:absolute before:-inset-x-2.5 before:-inset-y-1 [@media(pointer:coarse)]:w-[18px] [@media(pointer:coarse)]:before:-inset-x-3.5 dark:bg-amber-300';
+const FULL_HANDLE_CLASS = 'after:h-3/5 after:bg-red-600 dark:after:bg-red-600';
+
+const TimelineClip = memo(
+  ({ clip, media, isMissing, pixelsPerSecond, height, isSelected, isLocked, dragLeft, isStill, visibleFrom, visibleTo }: TimelineClipProps) => {
+    const { t } = usePageText();
+    const left = dragLeft ?? toSeconds(clip.start) * pixelsPerSecond;
+    const width = toSeconds(clip.duration) * pixelsPerSecond;
+    const isMusic = media?.kind === 'music';
+    const duration = formatDuration(clip.duration);
+
+    return (
+      <div
+        data-clip={clip.id}
+        role="button"
+        tabIndex={0}
+        aria-pressed={isSelected}
+        aria-label={t('{name}, {duration}', { name: media?.name ?? t('Missing file'), duration })}
+        className={cn(
+          'group absolute top-0 h-full focus-visible:outline-none',
+          dragLeft === null && !isStill && 'transition-[left] duration-200 ease-[cubic-bezier(0.3,0.9,0.3,1)] motion-reduce:transition-none',
+          dragLeft !== null ? 'z-30 cursor-grabbing' : 'cursor-grab',
+          isSelected && 'z-20',
+          isLocked && 'cursor-not-allowed saturate-50',
+        )}
+        style={{ left, width }}
+      >
+        <div
+          className={cn(
+            'absolute inset-x-px inset-y-0 overflow-hidden rounded-[5px] group-focus-visible:ring-2 group-focus-visible:ring-sky-500',
+            isMusic ? 'bg-sky-200 text-sky-800 dark:bg-sky-800 dark:text-sky-300' : 'bg-slate-200 dark:bg-slate-800',
+            dragLeft !== null && 'scale-[1.03] shadow-2xl',
+            isSelected && 'rounded-none',
+          )}
+        >
+          {media && !isMissing && (
+            <ClipPicture
+              media={media}
+              offset={toSeconds(clip.offset)}
+              pixelsPerSecond={pixelsPerSecond}
+              width={width}
+              height={height}
+              from={visibleFrom - left}
+              to={visibleTo - left}
+            />
+          )}
+          {isMissing && (
+            <span className="absolute inset-0 flex items-center gap-1.5 bg-red-100 px-2 text-xs font-semibold text-red-800 dark:bg-red-900 dark:text-red-100">
+              <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{t('Missing file')}</span>
+            </span>
+          )}
+          {!isMissing && width > 34 && (
+            <span
+              aria-hidden
+              className={cn(
+                'pointer-events-none absolute left-1.5 right-1 top-1 flex gap-1 overflow-hidden whitespace-nowrap text-[11px] font-semibold leading-4',
+                !isMusic && 'text-white [&>span]:rounded-[3px] [&>span]:bg-slate-950/70 [&>span]:px-1',
+              )}
+            >
+              {width > 110 && <span className="min-w-0 truncate">{media?.name.replace(/\.[^.]+$/, '')}</span>}
+              <span className="shrink-0 tabular-nums">{duration}</span>
+            </span>
+          )}
+          {isSelected && <span aria-hidden className="pointer-events-none absolute inset-0 border-y-2 border-amber-500 dark:border-amber-300" />}
+        </div>
+        {isSelected && !isLocked && !isMissing && (
+          <>
+            <span
+              data-handle="start"
+              className={cn(HANDLE_CLASS, 'right-full rounded-l-[5px]', clip.offset === 0 && FULL_HANDLE_CLASS)}
+            />
+            <span
+              data-handle="end"
+              className={cn(
+                HANDLE_CLASS,
+                'left-full rounded-r-[5px]',
+                media && clip.offset + clip.duration >= media.duration && FULL_HANDLE_CLASS,
+              )}
+            />
+          </>
+        )}
+      </div>
+    );
+  },
+);
+TimelineClip.displayName = 'TimelineClip';
+
+export default TimelineClip;

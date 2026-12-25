@@ -1,0 +1,669 @@
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type Ref,
+} from 'react';
+import { clamp } from 'lodash-es';
+import { Film, Lock, LockOpen, Music, Volume2, VolumeX } from 'lucide-react';
+import { usePageText } from '@/i18n/usePageText';
+import type { Player } from '@/lib/videoEditor/player';
+import {
+  findSnap,
+  getDropIndex,
+  getLength,
+  getSnapPoints,
+  getTrack,
+  getTrackClips,
+  getVideoClips,
+  moveMusicClip,
+  moveVideoClip,
+  trimEnd,
+  trimStart,
+  updateTrack,
+  VIDEO_TRACK_ID,
+} from '@/lib/videoEditor/timeline';
+import { toSeconds, toTicks, type Media, type Timeline as TimelineData, type Track } from '@/lib/videoEditor/types';
+import { cn } from '@/lib/utils';
+import { PIECE_WIDTH } from './ClipPicture';
+import { drawRuler, RULER_HEIGHT } from './drawRuler';
+import TimelineClip from './TimelineClip';
+import type { ChangeTimeline } from './useTimelineHistory';
+
+export interface TimelineHandle {
+  zoom: (factor: number) => void;
+  /** Shows the whole video, unless it's too long for that. */
+  fit: () => void;
+}
+
+interface TimelineProps {
+  ref: Ref<TimelineHandle>;
+  timeline: TimelineData;
+  byId: Record<string, Media | undefined>;
+  isLoading: boolean;
+  isFileMissing: (mediaId: string) => boolean;
+  player: Player | null;
+  subscribeTime: (onTime: (time: number) => void) => () => void;
+  selectedId: string | null;
+  /** The playhead stays in the middle and the timeline moves under it, for phones. */
+  isCompact: boolean;
+  isSnapping: boolean;
+  onSelect: (id: string | null) => void;
+  onChange: ChangeTimeline;
+  onStepEnd: () => void;
+  onCancel: () => void;
+}
+
+interface Gesture {
+  type: 'scrub' | 'pan' | 'move' | 'start' | 'end' | 'pinch';
+  clipId: string | null;
+  /** Where the finger began, on the screen and along the timeline. */
+  startX: number;
+  startPlace: number;
+  lastX: number;
+  lastTime: number;
+  speed: number;
+  startScroll: number;
+  startTime: number;
+  hasMoved: boolean;
+  origin: TimelineData;
+  group: string;
+  /** The clip's place among the others, or how far apart two fingers are. */
+  gap: number;
+}
+
+const MIN_ZOOM = 2;
+const MAX_ZOOM = 240;
+const LEFT_SPACE = 16;
+const TRACK_GAP = 5;
+const EDGE = 44;
+const MOVE_START = 4;
+
+const buzz = () => navigator.vibrate?.(8);
+
+const TRACK_NAMES: Record<Track['kind'], string> = { video: 'Video', music: 'Music' };
+
+const Timeline = ({
+  ref,
+  timeline,
+  byId,
+  isLoading,
+  isFileMissing,
+  player,
+  subscribeTime,
+  selectedId,
+  isCompact,
+  isSnapping,
+  onSelect,
+  onChange,
+  onStepEnd,
+  onCancel,
+}: TimelineProps) => {
+  const { t } = usePageText();
+  const [zoom, setZoom] = useState(isCompact ? 40 : 46);
+  const [visibleFrom, setVisibleFrom] = useState(0);
+  const [width, setWidth] = useState(0);
+  const [drag, setDrag] = useState<{ id: string; left: number } | null>(null);
+  const [isStill, setIsStill] = useState(false);
+
+  const areaRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const rulerRef = useRef<HTMLCanvasElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const guideRef = useRef<HTMLDivElement>(null);
+  /** What moves many times a second, kept out of React so it stays smooth. */
+  const viewRef = useRef({ time: 0, scroll: 0, nudge: 0, zoom, width: 0, guide: null as number | null });
+  const pointersRef = useRef(new Map<number, number>());
+  const gestureRef = useRef<Gesture | null>(null);
+  const glideRef = useRef(0);
+  const snappedRef = useRef<number | null>(null);
+  const hasFitRef = useRef(false);
+
+  const heights: Record<Track['kind'], number> = isCompact ? { video: 58, music: 44 } : { video: 66, music: 48 };
+  const length = getLength(timeline);
+  const latestRef = useRef({ timeline, isCompact, isSnapping, player, selectedId, length });
+  latestRef.current = { timeline, isCompact, isSnapping, player, selectedId, length };
+
+  const getLeft = useCallback((): number => {
+    const { time, scroll, width: areaWidth, zoom: scale } = viewRef.current;
+    return latestRef.current.isCompact ? areaWidth / 2 - toSeconds(time) * scale : LEFT_SPACE - scroll;
+  }, []);
+
+  const place = useCallback(() => {
+    const view = viewRef.current;
+    const left = getLeft() + view.nudge;
+    const toX = (time: number) => left + toSeconds(time) * view.zoom;
+    if (contentRef.current) {
+      contentRef.current.style.transform = `translate3d(${left}px, 0, 0)`;
+    }
+    if (headRef.current) {
+      headRef.current.style.transform = `translate3d(${latestRef.current.isCompact ? view.width / 2 : toX(view.time)}px, 0, 0)`;
+    }
+    if (guideRef.current) {
+      guideRef.current.hidden = view.guide === null;
+      guideRef.current.style.transform = `translate3d(${toX(view.guide ?? 0)}px, 0, 0)`;
+    }
+    if (rulerRef.current) {
+      drawRuler(rulerRef.current, view.width, left, view.zoom);
+    }
+    setVisibleFrom(Math.floor(-left / PIECE_WIDTH) * PIECE_WIDTH);
+  }, [getLeft]);
+
+  const setScroll = useCallback(
+    (scroll: number) => {
+      const view = viewRef.current;
+      const longest = toSeconds(latestRef.current.length) * view.zoom - view.width * 0.4;
+      view.scroll = clamp(scroll, 0, Math.max(0, longest));
+      place();
+    },
+    [place],
+  );
+
+  const zoomTo = useCallback(
+    (next: number, x?: number) => {
+      const view = viewRef.current;
+      const anchor = x ?? toSeconds(view.time) * view.zoom + getLeft();
+      const seconds = (anchor - getLeft()) / view.zoom;
+      view.zoom = clamp(next, MIN_ZOOM, MAX_ZOOM);
+      if (!latestRef.current.isCompact) {
+        setScroll(LEFT_SPACE + seconds * view.zoom - anchor);
+      }
+      setZoom(view.zoom);
+      place();
+    },
+    [getLeft, place, setScroll],
+  );
+
+  const fit = useCallback(() => {
+    const view = viewRef.current;
+    const seconds = toSeconds(latestRef.current.length);
+    if (seconds > 0 && view.width > 0) {
+      view.scroll = 0;
+      zoomTo(clamp((view.width * 0.85) / seconds, 14, 60));
+    }
+  }, [zoomTo]);
+
+  useImperativeHandle(ref, () => ({ zoom: (factor) => zoomTo(viewRef.current.zoom * factor), fit }), [fit, zoomTo]);
+
+  useEffect(
+    () =>
+      subscribeTime((time) => {
+        const view = viewRef.current;
+        const hasAdvanced = time > view.time;
+        view.time = time;
+        if (!latestRef.current.isCompact && !gestureRef.current && hasAdvanced) {
+          const head = getLeft() + toSeconds(time) * view.zoom;
+          if (head > view.width * 0.9) {
+            view.scroll += head - view.width * 0.25;
+          }
+        }
+        place();
+      }),
+    [getLeft, place, subscribeTime],
+  );
+
+  useLayoutEffect(() => {
+    const area = areaRef.current;
+    if (!area) {
+      return;
+    }
+    const measure = () => {
+      viewRef.current.width = area.clientWidth;
+      setWidth(area.clientWidth);
+      place();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [place]);
+
+  useLayoutEffect(() => {
+    if (!hasFitRef.current && length > 0 && width > 0) {
+      hasFitRef.current = true;
+      fit();
+    }
+  }, [fit, length, width]);
+
+  useLayoutEffect(place, [isCompact, place, timeline, zoom]);
+
+  // The page must not scroll or zoom instead, which only a listener of its own can stop
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area) {
+      return;
+    }
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        zoomTo(viewRef.current.zoom * Math.exp(-event.deltaY * 0.01), event.clientX - area.getBoundingClientRect().left);
+        return;
+      }
+      const amount = Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.shiftKey ? event.deltaX || event.deltaY : 0;
+      if (amount === 0) {
+        return;
+      }
+      event.preventDefault();
+      const { player: current, isCompact: isCentered } = latestRef.current;
+      if (isCentered) {
+        current?.seek(viewRef.current.time + toTicks(amount / viewRef.current.zoom));
+      } else {
+        setScroll(viewRef.current.scroll + amount);
+      }
+    };
+    area.addEventListener('wheel', handleWheel, { passive: false });
+    return () => area.removeEventListener('wheel', handleWheel);
+  }, [setScroll, zoomTo]);
+
+  useEffect(() => () => cancelAnimationFrame(glideRef.current), []);
+
+  /** Sticks to edges nearby, and says so with a line and a tiny buzz. */
+  const snap = (time: number, clipId: string, origin: TimelineData): number | null => {
+    if (!latestRef.current.isSnapping) {
+      return null;
+    }
+    const reach = toTicks(9 / viewRef.current.zoom);
+    return findSnap(time, getSnapPoints(origin, clipId, viewRef.current.time), reach);
+  };
+
+  const showGuide = (time: number | null) => {
+    if (time !== null && time !== snappedRef.current) {
+      buzz();
+    }
+    snappedRef.current = time;
+    viewRef.current.guide = time;
+  };
+
+  const dragClip = (gesture: Gesture, x: number) => {
+    const { clipId, origin, group } = gesture;
+    const clip = origin.clips.find(({ id }) => id === clipId);
+    if (!clip) {
+      return;
+    }
+    const view = viewRef.current;
+    const moved = toTicks((x - getLeft() - gesture.startPlace) / view.zoom);
+    const isVideo = clip.trackId === VIDEO_TRACK_ID;
+
+    if (gesture.type === 'move' && isVideo) {
+      const left = clip.start + moved;
+      const index = getDropIndex(origin, clip.id, left + clip.duration / 2);
+      setDrag((current) => {
+        const next = { id: clip.id, left: toSeconds(left) * view.zoom };
+        return current?.left === next.left ? current : next;
+      });
+      if (index !== gesture.gap) {
+        gesture.gap = index;
+        buzz();
+        onChange(() => moveVideoClip(origin, clip.id, index), group);
+      }
+      return;
+    }
+    if (gesture.type === 'move') {
+      const wanted = clip.start + moved;
+      const byStart = snap(wanted, clip.id, origin);
+      const byEnd = byStart === null ? snap(wanted + clip.duration, clip.id, origin) : null;
+      const start = byStart ?? (byEnd === null ? wanted : byEnd - clip.duration);
+      const next = moveMusicClip(origin, clip.id, start);
+      const isStuck = next.clips.find(({ id }) => id === clip.id)?.start === start;
+      showGuide(isStuck ? (byStart ?? byEnd) : null);
+      onChange(() => next, group);
+      place();
+      return;
+    }
+
+    const edge = gesture.type === 'end' ? clip.start + clip.duration + moved : clip.start + moved;
+    const stuck = gesture.type === 'start' && isVideo ? null : snap(edge, clip.id, origin);
+    const next =
+      gesture.type === 'end'
+        ? trimEnd(origin, clip.id, stuck ?? edge, byId[clip.mediaId]?.duration ?? clip.offset + clip.duration)
+        : trimStart(origin, clip.id, stuck ?? edge);
+    const trimmed = next.clips.find(({ id }) => id === clip.id);
+    if (!trimmed) {
+      return;
+    }
+    if (gesture.type === 'start' && isVideo) {
+      // The clip keeps its place, so everything moves over to keep the edge under the finger
+      view.nudge = toSeconds(trimmed.offset - clip.offset) * view.zoom;
+    }
+    const shownEdge = gesture.type === 'end' ? trimmed.start + trimmed.duration : trimmed.start;
+    showGuide(stuck !== null && stuck === shownEdge ? stuck : null);
+    onChange(() => next, group);
+    if (isVideo) {
+      latestRef.current.player?.peek(trimmed, gesture.type === 'end' ? shownEdge - 1 : shownEdge);
+    }
+    place();
+  };
+
+  /** Keeps going while the finger waits near an edge of the screen. */
+  const followEdge = () => {
+    const gesture = gestureRef.current;
+    if (!gesture || !['move', 'start', 'end'].includes(gesture.type)) {
+      return;
+    }
+    const view = viewRef.current;
+    const x = gesture.lastX;
+    const push = x < EDGE ? (x - EDGE) / EDGE : x > view.width - EDGE ? (x - view.width + EDGE) / EDGE : 0;
+    if (push !== 0 && gesture.hasMoved && gesture.type !== 'start') {
+      const amount = clamp(push, -1, 1) * 9;
+      if (latestRef.current.isCompact) {
+        player?.seek(view.time + toTicks(amount / view.zoom));
+      } else {
+        setScroll(view.scroll + amount);
+      }
+      dragClip(gesture, x);
+    }
+    glideRef.current = requestAnimationFrame(followEdge);
+  };
+
+  const getX = (event: PointerEvent): number => event.clientX - (areaRef.current?.getBoundingClientRect().left ?? 0);
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (event.button !== 0 || !player || target?.closest('button')) {
+      return;
+    }
+    cancelAnimationFrame(glideRef.current);
+    const x = getX(event);
+    pointersRef.current.set(event.pointerId, x);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (pointersRef.current.size === 2) {
+      const [first, second] = [...pointersRef.current.values()];
+      const current = gestureRef.current;
+      if (current) {
+        finishDrag(current);
+        gestureRef.current = { ...current, type: 'pinch', gap: Math.max(1, Math.abs(first - second)) };
+      }
+      return;
+    }
+
+    player.pause();
+    const clipId = target?.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? null;
+    const handle = target?.closest<HTMLElement>('[data-handle]')?.dataset.handle;
+    const clip = timeline.clips.find(({ id }) => id === clipId);
+    const isLocked = clip !== undefined && getTrack(timeline, clip.trackId)?.isLocked === true;
+    const getType = (): Gesture['type'] => {
+      if (clip && !isLocked && (handle === 'start' || handle === 'end')) {
+        return handle;
+      }
+      // On phones the first touch picks a clip, so sliding the timeline never moves one by accident
+      if (clip && !isLocked && (!isCompact || selectedId === clipId)) {
+        return 'move';
+      }
+      return isCompact || clip ? 'pan' : 'scrub';
+    };
+    const view = viewRef.current;
+    const gesture: Gesture = {
+      type: getType(),
+      clipId,
+      startX: x,
+      startPlace: x - getLeft(),
+      lastX: x,
+      lastTime: event.timeStamp,
+      speed: 0,
+      startScroll: view.scroll,
+      startTime: view.time,
+      hasMoved: false,
+      origin: timeline,
+      group: `drag-${event.timeStamp}`,
+      gap: getVideoClips(timeline).findIndex(({ id }) => id === clipId),
+    };
+    gestureRef.current = gesture;
+    if (gesture.type === 'scrub') {
+      player.seek(toTicks(gesture.startPlace / view.zoom));
+    } else if (gesture.type !== 'pan') {
+      glideRef.current = requestAnimationFrame(followEdge);
+    }
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const gesture = gestureRef.current;
+    if (!pointersRef.current.has(event.pointerId) || !gesture) {
+      return;
+    }
+    const x = getX(event);
+    pointersRef.current.set(event.pointerId, x);
+    const view = viewRef.current;
+    if (gesture.type === 'pinch') {
+      const [first, second] = [...pointersRef.current.values()];
+      if (second !== undefined) {
+        const gap = Math.max(1, Math.abs(first - second));
+        zoomTo((view.zoom * gap) / gesture.gap, (first + second) / 2);
+        gesture.gap = gap;
+      }
+      return;
+    }
+    if (!gesture.hasMoved) {
+      if (Math.abs(x - gesture.startX) < MOVE_START) {
+        return;
+      }
+      gesture.hasMoved = true;
+      if (gesture.clipId && gesture.type !== 'pan') {
+        onSelect(gesture.clipId);
+        setIsStill(gesture.type !== 'move');
+      }
+    }
+    gesture.speed = 0.7 * gesture.speed + (0.3 * (x - gesture.lastX)) / Math.max(1, event.timeStamp - gesture.lastTime);
+    gesture.lastX = x;
+    gesture.lastTime = event.timeStamp;
+
+    if (gesture.type === 'scrub') {
+      player?.seek(toTicks((x - getLeft()) / view.zoom));
+    } else if (gesture.type === 'pan' && isCompact) {
+      player?.seek(gesture.startTime - toTicks((x - gesture.startX) / view.zoom));
+    } else if (gesture.type === 'pan') {
+      setScroll(gesture.startScroll - (x - gesture.startX));
+    } else {
+      dragClip(gesture, x);
+    }
+  };
+
+  const finishDrag = (gesture: Gesture) => {
+    cancelAnimationFrame(glideRef.current);
+    snappedRef.current = null;
+    viewRef.current.guide = null;
+    setDrag(null);
+    if (!gesture.hasMoved || !['move', 'start', 'end'].includes(gesture.type)) {
+      setIsStill(false);
+      return;
+    }
+    onStepEnd();
+    player?.peek(null);
+    const from = viewRef.current.nudge;
+    const startedAt = performance.now();
+    const settle = (now: number) => {
+      const part = Math.min(1, (now - startedAt) / 220);
+      viewRef.current.nudge = from * (1 - part) ** 3;
+      place();
+      if (part < 1) {
+        glideRef.current = requestAnimationFrame(settle);
+      } else {
+        setIsStill(false);
+      }
+    };
+    settle(startedAt);
+  };
+
+  const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    pointersRef.current.delete(event.pointerId);
+    const gesture = gestureRef.current;
+    if (!gesture) {
+      return;
+    }
+    if (gesture.type === 'pinch') {
+      if (pointersRef.current.size === 0) {
+        gestureRef.current = null;
+      }
+      return;
+    }
+    gestureRef.current = null;
+    finishDrag(gesture);
+    if (!gesture.hasMoved) {
+      if (event.type === 'pointerup') {
+        onSelect(gesture.clipId);
+      }
+      return;
+    }
+    if (gesture.type !== 'pan') {
+      return;
+    }
+    // Keeps gliding after a quick swipe
+    let speed = Math.abs(gesture.speed) > 0.15 ? gesture.speed : 0;
+    let last = performance.now();
+    const glide = (now: number) => {
+      const passed = now - last;
+      last = now;
+      speed *= 0.996 ** passed;
+      if (Math.abs(speed) < 0.02) {
+        return;
+      }
+      if (isCompact) {
+        player?.seek(viewRef.current.time - toTicks((speed * passed) / viewRef.current.zoom));
+      } else {
+        setScroll(viewRef.current.scroll - speed * passed);
+      }
+      glideRef.current = requestAnimationFrame(glide);
+    };
+    glideRef.current = requestAnimationFrame(glide);
+  };
+
+  /** The browser took over, so what was being dragged goes back. */
+  const handlePointerCancel = (event: PointerEvent<HTMLDivElement>) => {
+    const gesture = gestureRef.current;
+    const hasChanged = gesture?.hasMoved && ['move', 'start', 'end'].includes(gesture.type) && timeline !== gesture.origin;
+    handlePointerUp(event);
+    if (hasChanged) {
+      onCancel();
+    }
+  };
+
+  const toggleTrack = (track: Track, key: 'isMuted' | 'isLocked') => {
+    onChange((current) => updateTrack(current, track.id, { [key]: !track[key] }));
+    if (key === 'isLocked') {
+      onSelect(null);
+    }
+  };
+
+  const muteButton = (track: Track, className: string) => {
+    const label = t(track.isMuted ? 'Turn sound on' : 'Turn sound off');
+    const Icon = track.isMuted ? VolumeX : Volume2;
+    return (
+      <button
+        type="button"
+        aria-pressed={track.isMuted === true}
+        aria-label={`${t(TRACK_NAMES[track.kind])}: ${label}`}
+        title={label}
+        onClick={() => toggleTrack(track, 'isMuted')}
+        className={cn(className, track.isMuted && 'text-red-600 dark:text-red-400')}
+      >
+        <Icon className="h-4 w-4" />
+      </button>
+    );
+  };
+
+  const sideButtonClass =
+    'flex h-9 w-8 shrink-0 items-center justify-center rounded text-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-400 dark:hover:text-white';
+
+  return (
+    <section
+      aria-label={t('Timeline')}
+      className="flex max-h-[42dvh] shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]"
+    >
+      {!isCompact && (
+        <div className="z-20 w-40 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950">
+          <div style={{ height: RULER_HEIGHT }} />
+          {timeline.tracks.map((track) => {
+            const Icon = track.kind === 'video' ? Film : Music;
+            const lockLabel = t(track.isLocked ? 'Unlock' : 'Lock');
+            return (
+              <div key={track.id} className="flex items-center pl-3 pr-1" style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
+                <Icon className="mr-2 h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{t(TRACK_NAMES[track.kind])}</span>
+                {muteButton(track, sideButtonClass)}
+                <button
+                  type="button"
+                  aria-pressed={track.isLocked === true}
+                  aria-label={`${t(TRACK_NAMES[track.kind])}: ${lockLabel}`}
+                  title={lockLabel}
+                  onClick={() => toggleTrack(track, 'isLocked')}
+                  className={cn(sideButtonClass, track.isLocked && 'text-red-600 dark:text-red-400')}
+                >
+                  {track.isLocked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div
+        ref={areaRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onKeyDown={(event) => {
+          const clipId = event.target instanceof HTMLElement ? event.target.dataset.clip : undefined;
+          if (event.key === 'Enter' && clipId) {
+            onSelect(clipId);
+          }
+        }}
+        className="relative min-w-0 flex-1 touch-pan-y select-none self-start overflow-hidden pb-2"
+      >
+        <canvas
+          ref={rulerRef}
+          aria-hidden
+          className="block w-full cursor-ew-resize text-slate-500 dark:text-slate-400"
+          style={{ height: RULER_HEIGHT }}
+        />
+        <div ref={contentRef} className="relative will-change-transform" style={{ width: toSeconds(length) * zoom }}>
+          {timeline.tracks.map((track) => (
+            <div key={track.id} className={cn('relative', track.isMuted && track.kind === 'music' && 'opacity-40')} style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
+              {isCompact &&
+                muteButton(
+                  track,
+                  'absolute right-full top-1/2 mr-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md bg-white text-slate-600 shadow dark:bg-slate-900 dark:text-slate-300',
+                )}
+              {getTrackClips(timeline, track.id).map((clip) => (
+                <TimelineClip
+                  key={clip.id}
+                  clip={clip}
+                  media={byId[clip.mediaId]}
+                  isMissing={!isLoading && isFileMissing(clip.mediaId)}
+                  pixelsPerSecond={zoom}
+                  height={heights[track.kind]}
+                  isSelected={selectedId === clip.id}
+                  isLocked={track.isLocked === true}
+                  dragLeft={drag?.id === clip.id ? drag.left : null}
+                  isStill={isStill}
+                  visibleFrom={visibleFrom - PIECE_WIDTH}
+                  visibleTo={visibleFrom + width + PIECE_WIDTH * 2}
+                />
+              ))}
+            </div>
+          ))}
+          {/* Music past the end of the video isn't in the result */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 left-full z-[15] w-[200vw] bg-slate-100/80 dark:bg-[#0f120f]/80"
+          />
+        </div>
+        <div
+          ref={guideRef}
+          hidden
+          aria-hidden
+          className="pointer-events-none absolute bottom-0 left-0 z-30 border-l-2 border-dashed border-sky-600 dark:border-sky-300"
+          style={{ top: RULER_HEIGHT - 4 }}
+        />
+        <div ref={headRef} aria-hidden className="pointer-events-none absolute inset-y-0 left-0 z-40 w-0">
+          <span className="absolute inset-y-0 -left-px w-0.5 bg-red-500 dark:bg-red-400" />
+          <span className="absolute -left-1.5 top-1.5 h-3 w-3 rounded-b-md rounded-t-[3px] bg-red-500 dark:bg-red-400" />
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export default Timeline;
