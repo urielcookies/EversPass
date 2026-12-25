@@ -10,6 +10,12 @@ export const isAppleTouch = navigator.vendor.startsWith('Apple') && navigator.ma
  */
 export const isTooSmallFor8K = isAppleTouch && Math.min(window.screen.width, window.screen.height) === 744;
 
+/** Large Android tablets ask for the computer version of pages, and then say they run Linux. */
+const isAndroid = /Android/.test(navigator.userAgent) || (/Linux/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+/** With few decoders to share, drawing the timeline made new clips wait seconds for their turn. */
+export const addsBeforeDrawing = isAndroid;
+
 export const LARGEST_4K = 4096 * 2304;
 const LARGEST_2K = 2800 * 1600;
 
