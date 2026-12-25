@@ -48,8 +48,13 @@ const RETRY_DELAYS = [2000, 5000, 10000, 20000, 30000];
 const MAX_BROKEN_TRIES = 3;
 /** Without any progress for this long, the connection is dead even if the phone hasn't noticed. */
 const STALLED_MS = 45_000;
-/** Once it's all sent, a long video still has to be saved. */
-const SAVING_MS = 5 * 60_000;
+/** Once it's all sent, it still has to be saved, and a long video takes longer than a photo. */
+const SAVING_MS = 30_000;
+const SAVING_MS_PER_MB = 1000;
+const MOST_SAVING_MS = 5 * 60_000;
+/** Longer with every try, so a slow connection isn't cut off at the same point each time. */
+const getSavingTime = (size: number, tries: number): number =>
+  Math.min((SAVING_MS + (size / 1024 ** 2) * SAVING_MS_PER_MB) * 2 ** tries, MOST_SAVING_MS);
 /** After coming back from another app, a dead connection shows sooner. */
 const RETURN_GRACE_MS = 10_000;
 const PREVIEW_WIDTH = 720;
@@ -240,13 +245,13 @@ const pause = (ms: number): Promise<void> =>
     };
   });
 
-const send = async (item: PhotoUpload, file: Blob): Promise<SendResult> => {
+const send = async (item: PhotoUpload, file: Blob, tries: number): Promise<SendResult> => {
   const controller = new AbortController();
   const current = { id: item.id, controller, lastMoveAt: Date.now(), isAllSent: false };
   sending = current;
   $sentShare.set(0);
   const watch = setInterval(() => {
-    if (Date.now() - current.lastMoveAt > (current.isAllSent ? SAVING_MS : STALLED_MS)) {
+    if (Date.now() - current.lastMoveAt > (current.isAllSent ? getSavingTime(file.size, tries) : STALLED_MS)) {
       controller.abort();
     }
   }, 2000);
@@ -294,7 +299,7 @@ const uploadOne = async (id: string): Promise<void> => {
       return;
     }
     change(id, { status: 'sending' });
-    let result = await send(item, file);
+    let result = await send(item, file, awayTries);
     // Stopped while it was on its way
     if (!find($uploads.get().items, { id })) {
       return;
