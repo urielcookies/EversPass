@@ -1,4 +1,5 @@
-import { ChevronDown, Download, FolderInput, FolderPlus, Heart, HeartOff, Send, Star, Trash2, type LucideIcon } from 'lucide-react';
+import { ChevronDown, Download, FolderInput, FolderPlus, Heart, HeartOff, Send, Star, Trash2, WandSparkles, type LucideIcon } from 'lucide-react';
+import { DownloadChoices } from '@/components/Editor/ExportButton';
 import type { FolderActions } from '@/components/Editor/FolderMenu';
 import {
   DropdownMenu,
@@ -23,6 +24,8 @@ export interface PhotoActionsProps extends FolderActions {
   onRemove: (projects: EditorProject[]) => void;
   /** Missing while no photo is open, since there is no look to copy. */
   onApplyLook?: (projects: EditorProject[]) => void;
+  /** Sets the light and color of each photo by looking at it. */
+  onAuto: (projects: EditorProject[]) => void;
   onDownload: (projects: EditorProject[]) => void;
   onSend: (projects: EditorProject[]) => void;
   onDetailsChange: (projects: EditorProject[], details: PhotoDetails) => void;
@@ -66,6 +69,7 @@ const PhotoActions = ({
   onSelectedChange,
   onRemove,
   onApplyLook,
+  onAuto,
   onDownload,
   onSend,
   onDetailsChange,
@@ -127,15 +131,35 @@ const PhotoActions = ({
           {t('Apply look')}
         </button>
       )}
-      {(!isOne || isLarge) && !isCollapsed && (
+      {isSelecting && (
         <button
           type="button"
           className={className}
           disabled={isDisabled || isEmpty}
-          onClick={() => onDownload(targets)}
+          title={t('Sets the light and color of each photo by looking at it.')}
+          onClick={() => onAuto(targets)}
         >
-          <ActionLabel icon={Download} label={t(isSelecting || isOne ? 'Download' : 'Download all')} isBar={isBar} />
+          <ActionLabel icon={WandSparkles} label={t('Auto')} isBar={isBar} />
         </button>
+      )}
+      {(!isOne || isLarge) && !isCollapsed && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger disabled={isDisabled || isEmpty} className={menuClassName}>
+            <ActionLabel icon={Download} label={t(isSelecting || isOne ? 'Download' : 'Download all')} isBar={isBar} />
+            {/* Phones have just enough room for this and the next button side by side. */}
+            {!isBar && <ChevronDown className="h-4 w-4 opacity-60 max-sm:hidden" />}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" collisionPadding={16} className="w-64">
+            <DownloadChoices />
+            <DropdownMenuItem
+              className="min-h-11 justify-center bg-sky-600 font-semibold text-white focus:bg-sky-700 focus:text-white"
+              onSelect={() => onDownload(targets)}
+            >
+              <Download />
+              {t(targets.length === 1 ? 'Download 1 photo' : 'Download {count} photos', { count: targets.length })}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {!isCollapsed && (
         <button

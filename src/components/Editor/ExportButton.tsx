@@ -1,20 +1,101 @@
 import { useState } from 'react';
-import { Download } from 'lucide-react';
+import { useStore } from '@nanostores/react';
+import { ChevronDown, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
-import { downloadBlob, getEditedName } from '@/lib/editor/download';
-import { exportPhoto } from '@/lib/editor/exportImage';
+import {
+  $downloadSettings,
+  changeDownloadSettings,
+  downloadBlob,
+  getEditedName,
+  type DownloadSettings,
+} from '@/lib/editor/download';
+import { exportDownload } from '@/lib/editor/exportImage';
 import type { Edits } from '@/lib/editor/types';
 
 interface ExportButtonProps {
   file: Blob;
   name: string;
   edits: Edits;
+  /** For photos that don't say themselves. */
+  takenAt?: number | null;
   isDisabled: boolean;
   onMessage: (message: string | null) => void;
 }
 
-const ExportButton = ({ file, name, edits, isDisabled, onMessage }: ExportButtonProps) => {
+interface Choice<Key extends keyof DownloadSettings> {
+  value: DownloadSettings[Key];
+  label: string;
+  detail: string;
+}
+
+const SIZE_CHOICES: Choice<'size'>[] = [
+  { value: 'full', label: 'Full size', detail: 'For printing and keeping' },
+  { value: 'large', label: 'Large', detail: '2048 pixels, for sharing' },
+  { value: 'social', label: 'Social media', detail: '1080 pixels wide' },
+];
+
+const TYPE_CHOICES: Choice<'type'>[] = [
+  { value: 'jpeg', label: 'JPEG', detail: 'Smaller file, opens anywhere' },
+  { value: 'png', label: 'PNG', detail: 'Much larger file, nothing lost' },
+];
+
+interface ChoiceListProps<Key extends keyof DownloadSettings> {
+  title: string;
+  setting: Key;
+  choices: Choice<Key>[];
+}
+
+const ChoiceList = <Key extends keyof DownloadSettings>({ title, setting, choices }: ChoiceListProps<Key>) => {
+  const { t } = usePageText('editor');
+  const settings = useStore($downloadSettings);
+  return (
+    <>
+      <DropdownMenuLabel className="pb-1 text-xs font-medium text-slate-600 dark:text-slate-400">{t(title)}</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={settings[setting]} aria-label={t(title)}>
+        {choices.map(({ value, label, detail }) => (
+          <DropdownMenuRadioItem
+            key={value}
+            value={value}
+            className="min-h-11 flex-col items-start justify-center gap-0 [&>span:first-child]:top-1/2 [&>span:first-child]:-translate-y-1/2"
+            onSelect={(event) => {
+              // Stays open, so the size and the file type can be picked together.
+              event.preventDefault();
+              changeDownloadSettings({ [setting]: value });
+            }}
+          >
+            <span className="font-medium">{t(label)}</span>
+            <span className="text-xs text-slate-600 dark:text-slate-400">{t(detail)}</span>
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </>
+  );
+};
+
+/** The size and file type of downloads, for inside a menu. */
+export const DownloadChoices = () => {
+  const { t } = usePageText('editor');
+  return (
+    <>
+      <ChoiceList title="Size" setting="size" choices={SIZE_CHOICES} />
+      <ChoiceList title="File type" setting="type" choices={TYPE_CHOICES} />
+      <p className="max-w-60 px-2 pb-2 pt-1.5 text-xs text-slate-600 dark:text-slate-400">
+        {t('Keeps the date and camera, never the location.')}
+      </p>
+    </>
+  );
+};
+
+const ExportButton = ({ file, name, edits, takenAt, isDisabled, onMessage }: ExportButtonProps) => {
   const { t } = usePageText('editor');
   const [isExporting, setIsExporting] = useState(false);
 
@@ -22,8 +103,9 @@ const ExportButton = ({ file, name, edits, isDisabled, onMessage }: ExportButton
     setIsExporting(true);
     onMessage(null);
     try {
-      const result = await exportPhoto(file, edits);
-      downloadBlob(result.blob, getEditedName(name));
+      const settings = $downloadSettings.get();
+      const result = await exportDownload(file, edits, settings, takenAt);
+      downloadBlob(result.blob, getEditedName(name, settings.type));
       if (result.wasDownscaled) {
         onMessage(
           t('This photo was too large for this device at full size, so it was saved at {width} × {height}.', {
@@ -40,18 +122,40 @@ const ExportButton = ({ file, name, edits, isDisabled, onMessage }: ExportButton
   };
 
   return (
-    <Button
-      variant="primary-cta"
-      className="shrink-0 px-3 max-[389px]:w-9 max-[389px]:px-0 lg:px-4"
-      onClick={handleExport}
-      loading={isExporting}
-      disabled={isDisabled}
-      aria-label={t('Download')}
-      title={t('Download')}
-    >
-      <Download />
-      <span className="max-[389px]:hidden">{t('Download')}</span>
-    </Button>
+    <div className="flex shrink-0">
+      <Button
+        variant="primary-cta"
+        className="shrink-0 rounded-r-none px-3 max-[389px]:w-9 max-[389px]:px-0 lg:px-4"
+        onClick={handleExport}
+        loading={isExporting}
+        disabled={isDisabled}
+        aria-label={t('Download')}
+        title={t('Download')}
+      >
+        <Download />
+        <span className="max-[389px]:hidden">{t('Download')}</span>
+      </Button>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="primary-cta"
+            className="w-7 shrink-0 rounded-l-none border-l border-white/30 px-0"
+            disabled={isDisabled || isExporting}
+            aria-label={t('Size and file type')}
+            title={t('Size and file type')}
+          >
+            <ChevronDown />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          collisionPadding={12}
+          className="w-64 border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+        >
+          <DownloadChoices />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 };
 

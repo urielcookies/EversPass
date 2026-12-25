@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { isEqual } from 'lodash-es';
+import { WandSparkles, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { isStraight } from '@/lib/editor/curve';
 import type { LensFix } from '@/lib/editor/lens';
@@ -42,12 +43,18 @@ interface AdjustmentPanelProps {
   onChange: (key: AdjustmentKey, value: number) => void;
   onCurvesChange: (curves: Curves) => void;
   onStepEnd: () => void;
+  /** Sets the light and color for this photo by looking at it. */
+  onAuto: () => void;
+  isAutoDisabled: boolean;
 }
 
 interface PickerExtra {
   label: string;
   isChanged: boolean;
   onOpen: () => void;
+  /** Shown instead of On and Off, for something that only runs once. */
+  icon?: LucideIcon;
+  isDisabled?: boolean;
 }
 
 interface SettingPickerProps {
@@ -164,12 +171,17 @@ export const SettingPicker = ({
           key={extra.label}
           type="button"
           onClick={extra.onOpen}
-          className="flex h-14 shrink-0 flex-col items-center justify-center px-2.5 text-sm font-medium text-slate-600 dark:text-slate-300"
+          disabled={extra.isDisabled}
+          className="flex h-14 shrink-0 flex-col items-center justify-center px-2.5 text-sm font-medium text-slate-600 disabled:opacity-40 dark:text-slate-300"
         >
           {t(extra.label)}
-          <span className={cn('text-xs font-normal leading-5', valueClass(extra.isChanged))}>
-            {t(extra.isChanged ? 'On' : 'Off')}
-          </span>
+          {extra.icon ? (
+            <extra.icon className="my-0.5 h-4 w-4 text-sky-700 dark:text-sky-300" strokeWidth={1.75} aria-hidden />
+          ) : (
+            <span className={cn('text-xs font-normal leading-5', valueClass(extra.isChanged))}>
+              {t(extra.isChanged ? 'On' : 'Off')}
+            </span>
+          )}
         </button>
       ))}
       {sliders.map((slider) => {
@@ -258,6 +270,8 @@ const AdjustmentPanel = ({
   onChange,
   onCurvesChange,
   onStepEnd,
+  onAuto,
+  isAutoDisabled,
 }: AdjustmentPanelProps) => {
   const { t } = usePageText('editor');
   const stepHandlers = useStepHandlers(onStepEnd);
@@ -300,7 +314,10 @@ const AdjustmentPanel = ({
 
   const getPhoneExtras = (): PickerExtra[] => {
     if (isLight) {
-      return [{ label: 'Curve', isChanged: !isStraight(curves), onOpen: () => onPhoneCurveOpenChange(true) }];
+      return [
+        { label: 'Auto', isChanged: false, onOpen: onAuto, icon: WandSparkles, isDisabled: isAutoDisabled },
+        { label: 'Curve', isChanged: !isStraight(curves), onOpen: () => onPhoneCurveOpenChange(true) },
+      ];
     }
     if (isColor) {
       const { hasCameraColors } = camera.settings;
@@ -381,6 +398,18 @@ const AdjustmentPanel = ({
       <div className="hidden lg:block">
         {isColor && camera.canMatchColors && (
           <SwitchRow label={t('Camera colors')} isOn={camera.settings.hasCameraColors} onChange={setCameraColors} />
+        )}
+        {isLight && (
+          <button
+            type="button"
+            onClick={onAuto}
+            disabled={isAutoDisabled}
+            title={t('Sets the light and color by looking at this photo.')}
+            className="mb-3 flex h-9 w-full items-center justify-center gap-2 rounded-md border border-slate-300 text-sm font-medium text-slate-900 transition-colors hover:border-slate-400 disabled:pointer-events-none disabled:opacity-40 dark:border-slate-700 dark:text-slate-100 dark:hover:border-slate-500"
+          >
+            <WandSparkles className="h-4 w-4 text-sky-700 dark:text-sky-300" strokeWidth={1.75} aria-hidden />
+            {t('Auto')}
+          </button>
         )}
         {sliders.map((config) => (
           <AdjustmentSlider

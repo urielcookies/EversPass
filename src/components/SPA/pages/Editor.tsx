@@ -27,8 +27,9 @@ import { Button } from '@/components/ui/button';
 import { localizePath } from '@/i18n';
 import { getPageLang, usePageText, type Translate } from '@/i18n/usePageText';
 import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/lib/editor/crop';
-import { downloadBlob, getEditedName } from '@/lib/editor/download';
-import { createThumbnail, decodePhoto, exportPhoto } from '@/lib/editor/exportImage';
+import { $downloadSettings, downloadBlob, getEditedName, type DownloadSettings } from '@/lib/editor/download';
+import { getAutoAdjustments } from '@/lib/editor/autoAdjust';
+import { createThumbnail, decodePhoto, exportDownload, exportPhoto } from '@/lib/editor/exportImage';
 import { moveWithLens, type LensFix } from '@/lib/editor/lens';
 import {
   ALL_FOLDERS,
@@ -126,6 +127,12 @@ interface PendingSave {
   edits: Edits;
 }
 
+interface ReplacedLooks {
+  /** What the photos had before. */
+  looks: Look[];
+  isAuto: boolean;
+}
+
 interface Progress {
   label: string;
   done: number;
@@ -156,6 +163,14 @@ interface SentPhotos {
   photos: EditorProject[];
   sessionName: string;
 }
+
+const describeReplaced = ({ looks, isAuto }: ReplacedLooks, t: Translate): string => {
+  const count = looks.length;
+  if (isAuto) {
+    return t(count === 1 ? 'Auto applied to 1 photo' : 'Auto applied to {count} photos', { count });
+  }
+  return t(count === 1 ? 'Look applied to 1 photo' : 'Look applied to {count} photos', { count });
+};
 
 const describeSent = ({ sent, alreadyThere, sessionName }: SentNotice, t: Translate): string => {
   if (sent === 0) {
@@ -254,7 +269,7 @@ const Editor = () => {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string> | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   /** What photos looked like before the last "Apply look", to be able to undo it. */
-  const [replacedLooks, setReplacedLooks] = useState<Look[] | null>(null);
+  const [replacedLooks, setReplacedLooks] = useState<ReplacedLooks | null>(null);
   const [sendTargets, setSendTargets] = useState<EditorProject[] | null>(null);
   const [sentNotice, setSentNotice] = useState<SentNotice | null>(null);
   /** Photos that reached an album, until the person says whether to keep them here too. */
@@ -800,20 +815,104 @@ const Editor = () => {
       setMessage("The look couldn't be applied in this browser.");
       return;
     }
-    setReplacedLooks(targets.map((project) => ({ id: project.id, adjustments: getEdits(project).adjustments })));
+    setReplacedLooks({
+      looks: targets.map((project) => ({ id: project.id, adjustments: getEdits(project).adjustments })),
+      isAuto: false,
+    });
     setSelectedIds(null);
     await refreshSaved();
   };
 
-  const undoLook = async (looks: Look[]) => {
+  const autoAdjustOpen = async () => {
+    if (!photo || !image) {
+      return;
+    }
+    setMessage(null);
+    const { id } = photo;
     try {
-      await saveLooks(looks);
+      const auto = await getAutoAdjustments(await createThumbnail(image), edits.crop);
+      // Another photo may have been opened in the meantime.
+      if (openRef.current?.id !== id) {
+        return;
+      }
+      if (isEqual(auto, pick(adjustments, Object.keys(auto)))) {
+        setNotice(t('Auto is already on for this photo.'));
+        return;
+      }
+      changeAdjustments((current) => ({ ...current, ...auto }));
     } catch {
+      if (openRef.current?.id === id) {
+        setMessage("Auto couldn't read this photo.");
+      }
+    }
+  };
+
+  const autoAdjustMany = async (targets: EditorProject[]) => {
+    isCancelledRef.current = false;
+    setMessage(null);
+    setReplacedLooks(null);
+    await flushSave();
+
+    const before: Look[] = [];
+    const after: Look[] = [];
+    for (const [index, { id }] of targets.entries()) {
+      setProgress({ label: 'Adjusting photos', done: index, total: targets.length });
+      try {
+        // Read again, because the last edit may have been saved a moment ago.
+        const project = await loadProject(id);
+        if (project) {
+          const { adjustments: current, crop } = getEdits(project);
+          const auto = await getAutoAdjustments(project.thumbnail, crop);
+          before.push({ id, adjustments: current });
+          after.push({ id, adjustments: { ...current, ...auto } });
+        }
+      } catch {
+        // Counted below, with the rest left as they are.
+      }
+      if (isCancelledRef.current) {
+        break;
+      }
+    }
+    setProgress(null);
+    if (isCancelledRef.current) {
+      return;
+    }
+    const failed = targets.length - after.length;
+    if (failed > 0) {
+      setMessage(t("{failed} of {total} photos couldn't be adjusted.", { failed, total: targets.length }));
+    }
+    if (after.length === 0) {
+      return;
+    }
+    if (!(await replaceLooks(after))) {
+      setMessage("The look couldn't be applied in this browser.");
+      return;
+    }
+    setReplacedLooks({ looks: before, isAuto: true });
+    setSelectedIds(null);
+  };
+
+  /** The open photo changes through its own history, which would otherwise save over this. */
+  const replaceLooks = async (looks: Look[]): Promise<boolean> => {
+    const open = looks.find(({ id }) => id === photo?.id);
+    try {
+      await saveLooks(looks.filter((look) => look !== open));
+    } catch {
+      return false;
+    }
+    if (open) {
+      changeAdjustments(() => open.adjustments);
+    }
+    await refreshSaved();
+    return true;
+  };
+
+  const undoLook = async (looks: Look[]) => {
+    if (!(await replaceLooks(looks))) {
       setMessage("The look couldn't be undone in this browser.");
       return;
     }
     setReplacedLooks(null);
-    await refreshSaved();
   };
 
   const isLibraryIdle = photo === null && !isOpening && progress === null;
@@ -894,6 +993,8 @@ const Editor = () => {
     targets: EditorProject[],
     label: string,
     handle: (project: EditorProject, blob: Blob) => Promise<void>,
+    /** Missing when sending to an album, which gets the photo at full size. */
+    settings?: DownloadSettings,
   ): Promise<number> => {
     let failed = 0;
     for (const [index, { id }] of targets.entries()) {
@@ -907,7 +1008,9 @@ const Editor = () => {
         if (!file || !project) {
           throw new Error('That photo is no longer saved in this browser.');
         }
-        const { blob } = await exportPhoto(file, getEdits(project));
+        const { blob } = settings
+          ? await exportDownload(file, getEdits(project), settings, project.takenAt)
+          : await exportPhoto(file, getEdits(project));
         // Stop may have been pressed during a slow export.
         if (isCancelledRef.current) {
           break;
@@ -927,6 +1030,7 @@ const Editor = () => {
     setReplacedLooks(null);
     await flushSave();
 
+    const settings = $downloadSettings.get();
     const names = new Map<string, number>();
     let zip = createZip();
     let zipCount = 0;
@@ -938,15 +1042,16 @@ const Editor = () => {
       }
     };
 
-    const failed = await exportEach(targets, 'Preparing photos', async (project, blob) => {
-      const name = getEditedName(project.name);
+    const addToZip = async (project: EditorProject, blob: Blob) => {
+      const name = getEditedName(project.name, settings.type);
       const uses = (names.get(name) ?? 0) + 1;
       names.set(name, uses);
       if (zip.size + blob.size > MAX_ZIP_BYTES) {
         saveZip();
       }
-      await zip.add(uses === 1 ? name : name.replace(/\.jpg$/, `-${uses}.jpg`), blob);
-    });
+      await zip.add(uses === 1 ? name : name.replace(/\.(jpg|png)$/, `-${uses}.$1`), blob);
+    };
+    const failed = await exportEach(targets, 'Preparing photos', addToZip, settings);
 
     if (isCancelledRef.current) {
       return;
@@ -1468,6 +1573,7 @@ const Editor = () => {
     onSelectedChange: setSelectedIds,
     onOpen: (id: string) => void openProject(id),
     onRemove: askToRemove,
+    onAuto: (targets: EditorProject[]) => void autoAdjustMany(targets),
     onDownload: (targets: EditorProject[]) => void downloadMany(targets),
     onSend: startSending,
     onDetailsChange: (targets: EditorProject[], details: PhotoDetails) => void changeDetails(targets, details),
@@ -1529,6 +1635,7 @@ const Editor = () => {
                   file={photo.file}
                   name={photo.name}
                   edits={edits}
+                  takenAt={openedProject?.takenAt}
                   isDisabled={cropDraft !== null || progress !== null}
                   onMessage={setMessage}
                 />
@@ -1649,6 +1756,8 @@ const Editor = () => {
                   onChange={handleSliderChange}
                   onCurvesChange={changeCurves}
                   onStepEnd={history.endStep}
+                  onAuto={() => void autoAdjustOpen()}
+                  isAutoDisabled={!image || progress !== null}
                 />
               )}
               {isMasking && (
@@ -1786,14 +1895,12 @@ const Editor = () => {
           {replacedLooks && (
             <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
               <p role="status">
-                {t(replacedLooks.length === 1 ? 'Look applied to 1 photo' : 'Look applied to {count} photos', {
-                  count: replacedLooks.length,
-                })}
+                {describeReplaced(replacedLooks, t)}
               </p>
               <button
                 type="button"
                 className="font-medium underline underline-offset-2"
-                onClick={() => void undoLook(replacedLooks)}
+                onClick={() => void undoLook(replacedLooks.looks)}
               >
                 {t('Undo')}
               </button>

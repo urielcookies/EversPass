@@ -1,6 +1,8 @@
 import { isEqual } from 'lodash-es';
 import { applyCropTransform, getOutputSize, getPhotoBounds, type Dimensions } from './crop';
+import { DEFAULT_DOWNLOAD, type DownloadSettings, type DownloadSize, type DownloadType } from './download';
 import { findLensFix, readJpegLensInfo, type LensFix } from './lens';
+import { copyDetails } from './photoDetails';
 import { readTakenAt } from './photoInfo';
 import {
   decodeRaw,
@@ -27,6 +29,10 @@ const JPEG_QUALITY = 0.92;
 const EXPORT_SCALES = [1, 0.75, 0.5, 0.35, 0.25];
 // RAW shrinks by whole-number steps so it can stay 16-bit.
 const RAW_EXPORT_SCALES = [1, 0.5, 0.25];
+
+const LARGE_EDGE = 2048;
+/** What social media shows posts at. Tall photos get more height, which they allow. */
+const SOCIAL_WIDTH = 1080;
 
 export interface ExportResult {
   blob: Blob;
@@ -77,6 +83,9 @@ const fitScale = (image: EditorImage, maxEdge: number): number =>
 
 const toJpeg = (canvas: HTMLCanvasElement): Promise<Blob | null> =>
   new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
+
+const toPicture = (canvas: HTMLCanvasElement, type: DownloadType): Promise<Blob | null> =>
+  type === 'png' ? new Promise((resolve) => canvas.toBlob(resolve, 'image/png')) : toJpeg(canvas);
 
 // iOS keeps canvas memory until the canvas is shrunk, not when it goes out of scope.
 const releaseCanvas = (canvas: HTMLCanvasElement): void => {
@@ -271,10 +280,28 @@ export const renderLooks = async (image: EditorImage, looks: Adjustments[]): Pro
   }
 };
 
+/** How much smaller the chosen size is. Photos are never made larger. */
+const getSizeScale = (size: DownloadSize, { width, height }: Dimensions): number => {
+  if (size === 'full') {
+    return 1;
+  }
+  return Math.min(1, size === 'large' ? LARGE_EDGE / Math.max(width, height) : SOCIAL_WIDTH / width);
+};
+
+/** Draws a finished photo at its chosen size. */
+const shrink = async (canvas: HTMLCanvasElement, { width, height }: Dimensions): Promise<HTMLCanvasElement | null> => {
+  const small = await createImageBitmap(canvas, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+  const output = createOutputCanvas(width, height);
+  output?.context.drawImage(small, 0, 0);
+  small.close();
+  return output?.canvas ?? null;
+};
+
 const exportAtScale = async (
   full: EditorImage,
   scale: number,
   edits: Edits,
+  { size, type }: DownloadSettings,
 ): Promise<ExportResult | null> => {
   const measure = isRawImage(full) ? Math.floor : Math.round;
   const scaled: Dimensions = {
@@ -290,8 +317,31 @@ const exportAtScale = async (
   const image = scale === 1 ? full : await resize(full, scale);
   try {
     await renderTiles(image, edits, output.context, scale);
-    const blob = await toJpeg(output.canvas);
-    return blob ? { blob, width, height, wasDownscaled: scale < 1 } : null;
+    const wholeSize = getOutputSize(edits.crop, full);
+    const sizeScale = getSizeScale(size, wholeSize);
+    const chosen: Dimensions = {
+      width: Math.max(1, Math.round(wholeSize.width * sizeScale)),
+      height: Math.max(1, Math.round(wholeSize.height * sizeScale)),
+    };
+    if (sizeScale === 1 || width <= chosen.width) {
+      const blob = await toPicture(output.canvas, type);
+      return blob
+        ? {
+            blob,
+            width,
+            height,
+            // Rounding can leave it one pixel short.
+            wasDownscaled: chosen.width - width > 1,
+          }
+        : null;
+    }
+    const small = await shrink(output.canvas, chosen);
+    if (!small) {
+      return null;
+    }
+    const blob = await toPicture(small, type);
+    releaseCanvas(small);
+    return blob ? { blob, ...chosen, wasDownscaled: false } : null;
   } finally {
     releaseCanvas(output.canvas);
     if (image !== full) {
@@ -300,11 +350,19 @@ const exportAtScale = async (
   }
 };
 
-export const exportPhoto = async (file: Blob, edits: Edits): Promise<ExportResult> => {
+export const exportPhoto = async (
+  file: Blob,
+  edits: Edits,
+  settings: DownloadSettings = DEFAULT_DOWNLOAD,
+): Promise<ExportResult> => {
   const full = await decodeFull(file, edits.camera);
   try {
-    for (const scale of isRawImage(full) ? RAW_EXPORT_SCALES : EXPORT_SCALES) {
-      const result = await exportAtScale(full, scale, edits);
+    const scales = isRawImage(full) ? RAW_EXPORT_SCALES : EXPORT_SCALES;
+    const needed = getSizeScale(settings.size, getOutputSize(edits.crop, full));
+    // Starts from the smallest one that still has every pixel of the chosen size.
+    const first = scales.findLastIndex((scale) => scale >= needed);
+    for (const scale of scales.slice(first)) {
+      const result = await exportAtScale(full, scale, edits, settings);
       if (result) {
         return result;
       }
@@ -313,4 +371,15 @@ export const exportPhoto = async (file: Blob, edits: Edits): Promise<ExportResul
   } finally {
     full.close();
   }
+};
+
+/** Ready to save: in the chosen size and file type, with the date and camera of the original. */
+export const exportDownload = async (
+  file: Blob,
+  edits: Edits,
+  settings: DownloadSettings,
+  takenAt?: number | null,
+): Promise<ExportResult> => {
+  const result = await exportPhoto(file, edits, settings);
+  return { ...result, blob: await copyDetails(file, result.blob, settings.type, takenAt) };
 };
