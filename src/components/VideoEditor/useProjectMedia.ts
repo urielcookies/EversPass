@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keyBy } from 'lodash-es';
 import { createId } from '@/lib/videoEditor/timeline';
 import { inspectMedia, makeCopy, makePeaks, makeStrip, MediaError, openMedia, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
-import { addsBeforeDrawing } from '@/lib/videoEditor/limits';
 import { isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveMedia } from '@/lib/videoEditor/storage';
 import { toSeconds, type Media, type MediaProblem } from '@/lib/videoEditor/types';
 
@@ -12,8 +11,8 @@ export interface FailedFile {
   file: File;
 }
 
-/** Playing and exporting, a finger that slides through the video, or clips that are being added. */
-type PauseReason = 'busy' | 'moving' | 'adding';
+/** Playing and exporting, or a finger that slides through the video. */
+type PauseReason = 'busy' | 'moving';
 
 /** iPads and iPhones can run out of memory for a moment, so what failed gets another try. */
 const COPY_TRIES = 3;
@@ -242,7 +241,6 @@ export const useProjectMedia = (projectId: string) => {
       // Cameras number their files, so this is the order they were filmed in
       const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       setProgress({ done: 0, total: sorted.length });
-      setIsPaused('adding', addsBeforeDrawing);
       void protectStorage();
       for (const [index, file] of sorted.entries()) {
         const known = mediaRef.current.find(({ id, name, size }) => name === file.name && size === file.size && openRef.current.has(id));
@@ -267,11 +265,10 @@ export const useProjectMedia = (projectId: string) => {
         }
         setProgress({ done: index + 1, total: sorted.length });
       }
-      setIsPaused('adding', false);
       setProgress(null);
       return failed;
     },
-    [draw, projectId, save, setIsPaused, update],
+    [draw, projectId, save, update],
   );
 
   const byId = useMemo(() => keyBy(media, 'id'), [media]);
