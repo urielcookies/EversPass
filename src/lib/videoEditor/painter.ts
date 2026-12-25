@@ -150,10 +150,16 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.clear(gl.COLOR_BUFFER_BIT);
   };
 
-  const upload = (sample: VideoSample) => {
+  const upload = (sample: VideoSample, isMixedUp: boolean) => {
     const frame = sample.toVideoFrame();
     gl.bindTexture(gl.TEXTURE_2D, source);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+    if (isMixedUp) {
+      // Mixed up colors go below zero, and usual textures would cut that off before it's put right
+      gl.getExtension('EXT_color_buffer_float');
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, frame);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+    }
     frame.close();
   };
 
@@ -170,7 +176,8 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
 
   const paint: Painter['paint'] = (sample, fit) => {
     clear();
-    upload(sample);
+    const isMixedUp = hasMixedColors(sample.colorSpace.matrix);
+    upload(sample, isMixedUp);
     const shrink = Math.min(sample.displayWidth / canvas.width, sample.displayHeight / canvas.height);
     const isShrunk = isFine && shrink > MAX_SHRINK;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isShrunk ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
@@ -179,7 +186,7 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     }
     gl.uniform1i(turn, sample.rotation);
     gl.uniform1i(isCopy, 0);
-    gl.uniform1i(isMixed, hasMixedColors(sample.colorSpace.matrix) ? 1 : 0);
+    gl.uniform1i(isMixed, isMixedUp ? 1 : 0);
     drawIn(sample.displayWidth, sample.displayHeight, fit);
     gl.uniform1i(isMixed, 0);
   };
@@ -199,14 +206,15 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     if (!spare) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     }
-    upload(sample);
+    const isMixedUp = !hasRightColors && hasMixedColors(sample.colorSpace.matrix);
+    upload(sample, isMixedUp);
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     gl.viewport(0, 0, width, height);
     gl.uniform2f(size, 1, 1);
     gl.uniform1i(turn, sample.rotation);
     gl.uniform1i(isCopy, 0);
-    gl.uniform1i(isMixed, !hasRightColors && hasMixedColors(sample.colorSpace.matrix) ? 1 : 0);
+    gl.uniform1i(isMixed, isMixedUp ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.uniform1i(isMixed, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

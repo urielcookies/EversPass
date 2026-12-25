@@ -1,7 +1,7 @@
 import { sortBy } from 'lodash-es';
 import { EncodedPacketSink, VideoSample, type InputVideoTrack } from 'mediabunny';
 import type { DecoderJob, DecoderLine, DecoderPool } from './decoders';
-import { MAX_ORIGINALS } from './limits';
+import { MAX_ORIGINALS, MAX_ORIGINALS_8K } from './limits';
 import type { Painter, PictureCopy } from './painter';
 
 /** Enough to finish one clip early, and begin the next on the same decoder before it's needed. */
@@ -15,11 +15,6 @@ const MOST_BEYOND = 16;
 const SHORTEST_STAY = 0.8;
 const MAX_EARLY = 0.25;
 const MAX_LATE = 0.5;
-/** Screens that refresh faster than 60 times a second can keep a video's exact rhythm. In seconds. */
-const FAST_REFRESH = 0.012;
-const SHORTEST_REFRESH = 0.002;
-/** One odd refresh says nothing about the screen. */
-const SURE_COUNT = 12;
 /** Times that fall right between two pictures belong to the later one. */
 const ROUNDING = 2e-6;
 
@@ -37,10 +32,6 @@ export class Reel {
   private queue: PictureCopy[] = [];
   private shown: PictureCopy | null = null;
   private shownAt = -Infinity;
-  private takenAt = -Infinity;
-  /** How often the screen refreshes, and how many times in a row that was fast. */
-  private refresh = Infinity;
-  private fastCount = 0;
   private job: DecoderJob | null = null;
   private line: DecoderLine | null = null;
   private rotation: VideoSample['rotation'] = 0;
@@ -79,6 +70,10 @@ export class Reel {
     return this.queue.length > 1 || this.isDone;
   }
 
+  get is8K(): boolean {
+    return (this.line?.size ?? 0) > 1;
+  }
+
   /** Has everything it can keep ready. */
   get isFull(): boolean {
     return this.queue.length >= READY_PICTURES || this.isDone;
@@ -91,7 +86,7 @@ export class Reel {
     }
     const earliestInside = this.isRead ? Infinity : Math.min(Infinity, ...this.inside);
     this.originals = sortBy(this.originals, 'time');
-    const isFull = this.originals.length >= MAX_ORIGINALS;
+    const isFull = this.originals.length >= this.maxOriginals;
     const inOrder = this.originals.filter(({ time }) => time * 1e6 < earliestInside).length;
     this.originals.splice(0, Math.min(COPIES_PER_REFRESH, isFull ? Math.max(1, inOrder) : inOrder)).forEach(({ frame, time }) => {
       const sample = new VideoSample(frame, { rotation: this.rotation, timestamp: time });
@@ -104,24 +99,13 @@ export class Reel {
   /** The picture for this moment of the file, only when it's a new one. Now is when the screen refreshes, in seconds. */
   take(time: number, now: number): PictureCopy | null {
     this.prepare();
-    const passed = now - this.takenAt;
-    this.takenAt = now;
-    if (passed > SHORTEST_REFRESH && passed < FAST_REFRESH) {
-      this.fastCount += 1;
-      this.refresh = this.fastCount === 1 ? passed : this.refresh + (passed - this.refresh) / Math.min(this.fastCount, 20);
-    } else if (passed >= FAST_REFRESH) {
-      this.fastCount = Math.max(0, this.fastCount - 4);
-    }
-    const isFast = this.fastCount >= SURE_COUNT;
     let hasMoved = false;
     while (this.queue.length > 1) {
       const [current, next] = this.queue;
       const duration = next.timestamp - current.timestamp;
       const early = next.timestamp - time;
       const isLate = early <= -duration * MAX_LATE;
-      const mostEarly = isFast ? this.refresh / 2 : duration * MAX_EARLY;
-      const shortestStay = isFast ? duration - this.refresh * 1.5 : duration * SHORTEST_STAY;
-      const isDue = !hasMoved && early <= mostEarly && now - this.shownAt >= shortestStay;
+      const isDue = !hasMoved && early <= duration * MAX_EARLY && now - this.shownAt >= duration * SHORTEST_STAY;
       if (!isLate && !isDue) {
         break;
       }
@@ -152,6 +136,10 @@ export class Reel {
     this.originals = [];
     this.queue = [];
     this.wake?.();
+  }
+
+  private get maxOriginals(): number {
+    return this.line && this.line.size > 1 ? MAX_ORIGINALS_8K : MAX_ORIGINALS;
   }
 
   private get isDone(): boolean {
@@ -216,7 +204,7 @@ export class Reel {
   }
 
   private async waitForSpace(): Promise<void> {
-    while (!this.isClosed && (this.queue.length + this.originals.length >= READY_PICTURES || this.originals.length >= MAX_ORIGINALS)) {
+    while (!this.isClosed && (this.queue.length + this.originals.length >= READY_PICTURES || this.originals.length >= this.maxOriginals)) {
       await new Promise<void>((resolve) => {
         this.wake = resolve;
       });

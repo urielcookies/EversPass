@@ -2,6 +2,7 @@ import { clamp } from 'lodash-es';
 import { AudioBufferSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import { SteadyClock } from './clock';
 import { DecoderPool } from './decoders';
+import { movesWith8K } from './limits';
 import type { OpenMedia } from './media';
 import type { Painter } from './painter';
 import { Reel } from './reel';
@@ -23,6 +24,8 @@ const LONGEST_DELAY = 0.6;
 /** A decoder that stopped gets another try this often, and only a few times in a row. */
 const REOPEN_MS = 500;
 const MAX_REOPENS = 6;
+/** The longest the playhead stands still, in seconds, where it waits for the next picture. */
+const LONGEST_STILL = 0.1;
 /** Later than this, skipping ahead beats catching up. */
 const MAX_DELAY = 0.6;
 /** Two moves within this time are one movement, and the sharp picture comes this long after the last. */
@@ -62,6 +65,7 @@ export class Player {
   /** Waits at the playhead while nothing happens, so playing starts right away. */
   private standby: { reel: Reel; time: number } | null = null;
   private reopened = { count: 0, at: 0 };
+  private toldAt = -Infinity;
   private soundingClips = new Set<string>();
   private reader: { mediaId: string; stills: StillReader } | null = null;
   private scrubber: { track: InputVideoTrack; mediaId: string; pictures: Scrubber } | null = null;
@@ -132,6 +136,8 @@ export class Player {
     }
     this.run += 1;
     this.isPlaying = false;
+    this.toldAt = -Infinity;
+    this.handlers.onTime(this.time);
     const isKept = this.keepReel();
     this.closeReels();
     this.output?.gain.setTargetAtTime(0, this.sound?.currentTime ?? 0, 0.01);
@@ -300,19 +306,25 @@ export class Player {
       this.pause();
       return;
     }
-    this.setTime(toTicks(seconds));
+    this.time = Math.round(clamp(toTicks(seconds), 0, length));
     this.startSounds(run);
-    this.showPicture(now);
+    const isNew = this.showPicture(now);
+    const waitsForPicture = movesWith8K && this.reel?.is8K === true;
+    if (!waitsForPicture || isNew || now - this.toldAt >= LONGEST_STILL) {
+      this.toldAt = now;
+      this.handlers.onTime(this.time);
+    }
     requestAnimationFrame((next) => this.tick(run, next / 1000));
   };
 
-  private showPicture(now: number): void {
+  /** Says whether there was a new one. */
+  private showPicture(now: number): boolean {
     const clips = getVideoClips(this.timeline);
     const index = clips.findIndex((clip) => this.time >= clip.start && this.time < clip.start + clip.duration);
     const clip = clips[index];
     if (!clip) {
       this.painter.clear();
-      return;
+      return false;
     }
     if (this.reel?.clipId !== clip.id) {
       this.reel?.close();
@@ -346,6 +358,7 @@ export class Player {
       this.nextReel = this.openReel(next, next.start);
     }
     this.nextReel?.prepare();
+    return Boolean(picture);
   }
 
   /** iPads and iPhones can close a decoder while it plays. */

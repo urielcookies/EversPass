@@ -19,7 +19,7 @@ import { addPicture } from './addPicture';
 import { checkColors } from './colorCheck';
 import { describeConfig, getDecoderSize } from './decoders';
 import { readGently, readKeyFrames } from './gentleReader';
-import { isAppleTouch, isTooSmallFor8K, LARGEST_4K } from './limits';
+import { isAppleTouch, isComputer, isTooSmallFor8K, LARGEST_4K } from './limits';
 import { borrowDecoder, isDecoderWanted, readPictures, waitUntilWanted } from './opening';
 import { createPainter } from './painter';
 import { STRIP_COLUMNS } from './strips';
@@ -159,7 +159,7 @@ export const inspectMedia = async ({ input, video, audio }: OpenMedia, allowsRis
       if (await isHevc422(video)) {
         throw new MediaError('chroma');
       }
-      const isMissingHevc = navigator.maxTouchPoints === 0 && (await video.getCodec()) === 'hevc' && !(await video.canDecode());
+      const isMissingHevc = isComputer && (await video.getCodec()) === 'hevc' && !(await video.canDecode());
       throw new MediaError(isMissingHevc ? 'hevc' : 'device');
     }
   } else if (!audio) {

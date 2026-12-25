@@ -1,6 +1,7 @@
 import { sortBy } from 'lodash-es';
 import { EncodedPacketSink, VideoSample, type EncodedPacket, type InputVideoTrack } from 'mediabunny';
 import type { DecoderJob, DecoderLine, DecoderPool } from './decoders';
+import { dropsExtra8K } from './limits';
 import { protectStill } from './opening';
 
 /** Going on from the last picture is quicker than starting over, up to this many seconds. */
@@ -93,7 +94,12 @@ export class StillReader {
       this.last = null;
     }
     const rotation = await this.track.getRotation();
-    return this.take(target.microsecondTimestamp, rotation);
+    const sample = this.take(target.microsecondTimestamp, rotation);
+    if (dropsExtra8K && line.size > 1) {
+      this.jump(line);
+      this.last = null;
+    }
+    return sample;
   }
 
   close(): void {

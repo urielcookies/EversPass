@@ -1,6 +1,6 @@
 import { sumBy } from 'lodash-es';
 import type { EncodedPacket, InputVideoTrack } from 'mediabunny';
-import { LARGEST_SHARED, MAX_INSIDE } from './limits';
+import { LARGEST_SHARED, MAX_INSIDE, MAX_INSIDE_8K } from './limits';
 import { countLent, onDecoderLent, takeOpening, waitForReturn } from './opening';
 
 /** Added to the times of each job, in microseconds, to tell their pictures apart. Longer than any video. */
@@ -125,7 +125,7 @@ export class DecoderLine {
         );
       },
       waitForRoom: async () => {
-        while (isOn() && this.inside >= MAX_INSIDE) {
+        while (isOn() && this.inside >= (this.size > 1 ? MAX_INSIDE_8K : MAX_INSIDE)) {
           if (performance.now() - this.lastOutputAt > STUCK_MS) {
             this.inside = 0;
             return;
