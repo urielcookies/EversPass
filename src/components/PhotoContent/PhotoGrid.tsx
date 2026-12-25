@@ -215,279 +215,351 @@
 
 // export default PhotoGrid;
 
-
-
-import { useRef, useEffect } from 'react';
-import { Download, ExternalLink, Heart, MoreVertical, Trash2 } from 'lucide-react';
-// Removed isEqual from lodash-es, as direct comparison is used for roleId
-import { Button } from '@/components/ui/button';
-// Updated PhotoRecord type to include new fields
-// import { type PhotoRecord } from '@/services/fetchPhotosForSession';
-import { usePageText } from '@/i18n/usePageText';
-import { deletePhotoById } from '@/services/deletePhotoById';
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from '@/components/ui/dropdown-menu';
-
-// IMPORTANT: Update this PhotoRecord interface to match the data sent from your backend
-// Ensure these fields exist in the response from get_session_photos
-export interface PhotoRecord {
-  id: string;
-  media_type: 'photo' | 'video';
-  image_url: string; // Original (full-size) image OR raw video file URL
-  thumbnail_420_url: string; // URL for 420x420 thumbnail / video poster frame
-  thumbnail_800_url: string; // URL for 800x800 thumbnail / video poster frame
-  thumbnail_1200_url: string; // URL for 1200x1200 thumbnail / video poster frame
-  likes: number;
-  created: string;
-  session_id: string;
-  originalFilename: string;
-  size: number;
-  width?: number | null; // null for videos
-  height?: number | null; // null for videos
-  video_thumbnail_url?: string | null;
-}
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Download, Heart, Play } from 'lucide-react';
+import { clamp, groupBy, sumBy } from 'lodash-es';
+import { differenceInCalendarDays, differenceInMinutes, parseISO, startOfHour } from 'date-fns';
+import type { PhotoRecord } from '@/services/fetchPhotosForSession';
+import type { Lang } from '@/i18n';
+import { usePageText, type Translate } from '@/i18n/usePageText';
+import { cn } from '@/lib/utils';
+import { SORT_LABELS, type SortOption } from './AlbumActions';
 
 interface PhotoGridProps {
-  photoSession: PhotoRecord[];
-  oneView: boolean;
-  selectedPhotoId: string | null;
-  setSelectedPhotoId: (id: string | null) => void;
-  setOneView: (view: boolean) => void;
-  handleOpenPhotoViewModal: (photo: PhotoRecord) => void;
-  handleToggleLike: (photoId: string) => void;
-  getIsLiked: (photoId: string) => boolean;
-  roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
+  photos: PhotoRecord[];
+  isPhone: boolean;
+  sort: SortOption;
+  /** The last group can still grow, so its count isn't shown yet. */
+  hasMore: boolean;
+  isSelecting: boolean;
+  selectedIds: Set<string>;
+  likedIds: Set<string>;
+  onOpen: (photo: PhotoRecord) => void;
+  onToggleSelected: (photoId: string) => void;
+  onSelectGroup: (photoIds: string[]) => void;
+  onStartSelecting: () => void;
+  onDownload: (photo: PhotoRecord) => void;
 }
 
-const PhotoGrid = (props: PhotoGridProps) => {
-  const {
-    photoSession,
-    oneView,
-    selectedPhotoId,
-    setSelectedPhotoId,
-    setOneView,
-    handleOpenPhotoViewModal,
-    handleToggleLike,
-    getIsLiked,
-    roleId
-  } = props;
-  const { t } = usePageText();
-  const photoRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const gridContainerRef = useRef<HTMLDivElement>(null);
+interface PhotoGroup {
+  key: string;
+  label: string;
+  photos: PhotoRecord[];
+}
 
-  // Scroll behavior based on view mode
+const JUST_NOW_MINUTES = 10;
+const DEFAULT_SHAPE = 1.5;
+const ROW_GAP = 6;
+const LOCALES: Record<Lang, string> = { en: 'en-US', es: 'es-MX' };
+
+export const getThumbnail = (photo: PhotoRecord): string | null | undefined =>
+  photo.media_type === 'video' ? photo.video_thumbnail_url : photo.thumbnail_800_url;
+
+/** Shapes read from pictures that already loaded, for photos the backend has no size for. */
+const loadedShapes = new Map<string, number>();
+
+/** Width divided by height, once it's known. */
+export const getShape = ({ id, width, height }: PhotoRecord): number | undefined =>
+  width && height ? width / height : loadedShapes.get(id);
+
+export const rememberShape = (photoId: string, { naturalWidth, naturalHeight }: HTMLImageElement): void => {
+  if (naturalWidth > 0 && naturalHeight > 0) {
+    loadedShapes.set(photoId, naturalWidth / naturalHeight);
+  }
+};
+
+const getGroupLabel = (hour: Date, now: Date, lang: Lang, t: Translate): string => {
+  const time = new Intl.DateTimeFormat(LOCALES[lang], { hour: 'numeric' }).format(hour);
+  const days = differenceInCalendarDays(now, hour);
+  if (days < 1) {
+    return time;
+  }
+  return t('Yesterday, {time}', { time });
+};
+
+/** Groups photos by the hour they were added. Photos arrive already sorted. */
+const groupPhotos = (photos: PhotoRecord[], sort: SortOption, lang: Lang, t: Translate): PhotoGroup[] => {
+  if (sort === 'most-liked') {
+    return [{ key: sort, label: t(SORT_LABELS[sort]), photos }];
+  }
+  const now = new Date();
+  const groups = groupBy(photos, ({ created }) => {
+    const date = parseISO(created);
+    return differenceInMinutes(now, date) < JUST_NOW_MINUTES ? 'now' : startOfHour(date).toISOString();
+  });
+  return Object.entries(groups).map(([key, items]) => ({
+    key,
+    label: key === 'now' ? t('Just now') : getGroupLabel(parseISO(key), now, lang, t),
+    photos: items,
+  }));
+};
+
+/** Finds out how wide each photo is, from its smallest copy when it has to, so rows can show whole photos. */
+const useShapes = (photos: PhotoRecord[], isActive: boolean): Record<string, number> => {
+  const [shapes, setShapes] = useState<Record<string, number>>({});
+  const askedRef = useRef(new Set<string>());
+
   useEffect(() => {
-    if (oneView && selectedPhotoId) {
-      const el = photoRefs.current[selectedPhotoId];
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else if (!oneView && gridContainerRef.current) {
-      gridContainerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!isActive) {
+      return;
     }
-  }, [oneView, selectedPhotoId]);
+    const found: Record<string, number> = {};
+    const waiting = photos.filter((photo) => !getShape(photo) && !askedRef.current.has(photo.id));
+    // Together, so the rows move once instead of once for every photo
+    const loads = waiting.map((photo) => {
+      askedRef.current.add(photo.id);
+      const source = photo.media_type === 'video' ? photo.video_thumbnail_url : photo.thumbnail_420_url;
+      if (!source) {
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve) => {
+        const image = new Image();
+        image.onload = () => {
+          rememberShape(photo.id, image);
+          found[photo.id] = image.naturalWidth / image.naturalHeight;
+          resolve();
+        };
+        image.onerror = () => resolve();
+        image.src = source;
+      });
+    });
+    if (loads.length > 0) {
+      void Promise.all(loads).then(() => setShapes((current) => ({ ...current, ...found })));
+    }
+  }, [photos, isActive]);
 
-  const handleDeletePhoto = (photoId: string, sessionId: string) => {
-    deletePhotoById(photoId, sessionId);
+  return shapes;
+};
+
+const useWidth = () => {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!ref.current) {
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+};
+
+interface PhotoRow {
+  height: number;
+  photos: { photo: PhotoRecord; width: number }[];
+}
+
+/** Fills each row edge to edge with photos of the same height, without cropping them. */
+const makeRows = (photos: PhotoRecord[], shapes: Record<string, number>, width: number): PhotoRow[] => {
+  const targetHeight = width < 1000 ? 220 : 280;
+  const rows: PhotoRow[] = [];
+  let row: { photo: PhotoRecord; shape: number }[] = [];
+
+  const closeRow = (maxHeight: number) => {
+    const space = width - ROW_GAP * (row.length - 1);
+    const height = Math.min(space / sumBy(row, 'shape'), maxHeight);
+    rows.push({ height, photos: row.map(({ photo, shape }) => ({ photo, width: shape * height })) });
+    row = [];
   };
 
-  const downloadImage = async (url: string, filename = 'image.jpg') => {
-    const response = await fetch(url);
-    const blob = await response.blob();
+  photos.forEach((photo) => {
+    row.push({ photo, shape: clamp(getShape(photo) ?? shapes[photo.id] ?? DEFAULT_SHAPE, 0.5, 2.4) });
+    if (sumBy(row, 'shape') * targetHeight + ROW_GAP * (row.length - 1) >= width) {
+      closeRow(Infinity);
+    }
+  });
+  if (row.length > 0) {
+    closeRow(targetHeight);
+  }
+  return rows;
+};
 
-    const blobUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(blobUrl);
-  };
-  console.log('photoSession-->>', photoSession)
+interface TileProps extends Pick<PhotoGridProps, 'isPhone' | 'isSelecting' | 'onOpen' | 'onToggleSelected' | 'onDownload'> {
+  photo: PhotoRecord;
+  isBig?: boolean;
+  isSelected: boolean;
+  isLiked: boolean;
+}
+
+const Tile = ({ photo, isPhone, isBig, isSelecting, isSelected, isLiked, onOpen, onToggleSelected, onDownload }: TileProps) => {
+  const { t } = usePageText();
+  const isVideo = photo.media_type === 'video';
+  const image = getThumbnail(photo);
+  const name = photo.originalFilename || t(isVideo ? 'Video thumbnail' : 'Album photo');
+
   return (
     <div
-      id="photo-grid"
-      ref={gridContainerRef}
-      className={
-        oneView
-          ? 'grid grid-cols-1 gap-2 sm:gap-4 overflow-y-auto h-full'
-          : 'grid grid-cols-3 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-4 overflow-y-auto h-full'
-      }>
-      {photoSession.map(photo => (
-        <div
-          key={photo.id}
-          ref={el => (photoRefs.current[photo.id] = el)}
-          className={
-            oneView
-              ? 'bg-white dark:bg-slate-900 rounded-lg overflow-hidden flex flex-col shadow-lg'
-              : 'relative aspect-square bg-slate-200 dark:bg-slate-800 rounded-lg overflow-hidden flex flex-col cursor-pointer'
-          }>
-          {oneView ? (
-            <div className="flex flex-col h-full">
-              {/* Top */}
-              <div className="flex items-center p-3 sm:p-4 bg-gray-100 text-gray-900 dark:bg-slate-900 dark:text-white">
-                <p className="text-sm font-semibold truncate flex-grow">
-                  {photo.originalFilename || t('Unnamed Photo')}
-                </p>
+      data-photo-id={photo.id}
+      className={cn(
+        'group relative h-full w-full overflow-hidden bg-slate-200 dark:bg-slate-800',
+        isPhone ? 'aspect-square' : 'rounded-[3px]',
+      )}
+    >
+      <button
+        type="button"
+        aria-pressed={isSelecting ? isSelected : undefined}
+        onClick={() => (isSelecting ? onToggleSelected(photo.id) : onOpen(photo))}
+        className="peer absolute inset-0 focus:outline-none"
+      >
+        {image ? (
+          <img
+            src={image}
+            alt={name}
+            loading="lazy"
+            onLoad={(event) => rememberShape(photo.id, event.currentTarget)}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <span className="sr-only">{name}</span>
+        )}
+      </button>
 
-                {/* Using direct comparison instead of isEqual */}
-                {(roleId === 'EDITOR' || roleId === 'OWNER') && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        className="ml-2 p-1 rounded hover:bg-gray-200 dark:hover:bg-slate-800"
-                        aria-label={t('Options')}>
-                        <MoreVertical className="w-5 h-5" />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onClick={() => handleDeletePhoto(photo.id, photo.session_id)}
-                        className="text-red-600 focus:bg-red-50 dark:text-red-500 dark:focus:bg-red-900/30">
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        {t('Delete')}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </div>
+      {isVideo && (
+        <span className="pointer-events-none absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-slate-950/70 text-white">
+          <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />
+        </span>
+      )}
 
-              {/* Media for oneView */}
-              <div
-                className="flex-grow flex items-center justify-center bg-black"
-                onClick={() => {
-                  if (photo.media_type === 'video') return; // let video controls handle clicks
-                  setSelectedPhotoId(photo.id);
-                  if (window.innerWidth <= 768) {
-                    setOneView(true);
-                  } else {
-                    handleOpenPhotoViewModal(photo);
-                  }
-                }}>
-                {photo.media_type === 'video' ? (
-                  <video
-                    src={photo.image_url}
-                    poster={photo.video_thumbnail_url || ''}
-                    controls
-                    className="max-w-full max-h-[80vh] object-contain"
-                  />
-                ) : (
-                  <img
-                    srcSet={`${photo.thumbnail_800_url} 800w, ${photo.thumbnail_1200_url} 1200w, ${photo.image_url} ${photo.width || 2000}w`}
-                    sizes="(max-width: 768px) 80vw, (max-width: 1200px) 70vw, 900px"
-                    src={photo.thumbnail_800_url}
-                    alt={photo.originalFilename || t('Album photo')}
-                    className="max-w-full max-h-[80vh] object-contain cursor-pointer"
-                    fetchPriority={selectedPhotoId === photo.id ? 'high' : 'auto'}
-                    width={photo.width ?? undefined}
-                    height={photo.height ?? undefined}
-                  />
-                )}
-              </div>
+      {photo.likes > 0 && (
+        <span
+          className={cn(
+            'pointer-events-none absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-[3px] bg-slate-950/70 px-1.5 py-0.5 font-semibold text-white',
+            isBig || !isPhone ? 'text-sm' : 'text-xs',
+          )}
+        >
+          <Heart className={cn('h-[1.1em] w-[1.1em]', isLiked && 'fill-red-400 text-red-400')} aria-hidden="true" />
+          {photo.likes}
+        </span>
+      )}
 
-              {/* Actions */}
-              <div className="flex items-center justify-between p-3 sm:p-4 bg-gray-100 dark:bg-slate-900">
-                {/* Left side: Like button */}
-                <div className="flex items-center">
-                  <Button
-                    variant="icon-ghost"
-                    size="icon"
-                    onClick={e => {
-                      e.stopPropagation();
-                      handleToggleLike(photo.id);
-                    }}
-                    className="text-gray-700 dark:text-white">
-                    <Heart
-                      className={`!h-6 !w-6 transition-colors duration-200 ${
-                        getIsLiked(photo.id)
-                          ? 'text-red-500 fill-red-500'
-                          : 'text-gray-500 dark:text-white'
-                      }`}
-                    />
-                    {photo.likes > 0 && (
-                      <span className="!text-gray-600 dark:!text-gray-300 !text-sm !font-medium ml-1">
-                        {photo.likes}
-                      </span>
-                    )}
-                  </Button>
-                </div>
+      {isSelecting ? (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute right-1.5 top-1.5 flex h-[26px] w-[26px] items-center justify-center rounded-full text-white',
+            isSelected ? 'bg-sky-600' : 'border-2 border-white bg-slate-950/35',
+          )}
+        >
+          {isSelected && <Check className="h-4 w-4" strokeWidth={3} />}
+        </span>
+      ) : (
+        !isPhone && (
+          <button
+            type="button"
+            onClick={() => onDownload(photo)}
+            aria-label={t('Download')}
+            className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-md bg-slate-950/75 text-white opacity-0 transition-opacity hover:bg-slate-950 focus:outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-white group-hover:opacity-100"
+          >
+            <Download className="h-[18px] w-[18px]" />
+          </button>
+        )
+      )}
 
-                {/* Right side: Preview + Download */}
-                <div className="ml-auto flex items-center gap-2">
-                  <Button
-                    variant="icon-ghost"
-                    size="icon"
-                    onClick={e => {
-                      e.stopPropagation();
-                      // Use the original (full) image_url for preview/download
-                      window.open(photo.image_url, '_blank');
-                    }}
-                    className="text-gray-700 dark:text-white">
-                    <ExternalLink className="!h-6 !w-6" />
-                    <span className="sr-only">{t('Preview')}</span>
-                  </Button>
+      <span
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-0 rounded-[inherit] peer-focus-visible:shadow-[inset_0_0_0_3px_#82b391]',
+          isSelecting && isSelected && 'shadow-[inset_0_0_0_3px_#82b391]',
+        )}
+      />
+    </div>
+  );
+};
 
-                  <Button
-                    variant="icon-ghost"
-                    size="icon"
-                    onClick={e => {
-                      e.stopPropagation();
-                      // Use the original (full) image_url for download
-                      downloadImage(photo.image_url, photo.originalFilename);
-                    }}
-                    className="text-gray-700 dark:text-white">
-                    <Download className="!h-6 !w-6" />
-                    <span className="sr-only">{t('Download')}</span>
-                  </Button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              onClick={() => {
-                setSelectedPhotoId(photo.id);
-                if (window.innerWidth <= 768) {
-                  setOneView(true);
-                } else {
-                  handleOpenPhotoViewModal(photo);
-                }
-              }}
-              className="relative aspect-square cursor-pointer">
-              {photo.media_type === 'video' ? (
-                <div className="absolute inset-0 flex items-center justify-center">
-                  {photo.video_thumbnail_url ? (
-                    <img
-                      src={photo.video_thumbnail_url}
-                      alt={photo.originalFilename || t('Video thumbnail')}
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="absolute inset-0 bg-slate-800" />
-                  )}
-                  <div className="absolute bg-black/60 rounded-full p-3">
-                    <svg className="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M8 5v14l11-7z" />
-                    </svg>
-                  </div>
-                </div>
+const PhotoGrid = ({
+  photos,
+  isPhone,
+  sort,
+  hasMore,
+  isSelecting,
+  selectedIds,
+  likedIds,
+  onSelectGroup,
+  onStartSelecting,
+  ...tileProps
+}: PhotoGridProps) => {
+  const { lang, t } = usePageText();
+  const { ref, width } = useWidth();
+  const shapes = useShapes(photos, !isPhone);
+  const groups = useMemo(() => groupPhotos(photos, sort, lang, t), [photos, sort, lang, t]);
+
+  const renderTile = (photo: PhotoRecord, isBig = false) => (
+    <Tile
+      {...tileProps}
+      photo={photo}
+      isBig={isBig}
+      isPhone={isPhone}
+      isSelecting={isSelecting}
+      isSelected={selectedIds.has(photo.id)}
+      isLiked={likedIds.has(photo.id)}
+    />
+  );
+
+  return (
+    <div id="photo-grid" ref={ref}>
+      {groups.map(({ key, label, photos: groupItems }, index) => {
+        const isComplete = !hasMore || index < groups.length - 1;
+        return (
+          <section key={key} aria-label={label} className="[&+&]:mt-1 md:[&+&]:mt-4">
+            <div className="flex items-baseline gap-2.5 px-3.5 pb-2 pt-3.5 md:px-0">
+              <h2 className="text-lg font-extrabold leading-tight text-slate-950 dark:text-white md:text-[1.4rem]">{label}</h2>
+              {isComplete && (
+                <span className="text-sm text-slate-500 dark:text-slate-400">
+                  {groupItems.length === 1 ? t('1 photo') : t('{count} photos', { count: groupItems.length })}
+                </span>
+              )}
+              {isSelecting ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectGroup(groupItems.map(({ id }) => id))}
+                  className="-my-2 ml-auto rounded-md py-2 text-sm font-semibold text-sky-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-sky-300"
+                >
+                  {t('Select all')}
+                </button>
               ) : (
-                <img
-                  src={photo.thumbnail_800_url}
-                  alt={photo.originalFilename || t('Album photo')}
-                  className="w-full h-full object-cover"
-                  loading="lazy"
-                  width={photo.width ? Math.min(photo.width, 800) : 800}
-                  height={photo.height ? Math.min(photo.height, 800) : 800}
-                />
+                isPhone &&
+                index === 0 && (
+                  <button
+                    type="button"
+                    onClick={onStartSelecting}
+                    className="-my-2 ml-auto rounded-md py-2 text-[0.95rem] font-semibold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-100"
+                  >
+                    {t('Select')}
+                  </button>
+                )
               )}
             </div>
-          )}
-        </div>
-      ))}
+
+            {isPhone ? (
+              <div className="grid grid-cols-3 gap-0.5">
+                {groupItems.map((photo, position) => {
+                  const isBig = position === 0 && groupItems.length >= 3;
+                  return (
+                    <div key={photo.id} className={cn(isBig && 'col-span-2 row-span-2')}>
+                      {renderTile(photo, isBig)}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              width > 0 && (
+                <div className="flex flex-col" style={{ gap: ROW_GAP }}>
+                  {makeRows(groupItems, shapes, width).map((row) => (
+                    <div key={row.photos[0].photo.id} className="flex" style={{ gap: ROW_GAP, height: row.height }}>
+                      {row.photos.map(({ photo, width: photoWidth }) => (
+                        <div key={photo.id} className="h-full shrink-0" style={{ width: photoWidth }}>
+                          {renderTile(photo)}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 };

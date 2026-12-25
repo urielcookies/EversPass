@@ -270,3 +270,117 @@ html[data-signed-in] [data-when='signed-out'],
 html:not([data-signed-in]) [data-when='signed-in'] {
   display: none !important;
 }
+
+/* On phones, an album's cover has its own back button and menu, so the photos get the whole screen. */
+@media (max-width: 767px) {
+  body:has([data-album-view]) #main-nav {
+    display: none;
+  }
+}
+
+/* The heart that shows when someone double taps a photo. */
+@keyframes heart-pop {
+  0% { opacity: 0; transform: rotate(-9deg) scale(0.6); }
+  18%, 65% { opacity: 1; transform: rotate(-9deg) scale(1); }
+  100% { opacity: 0; transform: rotate(-9deg) scale(1.08); }
+}
+
+.heart-pop {
+  animation: heart-pop 850ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heart-pop { animation-timing-function: step-end; }
+}
+
+/* The logo's ghost while something loads */
+@keyframes logo-loader-in { from { opacity: 0; } }
+@keyframes logo-loader-float { to { transform: translateY(-10px); } }
+@keyframes logo-loader-shadow { to { opacity: 0.5; transform: scaleX(0.72); } }
+@keyframes logo-loader-hem { to { transform: translateX(14.286%); } }
+@keyframes logo-loader-look {
+  0%, 22%, 100% { transform: none; }
+  30%, 50% { transform: translateX(-8.7%); }
+  58%, 82% { transform: translateX(8.7%); }
+  90% { transform: none; }
+}
+@keyframes logo-loader-blink {
+  0%, 52%, 56%, 100% { transform: none; }
+  54% { transform: scaleY(0.1); }
+}
+
+.logo-loader-ghost, .logo-loader-shadow, .logo-loader-hem, .logo-loader-look, .logo-loader-blink { will-change: transform; }
+.logo-loader { animation: logo-loader-in 300ms 250ms ease-out backwards; }
+.logo-loader-ghost { animation: logo-loader-float 1.5s ease-in-out infinite alternate; }
+.logo-loader-shadow { animation: logo-loader-shadow 1.5s ease-in-out infinite alternate; }
+.logo-loader-hem { animation: logo-loader-hem 1.4s linear infinite; }
+.logo-loader-look { animation: logo-loader-look 4.2s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.logo-loader-blink { animation: logo-loader-blink 4.2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-loader-ghost, .logo-loader-shadow, .logo-loader-hem, .logo-loader-look, .logo-loader-blink { animation: none; }
+}
+
+/* The editor builds itself around a photo that was just opened */
+@keyframes editor-photo-in {
+  from { opacity: 0; transform: translate(var(--editor-from-x, 0), var(--editor-from-y, 0)) scale(0.18) rotate(-4deg); }
+  35% { opacity: 1; }
+}
+@keyframes editor-from-top { from { opacity: 0; transform: translateY(-100%); } }
+@keyframes editor-from-bottom { from { opacity: 0; transform: translateY(3.5rem); } }
+@keyframes editor-from-right { from { opacity: 0; transform: translateX(3.5rem); } }
+@keyframes editor-preset-in { from { opacity: 0; transform: translateY(1rem); } }
+@keyframes editor-fade-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .editor-entering { --editor-side: editor-from-bottom; --editor-ease: cubic-bezier(0.16, 1, 0.3, 1); }
+  .editor-entering [data-editor-frame] { animation: editor-photo-in 560ms var(--editor-ease) backwards; }
+  .editor-entering > header { animation: editor-from-top 420ms 120ms var(--editor-ease) backwards; }
+  .editor-entering > [data-editor-panel] { animation: var(--editor-side) 440ms 140ms var(--editor-ease) backwards; }
+  .editor-entering > [data-editor-strip] { animation: editor-from-bottom 440ms 180ms var(--editor-ease) backwards; }
+  .editor-entering > nav { animation: var(--editor-side) 440ms 200ms var(--editor-ease) backwards; }
+  .editor-entering [data-editor-zoom] { animation: editor-fade-in 240ms 420ms ease-out backwards; }
+  .editor-entering [data-editor-panel] li { animation: editor-preset-in 340ms calc(200ms + var(--editor-step, 8) * 24ms) var(--editor-ease) backwards; }
+  .editor-entering [data-editor-panel] li:nth-child(1) { --editor-step: 0; }
+  .editor-entering [data-editor-panel] li:nth-child(2) { --editor-step: 1; }
+  .editor-entering [data-editor-panel] li:nth-child(3) { --editor-step: 2; }
+  .editor-entering [data-editor-panel] li:nth-child(4) { --editor-step: 3; }
+  .editor-entering [data-editor-panel] li:nth-child(5) { --editor-step: 4; }
+  .editor-entering [data-editor-panel] li:nth-child(6) { --editor-step: 5; }
+  .editor-entering [data-editor-panel] li:nth-child(7) { --editor-step: 6; }
+  .editor-entering [data-editor-panel] li:nth-child(8) { --editor-step: 7; }
+}
+
+@media (min-width: 1024px) {
+  .editor-entering { --editor-side: editor-from-right; }
+}
+
+/* Closing a photo: the tools slide away while it shrinks into its place in the list */
+@keyframes editor-to-top { to { opacity: 0; transform: translateY(-100%); } }
+@keyframes editor-to-bottom { to { opacity: 0; transform: translateY(3.5rem); } }
+@keyframes editor-to-right { to { opacity: 0; transform: translateX(3.5rem); } }
+
+[data-editor-closing] .editor-layout > header { view-transition-name: editor-toolbar; }
+[data-editor-closing] .editor-layout > nav { view-transition-name: editor-tools; }
+[data-editor-closing] .editor-layout > [data-editor-panel] { view-transition-name: editor-panel; }
+/* It's taller over the list, so fading between the two would show the logo twice */
+[data-editor-closing] #main-nav { view-transition-name: editor-nav; }
+[data-editor-closing]::view-transition-old(editor-nav) { display: none; }
+[data-editor-closing]::view-transition-group(editor-nav),
+[data-editor-closing]::view-transition-new(editor-nav) { animation: none; }
+/* The list stays out of the animation, so it can be tapped before it's over */
+:root[data-editor-closing] { view-transition-name: none; }
+[data-editor-closing] [data-photo-scroll] { animation: editor-fade-in 220ms ease-out; }
+[data-editor-closing]::view-transition { pointer-events: none; }
+[data-editor-closing]::view-transition-group(*) { animation-duration: 340ms; animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1); }
+[data-editor-closing]::view-transition-old(editor-photo) { animation: none; width: 100%; height: 100%; object-fit: cover; }
+/* Its picture in the list is still being drawn */
+[data-editor-closing]::view-transition-new(editor-photo) { animation: none; opacity: 0; }
+[data-editor-closing]::view-transition-old(editor-toolbar) { animation: editor-to-top 180ms ease-in both; }
+[data-editor-closing]::view-transition-old(editor-panel),
+[data-editor-closing]::view-transition-old(editor-tools) { animation: editor-to-bottom 180ms ease-in both; }
+
+@media (min-width: 1024px) {
+  [data-editor-closing]::view-transition-old(editor-panel),
+  [data-editor-closing]::view-transition-old(editor-tools) { animation-name: editor-to-right; }
+}

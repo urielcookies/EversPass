@@ -1,0 +1,90 @@
+import type { ReactNode, Ref } from 'react';
+import { ChevronLeft } from 'lucide-react';
+import { maxBy } from 'lodash-es';
+import type { PhotoRecord } from '@/services/fetchPhotosForSession';
+import { usePageText } from '@/i18n/usePageText';
+import { cn } from '@/lib/utils';
+import GhostCountdown from './GhostCountdown';
+
+interface AlbumCoverProps {
+  ref?: Ref<HTMLElement>;
+  name: string;
+  photos: PhotoRecord[];
+  totalPhotos: number;
+  expiresAt: string;
+  onBack: () => void;
+  backLabel: string;
+  /** The phone's menu, in the corner. */
+  menu: ReactNode;
+  /** The computer's buttons, beside the title. */
+  actions: ReactNode;
+}
+
+const getImage = ({ media_type, thumbnail_1200_url, video_thumbnail_url }: PhotoRecord): string | null | undefined =>
+  media_type === 'video' ? video_thumbnail_url : thumbnail_1200_url;
+
+/** The most liked photo, or the newest one when nothing has likes. */
+const getCoverImage = (photos: PhotoRecord[]): string | null => {
+  // Photos arrive newest first, and maxBy keeps the first of a tie.
+  const cover = maxBy(photos.filter(getImage), 'likes');
+  return (cover && getImage(cover)) ?? null;
+};
+
+const AlbumCover = ({ ref, name, photos, totalPhotos, expiresAt, onBack, backLabel, menu, actions }: AlbumCoverProps) => {
+  const { t } = usePageText();
+  const image = getCoverImage(photos);
+
+  return (
+    <header
+      ref={ref}
+      className={cn(
+        'relative isolate flex flex-col justify-end overflow-hidden bg-slate-950 text-white',
+        image ? 'min-h-[318px] md:min-h-[372px]' : 'min-h-[230px] bg-sky-900 md:min-h-[260px]',
+      )}
+    >
+      {image && (
+        <>
+          <img
+            key={image}
+            src={image}
+            alt=""
+            className="absolute inset-0 -z-10 h-full w-full object-cover object-[50%_42%] duration-500 animate-in fade-in"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 -z-10 bg-[linear-gradient(rgb(19_22_19/0.5),transparent_26%,transparent_34%,rgb(19_22_19/0.72)_70%,rgb(19_22_19/0.95))] dark:bg-[linear-gradient(rgb(19_22_19/0.5),transparent_26%,transparent_34%,rgb(19_22_19/0.7)_70%,#131613)]"
+          />
+        </>
+      )}
+
+      <div className="absolute inset-x-0 top-0 flex h-14 items-center justify-between px-1.5 md:hidden">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label={backLabel}
+          className="flex h-11 w-11 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <ChevronLeft className="h-7 w-7" />
+        </button>
+        {menu}
+      </div>
+
+      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-end justify-between gap-x-8 gap-y-5 px-3.5 pb-3 pt-20 sm:px-6 md:pb-6 lg:px-8">
+        <div className="min-w-0 max-w-full flex-1 md:min-w-[45%]">
+          <h1 className="display line-clamp-3 break-words pb-[0.08em] text-[clamp(2.1rem,11vw,2.8rem)] md:text-[clamp(3rem,6.6vw,5.5rem)]">
+            {name}
+          </h1>
+          <p className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.95rem] font-semibold md:mt-4 md:text-lg">
+            <GhostCountdown expiresAt={expiresAt} className="text-amber-300" />
+            <span className="font-medium text-white/80">
+              {totalPhotos === 1 ? t('1 photo') : t('{count} photos', { count: totalPhotos })}
+            </span>
+          </p>
+        </div>
+        <div className="hidden shrink-0 items-center gap-2.5 md:flex">{actions}</div>
+      </div>
+    </header>
+  );
+};
+
+export default AlbumCover;

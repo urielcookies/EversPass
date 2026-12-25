@@ -613,6 +613,7 @@ const EditorCanvas = ({
         )}
       >
         <div
+          data-editor-frame
           className="absolute overflow-hidden"
           style={
             cropDraft
@@ -708,6 +709,7 @@ const EditorCanvas = ({
       )}
 
       <div
+        data-editor-zoom
         className={cn(
           'absolute bottom-3 right-3 flex items-center gap-0.5 rounded-md bg-black/70 p-0.5',
           cropDraft && 'hidden',

@@ -9,12 +9,18 @@ interface NewSessionDialogProps {
   setIsOpen: (isOpen: boolean) => void;
   deviceId: string;
   user: User | null;
+  onCreatingChange: (isCreating: boolean) => void;
 }
 
 /** Creates an album when the form doesn't fit next to the albums, like on phones. */
-const NewSessionDialog = ({ isOpen, setIsOpen, deviceId, user }: NewSessionDialogProps) => {
+const NewSessionDialog = ({ isOpen, setIsOpen, deviceId, user, onCreatingChange }: NewSessionDialogProps) => {
   const { t } = usePageText();
   const [isCreating, setIsCreating] = useState(false);
+
+  const handleCreatingChange = (isNowCreating: boolean) => {
+    setIsCreating(isNowCreating);
+    onCreatingChange(isNowCreating);
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={(isNowOpen) => !isCreating && setIsOpen(isNowOpen)}>
@@ -29,8 +35,7 @@ const NewSessionDialog = ({ isOpen, setIsOpen, deviceId, user }: NewSessionDialo
           autoFocus
           deviceId={deviceId}
           user={user}
-          onCreated={() => setIsOpen(false)}
-          onCreatingChange={setIsCreating}
+          onCreatingChange={handleCreatingChange}
         />
       </DialogContent>
     </Dialog>

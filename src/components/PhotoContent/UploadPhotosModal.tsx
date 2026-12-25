@@ -7,6 +7,7 @@ import {
   type Dispatch,
 } from 'react';
 import { AlertTriangle, Loader2, Upload, XCircle } from 'lucide-react';
+import { map, partition, sumBy } from 'lodash-es';
 import {
   Dialog,
   DialogClose,
@@ -16,10 +17,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import StorageMeter from '@/components/SessionContent/StorageMeter';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { type SessionRecord } from '@/stores/sessionsStore';
-import { uploadPhotosForSession, type UploadResponse, type FileUploadResult } from '@/services/upload-photos';
+import { STORAGE_FULL_ERROR, uploadPhotosForSession, type UploadResponse, type FileUploadResult } from '@/services/upload-photos';
 import { usePageText } from '@/i18n/usePageText';
 import { storageLimitGB } from '@/lib/constants';
 import type { NewlyCreated } from '@/hooks/usePhotoSessionSubscription';
@@ -45,12 +47,12 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
   const [selectedFiles, setSelectedFiles] = useState<FileWithPreview[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
-  const [uploadedFiles, setUploadedFiles] = useState<string[]>([]);
   const [quotaFailedFiles, setQuotaFailedFiles] = useState<string[]>([]);
 
   const FREE_TIER_QUOTA_BYTES = storageLimitGB * 1024 ** 3;
   const isStorageFull = deviceUsedBytes >= FREE_TIER_QUOTA_BYTES;
-  const storageUsedPercent = Math.round((deviceUsedBytes / FREE_TIER_QUOTA_BYTES) * 100);
+  const selectedBytes = sumBy(selectedFiles, 'size');
+  const missingBytes = deviceUsedBytes + selectedBytes - FREE_TIER_QUOTA_BYTES;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -86,16 +88,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
     if (event.target.files) {
       const files = Array.from(event.target.files);
 
-      const MAX_FILE_SIZE_MB = 20;
-      const validFiles = files.filter(file => {
-        const isValid = file.size <= MAX_FILE_SIZE_MB * 1024 * 1024;
-        if (!isValid) {
-          window.showToast(t('"{name}" exceeds 20MB', { name: file.name }), 'error');
-        }
-        return isValid;
-      });
-
-      const filesWithPreviews: FileWithPreview[] = validFiles.map(file =>
+      const filesWithPreviews: FileWithPreview[] = files.map(file =>
         Object.assign(file, {
           preview: URL.createObjectURL(file),
         })
@@ -136,13 +129,10 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
     setIsUploading(false);
     setSelectedFiles([]);
     setUploadProgress(0);
-    setUploadedFiles([]);
     createdRecordsState.setNewlyCreated(null);
   };
 
-  const totalFilesSelectedRef = useRef(0); // Holds the original count of selected files to calculate progress accurately
   const handleUploadSubmit = async (event: FormEvent) => {
-    totalFilesSelectedRef.current = selectedFiles.length;
     event.preventDefault();
     setIsUploading(true);
     setQuotaFailedFiles([]);
@@ -153,18 +143,28 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
       return;
     }
 
+    // Checked first, so nobody waits for a big video to upload only to have it refused
+    let freeBytes = FREE_TIER_QUOTA_BYTES - deviceUsedBytes;
+    const [fittingFiles, oversizedFiles] = partition(selectedFiles, ({ size }) => {
+      const isFitting = size <= freeBytes;
+      freeBytes -= isFitting ? size : 0;
+      return isFitting;
+    });
+
     try {
       const result: UploadResponse | undefined = await uploadPhotosForSession({
         sessionId: session.id,
-        files: selectedFiles,
+        files: fittingFiles,
+        onProgress: setUploadProgress,
       });
 
       if (result) {
         const quotaRejected = result.failed_uploads.filter(
-          (f: FileUploadResult) => f.error === 'Storage quota exceeded'
+          (f: FileUploadResult) => f.error === STORAGE_FULL_ERROR
         );
-        if (quotaRejected.length > 0) {
-          setQuotaFailedFiles(quotaRejected.map((f: FileUploadResult) => f.filename));
+        const refusedNames = [...map(oversizedFiles, 'name'), ...map(quotaRejected, 'filename')];
+        if (refusedNames.length > 0) {
+          setQuotaFailedFiles(refusedNames);
         } else {
           onClose();
         }
@@ -176,7 +176,6 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
       alert(error.message || t('Failed to upload photos. Please try again.'));
     } finally {
       handleClearSelectedFiles();
-      totalFilesSelectedRef.current = 0;
     }
   };
 
@@ -184,29 +183,16 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
     const newlyCreated = createdRecordsState.newlyCreated;
     if (!newlyCreated) return;
 
-    setUploadedFiles((state) => [...state, newlyCreated.originalFilename]);
     setSelectedFiles((prevFiles) =>
       prevFiles.filter((file) => file.name !== newlyCreated.originalFilename)
     );
   }, [createdRecordsState.newlyCreated]);
 
-  // Update progress when uploadedFiles changes
-  useEffect(() => {
-    // const totalFiles = selectedFiles.length;
-    const totalFiles = totalFilesSelectedRef.current
-    const uploadedCount = uploadedFiles.length;
-
-    if (totalFiles > 0) {
-      const progressPercent = (uploadedCount / totalFiles) * 100;
-      setUploadProgress(progressPercent);
-    }
-  }, [uploadedFiles]); // [uploadedFiles, selectedFiles.length]
-
   return (
     <Dialog open={isOpen}  onOpenChange={onClose}>
       <DialogContent
         hideClose={isUploading}
-        className="sm:max-w-[800px] flex flex-col max-h-[90vh]"
+        className="sm:w-[calc(100%-3rem)] sm:max-w-[800px] flex flex-col max-h-[90vh]"
         onInteractOutside={e => {
           if (isUploading) e.preventDefault();
           else onClose();
@@ -224,12 +210,18 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
             <span>{t('Storage full. Upgrade your plan to upload more.')}</span>
           </div>
-        ) : storageUsedPercent >= 80 ? (
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-sm">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>{t("You're almost out of storage ({percent}% used).", { percent: storageUsedPercent })}</span>
+        ) : (
+          <div>
+            <StorageMeter usedBytes={deviceUsedBytes + selectedBytes} className="mt-0 w-full" />
+            {missingBytes > 0 && (
+              <p role="alert" className="mt-2 text-sm text-amber-800 dark:text-[#e3b04b]">
+                {t("These need {size} MB more than you have. What doesn't fit won't be uploaded.", {
+                  size: Math.ceil(missingBytes / 1024 ** 2),
+                })}
+              </p>
+            )}
           </div>
-        ) : null}
+        )}
 
         {/* Post-upload quota rejection errors */}
         {quotaFailedFiles.length > 0 && (
@@ -304,7 +296,7 @@ const UploadPhotosModal = ({ isOpen, onClose, session, deviceUsedBytes, createdR
                       type="button"
                       variant="destructive"
                       size="icon"
-                      className="absolute top-1 right-1 h-6 w-6 rounded-full"
+                      className="absolute top-1 right-1 h-6 w-6 rounded-full before:absolute before:-bottom-4 before:-left-4 before:-right-1 before:-top-1 before:content-['']"
                       onClick={() => handleRemoveFile(file.name)}
                       disabled={isUploading}>
                       <XCircle className="h-4 w-4" />

@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 
 interface StorageMeterProps {
   usedBytes: number;
+  className?: string;
 }
 
 const MB = 1024 ** 2;
@@ -12,7 +13,7 @@ const LIMIT_MB = storageLimitGB * 1024;
 const NEARLY_FULL = 0.8;
 
 /** Shows how much storage is left, with a bar for how much is used. */
-const StorageMeter = ({ usedBytes }: StorageMeterProps) => {
+const StorageMeter = ({ usedBytes, className }: StorageMeterProps) => {
   const { t } = usePageText();
   const usedMB = usedBytes / MB;
   const leftMB = Math.floor(clamp(LIMIT_MB - usedMB, 0, LIMIT_MB));
@@ -21,7 +22,7 @@ const StorageMeter = ({ usedBytes }: StorageMeterProps) => {
   const left = leftMB >= 1024 ? `${Number((leftMB / 1024).toFixed(1))} GB` : `${leftMB} MB`;
 
   return (
-    <div className="mt-4 w-64 max-w-full">
+    <div className={cn('mt-4 w-64 max-w-full', className)}>
       <p className="flex items-baseline justify-between gap-3 text-sm text-slate-600 dark:text-slate-400">
         <span
           className={cn(
@@ -36,7 +37,7 @@ const StorageMeter = ({ usedBytes }: StorageMeterProps) => {
       <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
         <div
           className={cn(
-            'h-full rounded-full',
+            'h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none',
             isNearlyFull ? 'bg-amber-700 dark:bg-[#e3b04b]' : 'bg-sky-600 dark:bg-sky-400',
           )}
           // A few photos should still show up as a sliver.

@@ -380,6 +380,7 @@ const userButtonAppearanceConfig = {
       const isDark = document.documentElement.classList.toggle('dark');
       document.documentElement.classList.toggle('light', !isDark);
       localStorage.setItem('theme', isDark ? 'dark' : 'light');
+      setMenuOpen(false);
       return;
     }
     const menuToggle = target.closest('[data-menu-toggle]');

@@ -79,7 +79,7 @@ export const AdjustmentValue = ({ config, value, name, onChange, className }: Ad
 const thumbClass =
   '[&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-slate-900 dark:[&::-moz-range-thumb]:border-slate-950 dark:[&::-moz-range-thumb]:bg-slate-50 [&::-moz-range-track]:bg-transparent [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-solid [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-slate-900 dark:[&::-webkit-slider-thumb]:border-slate-950 dark:[&::-webkit-slider-thumb]:bg-slate-50 focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-sky-500';
 const smallThumbClass =
-  '[&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4';
+  '[&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 lg:[@media(pointer:coarse)]:[&::-moz-range-thumb]:h-6 lg:[@media(pointer:coarse)]:[&::-moz-range-thumb]:w-6 lg:[@media(pointer:coarse)]:[&::-webkit-slider-thumb]:h-6 lg:[@media(pointer:coarse)]:[&::-webkit-slider-thumb]:w-6';
 const largeThumbClass =
   '[&::-moz-range-thumb]:h-7 [&::-moz-range-thumb]:w-7 [&::-webkit-slider-thumb]:h-7 [&::-webkit-slider-thumb]:w-7';
 
@@ -91,6 +91,7 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
   const isShiftHeldRef = useRef(false);
   const rawRef = useRef(value);
   const anchorRef = useRef<DragAnchor | null>(null);
+  const startValueRef = useRef(value);
 
   const startDrag = (isShiftHeld: boolean) => {
     isShiftHeldRef.current = isShiftHeld;
@@ -116,10 +117,10 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
   const position = ((value - min) / (max - min)) * 100;
 
   const slider = (
-    <div className={cn('relative', isBare ? 'h-11' : 'h-8')}>
+    <div className={cn('relative', isBare ? 'h-11' : 'h-8 lg:[@media(pointer:coarse)]:h-10')}>
       {/* Inset by half the thumb, so the fill always ends under its center. */}
       <div
-        className={cn('pointer-events-none absolute top-1/2 -translate-y-1/2', isBare ? 'inset-x-3.5' : 'inset-x-2')}
+        className={cn('pointer-events-none absolute top-1/2 -translate-y-1/2', isBare ? 'inset-x-3.5' : 'inset-x-2 lg:[@media(pointer:coarse)]:inset-x-3')}
       >
         <div
           className={cn('-mx-2 rounded-full', track ? 'h-[5px]' : 'h-[3px] bg-slate-300 dark:bg-slate-700')}
@@ -148,7 +149,12 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
         aria-label={name ?? t(label)}
         data-slider={key}
         title={t('Double-click to reset. Hold Shift for fine control.')}
-        onPointerDown={(event) => startDrag(event.shiftKey)}
+        onPointerDown={(event) => {
+          startValueRef.current = value;
+          startDrag(event.shiftKey);
+        }}
+        // The finger was scrolling the panel, not sliding
+        onPointerCancel={() => onChange(startValueRef.current)}
         onPointerMove={(event) => {
           isShiftHeldRef.current = event.shiftKey;
         }}
@@ -167,8 +173,9 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
   if (isBare) {
     return slider;
   }
+  // Side by side leaves a tablet's finger too little to slide, so there the slider gets its own row.
   return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_3rem] items-center gap-x-2">
+    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_3rem] items-center gap-x-2 lg:[@media(pointer:coarse)]:grid-cols-[minmax(0,1fr)_3.5rem] lg:[@media(pointer:coarse)]:pt-1">
       <label
         htmlFor={inputId}
         onDoubleClick={() => onChange(0)}
@@ -176,7 +183,7 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
       >
         {t(label)}
       </label>
-      {slider}
+      <div className="lg:[@media(pointer:coarse)]:order-last lg:[@media(pointer:coarse)]:col-span-2">{slider}</div>
       <AdjustmentValue
         config={config}
         value={value}

@@ -36,6 +36,10 @@ const reducer = (state: HistoryState, action: HistoryAction): HistoryState => {
         return state;
       }
       const isSameStep = action.group !== null && action.group === group;
+      // Sliding back to where it started, or scrolling over a slider, isn't an edit to undo
+      if (isSameStep && isEqual(next, past.at(-1))) {
+        return { present: next, past: past.slice(0, -1), future: [], group: null };
+      }
       return {
         present: next,
         past: isSameStep ? past : [...past, present].slice(-MAX_HISTORY),

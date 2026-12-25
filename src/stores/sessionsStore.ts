@@ -21,6 +21,20 @@ const $sessions = atom<SessionsStore>({
   hasMore: false,
 });
 
+/** An album made on this page, which opens without asking the backend for it again. */
+let createdSession: SessionRecord | null = null;
+
+const rememberCreatedSession = (session: SessionRecord): void => {
+  createdSession = session;
+};
+
+/** Only answers once. After that, the album can have photos. */
+const takeCreatedSession = (sessionId: string): SessionRecord | null => {
+  const session = createdSession?.id === sessionId ? createdSession : null;
+  createdSession = null;
+  return session;
+};
+
 const fetchSessions = async (
   deviceId: string,
   page = 1,
@@ -54,5 +68,5 @@ const fetchSessions = async (
   }
 };
 
-export { $sessions, fetchSessions };
+export { $sessions, fetchSessions, rememberCreatedSession, takeCreatedSession };
 export type { SessionRecord, SessionsStore };

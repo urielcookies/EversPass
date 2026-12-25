@@ -1,34 +1,40 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
-const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
-const EASE_IN = 'cubic-bezier(0.5, 0, 0.9, 0.4)';
-const THROW_MS = 380;
-const SLIDE_MS = 450;
+const EASE = 'cubic-bezier(0.45, 0, 0.35, 1)';
+const THROW_MS = 650;
+const SLIDE_MS = 700;
 
 const prefersReducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Tosses an album off the page and leaves it hidden. Returns how to bring it back. */
+/** Drops an album while it fades away and leaves it hidden. Returns how to bring it back. */
 export const throwAway = async (card: Element | null | undefined): Promise<() => void> => {
   if (!card || prefersReducedMotion()) {
     return () => {};
   }
-  const animation = card.animate(
-    [
-      { opacity: 1, transform: 'none' },
-      { opacity: 1, transform: 'translateY(-8px) rotate(-1.5deg)', offset: 0.25, easing: EASE_IN },
-      { opacity: 0, transform: 'translateY(110px) rotate(9deg) scale(0.9)' },
-    ],
-    { duration: THROW_MS, easing: 'ease-out', fill: 'forwards' },
-  );
+  // The fade has its own timing, so the album is gone before it stops moving
+  const animations = [
+    card.animate(
+      [
+        { transform: 'none', zIndex: 1 },
+        { transform: 'translateY(90px) rotate(4deg) scale(0.95)', zIndex: 1 },
+      ],
+      { duration: THROW_MS, easing: EASE, fill: 'forwards' },
+    ),
+    card.animate([{ opacity: 1 }, { opacity: 1, offset: 0.15 }, { opacity: 0, offset: 0.9 }, { opacity: 0 }], {
+      duration: THROW_MS,
+      fill: 'forwards',
+    }),
+  ];
   // Rejects if the card is removed first, which is fine: there is nothing left to show.
-  await animation.finished.catch(() => undefined);
-  return () => animation.cancel();
+  await Promise.all(animations.map(({ finished }) => finished)).catch(() => undefined);
+  return () => animations.forEach((animation) => animation.cancel());
 };
 
 /** Slides everything marked with data-slide to its new place whenever the albums change. */
 export const useSliding = (containerRef: RefObject<HTMLElement | null>, albumsKey: string): void => {
   const placesRef = useRef(new Map<string, { left: number; top: number }>());
   const lastKeyRef = useRef(albumsKey);
+  const heightRef = useRef(0);
 
   const measure = () => {
     const places = new Map<string, { left: number; top: number }>();
@@ -46,10 +52,20 @@ export const useSliding = (containerRef: RefObject<HTMLElement | null>, albumsKe
     const { items, places } = measure();
     const previous = placesRef.current;
     placesRef.current = places;
+    const height = containerRef.current?.offsetHeight ?? 0;
+    const previousHeight = heightRef.current;
+    heightRef.current = height;
     const hasChanged = lastKeyRef.current !== albumsKey;
     lastKeyRef.current = albumsKey;
     if (!hasChanged || prefersReducedMotion()) {
       return;
+    }
+    if (height !== previousHeight) {
+      // Keeps what comes after the albums, like the footer, moving along with them
+      containerRef.current?.animate([{ height: `${previousHeight}px` }, { height: `${height}px` }], {
+        duration: SLIDE_MS,
+        easing: EASE,
+      });
     }
     items.forEach((item) => {
       const before = previous.get(item.dataset.slide ?? '');
@@ -62,7 +78,7 @@ export const useSliding = (containerRef: RefObject<HTMLElement | null>, albumsKe
       if (x !== 0 || y !== 0) {
         item.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], {
           duration: SLIDE_MS,
-          easing: EASE_OUT,
+          easing: EASE,
         });
       }
     });
@@ -71,6 +87,7 @@ export const useSliding = (containerRef: RefObject<HTMLElement | null>, albumsKe
   useEffect(() => {
     const handleResize = () => {
       placesRef.current = measure().places;
+      heightRef.current = containerRef.current?.offsetHeight ?? 0;
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);

@@ -145,7 +145,7 @@ const EditorToolbar = ({
           variant="ghost"
           className="hidden px-3 lg:inline-flex"
           disabled={!canSend}
-          title={t('Add the edited photo to one of your albums')}
+          title={t('Add this photo to one of your albums')}
           onClick={onSend}
         >
           <Send />

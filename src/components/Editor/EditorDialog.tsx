@@ -32,7 +32,7 @@ const EditorDialog = ({ title, description, onClose, children }: EditorDialogPro
           </DialogPrimitive.Description>
         </div>
         {children}
-        <DialogPrimitive.Close className="absolute right-3 top-1 p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+        <DialogPrimitive.Close className="absolute -top-0.5 right-1.5 p-3.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
           <X className="h-4 w-4" />
           <span className="sr-only">{t('Close')}</span>
         </DialogPrimitive.Close>

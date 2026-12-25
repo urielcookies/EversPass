@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
 import { isEmpty, sumBy, without } from 'lodash-es';
-import { Plus, QrCode } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { throwAway, useSliding } from './albumMotion';
 import AlbumCard from './AlbumCard';
 import CreateAlbumForm, { getAlbumUrl } from './CreateAlbumForm';
@@ -9,6 +9,7 @@ import CreateSession from './CreateSession';
 import InvitedSessions from './InvitedSessions';
 import NewSessionDialog from './NewSessionDialog';
 import StorageMeter from './StorageMeter';
+import LogoLoader from '@/components/LogoLoader';
 import SharePageModal from '@/components/PhotoContent/SharePageModal';
 import {
   AlertDialog,
@@ -42,7 +43,7 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSessionDeleting, setIsSessionDeleting] = useState(false);
-  /** Keeps the list still while an album is being thrown away. */
+  /** Keeps the list still while an album is being thrown away, or a new one is about to open. */
   const [frozenSessions, setFrozenSessions] = useState<SessionRecord[] | null>(null);
   /** Deleted albums, hidden right away instead of when the list is loaded again. */
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
@@ -113,7 +114,7 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
             </Button>
           </>
         ) : (
-          <p>{t('Loading Albums...')}</p>
+          <LogoLoader label={t('Loading Albums...')} />
         )}
       </div>
     );
@@ -123,21 +124,17 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
     return <CreateSession deviceId={deviceId} user={user} />;
   }
 
+  // The new album would show up here just before its own page opens
+  const handleCreatingChange = (isCreating: boolean) => setFrozenSessions(isCreating ? sessions : null);
+
   const createTile = hasCreateTile && (
     <li data-slide="create" className="hidden h-72 list-none flex-col justify-end rounded-md border border-slate-300 p-6 dark:border-slate-700 sm:max-lg:h-56 sm:max-lg:p-4 sm:flex">
       <h2 className="text-xl font-bold leading-tight text-slate-950 [font-stretch:112%] dark:text-white">
         {!user && sessions.length === maxSessions - 1 ? t('Room for one more') : t('Start a new album')}
       </h2>
       <p className="mb-4 mt-1.5 text-sm text-slate-600 dark:text-slate-400">{t('It deletes itself after 24 hours.')}</p>
-      <CreateAlbumForm deviceId={deviceId} user={user} />
+      <CreateAlbumForm deviceId={deviceId} user={user} onCreatingChange={handleCreatingChange} />
     </li>
-  );
-  const invited = hasInvited && (
-    <InvitedSessions
-      user={user}
-      invitedSessions={invitedSessions}
-      onChange={() => setInvitedVersion((version) => version + 1)}
-    />
   );
 
   return (
@@ -176,7 +173,13 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
           </p>
         )}
 
-        {hasAlbums ? (
+        <section aria-labelledby="my-albums">
+          <h2 id="my-albums" className="mb-5 text-xl font-bold text-slate-950 [font-stretch:112%] dark:text-white">
+            {t('My albums')}
+          </h2>
+          {!hasAlbums && (
+            <p className="text-slate-600 dark:text-slate-400 sm:mb-6">{t("You haven't made any albums yet.")}</p>
+          )}
           <ul className="grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
             {sessions.map((session) => (
               <AlbumCard
@@ -194,31 +197,26 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
                   setSessionToDelete(session);
                   setIsDeleteDialogOpen(true);
                 }}
-              >
-                <Button
-                  variant="outline"
-                  className="h-10 border-slate-300 bg-transparent px-3 font-semibold shadow-none dark:border-slate-700"
-                  aria-label={t('Share {name}', { name: session.name })}
-                  onClick={() => {
-                    setSharedSession(session);
-                    setIsShareOpen(true);
-                  }}
-                >
-                  <QrCode />
-                  {t('Share')}
-                </Button>
-              </AlbumCard>
+                onShare={() => {
+                  setSharedSession(session);
+                  setIsShareOpen(true);
+                }}
+              />
             ))}
             {createTile}
           </ul>
-        ) : (
-          invited
-        )}
+        </section>
       </div>
 
-      {hasAlbums ? invited : <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{createTile}</ul>}
+      {hasInvited && (
+        <InvitedSessions
+          user={user}
+          invitedSessions={invitedSessions}
+          onChange={() => setInvitedVersion((version) => version + 1)}
+        />
+      )}
 
-      <NewSessionDialog isOpen={isDialogOpen} setIsOpen={setIsDialogOpen} deviceId={deviceId} user={user} />
+      <NewSessionDialog isOpen={isDialogOpen} setIsOpen={setIsDialogOpen} deviceId={deviceId} user={user} onCreatingChange={handleCreatingChange} />
 
       {sharedSession && (
         <SharePageModal

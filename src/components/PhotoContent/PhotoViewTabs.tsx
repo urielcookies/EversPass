@@ -1,62 +1,41 @@
 import { Grid3x3, Image as ImageIcon } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import React from 'react'; // Import React
 import { usePageText } from '@/i18n/usePageText';
+import { cn } from '@/lib/utils';
 
 interface PhotoViewTabsProps {
   oneView: boolean;
   setOneView: (view: boolean) => void;
-  // You can add more tabs here if needed, e.g., for shared photos, tagged photos etc.
-  // currentTab: 'grid' | 'oneView' | 'shared' | 'tagged';
-  // onTabChange: (tab: 'grid' | 'oneView' | 'shared' | 'tagged') => void;
 }
 
-// Use React.forwardRef to allow the parent to pass a ref to this component's div
-const PhotoViewTabs = React.forwardRef<HTMLDivElement, PhotoViewTabsProps>(
-  ({ oneView, setOneView }, ref) => {
-    const { t } = usePageText();
-    return (
-      <div
-        ref={ref}
-        className="flex justify-around items-center border-b border-slate-200 dark:border-slate-800 px-4 sm:px-0 mt-4">
-        {/* Grid View Tab */}
-        <Button
-          variant="ghost"
-          size="lg"
-          onClick={() => setOneView(false)}
-          className={`relative flex-1 rounded-none py-3
-            text-slate-500 dark:text-slate-400
-            ${!oneView ? 'text-blue-600 dark:text-blue-400' : ''}
-            focus:outline-none focus:ring-0 focus:bg-transparent active:bg-transparent
-          `}>
-          <Grid3x3 className="mx-auto !w-6 !h-6" />
-          {!oneView && (
-            <span className="absolute bottom-0 left-0 w-full h-0.5 bg-blue-600 dark:bg-blue-400" />
-          )}
-          <span className="sr-only">{t('Grid View')}</span>
-        </Button>
+/** Stays below the album's name while scrolling. */
+const PhotoViewTabs = ({ oneView, setOneView }: PhotoViewTabsProps) => {
+  const { t } = usePageText();
+  const tabs = [
+    { label: t('Grid View'), Icon: Grid3x3, isActive: !oneView, onClick: () => setOneView(false) },
+    { label: t('Single View'), Icon: ImageIcon, isActive: oneView, onClick: () => setOneView(true) },
+  ];
 
-        {/* Single View Tab */}
-        <Button
-          variant="ghost"
-          size="lg"
-          onClick={() => setOneView(true)}
-          className={`relative flex-1 rounded-none py-3
-            text-slate-500 dark:text-slate-400
-            ${oneView ? 'text-blue-600 dark:text-blue-400' : ''}
-            focus:outline-none focus:ring-0 focus:bg-transparent active:bg-transparent
-          `}>
-          <ImageIcon className="mx-auto !w-6 !h-6" />
-          {oneView && (
-            <span className="absolute bottom-0 left-0 w-full h-0.5 bg-blue-600 dark:bg-blue-400" />
+  return (
+    <div className="sticky top-14 z-30 flex border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
+      {tabs.map(({ label, Icon, isActive, onClick }) => (
+        <button
+          key={label}
+          type="button"
+          onClick={onClick}
+          aria-pressed={isActive}
+          aria-label={label}
+          className={cn(
+            '-mb-px flex h-12 flex-1 items-center justify-center border-b-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500',
+            isActive
+              ? 'border-sky-600 text-sky-700 dark:border-sky-300 dark:text-sky-300'
+              : 'border-transparent text-slate-500 dark:text-slate-400',
           )}
-          <span className="sr-only">{t('Single View')}</span>
-        </Button>
-      </div>
-    );
-  }
-);
-
-PhotoViewTabs.displayName = 'PhotoViewTabs'; // Good practice for debugging with forwardRef
+        >
+          <Icon className="h-[22px] w-[22px]" />
+        </button>
+      ))}
+    </div>
+  );
+};
 
 export default PhotoViewTabs;

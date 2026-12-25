@@ -1,0 +1,325 @@
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type SyntheticEvent } from 'react';
+import { Download, ExternalLink, Heart, MoreHorizontal, Trash2 } from 'lucide-react';
+import { formatDistanceToNowStrict, parseISO } from 'date-fns';
+import { es } from 'date-fns/locale/es';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import type { PhotoRecord } from '@/services/fetchPhotosForSession';
+import type { Lang } from '@/i18n';
+import { usePageText, type Translate } from '@/i18n/usePageText';
+import { cn } from '@/lib/utils';
+import { getShape, rememberShape } from './PhotoGrid';
+
+interface PhotoFeedProps {
+  photos: PhotoRecord[];
+  /** The photo to open on. */
+  selectedPhotoId: string | null;
+  likedIds: Set<string>;
+  canDelete: boolean;
+  onToggleLike: (photoId: string) => void;
+  onDownload: (photo: PhotoRecord) => void;
+  onDelete: (photoId: string) => void;
+  /** Told which photo is in the middle of the screen. */
+  onView: (photoId: string) => void;
+}
+
+/** The height of the album's name and the tabs, which stay on top. */
+export const TOP_BARS_HEIGHT = 104;
+const DOUBLE_TAP_MS = 300;
+const MAX_ZOOM = 4;
+
+export const getAge = (created: string, lang: Lang, t: Translate): string => {
+  const date = parseISO(created);
+  if (Date.now() - date.getTime() < 60_000) {
+    return t('Just now');
+  }
+  return formatDistanceToNowStrict(date, { addSuffix: true, locale: lang === 'es' ? es : undefined });
+};
+
+interface PhotoMenuProps {
+  photo: PhotoRecord;
+  canDelete: boolean;
+  onDelete: (photoId: string) => void;
+  className?: string;
+}
+
+export const PhotoMenu = ({ photo, canDelete, onDelete, className }: PhotoMenuProps) => {
+  const { t } = usePageText();
+  return (
+    // A menu that blocks the page's clicks can leave them blocked when a dialog closes with it.
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button type="button" aria-label={t('Options')} className={className}>
+          <MoreHorizontal className="h-6 w-6" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-w-[min(20rem,90vw)]">
+        <DropdownMenuLabel className="truncate font-medium text-slate-500 dark:text-slate-400">
+          {photo.originalFilename || t('Unnamed Photo')}
+        </DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => window.open(photo.image_url, '_blank', 'noopener')} className="py-2.5 text-base">
+          <ExternalLink className="mr-2 h-4 w-4" />
+          {t('Open original')}
+        </DropdownMenuItem>
+        {canDelete && (
+          <DropdownMenuItem
+            onSelect={() => onDelete(photo.id)}
+            className="py-2.5 text-base text-red-600 focus:bg-red-50 focus:text-red-700 dark:text-red-300 dark:focus:bg-red-900/40 dark:focus:text-red-200"
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            {t('Delete')}
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+/** Zooms a photo in place with two fingers. It goes back when they let go. */
+const usePinchZoom = () => {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) {
+      return;
+    }
+    let start: { distance: number; x: number; y: number } | null = null;
+    const read = ({ touches: [first, second] }: TouchEvent) => ({
+      distance: Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY),
+      x: (first.clientX + second.clientX) / 2,
+      y: (first.clientY + second.clientY) / 2,
+    });
+    const handleStart = (event: TouchEvent) => {
+      if (event.touches.length !== 2) {
+        return;
+      }
+      event.preventDefault();
+      start = read(event);
+      const box = element.getBoundingClientRect();
+      element.style.transition = 'none';
+      element.style.transformOrigin = `${start.x - box.left}px ${start.y - box.top}px`;
+      element.style.zIndex = '45';
+    };
+    const handleMove = (event: TouchEvent) => {
+      if (!start || event.touches.length !== 2) {
+        return;
+      }
+      event.preventDefault();
+      const now = read(event);
+      const zoom = Math.min(Math.max(now.distance / start.distance, 1), MAX_ZOOM);
+      element.style.transform = `translate(${now.x - start.x}px, ${now.y - start.y}px) scale(${zoom})`;
+    };
+    const handleEnd = (event: TouchEvent) => {
+      if (!start || event.touches.length >= 2) {
+        return;
+      }
+      start = null;
+      element.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+      element.style.transform = '';
+      element.style.zIndex = '';
+    };
+    // Scrolling can only be stopped by a listener that isn't passive, which React's are
+    element.addEventListener('touchstart', handleStart, { passive: false });
+    element.addEventListener('touchmove', handleMove, { passive: false });
+    element.addEventListener('touchend', handleEnd);
+    element.addEventListener('touchcancel', handleEnd);
+    return () => {
+      element.removeEventListener('touchstart', handleStart);
+      element.removeEventListener('touchmove', handleMove);
+      element.removeEventListener('touchend', handleEnd);
+      element.removeEventListener('touchcancel', handleEnd);
+    };
+  }, []);
+
+  return ref;
+};
+
+const getPageTop = (element: Element): number => element.getBoundingClientRect().top + window.scrollY;
+
+/**
+ * Opens on the chosen photo, then keeps what is on screen still while photos above it load, arrive or are deleted.
+ * Browsers do part of this by themselves, but not all of them, and not reliably right after a jump.
+ */
+const useSteadyScroll = (selectedPhotoId: string | null, onView: (photoId: string) => void) => {
+  const feedRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<{ element: Element; top: number } | null>(null);
+  const onViewRef = useRef(onView);
+  onViewRef.current = onView;
+
+  useLayoutEffect(() => {
+    const element = selectedPhotoId && feedRef.current?.querySelector(`[data-photo-id="${selectedPhotoId}"]`);
+    if (element) {
+      const top = getPageTop(element);
+      window.scrollTo({ top: top - TOP_BARS_HEIGHT, behavior: 'instant' });
+      anchorRef.current = { element, top };
+    }
+  }, [selectedPhotoId]);
+
+  useEffect(() => {
+    const feed = feedRef.current;
+    if (!feed) {
+      return;
+    }
+    const settle = () => {
+      const anchor = anchorRef.current;
+      // At the very top, new photos can push the others down
+      if (anchor?.element.isConnected && feed.getBoundingClientRect().top < TOP_BARS_HEIGHT) {
+        const moved = getPageTop(anchor.element) - anchor.top;
+        if (Math.abs(moved) >= 1) {
+          window.scrollBy({ top: moved, behavior: 'instant' });
+        }
+      }
+      const items = Array.from(feed.children);
+      const first = items.find((item) => item.getBoundingClientRect().bottom > TOP_BARS_HEIGHT);
+      anchorRef.current = first ? { element: first, top: getPageTop(first) } : null;
+      const middle = (TOP_BARS_HEIGHT + window.innerHeight) / 2;
+      const viewed = items.find((item) => item.getBoundingClientRect().bottom > middle);
+      if (viewed instanceof HTMLElement && viewed.dataset.photoId) {
+        onViewRef.current(viewed.dataset.photoId);
+      }
+    };
+    const observer = new ResizeObserver(settle);
+    observer.observe(feed);
+    window.addEventListener('scroll', settle, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', settle);
+    };
+  }, []);
+
+  return feedRef;
+};
+
+interface FeedPhotoProps {
+  photo: PhotoRecord;
+  isOpenedOn: boolean;
+  isLiked: boolean;
+  onToggleLike: (photoId: string) => void;
+}
+
+const FeedPhoto = ({ photo, isOpenedOn, isLiked, onToggleLike }: FeedPhotoProps) => {
+  const { t } = usePageText();
+  const zoomRef = usePinchZoom();
+  const lastTapRef = useRef(0);
+  const [heartKey, setHeartKey] = useState(0);
+  const [source, setSource] = useState(photo.thumbnail_800_url);
+  const [shape, setShape] = useState(() => getShape(photo));
+
+  const handleLoad = ({ currentTarget: image }: SyntheticEvent<HTMLImageElement>) => {
+    if (!shape) {
+      rememberShape(photo.id, image);
+      setShape(getShape(photo));
+    }
+    const isSharpEnough = image.naturalWidth >= image.clientWidth * window.devicePixelRatio;
+    if (isSharpEnough || source === photo.thumbnail_1200_url) {
+      return;
+    }
+    // Swapped only when it's ready to show, so the photo never goes blank
+    const sharper = new Image();
+    sharper.src = photo.thumbnail_1200_url;
+    sharper.decode().then(
+      () => setSource(photo.thumbnail_1200_url),
+      () => undefined,
+    );
+  };
+
+  const handleClick = (event: MouseEvent) => {
+    const isDoubleTap = event.timeStamp - lastTapRef.current < DOUBLE_TAP_MS;
+    lastTapRef.current = isDoubleTap ? 0 : event.timeStamp;
+    if (!isDoubleTap) {
+      return;
+    }
+    setHeartKey((key) => key + 1);
+    if (!isLiked) {
+      onToggleLike(photo.id);
+    }
+  };
+
+  return (
+    <div ref={zoomRef} onClick={handleClick} className="relative touch-pan-y select-none">
+      <img
+        src={source}
+        alt={photo.originalFilename || t('Album photo')}
+        onLoad={handleLoad}
+        loading={isOpenedOn ? 'eager' : 'lazy'}
+        decoding={isOpenedOn ? 'sync' : 'async'}
+        fetchPriority={isOpenedOn ? 'high' : 'auto'}
+        style={{ aspectRatio: shape ?? 1 }}
+        className="block w-full rounded-t-lg bg-slate-200 object-cover dark:bg-slate-700"
+      />
+      {heartKey > 0 && (
+        <span key={heartKey} aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <Heart className="heart-pop h-28 w-28 fill-red-400 text-red-400 drop-shadow-[0_6px_16px_rgb(0_0_0/0.35)]" />
+        </span>
+      )}
+    </div>
+  );
+};
+
+/** One photo after another for phones, each on its own card so its buttons can't be mistaken for the next one's. */
+const PhotoFeed = ({ photos, selectedPhotoId, likedIds, canDelete, onToggleLike, onDownload, onDelete, onView }: PhotoFeedProps) => {
+  const { lang, t } = usePageText();
+  const feedRef = useSteadyScroll(selectedPhotoId, onView);
+
+  const iconClasses = 'flex h-11 w-11 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500';
+
+  return (
+    <div id="photo-grid" ref={feedRef} className="text-slate-900 [overflow-anchor:none] dark:text-white">
+      {photos.map((photo) => {
+        const isLiked = likedIds.has(photo.id);
+        return (
+          <article key={photo.id} data-photo-id={photo.id} className="px-2.5 pt-5 first:pt-3">
+            <div className="rounded-lg bg-slate-100 ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-slate-700">
+              {photo.media_type === 'video' ? (
+                <video
+                  src={photo.image_url}
+                  poster={photo.video_thumbnail_url ?? undefined}
+                  controls
+                  playsInline
+                  preload={photo.video_thumbnail_url ? 'none' : 'metadata'}
+                  style={{ aspectRatio: getShape(photo) }}
+                  className="block max-h-[85svh] w-full rounded-t-lg bg-slate-950"
+                />
+              ) : (
+                <FeedPhoto
+                  photo={photo}
+                  isOpenedOn={photo.id === selectedPhotoId}
+                  isLiked={isLiked}
+                  onToggleLike={onToggleLike}
+                />
+              )}
+
+              <div className="flex h-14 items-center px-1.5">
+                <button
+                  type="button"
+                  onClick={() => onToggleLike(photo.id)}
+                  aria-pressed={isLiked}
+                  aria-label={t('Like')}
+                  className={cn(iconClasses, 'w-auto min-w-11 gap-2 px-2 font-bold')}
+                >
+                  <Heart
+                    className={cn('h-[27px] w-[27px]', isLiked && 'fill-red-500 text-red-500 dark:fill-red-400 dark:text-red-400')}
+                  />
+                  {photo.likes > 0 && photo.likes}
+                </button>
+                <span className="ml-1 truncate text-sm text-slate-600 dark:text-slate-300">{getAge(photo.created, lang, t)}</span>
+                <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download')} className={cn(iconClasses, 'ml-auto')}>
+                  <Download className="h-6 w-6" />
+                </button>
+                <PhotoMenu photo={photo} canDelete={canDelete} onDelete={onDelete} className={iconClasses} />
+              </div>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+};
+
+export default PhotoFeed;

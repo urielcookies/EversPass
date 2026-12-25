@@ -1,4 +1,4 @@
-import { ChevronDown, FolderPlus, Heart, HeartOff, Star } from 'lucide-react';
+import { ChevronDown, Download, FolderInput, FolderPlus, Heart, HeartOff, Send, Star, Trash2, type LucideIcon } from 'lucide-react';
 import type { FolderActions } from '@/components/Editor/FolderMenu';
 import {
   DropdownMenu,
@@ -30,8 +30,27 @@ export interface PhotoActionsProps extends FolderActions {
 }
 
 interface Props extends PhotoActionsProps {
-  isLarge?: boolean;
+  /** Beside an open photo, above the list, or as icons at the bottom of a phone. */
+  layout?: 'strip' | 'list' | 'bar';
 }
+
+interface ActionLabelProps {
+  icon: LucideIcon;
+  label: string;
+  isBar: boolean;
+}
+
+const ActionLabel = ({ icon: Icon, label, isBar }: ActionLabelProps) => {
+  if (!isBar) {
+    return label;
+  }
+  return (
+    <>
+      <Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+      <span className="max-w-full truncate">{label}</span>
+    </>
+  );
+};
 
 const menuItemClass = 'min-h-10 gap-2.5 px-2.5 sm:min-h-9';
 
@@ -53,9 +72,11 @@ const PhotoActions = ({
   onMove,
   folders,
   onCreateFolder,
-  isLarge = false,
+  layout = 'strip',
 }: Props) => {
   const { t } = usePageText('editor');
+  const isBar = layout === 'bar';
+  const isLarge = layout !== 'strip';
   const isSelecting = selectedIds !== null;
   const targets = isSelecting ? projects.filter(({ id }) => selectedIds.has(id)) : projects;
   const others = targets.filter(({ id }) => id !== openId);
@@ -66,10 +87,13 @@ const PhotoActions = ({
   const areAllSelected = isSelecting && targets.length === projects.length;
   const className = cn(
     actionClass,
-    isLarge
-      ? 'h-9 border border-slate-300 px-3 hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500'
-      : 'h-9 px-2.5 hover:bg-slate-100 dark:hover:bg-slate-800',
+    layout === 'list' &&
+      'h-9 border border-slate-300 px-3 hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500',
+    layout === 'strip' && 'h-9 px-2.5 hover:bg-slate-100 dark:hover:bg-slate-800',
+    isBar &&
+      'flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[0.6875rem] active:bg-slate-100 dark:active:bg-slate-800',
   );
+  const menuClassName = cn(className, !isBar && 'inline-flex items-center gap-1.5');
 
   const getSendLabel = (): string => {
     if (isOne) {
@@ -110,7 +134,7 @@ const PhotoActions = ({
           disabled={isDisabled || isEmpty}
           onClick={() => onDownload(targets)}
         >
-          {t(isSelecting || isOne ? 'Download' : 'Download all')}
+          <ActionLabel icon={Download} label={t(isSelecting || isOne ? 'Download' : 'Download all')} isBar={isBar} />
         </button>
       )}
       {!isCollapsed && (
@@ -118,10 +142,10 @@ const PhotoActions = ({
           type="button"
           className={className}
           disabled={isDisabled || isEmpty}
-          title={t('Add the edited photos to one of your albums')}
+          title={t('Add these photos to one of your albums')}
           onClick={() => onSend(targets)}
         >
-          {t(getSendLabel())}
+          <ActionLabel icon={Send} label={t(isBar ? 'Send' : getSendLabel())} isBar={isBar} />
         </button>
       )}
       {isSelecting && (
@@ -129,10 +153,10 @@ const PhotoActions = ({
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger
               disabled={isDisabled || isEmpty}
-              className={cn(className, 'inline-flex items-center gap-1.5')}
+              className={menuClassName}
             >
-              {t('Rate')}
-              <ChevronDown className="h-4 w-4 opacity-60" />
+              <ActionLabel icon={Star} label={t('Rate')} isBar={isBar} />
+              {!isBar && <ChevronDown className="h-4 w-4 opacity-60" />}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" collisionPadding={16} className="w-56">
               <DropdownMenuItem className={menuItemClass} onSelect={() => onDetailsChange(targets, { isFavorite: true })}>
@@ -164,10 +188,10 @@ const PhotoActions = ({
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger
               disabled={isDisabled || isEmpty}
-              className={cn(className, 'inline-flex items-center gap-1.5')}
+              className={menuClassName}
             >
-              {t('Move')}
-              <ChevronDown className="h-4 w-4 opacity-60" />
+              <ActionLabel icon={FolderInput} label={t('Move')} isBar={isBar} />
+              {!isBar && <ChevronDown className="h-4 w-4 opacity-60" />}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" collisionPadding={16} className="w-56">
               {folders.map(({ id, name }) => (
@@ -196,10 +220,10 @@ const PhotoActions = ({
           disabled={isDisabled || isEmpty}
           onClick={() => onRemove(targets)}
         >
-          {t('Remove')}
+          <ActionLabel icon={Trash2} label={t('Remove')} isBar={isBar} />
         </button>
       )}
-      {(!isOne || isLarge || isSelecting) && (
+      {!isBar && (!isOne || isLarge || isSelecting) && (
         <button
           type="button"
           // First on phones, where the row can be wider than the screen.

@@ -1,473 +1,642 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ChevronLeft, Download, Loader2 } from 'lucide-react';
+import { find, last, orderBy } from 'lodash-es';
+import { navigate } from 'astro:transitions/client';
 import {
-  useState,
-  useRef,
-  useEffect,
-} from 'react';
-import {
-  Camera,
-  Clock,
-  Loader2,
-  Share2,
-  Upload,
-  CassetteTape,
-  Table2
-} from 'lucide-react';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { cloneDeep, find, includes, isEmpty, isEqual, orderBy } from 'lodash-es';
-import { formatDistanceToNow, parseISO } from 'date-fns';
-import { es } from 'date-fns/locale/es';
-import { type PhotoRecord } from '@/services/fetchPhotosForSession';
-import { Button } from '@/components/ui/button';
-import { Progress } from "@/components/ui/progress"
-import { type SessionRecord } from '@/stores/sessionsStore';
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import StorageMeter from '@/components/SessionContent/StorageMeter';
+import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
+import { usePageText } from '@/i18n/usePageText';
+import { storageLimitGB } from '@/lib/constants';
+import { getDataParam, updateLocalSessionData } from '@/lib/encryptRole';
+import { cn } from '@/lib/utils';
+import { deletePhotoById } from '@/services/deletePhotoById';
+import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import toggleLike from '@/services/togglePhotoLikes';
-import UploadPhotosModal from './UploadPhotosModal';
-import UploadPhotosMessage from './UploadPhotosMessage';
+import {
+  changePhotoLikes,
+  fetchAllPhotos,
+  fetchNextPageForActiveSession,
+  fetchPhotoSession,
+  removePhoto,
+  showPendingPhotos,
+} from '@/stores/photoSessionStore';
+import type { SessionRecord } from '@/stores/sessionsStore';
+import type { User } from '@/types/user';
+import { AlbumMenu, BottomActions, CoverActions, SORT_LABELS, type SortOption } from './AlbumActions';
+import AlbumCover from './AlbumCover';
+import GhostCountdown from './GhostCountdown';
+import NewPhotosButton from './NewPhotosButton';
+import PhotoFeed, { TOP_BARS_HEIGHT } from './PhotoFeed';
 import PhotoGrid from './PhotoGrid';
 import PhotoViewModal from './PhotoViewModal';
 import PhotoViewTabs from './PhotoViewTabs';
-import PhotoViewTabsFloating from './PhotoViewTabsFloating';
+import SelectionBar, { savePhotos, type SaveProgress } from './SelectionBar';
 import SharePageModal from './SharePageModal';
-import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
-import { navigate } from 'astro:transitions/client';
-import { getDataParam, updateLocalSessionData } from '@/lib/encryptRole';
-import { APP_SITE_URL, storageLimitGB } from '@/lib/constants';
-import { usePageText } from '@/i18n/usePageText';
-import type { User } from '@/types/user';
+import UploadPhotosMessage from './UploadPhotosMessage';
+import UploadPhotosModal from './UploadPhotosModal';
 
-
-interface PhotoSessionContentProps {
+interface PhotoSessionProps {
   session: SessionRecord;
   photoSession: PhotoRecord[];
+  pendingPhotos: PhotoRecord[];
+  isLoading: boolean;
   isLoadingMore: boolean;
+  hasMore: boolean;
   totalPhotos: number;
-  sessionSize: number;
   allSessionsSize: number;
   roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
   user: User | null;
 }
 
-const PhotoSessionContent = (props: PhotoSessionContentProps) => {
-  const {session, photoSession, isLoadingMore, totalPhotos, sessionSize, allSessionsSize, roleId, user } = props;
-  const { lang, t, localize } = usePageText();
+const PHONE_QUERY = '(max-width: 767px)';
+const NEARLY_FULL = 0.8;
+/** Roughly what the buttons at the bottom of phones cover. */
+const BOTTOM_BAR_HEIGHT = 90;
+
+const watchPhone = (onChange: () => void): (() => void) => {
+  const query = window.matchMedia(PHONE_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+};
+
+const useIsPhone = (): boolean => useSyncExternalStore(watchPhone, () => window.matchMedia(PHONE_QUERY).matches);
+
+/** The feed has its own step in the browser's history, so a phone's back button returns to the grid. */
+const isFeedStep = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && 'isAlbumFeed' in state && state.isAlbumFeed === true;
+
+/** Astro replaces this method, and would load the page again. */
+const addFeedStep = (): void =>
+  History.prototype.pushState.call(window.history, { ...window.history.state, isAlbumFeed: true }, '', window.location.href);
+
+/** An upload asks not to be interrupted, and already keeps its page when someone goes back. */
+const isUploading = (): boolean => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+const readLikes = (sessionId: string): string[] =>
+  getDataParam('useLocalStorage')?.likedPhotos?.[sessionId]?.likes ?? [];
+
+const saveLikes = ({ id, expires_at }: SessionRecord, likes: string[]) => {
+  const likedPhotos = getDataParam('useLocalStorage')?.likedPhotos;
+  updateLocalSessionData({ likedPhotos: { ...likedPhotos, [id]: { expire_at: expires_at, likes } } });
+};
+
+const PhotoSession = ({
+  session,
+  photoSession,
+  pendingPhotos,
+  isLoading,
+  isLoadingMore,
+  hasMore,
+  totalPhotos,
+  allSessionsSize,
+  roleId,
+  user,
+}: PhotoSessionProps) => {
+  const { t, localize } = usePageText();
+  const isPhone = useIsPhone();
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-  const [oneView, setOneView] = useState(false);
-  const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
-  const [modalViewOn, setModalViewOn] = useState(false);
-  const [activePhoto, setActivePhoto] = useState<PhotoRecord | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
-  const [sortOption, setSortOption] = useState('newest');
-  const [tabsElement, setTabsElement] = useState<HTMLDivElement | null>(null);
-  const [showFloatingToggle, setShowFloatingToggle] = useState(false);
+  const [oneView, setOneView] = useState(() => isFeedStep(window.history.state));
+  const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
+  const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortOption>('newest');
+  const [likedIds, setLikedIds] = useState(() => new Set(readLikes(session.id)));
+  const [isSelecting, setIsSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(new Set<string>());
+  const [idsToDelete, setIdsToDelete] = useState<string[]>([]);
+  const [saving, setSaving] = useState<SaveProgress | null>(null);
+  const [isCoverGone, setIsCoverGone] = useState(false);
+  const coverRef = useRef<HTMLElement>(null);
+  const photosRef = useRef<HTMLElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const saveControllerRef = useRef<AbortController | null>(null);
+  const gridScrollRef = useRef(0);
+  const viewedPhotoIdRef = useRef<string | null>(null);
+  const openedPhotoIdRef = useRef<string | null>(null);
+  const isLeavingFeedRef = useRef(false);
 
-  const { createdRecordsState } = useSessionSubscription(session.id);
+  // While the cover shows, new photos can show up on their own
+  const shouldHoldNew = () => sort === 'newest' && !isUploadModalOpen && (isCoverGone || activePhotoId !== null);
+  const { createdRecordsState } = useSessionSubscription(session.id, shouldHoldNew);
 
-  const formatExpiration = (expiresAt: string) =>
-    t('Expires in {time}', {
-      time: formatDistanceToNow(parseISO(expiresAt), lang === 'es' ? { locale: es } : undefined),
-    });
+  const canEdit = roleId === 'EDITOR' || roleId === 'OWNER';
+  const usedShare = allSessionsSize / (storageLimitGB * 1024 ** 3);
+  const isFull = usedShare >= 1;
+  const albumName = session.name || t('Album');
+  const isFeed = isPhone && oneView && !isSelecting;
+  const isEmpty = photoSession.length === 0 && pendingPhotos.length === 0;
 
-  const handleOpenUploadModal = () => setIsUploadModalOpen(true);
-  const handleCloseUploadModal = () => setIsUploadModalOpen(false);
+  const photos = useMemo(() => {
+    if (sort === 'most-liked') {
+      return orderBy(photoSession, ['likes', 'created'], ['desc', 'desc']);
+    }
+    return orderBy(photoSession, ['created'], [sort === 'oldest' ? 'asc' : 'desc']);
+  }, [photoSession, sort]);
 
-  // --- NEW HANDLERS FOR SHARE MODAL ---
-  const handleOpenShareModal = () => setShowShareModal(true);
-  const handleCloseShareModal = () => setShowShareModal(false);
-
-  // Function to handle opening the photo view modal
-  const handleOpenPhotoViewModal = (photo: PhotoRecord) => {
-    setActivePhoto(photo);
-    setModalViewOn(true); // Ensure modal view is on when this modal is open
-  };
-
-  // Function to handle closing the photo view modal
-  const handleClosePhotoViewModal = () => {
-    setActivePhoto(null);
-    setModalViewOn(false); // Reset modal view on close
-  };
-
-  // Effect to observe the PhotoViewTabs component for the floating toggle
   useEffect(() => {
-    // Check if the DOM element is available before setting up the observer
-    if (!tabsElement) return;
+    if (!coverRef.current) {
+      return;
+    }
+    // The album's name moves to a bar of its own once the cover is behind it
+    const observer = new IntersectionObserver(
+      // A quick scroll down and back up arrives together, and only the latest counts
+      (entries) => setIsCoverGone(!last(entries)?.isIntersecting),
+      { rootMargin: '-57px 0px 0px 0px' },
+    );
+    observer.observe(coverRef.current);
+    return () => observer.disconnect();
+  }, []);
 
+  useEffect(() => {
+    if (!endRef.current || !hasMore) {
+      return;
+    }
     const observer = new IntersectionObserver(
       ([entry]) => {
-        // If the tabs element is NOT intersecting (i.e., user scrolled past it), show floating toggle.
-        setShowFloatingToggle(!entry.isIntersecting);
+        if (entry.isIntersecting) {
+          void fetchNextPageForActiveSession();
+        }
       },
-      {
-        root: null, // Observe relative to the viewport
-        rootMargin: '0px 0px -20px 0px',
-        threshold: 0, // Trigger when 0% of the target is visible
-      }
+      { rootMargin: '1200px' },
     );
+    observer.observe(endRef.current);
+    return () => observer.disconnect();
+  }, [hasMore, photoSession.length]);
 
-    observer.observe(tabsElement);
-
-    return () => {
-      observer.unobserve(tabsElement);
-      observer.disconnect();
-    };
-  }, [tabsElement]); // Depend on tabsElement state to re-run when the DOM node is available
+  useEffect(() => () => saveControllerRef.current?.abort(), []);
 
   useEffect(() => {
-    if (activePhoto) {
-      const newActivePhoto = find(photoSession, ({ id }) => isEqual(id, activePhoto.id));
-      if (newActivePhoto) setActivePhoto(newActivePhoto)
+    if (isFeed && !isFeedStep(window.history.state)) {
+      addFeedStep();
+    } else if (!isFeed && isFeedStep(window.history.state)) {
+      isLeavingFeedRef.current = true;
+      window.history.back();
     }
-  }, [photoSession, activePhoto]);
-  
-  const handleToggleLike = async (photoId: string) => {
-    const data = getDataParam('useLocalStorage') || {};
-    const sessionId = session.id;
-    const expirationDate = session.expires_at;
+  }, [isFeed]);
 
-    if (!data.likedPhotos) data.likedPhotos = {};
-    if (!data.likedPhotos[sessionId]) {
-      data.likedPhotos[sessionId] = {
-        expire_at: expirationDate,
-        likes: [],
-      };
-    } else if (!data.likedPhotos[sessionId].likes) {
-      data.likedPhotos[sessionId].likes = [];
+  const handleBack = (event: Event) => {
+    if (isUploading()) {
+      return;
     }
+    const isOnFeedStep = isFeedStep(window.history.state);
+    if (isFeed && !isOnFeedStep) {
+      event.preventDefault();
+      if (isUploadModalOpen || showShareModal || idsToDelete.length > 0) {
+        setIsUploadModalOpen(false);
+        setShowShareModal(false);
+        setIdsToDelete([]);
+        addFeedStep();
+      } else {
+        closeFeed();
+      }
+    } else if (isOnFeedStep) {
+      event.preventDefault();
+      openFeed(viewedPhotoIdRef.current);
+    } else if (isLeavingFeedRef.current) {
+      event.preventDefault();
+    }
+    isLeavingFeedRef.current = false;
+  };
+  const handleBackRef = useRef(handleBack);
+  handleBackRef.current = handleBack;
+  useEffect(() => {
+    const listener = (event: Event) => handleBackRef.current(event);
+    document.addEventListener('everspass:back', listener);
+    return () => document.removeEventListener('everspass:back', listener);
+  }, []);
 
-    const likedPhotos = data.likedPhotos[sessionId].likes;
-    const originalLikes = [...likedPhotos];
+  const wasFeedRef = useRef(isFeed);
+  useLayoutEffect(() => {
+    if (wasFeedRef.current && !isFeed) {
+      window.scrollTo({ top: gridScrollRef.current, behavior: 'instant' });
+      const tile = photosRef.current?.querySelector(`[data-photo-id="${viewedPhotoIdRef.current}"]`);
+      const box = tile?.getBoundingClientRect();
+      const isHidden = box && (box.top < TOP_BARS_HEIGHT || box.bottom > window.innerHeight - BOTTOM_BAR_HEIGHT);
+      // Someone who scrolled on in the feed goes to the photo they stopped at
+      if (isHidden && viewedPhotoIdRef.current !== openedPhotoIdRef.current) {
+        tile?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+    }
+    wasFeedRef.current = isFeed;
+  }, [isFeed]);
 
-    let action: 'like' | 'unlike';
+  const showError = (message: string) =>
+    window.showLimitedToast?.({ title: message, position: 'topCenter', color: 'red' });
 
-    const index = likedPhotos.indexOf(photoId);
-    if (index === -1) {
-      likedPhotos.push(photoId);
-      action = 'like';
+  /** Loads the whole album first, for actions that need every photo. */
+  const loadAll = async (): Promise<PhotoRecord[]> => {
+    try {
+      return await fetchAllPhotos();
+    } catch {
+      showError(t("Photos couldn't be loaded"));
+      return [];
+    }
+  };
+
+  const handleSort = (option: SortOption) => {
+    setSort(option);
+    if (option !== 'newest') {
+      showPendingPhotos();
+      void loadAll();
+    }
+  };
+
+  const goToPhotos = () => {
+    const top = photosRef.current?.getBoundingClientRect().top ?? 0;
+    if (top < 0) {
+      window.scrollTo({ top: window.scrollY + top - (isPhone ? 56 : 80), behavior: 'instant' });
+    }
+  };
+
+  const openFeed = useCallback((photoId: string | null) => {
+    gridScrollRef.current = window.scrollY;
+    openedPhotoIdRef.current = photoId;
+    viewedPhotoIdRef.current = photoId;
+    setSelectedPhotoId(photoId);
+    setOneView(true);
+  }, []);
+
+  const closeFeed = () => {
+    setSelectedPhotoId(null);
+    setOneView(false);
+  };
+
+  const handleView = (isOpening: boolean) => {
+    if (isOpening === oneView) {
+      goToPhotos();
+    } else if (isOpening) {
+      const isScrolled = (photosRef.current?.getBoundingClientRect().top ?? 0) < TOP_BARS_HEIGHT;
+      const tiles = Array.from(photosRef.current?.querySelectorAll<HTMLElement>('[data-photo-id]') ?? []);
+      const firstOnScreen = tiles.find((tile) => tile.getBoundingClientRect().top >= TOP_BARS_HEIGHT);
+      openFeed((isScrolled && firstOnScreen?.dataset.photoId) || null);
     } else {
-      likedPhotos.splice(index, 1);
-      action = 'unlike';
+      closeFeed();
     }
+  };
 
-    // Just assign the updated likedPhotos — no manual deletion needed
-    updateLocalSessionData({
-      likedPhotos: { ...data.likedPhotos },
+  const handleOpenPhoto = useCallback(
+    (photo: PhotoRecord) => {
+      if (isPhone) {
+        openFeed(photo.id);
+      } else {
+        setActivePhotoId(photo.id);
+      }
+    },
+    [isPhone, openFeed],
+  );
+
+  const handleShowPending = () => {
+    showPendingPhotos();
+    if (isFeed) {
+      setSelectedPhotoId(pendingPhotos[0].id);
+    } else {
+      requestAnimationFrame(goToPhotos);
+    }
+  };
+
+  const handleToggleLike = async (photoId: string) => {
+    const isLiked = likedIds.has(photoId);
+    const applyLike = (isLiking: boolean) => {
+      // Read again, since another tab can have changed them
+      const others = readLikes(session.id).filter((id) => id !== photoId);
+      const likes = isLiking ? [...others, photoId] : others;
+      saveLikes(session, likes);
+      setLikedIds(new Set(likes));
+      changePhotoLikes(photoId, isLiking ? 1 : -1);
+    };
+
+    applyLike(!isLiked);
+    try {
+      await toggleLike(photoId, isLiked ? 'unlike' : 'like');
+    } catch (error) {
+      applyLike(isLiked);
+      console.error('Failed to change a like:', error);
+    }
+  };
+
+  const stopSelecting = () => {
+    setIsSelecting(false);
+    setSelectedIds(new Set());
+  };
+
+  const startSelecting = () => {
+    closeFeed();
+    setIsSelecting(true);
+  };
+
+  const handleToggleSelected = (photoId: string) =>
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(photoId)) {
+        next.add(photoId);
+      }
+      return next;
     });
 
-    try {
-      await toggleLike(photoId, action);
-    } catch (error) {
-      // Rollback on failure
-      if (!data.likedPhotos) data.likedPhotos = {};
-      data.likedPhotos[sessionId] = {
-        expire_at: expirationDate,
-        likes: originalLikes,
-      };
+  const handleSelectGroup = (ids: string[]) =>
+    setSelectedIds((current) => {
+      const isAllSelected = ids.every((id) => current.has(id));
+      const others = [...current].filter((id) => !ids.includes(id));
+      return new Set(isAllSelected ? others : [...others, ...ids]);
+    });
 
-      updateLocalSessionData({
-        likedPhotos: { ...data.likedPhotos },
-      });
+  const handleSelectAll = async () => {
+    const all = await loadAll();
+    setSelectedIds((current) => new Set(current.size === all.length ? [] : all.map(({ id }) => id)));
+  };
 
-      console.error(`Failed to ${action} photo:`, error);
+  const handleSave = async (items: PhotoRecord[]) => {
+    if (saving || items.length === 0) {
+      return;
+    }
+    const controller = new AbortController();
+    saveControllerRef.current = controller;
+    setSaving({ done: 0, total: items.length });
+    const failed = await savePhotos(items, { albumName, isPhone, signal: controller.signal, onProgress: setSaving });
+    setSaving(null);
+    if (failed > 0) {
+      showError(t("{failed} of {total} photos couldn't be saved.", { failed, total: items.length }));
+    } else if (!controller.signal.aborted) {
+      stopSelecting();
     }
   };
 
-  const getIsLiked = (photoId: string) => {
-    const data = getDataParam('useLocalStorage');
-    return data?.likedPhotos?.[session.id]?.likes?.includes(photoId) ?? false;
-  };
-
-  const formatBytesToGB = (bytes: number) => {
-    if (bytes === 0) return '0.00 GB'
-    const gigabytes = bytes / (1024 ** 3); // Convert bytes to gigabytes
-    return gigabytes.toFixed(2); // Format to 2 decimal places
-  };
-
-  const navigateToSessionsHandler = () => {
-    if (user) navigate('/app');
-    else navigate(localize('/albums'));
-  };
-
-  const sessionSizeInGB = allSessionsSize / (1024 ** 3);
-  const remainingGB = (storageLimitGB - sessionSizeInGB).toFixed(2);
-  const progressBarValue = storageLimitGB > 0
-    ? Math.max(0, Math.min(100, (sessionSizeInGB / storageLimitGB) * 100))
-    : 0;
-
-  const photoSessionSorted = () => {
-    let newPhotosession = cloneDeep(photoSession);
-    if (isEqual(sortOption, 'newest')) {
-      newPhotosession = orderBy(newPhotosession, ['created'], ['desc']);
-    } else if (isEqual(sortOption, 'oldest')) {
-      newPhotosession = orderBy(newPhotosession, ['created'], ['asc']);
-    } else if (isEqual(sortOption, 'most-liked')) {
-      newPhotosession = orderBy(newPhotosession, ['likes'], ['desc']);
+  const handleDelete = async () => {
+    const ids = idsToDelete;
+    setIdsToDelete([]);
+    stopSelecting();
+    let failed = 0;
+    for (const id of ids) {
+      const photo = find(photoSession, { id });
+      if (photo) {
+        try {
+          await deletePhotoById(id, photo.session_id);
+          removePhoto(id);
+        } catch {
+          failed += 1;
+        }
+      }
     }
-    return newPhotosession;
-  }
+    if (failed > 0) {
+      showError(t("{failed} of {total} photos couldn't be deleted.", { failed, total: ids.length }));
+    }
+  };
+
+  const goToAlbums = () => {
+    if (user) {
+      navigate('/app');
+    } else {
+      navigate(localize('/albums'));
+    }
+  };
+
+  // From one photo, back means the grid it was opened from
+  const handleBackArrow = isFeed ? closeFeed : goToAlbums;
+  const backLabel = isFeed ? t('Grid View') : t('Albums');
+  const handleOpenShare = () => setShowShareModal(true);
+  const handleUploadClose = () => {
+    // Someone's own photos never wait, even when their live updates arrive after this closes
+    if (isUploading()) {
+      void fetchPhotoSession(session.id, 1);
+    }
+    setIsUploadModalOpen(false);
+  };
+
+  const openUpload = () => {
+    // An empty album hasn't loaded anything yet, not even how much storage is left
+    if (photos.length === 0) {
+      void fetchPhotoSession(session.id, 1);
+    }
+    setIsUploadModalOpen(true);
+  };
+
+  const handleAdd = canEdit && !isFull ? openUpload : undefined;
+  const selectedPhotos = photos.filter(({ id }) => selectedIds.has(id));
+  const toolClasses =
+    'rounded-md px-2 py-2 font-semibold text-slate-700 hover:text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-200 dark:hover:text-white';
 
   return (
-    <main className="max-w-7xl mx-auto">
-      <header className="flex flex-col gap-6 pb-6 border-b border-slate-200 dark:border-slate-800">
-        {/* Top Row: Session Info & Buttons (Desktop: side-by-side, Mobile: stacked) */}
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-6">
-          {/* Left Column */}
-          <div className="flex-grow text-center sm:text-left">
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {session?.name || t('Album')}
-            </h1>
+    <div data-album-view>
+      <AlbumCover
+        ref={coverRef}
+        name={albumName}
+        photos={photoSession}
+        totalPhotos={totalPhotos}
+        expiresAt={session.expires_at}
+        onBack={handleBackArrow}
+        backLabel={backLabel}
+        actions={<CoverActions onAdd={handleAdd} onShare={handleOpenShare} />}
+        menu={
+          <AlbumMenu
+            sort={sort}
+            onSort={handleSort}
+            hasPhotos={!isEmpty}
+            onSelect={startSelecting}
+            onDownloadAll={() => void loadAll().then(handleSave)}
+          />
+        }
+      />
 
-            <div className="mt-2 flex flex-col gap-1 text-sm text-slate-600 dark:text-slate-400">
-              <div className="flex items-center gap-1.5 justify-center sm:justify-normal">
-                <Clock className="h-4 w-4" />
-                <span>{formatExpiration(session.expires_at)}</span>
-              </div>
-
-              {/* First Line: Photos and Current Session Size */}
-              <div className="flex items-center gap-1.5 justify-center sm:justify-normal">
-                <Camera className="h-4 w-4 shrink-0" /> {/* Camera icon for photos */}
-                <span className="whitespace-nowrap">
-                  {t('{count} Photos', { count: totalPhotos })}
-                  <span className="ml-1">({formatBytesToGB(sessionSize)} GB)</span>
-                </span>
-              </div>
-
-              {/* Second Line: Total Device Usage and Remaining (with CassetteTape icon) */}
-              <div className="flex items-center gap-1.5 justify-center sm:justify-normal">
-                <CassetteTape className="h-4 w-4 shrink-0" /> {/* CassetteTape icon for storage */}
-                <span className="whitespace-nowrap">
-                  <span className="font-semibold">{formatBytesToGB(allSessionsSize)} GB</span>
-                  <span> {t('of {limit} GB used', { limit: storageLimitGB })}</span>
-                  <span className="ml-1">({t('{size} GB remaining', { size: remainingGB })})</span>
-                </span>
-              </div>
-            </div>
-
-            {/* --- START MODIFIED PROGRESS BAR SECTION --- */}
-            <div className="mt-4 w-full sm:max-w-sm mx-auto sm:mx-0">
-              <div className="flex items-center justify-between gap-2"> {/* Flex container for bar and text */}
-                <Progress value={progressBarValue} className="flex-grow" /> {/* Progress bar takes available space */}
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                  {progressBarValue.toFixed(0)}% {/* Display percentage, rounded to whole number */}
-                </span>
-              </div>
-            </div>
-            {/* --- END MODIFIED PROGRESS BAR SECTION --- */}
-          </div>
-
-          {/* Right Column: Buttons */}
-          <div className="inline-flex flex-col gap-2 mt-4 sm:mt-0 w-full sm:w-[360px]">
-            {isEqual(roleId, 'OWNER') ? (
-              <>
-                {user ? (
-                  <>
-                    {/* Logged-in Owner: Share (full width) + Sessions + Upload (side-by-side) */}
-                    <Button
-                      onClick={handleOpenShareModal}
-                      variant="primary-cta"
-                      className="w-full">
-                      <Share2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">{t('Share')}</span>
-                    </Button>
-
-                    {/* Sessions + Upload side-by-side */}
-                    <div className="flex gap-2">
-                      <Button
-                        variant="primary-cta"
-                        onClick={navigateToSessionsHandler}
-                        className="w-full">
-                        <Table2 className="mr-2 h-4 w-4" />
-                        <span className="truncate">{t('Albums')}</span>
-                      </Button>
-                      {progressBarValue < 100 && (
-                        <Button
-                          variant="primary-cta"
-                          onClick={handleOpenUploadModal}
-                          className="w-full">
-                          <Upload className="mr-2 h-4 w-4" />
-                          <span className="truncate">{t('Upload')}</span>
-                        </Button>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    {/* Anonymous Owner: Share + Upload side-by-side */}
-                    <div className="flex gap-2">
-                      <Button
-                        onClick={handleOpenShareModal}
-                        variant="primary-cta"
-                        className="w-full">
-                        <Share2 className="mr-2 h-4 w-4" />
-                        <span className="truncate">{t('Share')}</span>
-                      </Button>
-                      {progressBarValue < 100 && (
-                        <Button
-                          variant="primary-cta"
-                          onClick={handleOpenUploadModal}
-                          className="w-full">
-                          <Upload className="mr-2 h-4 w-4" />
-                          <span className="truncate">{t('Upload')}</span>
-                        </Button>
-                      )}
-                    </div>
-                  </>
-                )}
-              </>
-            ) : isEqual(roleId, 'EDITOR') ? (
-              <>
-                {/* Editor: Share (full width) + Sessions + Upload (side-by-side) */}
-                <Button
-                  onClick={handleOpenShareModal}
-                  variant="primary-cta"
-                  className="w-full">
-                  <Share2 className="mr-2 h-4 w-4" />
-                  <span className="truncate">{t('Share')}</span>
-                </Button>
-                
-                {/* Sessions + Upload side-by-side */}
-                <div className="flex gap-2">
-                  {user && (
-                    <Button
-                      variant="primary-cta"
-                      onClick={navigateToSessionsHandler}
-                      className="w-full">
-                      <Table2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">{t('Albums')}</span>
-                    </Button>
-                  )}
-                  {progressBarValue < 100 && (
-                    <Button
-                      variant="primary-cta"
-                      onClick={handleOpenUploadModal}
-                      className="w-full">
-                      <Upload className="mr-2 h-4 w-4" />
-                      <span className="truncate">{t('Upload')}</span>
-                    </Button>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                {/* Viewer: Sessions + Share side-by-side (if logged in), or just Share */}
-                {user ? (
-                  <div className="flex gap-2">
-                    <Button
-                      variant="primary-cta"
-                      onClick={navigateToSessionsHandler}
-                      className="w-full">
-                      <Table2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">{t('Albums')}</span>
-                    </Button>
-                    
-                    <Button
-                      onClick={handleOpenShareModal}
-                      variant="primary-cta"
-                      className="w-full">
-                      <Share2 className="mr-2 h-4 w-4" />
-                      <span className="truncate">{t('Share')}</span>
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    onClick={handleOpenShareModal}
-                    variant="primary-cta"
-                    className="w-full">
-                    <Share2 className="mr-2 h-4 w-4" />
-                    <span className="truncate">{t('Share')}</span>
-                  </Button>
-                )}
-              </>
-            )}
-
-            {/* Sort Dropdown */}
-            <Select defaultValue="newest" onValueChange={(value) => setSortOption(value)}>
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder={t('More actions...')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="newest">{t('Newest')}</SelectItem>
-                <SelectItem value="oldest">{t('Oldest')}</SelectItem>
-                <SelectItem value="most-liked">{t('Most Liked')}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+      {!isSelecting && (
+        <div
+          inert={!isCoverGone}
+          className={cn(
+            'fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-1 bg-white px-1.5 text-slate-950 transition-opacity duration-150 dark:bg-slate-950 dark:text-white md:hidden',
+            !isCoverGone && 'opacity-0',
+          )}
+        >
+          <button
+            type="button"
+            onClick={handleBackArrow}
+            aria-label={backLabel}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          >
+            <ChevronLeft className="h-7 w-7" />
+          </button>
+          <p className="min-w-0 flex-1 truncate text-lg font-extrabold" style={{ fontStretch: '115%' }}>{albumName}</p>
+          <GhostCountdown
+            expiresAt={session.expires_at}
+            isShort
+            className="shrink-0 pl-2 pr-2.5 text-sm font-bold text-amber-700 dark:text-amber-300"
+          />
         </div>
-      </header>
-      <section className="mt-8">
-        {!isEmpty(photoSessionSorted()) ? (
-          <>
-            {/* Note: This is *not* the PhotoViewTabs component, but the separate floating one */}
-            {showFloatingToggle && ( // This ensures it only shows when tabs are not in their initial view
-              <PhotoViewTabsFloating viewState={{oneView, setOneView}} />
+      )}
+
+      {canEdit && usedShare >= NEARLY_FULL && (
+        <div className="mx-auto max-w-7xl px-3.5 pb-4 sm:px-6 lg:px-8">
+          <StorageMeter usedBytes={allSessionsSize} />
+          {isFull && (
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+              {t('Storage is full. Delete photos or albums to add more.')}
+            </p>
+          )}
+        </div>
+      )}
+
+      {isPhone && !isEmpty && !isSelecting && <PhotoViewTabs oneView={oneView} setOneView={handleView} />}
+
+      <section ref={photosRef} className="mx-auto max-w-7xl md:px-6 md:pb-16 md:pt-3 lg:px-8">
+        {isEmpty ? (
+          (!isLoading || isUploadModalOpen) && <UploadPhotosMessage handleOpenUploadModal={handleAdd} />
+        ) : (
+          <div className="relative">
+            {!isPhone && !isSelecting && (
+              <div className="absolute right-0 top-1.5 z-10 flex items-center gap-3">
+                <Select value={sort} onValueChange={(value) => handleSort(value as SortOption)}>
+                  <SelectTrigger aria-label={t('Sort by')} className={cn(toolClasses, 'h-auto w-auto gap-1.5 border-0 bg-transparent text-base shadow-none')}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    {(Object.keys(SORT_LABELS) as SortOption[]).map((option) => (
+                      <SelectItem key={option} value={option}>{t(SORT_LABELS[option])}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <button type="button" onClick={startSelecting} className={toolClasses}>{t('Select')}</button>
+                <button
+                  type="button"
+                  onClick={() => void loadAll().then(handleSave)}
+                  disabled={saving !== null}
+                  className={cn(toolClasses, 'flex items-center gap-2 disabled:opacity-50')}
+                >
+                  <Download className="h-[18px] w-[18px]" aria-hidden="true" />
+                  {t('Download all')}
+                </button>
+              </div>
             )}
 
-            {/* PhotoViewTabs - Now explicitly hidden on sm and larger screens */}
-            <div className="sm:hidden"> {/* This div hides PhotoViewTabs on sm and up */}
-              {/* ref prop changed to use setTabsElement */}
-              <PhotoViewTabs oneView={oneView} setOneView={setOneView} ref={setTabsElement} />
-            </div>
+            {isFeed ? (
+              <PhotoFeed
+                photos={photos}
+                selectedPhotoId={selectedPhotoId}
+                likedIds={likedIds}
+                canDelete={canEdit}
+                onToggleLike={handleToggleLike}
+                onDownload={(photo) => void handleSave([photo])}
+                onDelete={(photoId) => setIdsToDelete([photoId])}
+                onView={(photoId) => {
+                  viewedPhotoIdRef.current = photoId;
+                }}
+              />
+            ) : (
+              <PhotoGrid
+                photos={photos}
+                isPhone={isPhone}
+                sort={sort}
+                hasMore={hasMore}
+                isSelecting={isSelecting}
+                selectedIds={selectedIds}
+                likedIds={likedIds}
+                onOpen={handleOpenPhoto}
+                onToggleSelected={handleToggleSelected}
+                onSelectGroup={handleSelectGroup}
+                onStartSelecting={startSelecting}
+                onDownload={(photo) => void handleSave([photo])}
+              />
+            )}
 
-
-            <PhotoGrid
-              photoSession={photoSessionSorted()}
-              oneView={oneView}
-              selectedPhotoId={selectedPhotoId}
-              setSelectedPhotoId={setSelectedPhotoId}
-              setOneView={setOneView}
-              handleOpenPhotoViewModal={handleOpenPhotoViewModal}
-              handleToggleLike={handleToggleLike}
-              getIsLiked={getIsLiked}
-              roleId={roleId} />
-
+            <div ref={endRef} />
             {isLoadingMore && (
-              <div className="flex justify-center items-center py-8">
-                <Loader2 className="h-8 w-8 animate-spin text-blue-500 dark:text-blue-400" />
-                <p className="ml-4 text-lg text-gray-600 dark:text-gray-300">
-                  {t('Loading more photos...')}
-                </p>
-              </div>
+              <p className="flex items-center justify-center gap-3 py-8 text-slate-600 dark:text-slate-300">
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                {t('Loading more photos...')}
+              </p>
             )}
-
-            {!isLoadingMore && isEqual(photoSessionSorted().length, totalPhotos) && (
-              <div className="py-8 text-center text-gray-500 dark:text-gray-400 text-sm">
-                {t("You've reached the end of the album photos.")}
-              </div>
-            )}
-          </>
-        ) : (isEqual(roleId, 'EDITOR') || isEqual(roleId, 'OWNER'))
-            ? <UploadPhotosMessage handleOpenUploadModal={handleOpenUploadModal} />
-            : null}
+          </div>
+        )}
       </section>
+
+      {isSelecting ? (
+        <SelectionBar
+          count={selectedPhotos.length}
+          canDelete={canEdit}
+          onCancel={stopSelecting}
+          onSelectAll={() => void handleSelectAll()}
+          onSave={() => void handleSave(selectedPhotos)}
+          onDelete={() => setIdsToDelete(selectedPhotos.map(({ id }) => id))}
+        />
+      ) : (
+        <BottomActions onAdd={handleAdd} onShare={handleOpenShare} isFeed={isFeed} />
+      )}
+
+      <NewPhotosButton photos={activePhotoId ? [] : pendingPhotos} onShow={handleShowPending} />
+
+      {saving && saving.total > 1 && (
+        <div role="status" className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
+          <p className="flex items-center gap-3 rounded-full bg-slate-950 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.35)] dark:bg-white dark:text-slate-950">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            {t('Saving {done} of {total}', { done: saving.done + 1, total: saving.total })}
+            <button
+              type="button"
+              onClick={() => saveControllerRef.current?.abort()}
+              className="rounded-full px-3 py-1.5 underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+            >
+              {t('Cancel')}
+            </button>
+          </p>
+        </div>
+      )}
 
       <UploadPhotosModal
         isOpen={isUploadModalOpen}
-        onClose={handleCloseUploadModal}
+        onClose={handleUploadClose}
         session={session}
+        deviceUsedBytes={allSessionsSize}
         createdRecordsState={createdRecordsState} />
 
-      <PhotoViewModal
-        isOpen={modalViewOn && activePhoto !== null}
-        activePhoto={activePhoto as PhotoRecord}
-        onClose={handleClosePhotoViewModal}
-        handleToggleLike={handleToggleLike}
-        getIsLiked={getIsLiked}
-        roleId={roleId} />
+      {activePhotoId && !isPhone && (
+        <PhotoViewModal
+          photos={photos}
+          totalPhotos={Math.max(totalPhotos - pendingPhotos.length, photos.length)}
+          activePhotoId={activePhotoId}
+          likedIds={likedIds}
+          canDelete={canEdit}
+          onChange={setActivePhotoId}
+          onClose={() => setActivePhotoId(null)}
+          onToggleLike={handleToggleLike}
+          onDownload={(photo) => void handleSave([photo])}
+          onDelete={(photoId) => setIdsToDelete([photoId])}
+          onNearEnd={() => void fetchNextPageForActiveSession()}
+        />
+      )}
 
       <SharePageModal
         isOpen={showShareModal}
-        onClose={handleCloseShareModal}
+        onClose={() => setShowShareModal(false)}
         sessionId={session.id}
         roleId={roleId}
         sessionName={session.name}
         expireAt={session.expires_at}
-        />
-    </main>
+      />
+
+      <AlertDialog open={idsToDelete.length > 0} onOpenChange={(isOpen) => !isOpen && setIdsToDelete([])}>
+        <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {idsToDelete.length === 1 ? t('Delete this photo?') : t('Delete {count} photos?', { count: idsToDelete.length })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("Everyone in the album will lose access, and this can't be undone.")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleDelete()} className="bg-red-600 text-white hover:bg-red-700">
+              {t('Delete')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 };
 
-export default PhotoSessionContent;
+export default PhotoSession;

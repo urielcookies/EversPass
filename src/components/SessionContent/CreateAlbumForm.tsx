@@ -6,6 +6,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { setDataParam } from '@/lib/encryptRole';
 import { cn } from '@/lib/utils';
 import { createSession } from '@/services/createSession';
+import { rememberCreatedSession } from '@/stores/sessionsStore';
 import type { User } from '@/types/user';
 
 interface CreateAlbumFormProps {
@@ -14,10 +15,15 @@ interface CreateAlbumFormProps {
   /** Puts the button next to the name when there is room. */
   isInline?: boolean;
   autoFocus?: boolean;
-  /** Called before moving on to the new album. */
+  /** Called before moving on to the new album. The page stays until that one is ready. */
   onCreated?: () => void;
   onCreatingChange?: (isCreating: boolean) => void;
 }
+
+/** Loads the album page's code early, so it's ready by the time the album is. */
+const loadAlbumPage = (): void => {
+  void import('@/components/PhotoContent/PhotoSessionContent').catch(() => undefined);
+};
 
 // The most the backend accepts.
 const MAX_NAME_LENGTH = 200;
@@ -59,12 +65,14 @@ const CreateAlbumForm = ({
     setHasFailed(false);
     setCreating(true);
     const response = await createSession({ device_id: deviceId, name: name.trim() });
-    setCreating(false);
     if (!response?.data?.id) {
+      setCreating(false);
       setHasFailed(true);
       return;
     }
+    rememberCreatedSession(response.data);
     onCreated?.();
+    // Still busy until the album opens, so this page doesn't move in the meantime
     navigate(getAlbumUrl(response.data.id, user, localize));
   };
 
@@ -80,6 +88,7 @@ const CreateAlbumForm = ({
           maxLength={MAX_NAME_LENGTH}
           placeholder={t('Album Name')}
           autoFocus={autoFocus}
+          onFocus={loadAlbumPage}
           onChange={(event) => setName(event.target.value)}
           className="h-12 border-slate-400 px-3.5 placeholder:text-slate-500 dark:border-slate-600 dark:placeholder:text-slate-400 md:text-base"
         />

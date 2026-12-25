@@ -6,6 +6,7 @@ import useRealtimeSessions from '@/hooks/useRealtimeSessions';
 import usePurgeExpiredLocalSessionData from '@/hooks/usePurgeExpiredLocalSessionData';
 import { usePageText } from '@/i18n/usePageText';
 import type { User } from '@/types/user';
+import LogoLoader from '@/components/LogoLoader';
 
 
 interface SessionContentProps {
@@ -28,7 +29,7 @@ const SessionContent = ({ user = null }: SessionContentProps) => {
   if (isLoading && loadedDeviceId !== deviceId) {
     return (
       <div className="text-center py-20">
-        <p className="text-slate-600 dark:text-slate-400">{t('Loading Albums...')}</p>
+        <LogoLoader label={t('Loading Albums...')} />
       </div>
     );
   }

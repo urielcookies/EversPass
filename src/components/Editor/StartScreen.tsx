@@ -1,3 +1,4 @@
+import PrivateNote from '@/components/Editor/PrivateNote';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 
@@ -54,8 +55,9 @@ const StartScreen = ({ isDragging, isOpening, onChoose }: StartScreenProps) => {
     </span>
     <span className="mt-2.5 max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-400">
       <span className="[@media(hover:none)]:hidden">{t('Or click to choose them.')} </span>
-      {t('JPEG, PNG, WebP or camera RAW. They stay in this browser until you share them.')}
+      {t('JPEG, PNG, WebP or camera RAW.')}
     </span>
+    <PrivateNote className="mt-5 max-w-sm" />
   </button>
   );
 };

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { ImagePlus, MoreHorizontal } from 'lucide-react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { ImagePlus, MoreHorizontal, QrCode } from 'lucide-react';
 import { compact, maxBy, without } from 'lodash-es';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -21,8 +21,10 @@ interface AlbumCardProps {
   removeLabel: string;
   isDisabled?: boolean;
   onRemove: () => void;
-  /** Shown next to the menu. */
-  children?: ReactNode;
+  /** What people can do in an album shared with them. */
+  accessLabel?: string;
+  isShareDisabled?: boolean;
+  onShare: () => void;
 }
 
 interface Cover {
@@ -150,7 +152,9 @@ const AlbumCard = ({
   removeLabel,
   isDisabled = false,
   onRemove,
-  children,
+  accessLabel,
+  isShareDisabled = false,
+  onShare,
 }: AlbumCardProps) => {
   const { t } = usePageText();
   const cardRef = useRef<HTMLLIElement>(null);
@@ -198,6 +202,11 @@ const AlbumCard = ({
         )}
       </div>
       {expiresAt && <TimeLeft expiresAt={expiresAt} />}
+      {accessLabel && (
+        <span className="pointer-events-none absolute right-2.5 top-2.5 rounded bg-[#131613]/85 px-2 py-1 text-[13px] font-semibold leading-none text-[#f5f6f1]">
+          {accessLabel}
+        </span>
+      )}
 
       <div className="mt-3 flex items-center gap-1">
         <div className="mr-auto min-w-0 pr-2">
@@ -209,7 +218,16 @@ const AlbumCard = ({
           </h3>
           <p className="text-sm text-slate-600 dark:text-slate-400">{getCountLabel()}</p>
         </div>
-        {children && <div className="relative z-10 shrink-0">{children}</div>}
+        <Button
+          variant="outline"
+          className="relative z-10 h-10 shrink-0 border-slate-300 bg-transparent px-3 font-semibold shadow-none dark:border-slate-700"
+          aria-label={t('Share {name}', { name })}
+          disabled={isShareDisabled}
+          onClick={onShare}
+        >
+          <QrCode />
+          {t('Share')}
+        </Button>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button

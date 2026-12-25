@@ -1,10 +1,13 @@
 // src/stores/activePhotoSessionStore.ts
 
 import { atom } from 'nanostores';
+import { clamp, differenceBy, last, maxBy, some, reject, uniqBy } from 'lodash-es';
 import fetchPhotosForSession, { type PagedPhotoResponse, type PhotoRecord } from '@/services/fetchPhotosForSession';
 
 interface ActivePhotoSessionStore {
   photos: PhotoRecord[];
+  /** Added by others while someone is looking further down. They wait until asked for. */
+  pendingPhotos: PhotoRecord[];
   isLoading: boolean;
   isLoadingMore: boolean; // For loading subsequent pages
   error: string | null;
@@ -19,6 +22,7 @@ interface ActivePhotoSessionStore {
 
 const $activePhotoSession = atom<ActivePhotoSessionStore>({
   photos: [],
+  pendingPhotos: [],
   isLoading: false,
   isLoadingMore: false,
   error: null,
@@ -31,16 +35,24 @@ const $activePhotoSession = atom<ActivePhotoSessionStore>({
   totalDeviceSessionsSize: 0,
 });
 
+/** The most photos the backend sends at once. */
+const MAX_PER_REQUEST = 500;
+
+interface FetchOptions {
+  /** Keeps photos added by others aside instead of moving what is on screen. */
+  isHoldingNew?: boolean;
+}
+
 /** A first page asked for while another fetch was running, which may have started before the newest photo. */
-let queuedSessionId: string | null = null;
+let queued: { sessionId: string; options: FetchOptions } | null = null;
 
 /**
  * Fetches photos for a photo session. If the session ID is new, it clears
  * the old session's data. If it's the same session, it can fetch subsequent pages.
  * @param sessionId The ID of the session to display.
- * @param pageToFetch The page number to fetch. Defaults to 1.
+ * @param pageToFetch The page number to fetch. Defaults to 1, which also refreshes every page already loaded.
  */
-const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1) => {
+const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1, options: FetchOptions = {}) => {
   const store = $activePhotoSession.get();
   const isNewSession = sessionId !== store.sessionId;
   const isFetchingFirstPage = pageToFetch === 1;
@@ -48,13 +60,14 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1) => 
   // Prevent redundant fetches
   if (store.isLoading || store.isLoadingMore) {
     if (isFetchingFirstPage) {
-      queuedSessionId = sessionId;
+      const isHoldingNew = Boolean(options.isHoldingNew) && (queued?.options.isHoldingNew ?? true);
+      queued = { sessionId, options: { isHoldingNew } };
     }
     return;
   }
 
   // If it's a new session, we need to clear the old photos immediately for a clean UI transition
-  const initialState = isNewSession ? { ...$activePhotoSession.get(), photos: [], sessionId, page: 0, totalPages: 0 } : store;
+  const initialState = isNewSession ? { ...$activePhotoSession.get(), photos: [], pendingPhotos: [], sessionId, page: 0, totalPages: 0 } : store;
   
   // Set the appropriate loading state
   if (isFetchingFirstPage) {
@@ -64,21 +77,43 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1) => 
   }
 
   try {
-    const response: PagedPhotoResponse = await fetchPhotosForSession(sessionId, pageToFetch, store.perPage);
+    const { perPage } = store;
+    // Refreshing only the first page would drop the photos below it
+    const pagesToRefresh = isNewSession ? 1 : clamp(store.page, 1, MAX_PER_REQUEST / perPage);
+    const response: PagedPhotoResponse = await fetchPhotosForSession(
+      sessionId,
+      pageToFetch,
+      isFetchingFirstPage ? perPage * pagesToRefresh : perPage,
+    );
+    const current = $activePhotoSession.get();
+    // The album was closed or changed while this was loading
+    if (current.sessionId !== sessionId) {
+      return;
+    }
 
-    // If fetching the first page (or a new session), replace photos. Otherwise, append.
-    const newPhotos = isFetchingFirstPage ? response.items : [...store.photos, ...response.items];
+    const oldestFetched = last(response.items)?.created;
+    // New photos push the last ones past what was asked for, but they are still in the album
+    const pushedOut =
+      isFetchingFirstPage && response.totalItems > response.items.length
+        ? current.photos.filter(({ created }) => oldestFetched && created < oldestFetched)
+        : [];
+    const loaded = isFetchingFirstPage
+      ? [...response.items, ...pushedOut]
+      : uniqBy([...current.photos, ...response.items], 'id');
+    const newestShown = maxBy(current.photos, 'created')?.created;
+    const added = differenceBy(loaded, current.photos, 'id').filter(({ created }) => newestShown && created > newestShown);
+    const isHolding = Boolean(options.isHoldingNew) || !isFetchingFirstPage;
+    const pendingPhotos = isHolding ? uniqBy([...added, ...(isFetchingFirstPage ? [] : current.pendingPhotos)], 'id') : [];
 
     $activePhotoSession.set({
-      ...store,
-      photos: newPhotos,
+      ...current,
+      photos: differenceBy(loaded, pendingPhotos, 'id'),
+      pendingPhotos,
       isLoading: false,
       isLoadingMore: false,
       error: null,
-      sessionId,
-      page: response.page,
-      perPage: response.perPage,
-      totalPages: response.totalPages,
+      page: isFetchingFirstPage ? Math.max(current.page, 1) : response.page,
+      totalPages: Math.ceil(response.totalItems / perPage),
       totalItems: response.totalItems,
       sessionSize: response.sessionSize,
       totalDeviceSessionsSize: response.totalDeviceSessionsSize,
@@ -88,10 +123,10 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1) => 
     $activePhotoSession.set({ ...$activePhotoSession.get(), isLoading: false, isLoadingMore: false, error: e.message });
   }
 
-  if (queuedSessionId) {
-    const nextSessionId = queuedSessionId;
-    queuedSessionId = null;
-    await fetchPhotoSession(nextSessionId, 1);
+  if (queued) {
+    const next = queued;
+    queued = null;
+    await fetchPhotoSession(next.sessionId, 1, next.options);
   }
 }
 
@@ -110,14 +145,62 @@ const fetchNextPageForActiveSession = async () => {
   await fetchPhotoSession(store.sessionId, nextPage);
 }
 
+/** Loads the rest of the album, for things that need every photo. */
+const fetchAllPhotos = async (): Promise<PhotoRecord[]> => {
+  while (true) {
+    const { isLoading, isLoadingMore, page, totalPages, photos, error } = $activePhotoSession.get();
+    if (error) {
+      throw new Error(error);
+    }
+    if (isLoading || isLoadingMore) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } else if (page >= totalPages) {
+      return photos;
+    } else {
+      await fetchNextPageForActiveSession();
+    }
+  }
+};
+
+/** Adds the photos that were waiting to the ones on screen. */
+const showPendingPhotos = () => {
+  const store = $activePhotoSession.get();
+  $activePhotoSession.set({ ...store, photos: uniqBy([...store.pendingPhotos, ...store.photos], 'id'), pendingPhotos: [] });
+};
+
+/** Shows a like right away, before the server confirms it. */
+const changePhotoLikes = (photoId: string, change: 1 | -1) => {
+  const store = $activePhotoSession.get();
+  $activePhotoSession.set({
+    ...store,
+    photos: store.photos.map((photo) =>
+      photo.id === photoId ? { ...photo, likes: Math.max(photo.likes + change, 0) } : photo,
+    ),
+  });
+};
+
+/** Takes a deleted photo off the screen without waiting for the live update. */
+const removePhoto = (photoId: string) => {
+  const store = $activePhotoSession.get();
+  if (!some(store.photos, { id: photoId })) {
+    return;
+  }
+  $activePhotoSession.set({
+    ...store,
+    photos: reject(store.photos, { id: photoId }),
+    totalItems: Math.max(store.totalItems - 1, 0),
+  });
+};
+
 /**
  * Clears all photos from the store and resets relevant pagination data.
  */
 const clearPhotos = () => {
-  queuedSessionId = null;
+  queued = null;
   $activePhotoSession.set({
     ...$activePhotoSession.get(),
     photos: [],
+    pendingPhotos: [],
     page: 0,
     totalPages: 0,
     totalItems: 0,
@@ -131,5 +214,5 @@ const clearPhotos = () => {
 };
 
 
-export { $activePhotoSession, fetchPhotoSession, fetchNextPageForActiveSession, clearPhotos }; // Export the new method
+export { $activePhotoSession, fetchPhotoSession, fetchNextPageForActiveSession, fetchAllPhotos, showPendingPhotos, changePhotoLikes, removePhoto, clearPhotos }; // Export the new method
 export type { PhotoRecord, ActivePhotoSessionStore };

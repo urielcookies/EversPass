@@ -53,8 +53,8 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
     {isFullWidth
       ? <slot />
       : (
-          <main class="pt-16">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <main class="pt-16 has-[[data-album-view]]:pt-0">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 has-[[data-album-view]]:max-w-none has-[[data-album-view]]:p-0">
               <slot />
             </div>
           </main>

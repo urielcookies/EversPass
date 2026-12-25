@@ -1,3 +1,4 @@
+import CryptoJS from 'crypto-js';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isEqual, isUndefined, uniq } from "lodash-es";
 import { BACKEND_API, sessionsPerRequest } from "@/lib/constants";
@@ -30,7 +31,7 @@ const reloadAfterMove = async (deviceId: string) => {
 const useRealtimeSessions = (user: User | null = null) => {
   const { sessions } = useStore($sessions);
   const [isLoading, setIsLoading] = useState(false);
-  const [hasCreatedSessionBefore, setHasCreatedSessionBefore] = useState(() => {
+  const [hasCreatedSessionBefore] = useState(() => {
     // If user is logged in, check their database records instead
     if (user) {
       return true; // Or fetch from user's database
@@ -59,7 +60,9 @@ const useRealtimeSessions = (user: User | null = null) => {
     const urlData = getDataParam('useURL');
     const localData = getDataParam('useLocalStorage');
 
-    const finalId = urlData?.deviceId || localData?.deviceId || crypto.randomUUID();
+    // Browsers leave randomUUID out on http pages, like the dev server opened from a phone
+    const createId = () => crypto.randomUUID?.() ?? CryptoJS.lib.WordArray.random(16).toString();
+    const finalId = urlData?.deviceId || localData?.deviceId || createId();
 
     if (!isEqual(localData?.deviceId, finalId)) {
       updateLocalSessionData({ deviceId: finalId });
@@ -68,8 +71,8 @@ const useRealtimeSessions = (user: User | null = null) => {
     return finalId;
   }, [user]);
 
+  // Counts from the next visit on, since showing the list now would flash it before the new album opens
   const setHasCreatedSessionTrueHandler = () => {
-    setHasCreatedSessionBefore(true);
     // Only update localStorage if user is not logged in
     if (!user) {
       updateLocalSessionData({ hasCreatedSessionBefore: true });

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isEqual } from 'lodash-es';
 import { BACKEND_API } from '@/lib/constants';
-import { fetchPhotoSession } from '@/stores/photoSessionStore';
+import { fetchPhotoSession, removePhoto } from '@/stores/photoSessionStore';
 import { usePageText } from '@/i18n/usePageText';
 // import { toast } from 'sonner';
 
@@ -29,20 +29,25 @@ declare global {
   }
 }
 
-const useSessionSubscription = (sessionId: string) => {
+/** Told on every photo added, whether it should wait instead of moving what is on screen. */
+const useSessionSubscription = (sessionId: string, shouldHoldNew: () => boolean) => {
   const { t } = usePageText();
   const [newlyCreated, setNewlyCreated] = useState<NewlyCreated | null>(null);
+  const shouldHoldNewRef = useRef(shouldHoldNew);
+  shouldHoldNewRef.current = shouldHoldNew;
   useEffect(() => {
     if (!sessionId) return;
+    const refresh = () => fetchPhotoSession(sessionId, 1, { isHoldingNew: shouldHoldNewRef.current() });
 
-    const position = window.innerWidth <= 768 ? 'topCenter' : 'topRight';
+    // The right side would cover the buttons of an open photo
+    const position = 'topCenter';
     const events = new EventSource(`${BACKEND_API}/photosession/${sessionId}/live`);
     let hasConnected = false;
 
     // Events sent while disconnected are lost, so a reconnect has to refetch
     events.addEventListener('connected', () => {
       if (hasConnected) {
-        fetchPhotoSession(sessionId, 1);
+        refresh();
       }
       hasConnected = true;
     });
@@ -51,7 +56,7 @@ const useSessionSubscription = (sessionId: string) => {
       const e: LiveEvent = JSON.parse(data);
       if (isEqual(e.collection, 'sessions')) {
         if (isEqual(e.action, 'delete')) {
-          fetchPhotoSession(sessionId, 1);
+          refresh();
         }
         return;
       }
@@ -65,16 +70,11 @@ const useSessionSubscription = (sessionId: string) => {
         //   message: `Uploaded ${record.originalFilename}`,
         //   position,
         // });
-        window.showLimitedToast?.({
-          title: t('Uploaded'),
-          message: t('Uploaded {name}', { name: record.originalFilename }),
-          position,
-          color: 'green',
-        });
         setNewlyCreated(record);
       }
       if (isEqual(e.action, 'delete') && e.record) {
         const record = e.record as NewlyCreated;
+        removePhoto(record.id);
         // toast.success(`Photo deleted ${record.originalFilename}`);
         // window.showToast(`Photo deleted ${record.originalFilename}`, 'success');
         // window.iziToast.success({
@@ -89,7 +89,7 @@ const useSessionSubscription = (sessionId: string) => {
           color: 'red',
         });
       }
-      fetchPhotoSession(sessionId, 1);
+      refresh();
     };
 
     return () => {

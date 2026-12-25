@@ -265,8 +265,8 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
       title={t('Send to album')}
       description={t(
         count === 1
-          ? 'Your edited photo will be added for everyone in it to see.'
-          : '{count} edited photos will be added for everyone in it to see.',
+          ? 'This photo will be sent with any edits you made. Everyone in the album will see it.'
+          : "All {count} photos will be sent, even ones you haven't edited. Everyone in the album will see them.",
         { count },
       )}
       onClose={onClose}

@@ -1,24 +1,17 @@
-import { useState, useEffect } from 'react';
-import { Copy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, Eye, ImagePlus, KeyRound, Maximize, Share, X, type LucideIcon } from 'lucide-react';
 import qrcode from 'qrcode';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { isEmpty, isEqual } from 'lodash-es';
 import { getShareKey } from '@/lib/access';
-import { setDataParam, setEncryptedParam } from '@/lib/encryptRole';
+import { setDataParam } from '@/lib/encryptRole';
 import { SITE_URL } from '@/lib/constants';
+import { cn } from '@/lib/utils';
 import { usePageText } from '@/i18n/usePageText';
 import { shortenUrl } from '@/services/shortenUrl';
+
+type Access = 'VIEWER' | 'EDITOR' | 'OWNER';
 
 interface SharePageModalProps {
   isOpen: boolean;
@@ -26,191 +19,323 @@ interface SharePageModalProps {
   sessionId: string;
   sessionName: string;
   expireAt: string;
-  roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
+  roleId: Access;
 }
 
+interface AccessOption {
+  access: Access;
+  Icon: LucideIcon;
+  name: string;
+  detail: string;
+  caption: string;
+}
 
-const SharePageModal = ({
-  isOpen,
-  onClose,
-  sessionId,
-  sessionName,
-  expireAt,
-  roleId
-}: SharePageModalProps) => {
+const ACCESS_OPTIONS: AccessOption[] = [
+  {
+    access: 'VIEWER',
+    Icon: Eye,
+    name: 'Look only',
+    detail: 'They can see and download the photos.',
+    caption: 'Scan to see the photos',
+  },
+  {
+    access: 'EDITOR',
+    Icon: ImagePlus,
+    name: 'Add photos',
+    detail: 'They can add photos, and delete any photo, even yours.',
+    caption: 'Scan to add your photos',
+  },
+  {
+    access: 'OWNER',
+    Icon: KeyRound,
+    name: 'Full access',
+    detail:
+      'They can add and delete any photo, and give anyone access, even full access. Only for people you trust.',
+    caption: 'Scan to open the album',
+  },
+];
+
+const COPIED_MS = 2000;
+
+const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, roleId }: SharePageModalProps) => {
   const { t } = usePageText();
-  const [shareUrl, setShareUrl] = useState('');
-  const [shortUrl, setShortUrl] = useState('');
-  const [isShortening, setIsShortening] = useState(false);
-  const [isCopied, setIsCopied] = useState(false);
-  const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string | null>(null);
-  const [accessLevel, setAccessLevel] = useState<'VIEWER' | 'EDITOR' | 'OWNER'>('VIEWER');
+  const linkRef = useRef<HTMLInputElement>(null);
+  const [accessLevel, setAccessLevel] = useState<Access>('VIEWER');
+  // Each is kept with what it was made for, so a slow one never shows up under another access
+  const [link, setLink] = useState<{ access: Access; url: string } | null>(null);
+  const [qrCode, setQrCode] = useState<{ url: string; image: string } | null>(null);
+  const [isFullScreen, setIsFullScreen] = useState(false);
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed' | null>(null);
 
-  // Update shareUrl when modal opens, including session name and expiry
-  useEffect(() => {
-    if (isOpen) {
-      const encryptedValue = setDataParam({
-        sessionId,
-        sessionName,
-        expire_at: expireAt,
-        roleId: accessLevel,
-        albumKey: getShareKey(sessionId, accessLevel),
-      });
-
-      const fullUrl = `${SITE_URL}/albums/photos?data=${encryptedValue}`;
-      setShareUrl(fullUrl);
-      setShortUrl('');
-      setIsShortening(true);
-
-      shortenUrl({ fullUrl, sessionId, roleId: accessLevel })
-        .then(setShortUrl)
-        .catch(() => setShortUrl(fullUrl))
-        .finally(() => setIsShortening(false));
-    }
-  }, [isOpen, sessionId, sessionName, expireAt, accessLevel]);
-
-  // Generate QR code when shortUrl (or fallback shareUrl) changes
-  useEffect(() => {
-    const urlToEncode = shortUrl || shareUrl;
-    const generateQr = async () => {
-      if (urlToEncode) {
-        try {
-          const url = await qrcode.toDataURL(urlToEncode, {
-            errorCorrectionLevel: 'H',
-            width: 200,
-            margin: 1,
-          });
-          setQrCodeDataUrl(url);
-        } catch (err) {
-          console.error('Failed to generate QR code:', err);
-          setQrCodeDataUrl(null);
-        }
-      } else {
-        setQrCodeDataUrl(null);
-      }
-    };
-    generateQr();
-  }, [shortUrl, shareUrl]);
+  const url = link?.access === accessLevel ? link.url : '';
+  const qrImage = url && qrCode?.url === url ? qrCode.image : null;
+  const canSend = typeof navigator.share === 'function';
+  const { caption, detail: chosenDetail } = ACCESS_OPTIONS.find(({ access }) => access === accessLevel) ?? ACCESS_OPTIONS[0];
 
   useEffect(() => {
     if (!isOpen) {
-      setShareUrl('');
-      setShortUrl('');
-      setIsShortening(false);
+      return;
+    }
+    const data = setDataParam({
+      sessionId,
+      sessionName,
+      expire_at: expireAt,
+      roleId: accessLevel,
+      albumKey: getShareKey(sessionId, accessLevel),
+    });
+    const fullUrl = `${SITE_URL}/albums/photos?data=${data}`;
+    let isCurrent = true;
+    const showLink = (newUrl: string) => {
+      if (isCurrent) {
+        setLink({ access: accessLevel, url: newUrl });
+      }
+    };
+    setLink(null);
+    setCopyResult(null);
+    // The long link works too when a short one can't be made
+    shortenUrl({ fullUrl, sessionId, roleId: accessLevel }).then(showLink, () => showLink(fullUrl));
+    return () => {
+      isCurrent = false;
+    };
+  }, [isOpen, sessionId, sessionName, expireAt, accessLevel]);
+
+  useEffect(() => {
+    if (!url) {
+      return;
+    }
+    qrcode.toDataURL(url, { errorCorrectionLevel: 'M', width: 1000, margin: 0, color: { light: '#0000' } }).then(
+      (image) => setQrCode({ url, image }),
+      (error) => console.error('Failed to generate QR code:', error),
+    );
+  }, [url]);
+
+  useEffect(() => {
+    if (!isOpen) {
       setAccessLevel('VIEWER');
-      setQrCodeDataUrl(null);
+      setLink(null);
+      setIsFullScreen(false);
+      setCopyResult(null);
     }
   }, [isOpen]);
 
-  // Copy shortUrl (or fallback shareUrl) to clipboard
+  useEffect(() => {
+    if (copyResult !== 'copied') {
+      return;
+    }
+    const timer = setTimeout(() => setCopyResult(null), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [copyResult]);
+
   const handleCopy = async () => {
-    const urlToCopy = shortUrl || shareUrl;
-    if (urlToCopy) {
-      try {
-        await navigator.clipboard.writeText(urlToCopy);
-        setIsCopied(true);
-        setTimeout(() => setIsCopied(false), 2000);
-      } catch {
-        alert(t('Failed to copy URL. Please try manually.'));
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyResult('copied');
+    } catch {
+      // Older browsers can only copy what is selected, and if that fails it's ready to copy by hand
+      const focused = document.activeElement;
+      linkRef.current?.select();
+      const isCopied = document.execCommand('copy');
+      if (isCopied) {
+        linkRef.current?.setSelectionRange(0, 0);
+        linkRef.current?.blur();
+        if (focused instanceof HTMLElement) {
+          focused.focus({ preventScroll: true });
+        }
+      }
+      setCopyResult(isCopied ? 'copied' : 'failed');
+    }
+  };
+
+  const handleSend = async () => {
+    try {
+      await navigator.share({ title: sessionName, url });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        await handleCopy();
       }
     }
   };
 
-  const accessMessages: Record<string, string> = {
-    VIEWER: t('can view photos but not upload or delete.'),
-    EDITOR: t('can view, upload and delete photos.'),
-    OWNER: t('can view, upload and delete photos, and share this album with any access.'),
-  };
-
-  const setAccessRoleHandler = (value: 'VIEWER' | 'EDITOR' | 'OWNER') => {
-    if (!isEmpty(value)) {
-      setAccessLevel(value)
+  const handleOpenChange = (isNowOpen: boolean) => {
+    if (isNowOpen) {
+      return;
+    }
+    if (isFullScreen) {
+      setIsFullScreen(false);
+    } else {
+      onClose();
     }
   };
 
+  const closeButton = (
+    <button
+      type="button"
+      aria-label={t('Close')}
+      onClick={() => handleOpenChange(false)}
+      className="absolute right-3 top-3 z-10 rounded-md p-2.5 opacity-70 hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+    >
+      <X className="size-5" />
+    </button>
+  );
+
+  if (isOpen && isFullScreen) {
+    return (
+      <Dialog open onOpenChange={handleOpenChange}>
+        <DialogContent
+          hideClose
+          aria-describedby={undefined}
+          className="left-0 top-0 h-dvh max-w-none translate-x-0 translate-y-0 content-center justify-items-center gap-6 border-0 bg-slate-50 text-slate-950 !animate-none sm:rounded-none"
+        >
+          {closeButton}
+          {qrImage && (
+            <img
+              src={qrImage}
+              alt={t('QR code to open this album')}
+              className="aspect-square w-[min(calc(100vw-4rem),calc(100dvh-13rem))]"
+            />
+          )}
+          <div className="max-w-full text-center">
+            <DialogTitle className="break-words text-3xl font-bold leading-tight tracking-normal [font-stretch:115%] line-clamp-2">
+              {sessionName}
+            </DialogTitle>
+            <p className="mt-1 text-lg text-slate-600">{t(caption)}</p>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t('Share {name}', { name: sessionName })}</DialogTitle>
-          <DialogDescription>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+      <DialogContent
+        hideClose
+        className={cn(
+          'max-h-dvh gap-x-8 gap-y-4 overflow-y-auto overflow-x-hidden border-slate-300 bg-white p-5 dark:border-slate-700 dark:bg-slate-900',
+          'max-sm:bottom-0 max-sm:top-auto max-sm:translate-y-0 max-sm:rounded-t-2xl max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]',
+          'max-sm:data-[state=closed]:slide-out-to-bottom max-sm:data-[state=open]:slide-in-from-bottom',
+          'sm:max-w-2xl sm:grid-cols-[16rem_minmax(0,1fr)] sm:content-center sm:p-7',
+        )}
+      >
+        {closeButton}
+        <div className="pr-10 sm:col-start-2">
+          <DialogTitle className="text-xl font-bold tracking-normal [font-stretch:112%]">
+            {t('Share this album')}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
             {t('Scan the QR code or copy the link to open this album.')}
           </DialogDescription>
-        </DialogHeader>
+        </div>
 
-        {/* Access Level Toggle + Description (MOVED TO TOP) */}
-        {isEqual(roleId, 'OWNER') && (
-          <div className="flex flex-col items-center gap-2 py-4">
-            <p className="text-sm font-medium text-muted-foreground">{t('Grant access as:')}</p>
+        {roleId === 'OWNER' && (
+          <div className="sm:col-start-2">
             <ToggleGroup
               type="single"
               value={accessLevel}
-              onValueChange={setAccessRoleHandler}
-              aria-label={t('Select access level')}
-              className="flex-wrap justify-center">
-              <ToggleGroupItem value="VIEWER" aria-label={t('Viewer access')}>
-                {t('Viewer')}
-              </ToggleGroupItem>
-              <ToggleGroupItem value="EDITOR" aria-label={t('Editor access')}>
-                {t('Editor')}
-              </ToggleGroupItem>
-              <ToggleGroupItem value="OWNER" aria-label={t('Owner access')}>
-                {t('Owner')}
-              </ToggleGroupItem>
+              onValueChange={(access: Access | '') => access && setAccessLevel(access)}
+              aria-label={t('What can they do?')}
+              className="grid grid-cols-3 items-stretch gap-2 sm:grid-cols-1"
+            >
+              {ACCESS_OPTIONS.map(({ access, Icon, name, detail }) => (
+                <ToggleGroupItem
+                  key={access}
+                  value={access}
+                  className={cn(
+                    'h-auto min-w-0 flex-col items-start justify-start gap-1.5 whitespace-normal rounded-lg border border-slate-300 bg-transparent p-2.5 text-left text-slate-600 hover:border-slate-500 hover:bg-transparent hover:text-slate-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-500 dark:hover:text-slate-400',
+                    'data-[state=on]:border-sky-600 data-[state=on]:bg-sky-700 data-[state=on]:text-sky-100 dark:data-[state=on]:border-sky-400 dark:data-[state=on]:bg-sky-700 dark:data-[state=on]:text-sky-100',
+                    'sm:flex-row sm:items-center sm:gap-3.5 sm:px-3.5',
+                  )}
+                >
+                  <Icon aria-hidden className="size-5 shrink-0" />
+                  <span className="min-w-0">
+                    <span
+                      className={cn(
+                        'block text-sm font-bold leading-tight',
+                        access === accessLevel ? 'text-white' : 'text-slate-900 dark:text-slate-100',
+                      )}
+                    >
+                      {t(name)}
+                    </span>
+                    <span className="mt-0.5 hidden text-xs font-normal leading-snug sm:block">{t(detail)}</span>
+                  </span>
+                </ToggleGroupItem>
+              ))}
             </ToggleGroup>
-
-            <p className="mt-2 text-xs text-center text-slate-500 dark:text-slate-400 max-w-xs leading-snug">
-              {accessMessages[accessLevel]}
-              {isEqual(accessLevel, 'OWNER') && (
-                <span className="text-red-500"> {t('Share with caution.')}</span>
-              )}
+            {/* Room for the longest one, so the QR code stays in place */}
+            <p aria-live="polite" className="mt-3 min-h-[3.75rem] text-sm leading-5 text-slate-600 dark:text-slate-400 sm:hidden">
+              {t(chosenDetail)}
             </p>
           </div>
         )}
-        {/* QR Code Display (Now BELOW access level) */}
-        <div className="flex justify-center p-4">
-          {qrCodeDataUrl ? (
-            <img
-              src={qrCodeDataUrl}
-              alt={t('QR Code for current page')}
-              width={200}
-              height={200}
-              className="rounded-md"
-            />
-          ) : (
-            <div className="w-[200px] h-[200px] bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-sm text-slate-500 rounded-md">
-              {t('Loading QR...')}
-            </div>
+
+        <button
+          type="button"
+          disabled={!qrImage}
+          aria-label={t('Show the QR code full screen')}
+          onClick={() => setIsFullScreen(true)}
+          className="my-1 w-[min(15rem,36dvh)] -rotate-[1.5deg] justify-self-center rounded bg-slate-50 p-4 text-left text-slate-950 shadow-lg ring-1 ring-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:ring-0 sm:col-start-1 sm:row-span-3 sm:row-start-1 sm:w-full sm:self-center"
+        >
+          <span className="block aspect-square">
+            {qrImage && (
+              <img
+                src={qrImage}
+                alt={t('QR code to open this album')}
+                className="size-full animate-in fade-in-0 motion-reduce:animate-none"
+              />
+            )}
+          </span>
+          <span className="mt-3 flex items-end justify-between gap-2">
+            <span className="min-w-0">
+              <span className="block truncate text-base font-bold leading-tight [font-stretch:110%]">{sessionName}</span>
+              <span className="block text-xs text-slate-600">{t(caption)}</span>
+            </span>
+            <Maximize aria-hidden className="size-4 shrink-0 text-slate-600" />
+          </span>
+        </button>
+
+        <div className="sm:col-start-2">
+          <div className="flex gap-2.5">
+            {canSend && (
+              <Button
+                type="button"
+                variant="primary-cta"
+                disabled={!url}
+                onClick={handleSend}
+                className="h-12 flex-[3] text-[15px] shadow-none"
+              >
+                <Share />
+                {t('Send link')}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant={canSend ? 'outline' : 'primary-cta'}
+              disabled={!url}
+              onClick={handleCopy}
+              className={cn(
+                'h-12 flex-[2] text-[15px] font-semibold shadow-none',
+                canSend && 'border-slate-300 bg-transparent dark:border-slate-700',
+              )}
+            >
+              {copyResult === 'copied' ? <Check /> : <Copy />}
+              <span aria-live="polite">{t(copyResult === 'copied' ? 'Copied' : canSend ? 'Copy' : 'Copy link')}</span>
+            </Button>
+          </div>
+          <input
+            ref={linkRef}
+            id="share-link"
+            readOnly
+            value={url}
+            aria-label={t('Album link')}
+            placeholder={t('Making the link...')}
+            onFocus={(event) => event.target.select()}
+            className="mt-3 w-full truncate bg-transparent text-center text-sm text-slate-600 placeholder:text-slate-500 focus:outline-none focus-visible:underline dark:text-slate-400"
+          />
+          {copyResult === 'failed' && (
+            <p role="alert" className="mt-2 text-center text-sm text-red-700 dark:text-red-400">
+              {t('Failed to copy URL. Please try manually.')}
+            </p>
           )}
         </div>
-
-        {/* URL Input Field with Copy Button */}
-        <div className="flex items-center space-x-2">
-          <Input
-            id="share-link"
-            value={isShortening ? '' : (shortUrl || shareUrl)}
-            placeholder={isShortening ? t('Shortening...') : ''}
-            disabled
-            autoComplete="off"
-            className="text-xs"
-          />
-          <Button type="button" variant="outline" size="icon" onClick={handleCopy}>
-            <Copy
-              className={`h-4 w-4 transition-transform ${
-                isCopied ? 'scale-125 text-green-500' : ''
-              }`}
-            />
-            <span className="sr-only">{t('Copy link')}</span>
-          </Button>
-        </div>
-
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button variant="outline" type="button">
-              {t('Close')}
-            </Button>
-          </DialogClose>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

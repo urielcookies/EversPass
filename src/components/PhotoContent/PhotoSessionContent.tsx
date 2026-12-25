@@ -4,7 +4,7 @@ import { useStore } from '@nanostores/react';
 import PhotoSession from '@/components/PhotoContent/PhotoSession';
 import checkPhotoSessionExists from '@/services/checkPhotoSessionExists';
 import { $activePhotoSession, clearPhotos, fetchPhotoSession, fetchNextPageForActiveSession } from '@/stores/photoSessionStore';
-import { $sessions, fetchSessions, type SessionRecord } from '@/stores/sessionsStore'; 
+import { $sessions, fetchSessions, takeCreatedSession, type SessionRecord } from '@/stores/sessionsStore'; 
 import useInfiniteScroll from '@/hooks/useInfiniteScroll';
 import usePurgeExpiredLocalSessionData from '@/hooks/usePurgeExpiredLocalSessionData';
 import findSession from '@/services/findSession';
@@ -29,13 +29,13 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   
   const {
     photos,
+    pendingPhotos,
     isLoading: photosLoading,
     isLoadingMore,
     error,
     page,
     totalPages,
     totalItems,
-    sessionSize,
     totalDeviceSessionsSize,
   } = useStore($activePhotoSession);
 
@@ -57,6 +57,12 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
       // Anonymous users need complete URL params
       if (!isLoggedInUser && (!sessionIdParams || !roleIdParams)) {
         console.log('Anonymous user missing required URL params');
+        return;
+      }
+
+      const createdSession = takeCreatedSession(effectiveSessionId);
+      if (createdSession) {
+        setSession(createdSession);
         return;
       }
 
@@ -184,9 +190,11 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
     <PhotoSession
       session={session}
       photoSession={photos}
+      pendingPhotos={pendingPhotos}
+      isLoading={isLoading || photosLoading}
       isLoadingMore={isLoadingMore}
+      hasMore={page < totalPages}
       totalPhotos={totalItems}
-      sessionSize={sessionSize}
       allSessionsSize={totalDeviceSessionsSize}
       roleId={effectiveRoleId}
       user={user || null}

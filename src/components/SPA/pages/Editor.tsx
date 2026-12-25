@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { isEqual, pick } from 'lodash-es';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { compact, isEqual, pick } from 'lodash-es';
 import { X } from 'lucide-react';
 import AdjustmentPanel from '@/components/Editor/AdjustmentPanel';
 import CropPanel from '@/components/Editor/CropPanel';
@@ -19,8 +19,10 @@ import SendToSession from '@/components/Editor/SendToSession';
 import type { RetouchHandlers } from '@/components/Editor/SpotOverlay';
 import StartScreen from '@/components/Editor/StartScreen';
 import ToolRail, { type Tool } from '@/components/Editor/ToolRail';
+import { closeIntoList, playEntrance } from '@/components/Editor/editorMotion';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
+import LogoLoader from '@/components/LogoLoader';
 import { Button } from '@/components/ui/button';
 import { localizePath } from '@/i18n';
 import { getPageLang, usePageText, type Translate } from '@/i18n/usePageText';
@@ -150,6 +152,11 @@ interface SentNotice {
   alreadyThere: number;
 }
 
+interface SentPhotos {
+  photos: EditorProject[];
+  sessionName: string;
+}
+
 const describeSent = ({ sent, alreadyThere, sessionName }: SentNotice, t: Translate): string => {
   if (sent === 0) {
     return t('Already in {name}', { name: sessionName });
@@ -238,6 +245,10 @@ const Editor = () => {
   const [isShowingOriginal, setIsShowingOriginal] = useState(false);
   const [isMarkingLost, setIsMarkingLost] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
+  /** The new photo is on screen, though it may still be getting saved. */
+  const [isPhotoReady, setIsPhotoReady] = useState(false);
+  /** While the photo and the tools move into place. */
+  const [isEntering, setIsEntering] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [cropDraft, setCropDraft] = useState<CropDraft | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string> | null>(null);
@@ -246,6 +257,8 @@ const Editor = () => {
   const [replacedLooks, setReplacedLooks] = useState<Look[] | null>(null);
   const [sendTargets, setSendTargets] = useState<EditorProject[] | null>(null);
   const [sentNotice, setSentNotice] = useState<SentNotice | null>(null);
+  /** Photos that reached an album, until the person says whether to keep them here too. */
+  const [sentPhotos, setSentPhotos] = useState<SentPhotos | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [hasLoadedSaved, setHasLoadedSaved] = useState(false);
@@ -266,6 +279,7 @@ const Editor = () => {
   const saveTimerRef = useRef<number | undefined>(undefined);
   const lastQueuedRef = useRef<Edits>(DEFAULT_EDITS);
   const strokeRef = useRef<BrushStroke | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const sizeTimerRef = useRef<number | undefined>(undefined);
   const isCancelledRef = useRef(false);
   const pictureRef = useRef<{ id: string; image: EditorImage } | null>(null);
@@ -449,6 +463,21 @@ const Editor = () => {
     return () => root.removeAttribute('data-photo-open');
   }, [isPhotoOpen]);
 
+  useLayoutEffect(() => {
+    if (!isEntering || !editorRef.current) {
+      return;
+    }
+    let isCurrent = true;
+    void playEntrance(editorRef.current).then(() => {
+      if (isCurrent) {
+        setIsEntering(false);
+      }
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [isEntering]);
+
   // The editor covers the site, so the page underneath must not scroll.
   useEffect(() => {
     const { style } = document.documentElement;
@@ -471,6 +500,8 @@ const Editor = () => {
 
   const showPhoto = (next: OpenPhoto | null, nextEdits: Edits) => {
     lastQueuedRef.current = nextEdits;
+    setIsPhotoReady(next !== null);
+    setIsEntering(next !== null && photo === null);
     setPhoto(next);
     setCropDraft(null);
     setOpenMaskId(null);
@@ -483,6 +514,7 @@ const Editor = () => {
 
   const openWith = async (open: () => Promise<void>) => {
     setIsOpening(true);
+    setIsPhotoReady(false);
     setMessage(null);
     try {
       await flushSave();
@@ -643,8 +675,15 @@ const Editor = () => {
   const showAllPhotos = async () => {
     setMessage(null);
     await flushSave();
-    showPhoto(null, DEFAULT_EDITS);
-    setSelectedIds(null);
+    const close = () => {
+      showPhoto(null, DEFAULT_EDITS);
+      setSelectedIds(null);
+    };
+    if (photo) {
+      closeIntoList(photo.id, close);
+    } else {
+      close();
+    }
   };
 
   const removeProjects = async (targets: EditorProject[]) => {
@@ -665,6 +704,14 @@ const Editor = () => {
     }
     setSelectedIds(null);
     await refreshSaved();
+  };
+
+  const removeSentPhotos = async (targets: EditorProject[]) => {
+    const notice = sentNotice;
+    setSentPhotos(null);
+    await removeProjects(targets);
+    // Removing the open photo clears this, but it has the link to the album
+    setSentNotice(notice);
   };
 
   const changeView = (next: LibraryView) => {
@@ -920,14 +967,17 @@ const Editor = () => {
 
     let sent = 0;
     let alreadyThere = 0;
+    const arrived = new Map<string, string>();
     let stopReason: string | null = null;
     const failed = await exportEach(targets, 'Sending photos', async (project, blob) => {
       const name = getSessionFileName(project.id, project.name, getEdits(project));
       const result = await sendToSession(session.id, blob, name);
       if (result === 'sent') {
         sent += 1;
+        arrived.set(project.id, name);
       } else if (result === 'already-there') {
         alreadyThere += 1;
+        arrived.set(project.id, name);
       } else if (result === 'failed') {
         throw new Error('The photo could not be sent.');
       } else {
@@ -939,6 +989,15 @@ const Editor = () => {
     setSelectedIds(null);
     if (sent + alreadyThere > 0) {
       setSentNotice({ url, sessionName: session.name, sent, alreadyThere });
+      // Photos can be edited while they are being sent, and those newer edits are only here
+      await flushSave();
+      const current = compact(await Promise.all([...arrived.keys()].map((id) => loadProject(id))));
+      const unchanged = current.filter(
+        (project) => getSessionFileName(project.id, project.name, getEdits(project)) === arrived.get(project.id),
+      );
+      if (unchanged.length > 0) {
+        setSentPhotos({ photos: unchanged, sessionName: session.name });
+      }
     }
     const missing = targets.length - sent - alreadyThere;
     if (stopReason) {
@@ -1328,7 +1387,7 @@ const Editor = () => {
   const pressPhotoKeyRef = useRef(pressPhotoKey);
   pressPhotoKeyRef.current = pressPhotoKey;
   const arePhotoKeysOn =
-    photo !== null && !cropDraft && !confirmation && !sendTargets && !folderDraft && selectedIds === null;
+    photo !== null && !cropDraft && !confirmation && !sendTargets && !sentPhotos && !folderDraft && selectedIds === null;
 
   useEffect(() => {
     if (!arePhotoKeysOn) {
@@ -1363,11 +1422,12 @@ const Editor = () => {
     if (!photo) {
       return;
     }
-    if (leave || confirmation || folderDraft || sendTargets) {
+    if (leave || confirmation || folderDraft || sendTargets || sentPhotos) {
       setLeave(null);
       setConfirmation(null);
       setFolderDraft(null);
       setSendTargets(null);
+      setSentPhotos(null);
     } else if (cropDraft) {
       setLeave(() => () => {
         setCropDraft(null);
@@ -1439,7 +1499,13 @@ const Editor = () => {
       <h1 className="sr-only">{t('Photo Editor')}</h1>
       <div className="relative min-h-0 flex-1">
         {photo && image ? (
-          <div className="flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem_4.5rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
+          <div
+            ref={editorRef}
+            className={cn(
+              'editor-layout flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem_4.5rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]',
+              isEntering && 'editor-entering',
+            )}
+          >
             <EditorToolbar
               photoName={photo.name}
               isOpening={isOpening || progress !== null}
@@ -1470,6 +1536,7 @@ const Editor = () => {
             />
 
             <div
+              data-editor-area
               className={cn(
                 'relative min-h-0 flex-1 bg-slate-200 dark:bg-[#0c0e0c]',
                 // Hidden rather than turned off, so the compare line keeps its position.
@@ -1525,6 +1592,7 @@ const Editor = () => {
             </div>
 
             <div
+              data-editor-panel
               className={cn(
                 'shrink-0 overflow-y-auto overscroll-contain lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block lg:border-l lg:border-slate-200 lg:px-5 lg:pb-6 lg:pt-3 lg:dark:border-slate-800',
                 activeTool === 'Photos' && 'max-lg:!hidden',
@@ -1630,6 +1698,7 @@ const Editor = () => {
             </div>
 
             <div
+              data-editor-strip
               className={cn(
                 'shrink-0 max-lg:h-[8.75rem] lg:col-start-1 lg:row-start-3 lg:block lg:min-w-0',
                 activeTool !== 'Photos' && 'hidden',
@@ -1683,17 +1752,17 @@ const Editor = () => {
           ))
         )}
 
+        <LogoLoader
+          isShown={isOpening && !isPhotoReady && !progress}
+          label={t('Opening photo. RAW files can take a few seconds.')}
+          className="pointer-events-none absolute inset-0 z-10 justify-center bg-white/80 dark:bg-slate-950/80"
+        />
         <div
           className={cn(
             'pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 px-4',
             photo ? 'top-[4.25rem] lg:pr-[25.5rem]' : 'top-3',
           )}
         >
-          {isOpening && !progress && (
-            <p role="status" className="rounded-md bg-black/80 px-3 py-2 text-sm text-white">
-              {t('Opening photo. RAW files can take a few seconds.')}
-            </p>
-          )}
           {progress && (
             <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
               <p role="status">
@@ -1789,6 +1858,29 @@ const Editor = () => {
               }}
             >
               {confirmation.action}
+            </Button>
+          </div>
+        </EditorDialog>
+      )}
+      {sentPhotos && !confirmation && !leave && !folderDraft && !cropDraft && (
+        <EditorDialog
+          title={t(sentPhotos.photos.length === 1 ? 'Remove it from the editor?' : 'Remove {count} photos from the editor?', {
+            count: sentPhotos.photos.length,
+          })}
+          description={t(
+            sentPhotos.photos.length === 1
+              ? "It's in {name} now. Albums delete themselves after 24 hours, so keep it here if you'll want this edit again."
+              : "They're in {name} now. Albums delete themselves after 24 hours, so keep them here if you'll want these edits again.",
+            { name: sentPhotos.sessionName },
+          )}
+          onClose={() => setSentPhotos(null)}
+        >
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="ghost" className="px-4" onClick={() => setSentPhotos(null)}>
+              {t('Keep')}
+            </Button>
+            <Button className="bg-red-700 px-4 text-white hover:bg-red-800" onClick={() => void removeSentPhotos(sentPhotos.photos)}>
+              {t('Remove')}
             </Button>
           </div>
         </EditorDialog>
