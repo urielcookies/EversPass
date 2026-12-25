@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Eye, ImagePlus, KeyRound, Maximize, Share, X, type LucideIcon } from 'lucide-react';
+import { Check, Copy, Eye, ImagePlus, KeyRound, Maximize, Share, Tv, X, type LucideIcon } from 'lucide-react';
 import qrcode from 'qrcode';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -10,6 +10,7 @@ import { SITE_URL } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { usePageText } from '@/i18n/usePageText';
 import { shortenUrl } from '@/services/shortenUrl';
+import SharingScreen from './SharingScreen';
 
 type Access = 'VIEWER' | 'EDITOR' | 'OWNER';
 
@@ -65,6 +66,7 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
   const [link, setLink] = useState<{ access: Access; url: string } | null>(null);
   const [qrCode, setQrCode] = useState<{ url: string; image: string } | null>(null);
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const [isOnTv, setIsOnTv] = useState(false);
   const [copyResult, setCopyResult] = useState<'copied' | 'failed' | null>(null);
 
   const url = link?.access === accessLevel ? link.url : '';
@@ -114,6 +116,7 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
       setAccessLevel('VIEWER');
       setLink(null);
       setIsFullScreen(false);
+      setIsOnTv(false);
       setCopyResult(null);
     }
   }, [isOpen]);
@@ -156,6 +159,16 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
     }
   };
 
+  const handleShowOnTv = () => {
+    // Everyone in the room can scan it, so it never gives full access
+    if (accessLevel === 'OWNER') {
+      setAccessLevel('VIEWER');
+    }
+    setIsOnTv(true);
+    // Without it, the photos still fill the window
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  };
+
   const handleOpenChange = (isNowOpen: boolean) => {
     if (isNowOpen) {
       return;
@@ -177,6 +190,20 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
       <X className="size-5" />
     </button>
   );
+
+  if (isOpen && isOnTv) {
+    return (
+      <SharingScreen
+        sessionId={sessionId}
+        sessionName={sessionName}
+        expireAt={expireAt}
+        qrImage={qrImage}
+        access={accessLevel === 'EDITOR' ? 'EDITOR' : 'VIEWER'}
+        onAccessChange={roleId === 'OWNER' ? setAccessLevel : undefined}
+        onStop={() => setIsOnTv(false)}
+      />
+    );
+  }
 
   if (isOpen && isFullScreen) {
     return (
@@ -335,6 +362,16 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
               {t('Failed to copy URL. Please try manually.')}
             </p>
           )}
+          {/* Phones can't be plugged into a TV, and one on its side is wide but not tall */}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleShowOnTv}
+            className="mt-3 hidden h-12 w-full border-slate-300 bg-transparent text-[15px] font-semibold shadow-none dark:border-slate-700 [@media(min-width:768px)_and_(min-height:560px)]:flex"
+          >
+            <Tv />
+            {t('Show on a TV')}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

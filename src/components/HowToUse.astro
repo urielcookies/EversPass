@@ -214,6 +214,33 @@ const t = useTranslations(lang);
   </div>
 </section>
 
+<!-- Show it on a TV -->
+<section id="on-a-tv" class="pt-24 sm:pt-32">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid items-center gap-x-16 gap-y-12 lg:grid-cols-[1.15fr_1fr]">
+    <GuideArt scene="tv" />
+    <div>
+      <h2 class="display section-title text-slate-900 dark:text-white mb-6">{t("Show It on a TV")}</h2>
+      <p class="max-w-xl text-xl text-slate-600 dark:text-slate-400">{t("Everyone's photos play on the big screen, and new ones show up seconds after they're added.")}</p>
+      <ol class="mt-10 grid gap-8">
+        {[
+          { title: 'Connect a laptop to the TV', text: 'An HDMI cable works best. The TV shows whatever is on your laptop.' },
+          { title: 'Press "Show on a TV"', text: 'Open your album on the laptop, press Share, and choose if guests can only look or also add photos. Then press "Show on a TV."' },
+          { title: 'Guests scan and join in', text: 'The QR code stays next to the photos. Anyone in the room can scan it with their phone.' },
+        ].map(({ title, text }, index) => (
+          <li class="grid grid-cols-[3.25rem_1fr] items-start">
+            <span class="display text-5xl leading-none text-red-500" aria-hidden="true">{index + 1}</span>
+            <div>
+              <h3 class="text-2xl font-bold text-slate-900 dark:text-white">{t(title)}</h3>
+              <p class="mt-2 max-w-lg text-lg text-slate-600 dark:text-slate-400">{t(text)}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p class="mt-10 max-w-xl text-lg font-semibold text-slate-900 dark:text-white">{t("The show starts from a computer, not a phone. Phones are for scanning and adding photos.")}</p>
+    </div>
+  </div>
+</section>
+
 <!-- Tips & Tricks -->
 <section class="py-24 sm:py-32">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_1.35fr]">
@@ -223,21 +250,9 @@ const t = useTranslations(lang);
         <span>{t("Tricks")}</span>
       </h2>
       <p class="max-w-md text-xl text-slate-600 dark:text-slate-400">{t("Get the most out of your EversPass albums.")}</p>
-      <div class="mt-10 max-w-md">
-        <GuideArt scene="tv" />
-      </div>
     </div>
 
     <div class="grid gap-9">
-      <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
-        <div class="flex items-start gap-4">
-          <div>
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Display your QR code on a TV")}</h3>
-            <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("At events, open your album page on a laptop and mirror it to a TV. Guests can scan the QR code right from the screen, with no need to send the link to each person individually.")}</p>
-          </div>
-        </div>
-      </div>
-
       <div class="border-t-2 border-slate-300 dark:border-slate-700 pt-6">
         <div class="flex items-start gap-4">
           <div>

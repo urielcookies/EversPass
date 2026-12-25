@@ -119,25 +119,39 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
 )}
 
 {scene === 'tv' && (
-  <svg class="block h-auto w-full" viewBox="0 0 520 440" aria-hidden="true">
-    <EventPhoto name="lights" width={520} height={440} />
-    <rect width="520" height="440" fill="#141b18" opacity="0.35" />
-    <path d="M220 290 L206 330 H314 L300 290 Z" fill="#0f1310" /><rect x="170" y="326" width="180" height="10" rx="5" fill="#0f1310" />
-    <rect x="66" y="50" width="388" height="244" rx="12" fill="#0f1310" />
-    <rect x="76" y="60" width="368" height="224" rx="5" fill="#fcfcf8" />
-    <g transform="translate(96 80)"><g transform={qrScale(184)}><path d={qrPath} fill="#1c201b" shape-rendering="crispEdges" /></g></g>
-    <path d="M308 92 H410" stroke="#1c201b" stroke-width="14" stroke-linecap="round" /><path d="M308 118 H384" stroke="#c3c8b9" stroke-width="9" stroke-linecap="round" />
-    {names.slice(0, 4).map((photo, i) => <EventPhoto name={photo} x={301 + (i % 2) * 63} y={140 + Math.floor(i / 2) * 64} width={59} />)}
-    {[{ x: 132, turn: -8 }, { x: 262, turn: 3 }, { x: 392, turn: 9 }].map(({ x, turn }, g) => (
-      <g transform={`translate(${x} 402) rotate(${turn})`}>
-        <g class="raise" style={`--i:${g}`}>
-          <rect x="-42" y="-78" width="84" height="160" rx="15" fill="#0b0d0b" /><rect x="-36" y="-72" width="72" height="150" rx="10" fill="#33403a" />
-          <g transform="translate(-21 -44)"><g transform={qrScale(42)}><path d={qrPath} fill="#fcfcf8" shape-rendering="crispEdges" /></g></g>
-          <path d="M-28 -36 V-50 H-14 M14 -50 H28 V-36 M28 -10 V4 H14 M-14 4 H-28 V-10" fill="none" stroke="#f0b93a" stroke-width="4" />
-          <g class="opened" style={`--i:${g}`}><rect x="-36" y="-72" width="72" height="150" rx="10" fill="#fcfcf8" />{[0, 1, 2, 3].map((i) => <EventPhoto name={names[(i + g) % 6]} x={-31 + (i % 2) * 32} y={-62 + Math.floor(i / 2) * 44} width={30} height={42} />)}</g>
-        </g>
+  <svg class="room block h-auto w-full" viewBox="0 0 640 520" aria-hidden="true">
+    <EventPhoto name="lights" width={640} height={520} />
+    <rect width="640" height="520" fill="#141b18" opacity="0.45" />
+    <rect y="424" width="640" height="96" fill="#5c3f10" /><rect y="424" width="640" height="8" fill="#8f6312" />
+    <path d="M300 340 L288 416 H392 L380 340 Z" fill="#0f1310" /><rect x="236" y="412" width="208" height="12" rx="6" fill="#0f1310" />
+    <path class="near" d="M196 452 C250 474 262 398 316 392 S338 352 338 290" fill="none" stroke="#0b0d0b" stroke-width="7" stroke-linecap="round" />
+    <rect x="96" y="40" width="488" height="306" rx="14" fill="#0b0d0b" />
+    <svg x="108" y="52" width="464" height="282" viewBox="0 0 464 282">
+      <rect width="464" height="282" fill="#131613" />
+      <EventPhoto name="family" width={322} height={282} />
+      <g class="arrive"><EventPhoto name="sparklers" width={322} height={282} /><rect x="14" y="14" width="88" height="22" rx="4" fill="#f0b93a" /><path d="M25 25 H91" stroke="#1c201b" stroke-width="6" stroke-linecap="round" /></g>
+      <rect x="338" y="44" width="110" height="110" rx="4" fill="#fcfcf8" />
+      <g transform="translate(347 53)"><g transform={qrScale(92)}><path d={qrPath} fill="#1c201b" shape-rendering="crispEdges" /></g></g>
+      <path d="M343 180 H432" stroke="#fcfcf8" stroke-width="13" stroke-linecap="round" /><path d="M341 204 H414" stroke="#b7d2be" stroke-width="8" stroke-linecap="round" /><path d="M341 226 H392" stroke="#f0b93a" stroke-width="8" stroke-linecap="round" />
+    </svg>
+    <g class="near">
+    <rect x="44" y="336" width="164" height="108" rx="9" fill="#c3c8b9" /><rect x="51" y="343" width="150" height="94" rx="4" fill="#131613" />
+    <EventPhoto name="family" x={55} y={347} width={102} height={86} />
+    <g class="arrive"><EventPhoto name="sparklers" x={55} y={347} width={102} height={86} /></g>
+    <rect x="162" y="361" width="34" height="34" rx="2" fill="#fcfcf8" /><g transform="translate(165 364)"><g transform={qrScale(28)}><path d={qrPath} fill="#1c201b" shape-rendering="crispEdges" /></g></g>
+    <path d="M165 405 H192" stroke="#b7d2be" stroke-width="5" stroke-linecap="round" />
+    <path d="M26 444 H226 L238 462 Q238 468 230 468 H22 Q14 468 14 462 Z" fill="#e6e8dd" /><path d="M100 444 H152 L149 451 H103 Z" fill="#a5ac99" />
+    </g>
+    <g class="nearer">
+    <g transform="translate(528 424) rotate(9)">
+      <g class="raise" style="--i:0">
+        <rect x="-54" y="-104" width="108" height="214" rx="19" fill="#0b0d0b" /><rect x="-46" y="-96" width="92" height="198" rx="13" fill="#fcfcf8" />
+        <EventPhoto name="sparklers" x={-38} y={-86} width={76} height={96} />
+        <rect x="-38" y="22" width="76" height="24" rx="6" fill="#2f6a48" /><path d="M-6 34 H6 M0 28 V40" stroke="#fcfcf8" stroke-width="4" stroke-linecap="round" />
       </g>
-    ))}
+    </g>
+    <g transform="translate(474 316)"><g class="send" style="--i:0;--dx:-206px;--dy:-124px"><rect x="-4" y="-4" width="76" height="96" rx="3" fill="#fcfcf8" /><EventPhoto name="sparklers" width={68} height={88} /></g></g>
+    </g>
   </svg>
 )}
 
@@ -189,6 +203,7 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
     .send { animation: send 9s cubic-bezier(0.5, 0, 0.3, 1) infinite both; animation-delay: calc(var(--i) * 0.3s); }
     .fill { animation: fill 9s cubic-bezier(0.16, 1, 0.3, 1) infinite both; animation-delay: calc(var(--i) * 0.26s); }
     .meter { animation: meter 9s linear infinite; }
+    .arrive { animation: arrive 9s ease-out infinite both; }
     .sheet-up { animation: sheet-up 9s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
     .guest { animation: guest 9s cubic-bezier(0.16, 1, 0.3, 1) infinite both; animation-delay: calc(var(--i) * 0.25s); }
 
@@ -201,6 +216,21 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
 
     .leave:nth-of-type(n) { animation: leave 9s linear infinite both; animation-delay: calc(var(--i) * 0.5s); }
     .run-down { animation: run-down 9s linear infinite; }
+
+    /* Things closer to you move more as you scroll. */
+    @supports (animation-timeline: view()) {
+      .room { view-timeline: --room; }
+
+      .near,
+      .nearer {
+        animation: come-up linear both;
+        animation-timeline: --room;
+        animation-range: entry 20% cover 62%;
+        --below: 38px;
+      }
+
+      .nearer { --below: 120px; }
+    }
 
     .raise { animation: raise 4s ease-in-out infinite alternate; animation-delay: calc(var(--i) * -1.3s); }
     .opened { animation: opened 7s steps(1, end) infinite both; animation-delay: calc(var(--i) * 0.6s); }
@@ -220,6 +250,12 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
     0%, 15% { transform: translateY(-24px); opacity: 0; }
     22%, 90% { transform: translateY(0); opacity: 1; }
     95%, 100% { transform: translateY(0); opacity: 0; }
+  }
+
+  @keyframes arrive {
+    0%, 19% { opacity: 0; }
+    23%, 92% { opacity: 1; }
+    97%, 100% { opacity: 0; }
   }
 
   @keyframes meter {
@@ -279,6 +315,11 @@ const guests = [{ x: 90, turn: -9, from: -160 }, { x: 550, turn: 9, from: 160 }]
     0% { stroke-dashoffset: 0; }
     58%, 62% { stroke-dashoffset: 1; }
     70%, 100% { stroke-dashoffset: 0; }
+  }
+
+  @keyframes come-up {
+    from { translate: 0 var(--below); }
+    to { translate: 0 0; }
   }
 
   @keyframes raise {
