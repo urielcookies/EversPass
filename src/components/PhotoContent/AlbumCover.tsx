@@ -44,12 +44,14 @@ const AlbumCover = ({ ref, name, photos, totalPhotos, expiresAt, onBack, backLab
     >
       {image && (
         <>
-          <img
-            key={image}
-            src={image}
-            alt=""
-            className="absolute inset-0 -z-10 h-full w-full object-cover object-[50%_42%] duration-500 animate-in fade-in"
-          />
+          <div className="cover-photo absolute inset-0 -z-10">
+            <img
+              key={image}
+              src={image}
+              alt=""
+              className="h-full w-full object-cover object-[50%_42%] duration-500 animate-in fade-in"
+            />
+          </div>
           <div
             aria-hidden="true"
             className="absolute inset-0 -z-10 bg-[linear-gradient(rgb(19_22_19/0.5),transparent_26%,transparent_34%,rgb(19_22_19/0.72)_70%,rgb(19_22_19/0.95))] dark:bg-[linear-gradient(rgb(19_22_19/0.5),transparent_26%,transparent_34%,rgb(19_22_19/0.7)_70%,#131613)]"

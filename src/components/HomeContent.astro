@@ -49,7 +49,7 @@ const t = useTranslations(lang);
       </div>
     </div>
 
-    <div class="lg:-mr-20 xl:-mr-28">
+    <div class="hero-art lg:-mr-20 xl:-mr-28">
       <ShareAnimation />
     </div>
   </div>
@@ -396,12 +396,60 @@ const t = useTranslations(lang);
         animation-timeline: view();
         animation-range: entry 0% cover 45%;
       }
+
+      /* Falls behind the text a little as the page moves on. */
+      .hero-art {
+        animation: fall-behind linear both;
+        animation-timeline: scroll(root);
+        animation-range: 0 700px;
+      }
+
+      /* Each photo is brought up to the line at its own pace. */
+      .print {
+        animation: sway 5s ease-in-out infinite alternate, hang-up linear both;
+        animation-timeline: auto, view();
+        animation-range: normal, entry 0% cover 40%;
+        --below: 36px;
+      }
+
+      .print-2 { animation-delay: -2.2s, 0s; animation-duration: 6s, auto; --below: 60px; }
+      .print-3 { animation-delay: -3.7s, 0s; animation-duration: 5.5s, auto; --below: 84px; }
     }
   }
 
   @keyframes sway {
     from { transform: rotate(calc(var(--lean) - 0.9deg)); }
     to { transform: rotate(calc(var(--lean) + 0.9deg)); }
+  }
+
+  /* Pulled sideways through the camera. On phones it is already swiped by hand. */
+  @media (min-width: 640px) and (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      .film {
+        animation: pull linear both;
+        animation-timeline: view();
+      }
+    }
+  }
+
+  @media (min-width: 768px) {
+    .print { --below: 50px; }
+    .print-2 { --below: 110px; }
+    .print-3 { --below: 170px; }
+  }
+
+  @keyframes fall-behind {
+    to { translate: 0 64px; }
+  }
+
+  @keyframes hang-up {
+    from { translate: 0 var(--below); }
+    to { translate: 0 0; }
+  }
+
+  @keyframes pull {
+    from { translate: 28px 0; }
+    to { translate: -28px 0; }
   }
 
   @keyframes slide-up {
