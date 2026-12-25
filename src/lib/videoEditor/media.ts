@@ -15,7 +15,10 @@ import {
   type InputAudioTrack,
   type InputVideoTrack,
 } from 'mediabunny';
+import { addPicture } from './addPicture';
 import { describeConfig, getDecoderSize } from './decoders';
+import { readGently, readKeyFrames } from './gentleReader';
+import { isAppleTouch, isTooSmallFor8K, LARGEST_4K } from './limits';
 import { borrowDecoder, isDecoderWanted, readPictures, waitUntilWanted } from './opening';
 import { createPainter } from './painter';
 import { STRIP_COLUMNS } from './strips';
@@ -115,7 +118,7 @@ const canShow = async (track: InputVideoTrack): Promise<boolean> => {
     return true;
   }
   const loan = await borrowDecoder(config ? getDecoderSize(config) : 1);
-  const frames = new VideoSampleSink(track).samples();
+  const frames = isAppleTouch ? readGently(track, 0) : new VideoSampleSink(track).samples();
   let timer: number | undefined;
   const giveUp = new Promise<null>((resolve) => {
     timer = window.setTimeout(() => resolve(null), FIRST_FRAME_WAIT_MS);
@@ -139,13 +142,17 @@ const canShow = async (track: InputVideoTrack): Promise<boolean> => {
   }
 };
 
-export const inspectMedia = async ({ input, video, audio }: OpenMedia): Promise<MediaInfo> => {
+/** Risky files are ones that could close the page. */
+export const inspectMedia = async ({ input, video, audio }: OpenMedia, allowsRisky = false): Promise<MediaInfo> => {
   if (!canUseVideo()) {
     throw new MediaError('browser');
   }
   if (video) {
     if ((await video.getCodec()) === null) {
       throw new MediaError('format');
+    }
+    if (isTooSmallFor8K && !allowsRisky && (await video.getCodedWidth()) * (await video.getCodedHeight()) > LARGEST_4K) {
+      throw new MediaError('memory');
     }
     if (!(await canShow(video))) {
       throw new MediaError((await isHevc422(video)) ? 'chroma' : 'device');
@@ -192,12 +199,25 @@ export const makeStrip = async (track: InputVideoTrack, seconds: number, turns: 
     return null;
   }
   const sink = new CanvasSink(track, { width, height: STRIP_HEIGHT, fit: 'cover', poolSize: 2 });
+  const getPictures = async function* (from: number) {
+    if (!isAppleTouch) {
+      yield* sink.canvasesAtTimestamps(getTimes(from));
+      return;
+    }
+    const small = document.createElement('canvas');
+    Object.assign(small, { width, height: STRIP_HEIGHT });
+    for await (const sample of readKeyFrames(track, getTimes(from))) {
+      sample.draw(small.getContext('2d')!, 0, 0, width, STRIP_HEIGHT);
+      sample.close();
+      yield { canvas: small };
+    }
+  };
   const size = await getTrackSize(track);
   let index = 0;
   while (index < count) {
     await turns.wait();
     const from = index;
-    for await (const picture of readPictures(size, () => sink.canvasesAtTimestamps(getTimes(from)))) {
+    for await (const picture of readPictures(size, () => getPictures(from))) {
       if (picture) {
         context.drawImage(picture.canvas, (index % STRIP_COLUMNS) * width, Math.floor(index / STRIP_COLUMNS) * STRIP_HEIGHT);
       }
@@ -228,7 +248,7 @@ export const makeCopy = async (track: InputVideoTrack, seconds: number, turns: T
 
   const size = await getTrackSize(track);
   // The same drawing as the preview, so colors don't change when the finger stops
-  const painter = createPainter(canvas, true);
+  const painter = createPainter(canvas, !isAppleTouch);
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat(), target });
   const pictures = new CanvasSource(canvas, {
@@ -248,7 +268,7 @@ export const makeCopy = async (track: InputVideoTrack, seconds: number, turns: T
       await turns.wait();
       isDone = true;
       const from = Math.max(0, last);
-      for await (const sample of readPictures(size, () => sink.samples(from), true)) {
+      for await (const sample of readPictures(size, () => (isAppleTouch ? readGently(track, from) : sink.samples(from)), true)) {
         const { timestamp } = sample;
         const isKept = timestamp >= 0 && timestamp - last > COPY_SPACING;
         if (isKept) {
@@ -256,7 +276,7 @@ export const makeCopy = async (track: InputVideoTrack, seconds: number, turns: T
         }
         sample.close();
         if (isKept) {
-          await pictures.add(timestamp, COPY_SPACING);
+          await addPicture(pictures, timestamp, COPY_SPACING);
           last = timestamp;
           // Stays where it is while something plays, since starting again takes a moment
           if (turns.isPaused()) {

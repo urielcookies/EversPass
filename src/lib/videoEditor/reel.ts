@@ -1,12 +1,11 @@
 import { sortBy } from 'lodash-es';
 import { EncodedPacketSink, VideoSample, type InputVideoTrack } from 'mediabunny';
-import type { DecoderJob, DecoderPool } from './decoders';
+import type { DecoderJob, DecoderLine, DecoderPool } from './decoders';
+import { MAX_ORIGINALS } from './limits';
 import type { Painter, PictureCopy } from './painter';
 
 /** Enough to finish one clip early, and begin the next on the same decoder before it's needed. */
 const READY_PICTURES = 20;
-/** Originals go back to the decoder quickly, because phones stop when too many are kept. */
-const MAX_ORIGINALS = 6;
 /** Copying several at once makes phones miss a refresh of the screen. */
 const COPIES_PER_REFRESH = 2;
 /** Pictures can be stored out of order, so reading goes on a little past the end, until the last ones are out. */
@@ -34,6 +33,7 @@ export class Reel {
   private shown: PictureCopy | null = null;
   private shownAt = -Infinity;
   private job: DecoderJob | null = null;
+  private line: DecoderLine | null = null;
   private rotation: VideoSample['rotation'] = 0;
   private wake: (() => void) | null = null;
   private isRead = false;
@@ -58,7 +58,12 @@ export class Reel {
   }
 
   get canPlay(): boolean {
-    return !this.isCut;
+    return !this.isCut && (this.isRead || !this.line?.hasFailed);
+  }
+
+  /** Shows its last picture already, with more that never came. */
+  get isStuck(): boolean {
+    return !this.canPlay && this.queue.length <= 1 && this.originals.length === 0;
   }
 
   get isReady(): boolean {
@@ -145,6 +150,7 @@ export class Reel {
     if (!line || !packet) {
       return;
     }
+    this.line = line;
     const begin = packet.timestamp;
     const firstTime = first?.microsecondTimestamp ?? packet.microsecondTimestamp;
     const lastTime = Math.round(to * 1e6);

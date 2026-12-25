@@ -11,6 +11,7 @@ import {
   VideoSampleSink,
   type VideoEncodingConfig,
 } from 'mediabunny';
+import { addPicture } from './addPicture';
 import { hasWrongLabel, labelAsNarrow, savesFullRange } from './colorLabels';
 import { AUDIO_BITRATE, getExportSize, getVideoBitrate, saveSpeed, type ExportSettings } from './exportSettings';
 import { getTrackSize, type OpenMedia } from './media';
@@ -197,7 +198,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
       };
       const add = async () => {
         signal.throwIfAborted();
-        await pictures.add(toSeconds(drawn * frameLength), toSeconds(frameLength));
+        await addPicture(pictures, toSeconds(drawn * frameLength), toSeconds(frameLength));
         drawn += 1;
         report();
       };
@@ -221,7 +222,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     }
     while (drawn < frameCount) {
       signal.throwIfAborted();
-      await pictures.add(toSeconds(drawn * frameLength), toSeconds(frameLength));
+      await addPicture(pictures, toSeconds(drawn * frameLength), toSeconds(frameLength));
       drawn += 1;
       report();
     }

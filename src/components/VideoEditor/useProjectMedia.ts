@@ -8,16 +8,23 @@ import { toSeconds, type Media, type MediaProblem } from '@/lib/videoEditor/type
 export interface FailedFile {
   name: string;
   problem: MediaProblem;
+  file: File;
 }
 
 /** Playing and exporting, or a finger that slides through the video. */
 type PauseReason = 'busy' | 'moving';
+
+/** iPads and iPhones can run out of memory for a moment, so what failed gets another try. */
+const COPY_TRIES = 3;
+const TRY_AGAIN_MS = 1_500;
 
 /** People often slide a few times in a row, so background work waits this long after each. */
 const AFTER_MOVING_MS = 1_000;
 
 interface AddOptions {
   files: File[];
+  /** Someone read that the page could close, and wants to try. */
+  allowsRisky?: boolean;
   onAdded: (media: Media) => void;
 }
 
@@ -32,6 +39,7 @@ export const useProjectMedia = (projectId: string) => {
   const mediaRef = useRef<Media[]>([]);
   const jobsRef = useRef(Promise.resolve());
   const copiesRef = useRef(Promise.resolve());
+  const copyRef = useRef<(id: string, tries?: number) => void>(() => undefined);
   const savesRef = useRef(0);
   const isClosedRef = useRef(false);
   const pauseRef = useRef<{ promise: Promise<void>; end: () => void } | null>(null);
@@ -106,7 +114,7 @@ export const useProjectMedia = (projectId: string) => {
 
   /** Sliding through a clip is smooth once its copy is ready. The timeline is drawn before. */
   const copy = useCallback(
-    (id: string) => {
+    (id: string, tries = 1) => {
       copiesRef.current = copiesRef.current.then(async () => {
         await jobsRef.current;
         const open = openRef.current.get(id);
@@ -128,11 +136,15 @@ export const useProjectMedia = (projectId: string) => {
           await change(id, { copy: small });
         } catch {
           // Sliding still works, only less smoothly
+          if (tries < COPY_TRIES && !isClosedRef.current) {
+            window.setTimeout(() => copyRef.current(id, tries + 1), TRY_AGAIN_MS);
+          }
         }
       });
     },
     [change, turns],
   );
+  copyRef.current = copy;
 
   /** One at a time, so phones don't run out of memory. */
   const draw = useCallback(
@@ -224,7 +236,7 @@ export const useProjectMedia = (projectId: string) => {
   }, [turns]);
 
   const add = useCallback(
-    async ({ files, onAdded }: AddOptions): Promise<FailedFile[]> => {
+    async ({ files, allowsRisky, onAdded }: AddOptions): Promise<FailedFile[]> => {
       const failed: FailedFile[] = [];
       // Cameras number their files, so this is the order they were filmed in
       const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -237,7 +249,7 @@ export const useProjectMedia = (projectId: string) => {
             onAdded(known);
           } else {
             const open = await openMedia(file);
-            const info = await inspectMedia(open).catch((error: unknown) => {
+            const info = await inspectMedia(open, allowsRisky).catch((error: unknown) => {
               open.input.dispose();
               throw error;
             });
@@ -249,7 +261,7 @@ export const useProjectMedia = (projectId: string) => {
             draw(item.id);
           }
         } catch (error) {
-          failed.push({ name: file.name, problem: error instanceof MediaError ? error.problem : 'format' });
+          failed.push({ file, name: file.name, problem: error instanceof MediaError ? error.problem : 'format' });
         }
         setProgress({ done: index + 1, total: sorted.length });
       }

@@ -54,6 +54,8 @@ interface EditorScreenProps {
   project: VideoProject;
   /** Right away, while saving can take a moment. */
   onChange: (id: string, changes: Partial<VideoProject>) => void;
+  /** Something could close the page, so it shouldn't open this video again by itself. */
+  onRisk: () => void;
   onClose: () => void;
 }
 
@@ -74,7 +76,7 @@ const makeThumbnail = (canvas: HTMLCanvasElement): Promise<Blob | null> => {
   return new Promise((resolve) => small.toBlob(resolve, 'image/jpeg', 0.75));
 };
 
-const EditorScreen = ({ project, onChange, onClose }: EditorScreenProps) => {
+const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps) => {
   const { t } = usePageText();
   const isCompact = useMediaQuery('(max-width: 899px)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
@@ -266,7 +268,7 @@ const EditorScreen = ({ project, onChange, onClose }: EditorScreenProps) => {
     return time === 0 ? getLength(timelineRef.current) : time;
   };
 
-  const addFiles = async (files: File[]) => {
+  const addFiles = async (files: File[], allowsRisky = false) => {
     if (files.length === 0 || progress) {
       return;
     }
@@ -277,6 +279,7 @@ const EditorScreen = ({ project, onChange, onClose }: EditorScreenProps) => {
     const wasEmpty = timelineRef.current.clips.length === 0;
     const problems = await add({
       files,
+      allowsRisky,
       onAdded: (item) => {
         if (item.kind === 'video') {
           videoTime = place(item, videoTime, group);
@@ -613,7 +616,17 @@ const EditorScreen = ({ project, onChange, onClose }: EditorScreenProps) => {
       {isExportOpen && (
         <ExportDialog name={name} timeline={timeline} byId={byId} getMedia={getOpen} onClose={() => setIsExportOpen(false)} />
       )}
-      {failed.length > 0 && <FailedFiles files={failed} onClose={() => setFailed([])} />}
+      {failed.length > 0 && (
+        <FailedFiles
+          files={failed}
+          onClose={() => setFailed([])}
+          onTryAnyway={(files) => {
+            setFailed([]);
+            onRisk();
+            void addFiles(files, true);
+          }}
+        />
+      )}
     </div>
   );
 };

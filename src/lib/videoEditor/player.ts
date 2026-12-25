@@ -20,6 +20,9 @@ const FIRST_FRAME_WAIT_MS = 2_000;
 const SOUND_WAIT_MS = 600;
 /** Longer delays than this, in seconds, are wrong. Safari reports impossible ones at first. */
 const LONGEST_DELAY = 0.6;
+/** A decoder that stopped gets another try this often, and only a few times in a row. */
+const REOPEN_MS = 500;
+const MAX_REOPENS = 6;
 /** Later than this, skipping ahead beats catching up. */
 const MAX_DELAY = 0.6;
 /** Two moves within this time are one movement, and the sharp picture comes this long after the last. */
@@ -58,6 +61,7 @@ export class Player {
   private nextReel: Reel | null = null;
   /** Waits at the playhead while nothing happens, so playing starts right away. */
   private standby: { reel: Reel; time: number } | null = null;
+  private reopened = { count: 0, at: 0 };
   private soundingClips = new Set<string>();
   private reader: { mediaId: string; stills: StillReader } | null = null;
   private scrubber: { track: InputVideoTrack; mediaId: string; pictures: Scrubber } | null = null;
@@ -166,6 +170,7 @@ export class Player {
     this.mix ??= createMix(this.sound);
     this.output.connect(this.mix);
     this.soundingClips.clear();
+    this.reopened = { count: 0, at: 0 };
 
     const clip = getVideoClipAt(this.timeline, this.time);
     if (this.standby?.time === this.time && this.standby.reel.canPlay) {
@@ -333,11 +338,25 @@ export class Player {
       this.nextReel = null;
       this.reel = this.openReel(clip, this.time);
     }
+    if (this.reel?.isStuck) {
+      this.reopen(clip);
+    }
     const next = clips[index + 1];
     if (next && !this.nextReel && toSeconds(next.start - this.time) < CLIP_AHEAD) {
       this.nextReel = this.openReel(next, next.start);
     }
     this.nextReel?.prepare();
+  }
+
+  /** iPads and iPhones can close a decoder while it plays. */
+  private reopen(clip: Clip): void {
+    const now = performance.now();
+    if (this.reopened.count >= MAX_REOPENS || now - this.reopened.at < REOPEN_MS) {
+      return;
+    }
+    this.reopened = { count: this.reopened.count + 1, at: now };
+    this.reel?.close();
+    this.reel = this.openReel(clip, this.time);
   }
 
   private startSounds(run: number): void {

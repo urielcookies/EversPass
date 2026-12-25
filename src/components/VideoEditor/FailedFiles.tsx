@@ -7,6 +7,7 @@ import type { FailedFile } from './useProjectMedia';
 interface FailedFilesProps {
   files: FailedFile[];
   onClose: () => void;
+  onTryAnyway: (files: File[]) => void;
 }
 
 /** Each says what is really in the way, and what to do instead. */
@@ -27,14 +28,19 @@ const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
     reason: "EversPass can't open this kind of file yet.",
     fix: 'Save it as an MP4 with H.264 or HEVC, then add it again.',
   },
+  memory: {
+    reason: 'This is an 8K video, and this iPad may not have enough memory for it. The page could close.',
+    fix: 'Use a 4K version, or add it on a computer.',
+  },
   empty: {
     reason: "There's no video or sound in this file.",
     fix: 'Check that it plays on your device, then add it again.',
   },
 };
 
-const FailedFiles = ({ files, onClose }: FailedFilesProps) => {
+const FailedFiles = ({ files, onClose, onTryAnyway }: FailedFilesProps) => {
   const { t } = usePageText();
+  const risky = files.filter(({ problem }) => problem === 'memory').map(({ file }) => file);
   return (
     <EditorDialog
       title={files.length === 1 ? t("1 file wasn't added") : t("{count} files weren't added", { count: files.length })}
@@ -53,6 +59,11 @@ const FailedFiles = ({ files, onClose }: FailedFilesProps) => {
       <Button variant="primary-cta" className="h-11 w-full" onClick={onClose}>
         {t('Got it')}
       </Button>
+      {risky.length > 0 && (
+        <Button variant="ghost" className="h-11 w-full" onClick={() => onTryAnyway(risky)}>
+          {t('Try it anyway')}
+        </Button>
+      )}
     </EditorDialog>
   );
 };

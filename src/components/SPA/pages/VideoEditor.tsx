@@ -136,7 +136,7 @@ const VideoEditor = () => {
     return null;
   }
   if (open) {
-    return <EditorScreen key={open.id} project={open} onChange={change} onClose={() => void close()} />;
+    return <EditorScreen key={open.id} project={open} onChange={change} onRisk={() => rememberOpen(null)} onClose={() => void close()} />;
   }
   return (
     <>

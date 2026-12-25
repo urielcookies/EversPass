@@ -1,17 +1,15 @@
 import { sumBy } from 'lodash-es';
 import type { EncodedPacket, InputVideoTrack } from 'mediabunny';
+import { LARGEST_SHARED, MAX_INSIDE } from './limits';
 import { countLent, onDecoderLent, takeOpening, waitForReturn } from './opening';
 
 /** Added to the times of each job, in microseconds, to tell their pictures apart. Longer than any video. */
 const JOB_GAP = 1e11;
 const MAX_JOBS = 1000;
-/** Giving a decoder more than this at once makes phones miss refreshes of the screen. */
-const MAX_INSIDE = 8;
 /** Broken pictures never come out, so waiting for them has to end. */
 const STUCK_MS = 400;
 /** Phones can only have a few decoders open, and some tablets only two. */
 const MAX_OPEN = 2;
-const LARGEST_4K = 4096 * 2304;
 /** Another clip is about to play, so a decoder that is still busy closes after this long. */
 const LONGEST_BUSY_MS = 3_000;
 
@@ -190,7 +188,7 @@ export const describeConfig = ({ codec, codedWidth, codedHeight, description }: 
 
 /** How many decoders a video counts as. One in 8K takes everything some devices have. */
 export const getDecoderSize = ({ codedWidth = 0, codedHeight = 0 }: VideoDecoderConfig): number =>
-  codedWidth * codedHeight > LARGEST_4K ? MAX_OPEN : 1;
+  codedWidth * codedHeight > LARGEST_SHARED ? MAX_OPEN : 1;
 
 const getCopyConfig = async (track: InputVideoTrack): Promise<VideoDecoderConfig | null> => {
   const config = await track.getDecoderConfig();
