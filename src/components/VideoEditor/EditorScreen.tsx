@@ -116,7 +116,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
   const { t } = usePageText();
   const isCompact = useMediaQuery('(max-width: 899px)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
-  const { media, byId, isLoading, progress, isStorageLow, missing, getOpen, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
+  const { media, byId, isLoading, drawingIds, progress, isStorageLow, missing, getOpen, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
   const isSimple = useStore($editorMode) === 'simple';
   const [name, setName] = useState(project.name);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -708,6 +708,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         timeline={timeline}
         byId={byId}
         isLoading={isLoading}
+        drawingIds={drawingIds}
         isFileMissing={isFileMissing}
         player={player}
         subscribeTime={subscribeTime}

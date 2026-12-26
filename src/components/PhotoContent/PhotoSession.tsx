@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { useStore } from '@nanostores/react';
 import { ChevronLeft, CircleCheck, Download, Heart, ImagePlus, Loader2, Trash2 } from 'lucide-react';
-import { chunk, find, last, maxBy, orderBy, partition, reject, sumBy, times, uniqBy } from 'lodash-es';
+import { chunk, clamp, find, last, maxBy, orderBy, partition, reject, sumBy, times, uniqBy } from 'lodash-es';
 import { navigate } from 'astro:transitions/client';
 import {
   AlertDialog,
@@ -22,21 +22,20 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import HoldMenu from '@/components/HoldMenu';
 import StorageMeter from '@/components/SessionContent/StorageMeter';
 import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
 import { usePageText } from '@/i18n/usePageText';
 import { storageLimitGB } from '@/lib/constants';
-import { getDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 import { cn } from '@/lib/utils';
 import { deletePhotoById } from '@/services/deletePhotoById';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import { prepareShareLink } from '@/services/shortenUrl';
-import toggleLike from '@/services/togglePhotoLikes';
 import {
+  $activePhotoSession,
   $deletedPhotoIds,
-  changePhotoLikes,
   fetchAllPhotos,
   fetchNextPageForActiveSession,
   fetchPhotoSession,
@@ -61,6 +60,8 @@ import SelectionBar, { savePhotos, type SaveProgress } from './SelectionBar';
 import SharePageModal from './SharePageModal';
 import UploadPhotosMessage from './UploadPhotosMessage';
 import UploadPhotosModal from './UploadPhotosModal';
+import { useLikes } from './useLikes';
+import { useTapAway } from './useTapAway';
 
 interface PhotoSessionProps {
   session: SessionRecord;
@@ -108,17 +109,13 @@ const isPhotoOrVideo = ({ type }: File): boolean => type.startsWith('image/') ||
 const hasFiles = ({ dataTransfer }: DragEvent): boolean =>
   Boolean(dataTransfer?.types.includes('Files') && !dataTransfer.types.includes('text/html'));
 
-const readLikes = (sessionId: string): string[] =>
-  getDataParam('useLocalStorage')?.likedPhotos?.[sessionId]?.likes ?? [];
-
-const saveLikes = ({ id, expires_at }: SessionRecord, likes: string[]) => {
-  const likedPhotos = getDataParam('useLocalStorage')?.likedPhotos;
-  updateLocalSessionData({ likedPhotos: { ...likedPhotos, [id]: { expire_at: expires_at, likes } } });
-};
-
 /** How many photos are deleted at the same time. */
 const DELETES_AT_ONCE = 4;
 const MAX_PLACEHOLDERS = 13;
+/** How far below the screen the end can be before more is loaded, counting the squares there. */
+const LOAD_MORE_MARGIN = '2000px';
+/** Squares at the end of the grid while there is more to load. */
+const MAX_COMING = 12;
 
 /** The shape of the photos that are on their way, so the page doesn't jump when they get here. */
 const PhotoPlaceholders = ({ count = MAX_PLACEHOLDERS }: { count?: number }) => {
@@ -186,7 +183,7 @@ const PhotoSession = ({
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
   const [sort, setSort] = useState<SortOption>('newest');
-  const [likedIds, setLikedIds] = useState(() => new Set(readLikes(session.id)));
+  const { likedIds, handleToggleLike } = useLikes(session, () => showError(t("Your like couldn't be saved. Check your connection.")));
   const [isSelecting, setIsSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set<string>());
   const [idsToDelete, setIdsToDelete] = useState<string[]>([]);
@@ -253,6 +250,12 @@ const PhotoSession = ({
     }
     return orderBy(ownPhotos, ['created'], [sort === 'oldest' ? 'asc' : 'desc']);
   }, [ownPhotos, sort]);
+
+  const { error: loadError } = useStore($activePhotoSession);
+  const hasFailedToLoadMore = hasMore && Boolean(loadError) && !isLoading && !isLoadingMore;
+  const missingCount = loadedTotal - loadedPhotos.length - heldPhotos.length;
+  // Other orders put the photos that are coming somewhere in the middle
+  const comingCount = hasMore && !hasFailedToLoadMore && sort === 'newest' && !isFeed ? clamp(missingCount, 0, MAX_COMING) : 0;
 
   useEffect(() => markInAlbum(new Set(photos.map(({ id }) => id))), [photos, uploads]);
 
@@ -339,20 +342,30 @@ const PhotoSession = ({
   }, []);
 
   useEffect(() => {
-    if (!endRef.current || !hasMore) {
+    if (!endRef.current || !hasMore || hasFailedToLoadMore) {
       return;
     }
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) {
+        // This can run just after a failure, which would try again and again
+        if (entry.isIntersecting && !$activePhotoSession.get().error) {
           void fetchNextPageForActiveSession();
         }
       },
-      { rootMargin: '1200px' },
+      { rootMargin: LOAD_MORE_MARGIN },
     );
     observer.observe(endRef.current);
     return () => observer.disconnect();
-  }, [hasMore, photoSession.length, isLoading]);
+  }, [hasMore, hasFailedToLoadMore, photoSession.length, isLoading]);
+
+  useEffect(() => {
+    if (!hasFailedToLoadMore) {
+      return;
+    }
+    const tryAgain = () => void fetchNextPageForActiveSession();
+    window.addEventListener('online', tryAgain);
+    return () => window.removeEventListener('online', tryAgain);
+  }, [hasFailedToLoadMore]);
 
   useEffect(() => () => saveControllerRef.current?.abort(), []);
 
@@ -504,30 +517,12 @@ const PhotoSession = ({
     }
   };
 
-  const handleToggleLike = async (photoId: string) => {
-    const isLiked = likedIds.has(photoId);
-    const applyLike = (isLiking: boolean) => {
-      // Read again, since another tab can have changed them
-      const others = readLikes(session.id).filter((id) => id !== photoId);
-      const likes = isLiking ? [...others, photoId] : others;
-      saveLikes(session, likes);
-      setLikedIds(new Set(likes));
-      changePhotoLikes(photoId, isLiking ? 1 : -1);
-    };
-
-    applyLike(!isLiked);
-    try {
-      await toggleLike(photoId, isLiked ? 'unlike' : 'like');
-    } catch (error) {
-      applyLike(isLiked);
-      console.error('Failed to change a like:', error);
-    }
-  };
-
   const stopSelecting = () => {
     setIsSelecting(false);
     setSelectedIds(new Set());
   };
+
+  useTapAway(isSelecting, stopSelecting);
 
   const startSelecting = () => {
     closeFeed();
@@ -822,6 +817,7 @@ const PhotoSession = ({
                 isPhone={isPhone}
                 sort={sort}
                 hasMore={hasMore}
+                comingCount={comingCount}
                 isSelecting={isSelecting}
                 selectedIds={selectedIds}
                 likedIds={likedIds}
@@ -835,7 +831,15 @@ const PhotoSession = ({
             )}
 
             <div ref={endRef} />
-            {isLoadingMore && (
+            {hasFailedToLoadMore && (
+              <div className="flex flex-col items-center gap-3 px-4 py-8 text-center text-slate-600 dark:text-slate-300">
+                <p role="alert">{t("More photos couldn't be loaded. Check your connection.")}</p>
+                <Button variant="secondary-cta" onClick={() => void fetchNextPageForActiveSession()}>
+                  {t('Try again')}
+                </Button>
+              </div>
+            )}
+            {isLoadingMore && comingCount === 0 && (
               <p className="flex items-center justify-center gap-3 py-8 text-slate-600 dark:text-slate-300">
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
                 {t('Loading more photos...')}

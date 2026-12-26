@@ -3,9 +3,11 @@ export const prerender = true;
 import Layout from '@/layouts/Layout.astro';
 import SessionContent from '@/components/SessionContent/SessionContent';
 import PageLoading from '@/components/PageLoading.astro';
+import AlbumPlaceholders from '@/components/SessionContent/AlbumPlaceholders.astro';
 ---
 <Layout title="Álbumes" currentPage="/albums">
   <PageLoading>
+    <AlbumPlaceholders slot="known" />
     <SessionContent client:only="react" />
   </PageLoading>
 </Layout>

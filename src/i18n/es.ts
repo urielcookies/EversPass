@@ -925,4 +925,6 @@ export const es: Record<string, string> = {
   'Something went wrong on our side. Try again in a moment.': 'Algo falló de nuestro lado. Inténtalo otra vez en un momento.',
   'Albums delete themselves after 24 hours, along with every photo in them. Yours can start right now, no account needed.': 'Los álbumes se borran solos después de 24 horas, con todas sus fotos. Puedes empezar el tuyo ahora mismo, sin cuenta.',
   'Make your own album': 'Haz tu propio álbum',
+  "Your like couldn't be saved. Check your connection.": 'Tu me gusta no se pudo guardar. Revisa tu conexión.',
+  "More photos couldn't be loaded. Check your connection.": 'No se pudieron cargar más fotos. Revisa tu conexión.',
 };

@@ -45,6 +45,7 @@ interface TimelineProps {
   timeline: TimelineData;
   byId: Record<string, Media | undefined>;
   isLoading: boolean;
+  drawingIds: ReadonlySet<string>;
   isFileMissing: (mediaId: string) => boolean;
   player: Player | null;
   subscribeTime: (onTime: (time: number) => void) => () => void;
@@ -94,6 +95,7 @@ const Timeline = ({
   timeline,
   byId,
   isLoading,
+  drawingIds,
   isFileMissing,
   player,
   subscribeTime,
@@ -637,6 +639,7 @@ const Timeline = ({
                   clip={clip}
                   media={byId[clip.mediaId]}
                   isMissing={!isLoading && isFileMissing(clip.mediaId)}
+                  isDrawing={isLoading || drawingIds.has(clip.mediaId)}
                   pixelsPerSecond={zoom}
                   height={heights[track.kind]}
                   isSelected={selectedId === clip.id}

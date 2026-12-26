@@ -130,7 +130,7 @@ export const AlbumMenu = ({ sort, onSort, hasPhotos, onSelect, onDownloadAll }: 
         <button
           type="button"
           aria-label={t('Options')}
-          className="flex h-11 w-11 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-950/90 ring-1 ring-inset ring-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           <MoreHorizontal className="h-6 w-6" />
         </button>

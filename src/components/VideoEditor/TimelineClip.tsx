@@ -11,6 +11,8 @@ interface TimelineClipProps {
   media?: Media;
   /** Its file isn't in this browser anymore. */
   isMissing: boolean;
+  /** Its picture is still being made. */
+  isDrawing: boolean;
   pixelsPerSecond: number;
   height: number;
   isSelected: boolean;
@@ -28,7 +30,7 @@ const HANDLE_CLASS =
 const FULL_HANDLE_CLASS = 'after:h-3/5 after:bg-red-600 dark:after:bg-red-600';
 
 const TimelineClip = memo(
-  ({ clip, media, isMissing, pixelsPerSecond, height, isSelected, isLocked, dragLeft, isStill, visibleFrom, visibleTo }: TimelineClipProps) => {
+  ({ clip, media, isMissing, isDrawing, pixelsPerSecond, height, isSelected, isLocked, dragLeft, isStill, visibleFrom, visibleTo }: TimelineClipProps) => {
     const { t } = usePageText();
     const left = dragLeft ?? toSeconds(clip.start) * pixelsPerSecond;
     const width = toSeconds(clip.duration) * pixelsPerSecond;
@@ -59,6 +61,9 @@ const TimelineClip = memo(
             isSelected && 'rounded-none',
           )}
         >
+          {isDrawing && !isMissing && !media?.strip && !media?.peaks && (
+            <span aria-hidden className="absolute inset-0 bg-slate-300 motion-safe:animate-pulse dark:bg-slate-700" />
+          )}
           {media && !isMissing && (
             <ClipPicture
               media={media}

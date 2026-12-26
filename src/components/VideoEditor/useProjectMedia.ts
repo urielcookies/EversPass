@@ -70,6 +70,8 @@ export const useProjectMedia = (projectId: string) => {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isStorageLow, setIsStorageLow] = useState(false);
+  /** Clips whose picture on the timeline is still being made. */
+  const [drawingIds, setDrawingIds] = useState<ReadonlySet<string>>(new Set());
   const [missing, setMissing] = useState<MissingFile[]>([]);
   const openRef = useRef(new Map<string, OpenMedia>());
   const mediaRef = useRef<Media[]>([]);
@@ -185,6 +187,7 @@ export const useProjectMedia = (projectId: string) => {
   /** One at a time, so phones don't run out of memory. */
   const draw = useCallback(
     (id: string) => {
+      setDrawingIds((current) => new Set([...current, id]));
       jobsRef.current = jobsRef.current.then(async () => {
         const open = openRef.current.get(id);
         const item = mediaRef.current.find((current) => current.id === id);
@@ -202,6 +205,8 @@ export const useProjectMedia = (projectId: string) => {
         } catch {
           // The clip still works, just without its picture on the timeline
         }
+      }).finally(() => {
+        setDrawingIds((current) => new Set([...current].filter((other) => other !== id)));
       });
       copy(id);
     },
@@ -372,5 +377,5 @@ export const useProjectMedia = (projectId: string) => {
   );
 
   const byId = useMemo(() => keyBy(media, 'id'), [media]);
-  return { media, byId, isLoading, progress, isStorageLow, missing, getOpen, add, allowAccess, findAgain, setIsPaused };
+  return { media, byId, isLoading, drawingIds, progress, isStorageLow, missing, getOpen, add, allowAccess, findAgain, setIsPaused };
 };

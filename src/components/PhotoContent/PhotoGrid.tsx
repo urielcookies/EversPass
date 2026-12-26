@@ -218,7 +218,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
 import { Check, Download, Heart, Play, RotateCw, X } from 'lucide-react';
-import { clamp, groupBy, orderBy, sumBy } from 'lodash-es';
+import { clamp, groupBy, orderBy, sumBy, times } from 'lodash-es';
 import { differenceInCalendarDays, differenceInMinutes, parseISO, startOfHour } from 'date-fns';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import type { Lang } from '@/i18n';
@@ -236,6 +236,8 @@ interface PhotoGridProps {
   sort: SortOption;
   /** The last group can still grow, so its count isn't shown yet. */
   hasMore: boolean;
+  /** How many squares to show at the end for photos that are still loading. */
+  comingCount: number;
   isSelecting: boolean;
   selectedIds: Set<string>;
   likedIds: Set<string>;
@@ -298,6 +300,27 @@ const makePlaceholder = ({ id, albumId, name, size, ratio, isVideo, addedAt }: P
   session_id: albumId,
   size,
   width: (ratio ?? DEFAULT_SHAPE) * 1000,
+  height: 1000,
+});
+
+const COMING_ID = 'coming-';
+
+const isComing = ({ id }: PhotoRecord): boolean => id.startsWith(COMING_ID);
+
+/** Holds the place of a photo that is still loading. */
+const makeComing = (index: number): PhotoRecord => ({
+  id: `${COMING_ID}${index}`,
+  media_type: 'photo',
+  originalFilename: '',
+  image_url: '',
+  thumbnail_420_url: '',
+  thumbnail_800_url: '',
+  thumbnail_1200_url: '',
+  likes: 0,
+  created: '',
+  session_id: '',
+  size: 0,
+  width: DEFAULT_SHAPE * 1000,
   height: 1000,
 });
 
@@ -553,6 +576,7 @@ const PhotoGrid = ({
   isPhone,
   sort,
   hasMore,
+  comingCount,
   isSelecting,
   selectedIds,
   likedIds,
@@ -587,12 +611,19 @@ const PhotoGrid = ({
       ? [{ ...first, photos: [...placeholders, ...first.photos] }, ...others]
       : [{ key: 'uploads', label: t('Just now'), photos: placeholders }, ...inAlbum];
   }, [photos, onTheirWay, sort, lang, t]);
+  const coming = useMemo(() => times(comingCount, makeComing), [comingCount]);
   const isPlaceholder = useMemo(() => new Set(onTheirWay.map(({ id, recordId }) => recordId ?? id)), [onTheirWay]);
 
   /** Stays the same when a photo gets its place in the album, so it doesn't flash. */
   const getKey = ({ id }: PhotoRecord): string => uploadByPhotoId.get(id)?.id ?? id;
 
-  const renderTile = (photo: PhotoRecord, isBig = false) => (
+  const renderTile = (photo: PhotoRecord, isBig = false) => isComing(photo) ? (
+    <div
+      aria-hidden="true"
+      data-coming
+      className={cn('h-full w-full bg-slate-200 motion-safe:animate-pulse dark:bg-slate-800', isPhone ? 'aspect-square' : 'rounded-[3px]')}
+    />
+  ) : (
     <Tile
       {...tileProps}
       photo={photo}
@@ -609,9 +640,10 @@ const PhotoGrid = ({
 
   return (
     <div id="photo-grid" ref={ref}>
-      {groups.map(({ key, label, photos: groupItems }, index) => {
+      {groups.map(({ key, label, photos: loadedItems }, index) => {
+        const groupItems = index === groups.length - 1 ? [...loadedItems, ...coming] : loadedItems;
         const isComplete = !hasMore || index < groups.length - 1;
-        const inAlbumIds = groupItems.map(({ id }) => id).filter((id) => !isPlaceholder.has(id));
+        const inAlbumIds = loadedItems.map(({ id }) => id).filter((id) => !isPlaceholder.has(id));
         return (
           <section key={key} aria-label={label} className="[&+&]:mt-1 md:[&+&]:mt-4">
             <div className="flex items-baseline gap-2.5 px-3.5 pb-2 pt-3.5 md:px-0">

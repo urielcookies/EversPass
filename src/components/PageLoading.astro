@@ -7,6 +7,7 @@ const { lang = getLang(Astro.url.pathname) } = Astro.props;
 <div class="page-loading">
   <div class="page-loading-ghost">
     <LogoLoader label={lang === 'es' ? 'Cargando...' : 'Loading...'} />
+    <slot name="known" />
   </div>
   <slot />
 </div>
@@ -34,6 +35,20 @@ const { lang = getLang(Astro.url.pathname) } = Astro.props;
 
   .page-loading:has(astro-island .text-center > .logo-loader) > astro-island {
     display: none !important;
+  }
+
+  /* The shape of what is coming takes the ghost's place when it's known */
+  .page-loading-known,
+  .page-loading[data-known] > .page-loading-ghost > .logo-loader {
+    display: none;
+  }
+
+  .page-loading[data-known] > .page-loading-ghost {
+    padding-top: 0;
+  }
+
+  .page-loading[data-known] > .page-loading-ghost > .page-loading-known {
+    display: block;
   }
 
   .page-loading [data-page-waiting] {

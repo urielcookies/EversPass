@@ -12,6 +12,10 @@ const PICTURE_NAME = 'album-picture';
 /** Longer than this and the page shows its ghost instead of seeming stuck. */
 const MAX_WAIT_MS = 450;
 const MAX_IMAGE_WAIT_MS = 200;
+/** Slow phones take a while to start the page's code. */
+const MAX_FIND_MS = 5000;
+/** Anything smaller is the browser's own bar. */
+const MIN_KEYBOARD = 120;
 
 /** Phones play an animation of their own when someone swipes back, and a second one after it looks like a glitch. */
 let isGoingBack = false;
@@ -268,12 +272,64 @@ const showLeftPage = ({ content, top }: LeftPage): void => {
   }
 };
 
-const changeWithoutMoving = (update: () => unknown, leftPage: LeftPage | undefined): ViewTransition => {
+/** Seen by the time it's added to the page, so it can be hidden before it's ever drawn. */
+const findNewAlbum = (): Promise<HTMLElement | null> =>
+  new Promise((resolve) => {
+    const find = () => document.querySelector<HTMLElement>('[data-album-view]');
+    const finish = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      resolve(find());
+    };
+    const observer = new MutationObserver(() => {
+      if (find()) {
+        finish();
+      }
+    });
+    const timer = setTimeout(finish, MAX_FIND_MS);
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    if (find()) {
+      finish();
+    }
+  });
+
+/** The keyboard pushes the page up, and lets go of it a moment after it's gone. */
+const waitForKeyboard = async (): Promise<void> => {
+  const end = Date.now() + MAX_WAIT_MS;
+  const isInTheWay = () => {
+    const { offsetTop, height, scale } = window.visualViewport ?? { offsetTop: 0, height: window.innerHeight, scale: 1 };
+    return scale === 1 && (offsetTop > 1 || window.innerHeight - height > MIN_KEYBOARD);
+  };
+  while (isInTheWay() && Date.now() < end) {
+    await pause(16);
+  }
+};
+
+/** Comes in softly on its own, without a picture of the page before it. */
+const fadeInAlbum = async (): Promise<void> => {
+  if (!canAnimate()) {
+    return;
+  }
+  const album = await findNewAlbum();
+  if (!album) {
+    return;
+  }
+  album.style.opacity = '0';
+  await waitForKeyboard();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  album.style.opacity = '';
+  album.animate({ opacity: [0, 1] }, { duration: 220, easing: 'ease-out' });
+};
+
+const changeWithoutMoving = (update: () => unknown, leftPage: LeftPage | undefined, isNew = false): ViewTransition => {
   const done = Promise.resolve()
     .then(update)
     .then(() => {
       if (leftPage) {
         showLeftPage(leftPage);
+      }
+      if (isNew) {
+        void fadeInAlbum();
       }
     });
   return { updateCallbackDone: done, ready: done, finished: done, skipTransition: () => undefined, types: new Set() } as unknown as ViewTransition;
@@ -287,10 +343,13 @@ const prepareChange = ({ from, to, sourceElement }: TransitionBeforePreparationE
   if (typeof document.startViewTransition !== 'function' || !(isOpening || (isAlbum(from) && isList(to)))) {
     return;
   }
-  const isMovingPage = canAnimate() && !isGoingBack;
   const albumId = isOpening
     ? sourceElement?.closest<HTMLElement>('[data-slide]')?.dataset.slide
     : document.querySelector<HTMLElement>('[data-album-view]')?.dataset.albumView;
+  const isNew = isOpening && !albumId;
+  // The keyboard is still closing then, and Android's picture of the page can come out white
+  const isKeyboardClosing = isNew && window.matchMedia('(any-pointer: coarse)').matches;
+  const isMovingPage = canAnimate() && !isGoingBack && !isKeyboardClosing;
   const start = document.startViewTransition;
 
   document.startViewTransition = (options) => {
@@ -306,7 +365,7 @@ const prepareChange = ({ from, to, sourceElement }: TransitionBeforePreparationE
     const known = leftPages.get(isOpening ? 'album' : 'list');
     const leftPage = known?.address === getAddress(to) ? known : undefined;
     if (!isMovingPage) {
-      return changeWithoutMoving(update, leftPage);
+      return changeWithoutMoving(update, leftPage, isKeyboardClosing);
     }
 
     const before = isOpening ? findCard(albumId) : findCover();
@@ -316,7 +375,6 @@ const prepareChange = ({ from, to, sourceElement }: TransitionBeforePreparationE
     }
     let after: Element | null = null;
     const root = document.documentElement;
-    const isNew = isOpening && !albumId;
     const kind = isNew ? 'swap' : 'album';
     const navs: (Element | null)[] = [];
     const nameNav = () => {

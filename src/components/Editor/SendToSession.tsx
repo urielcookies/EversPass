@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useClerk, useUser } from '@clerk/clerk-react';
-import { reject, sumBy } from 'lodash-es';
+import { clamp, reject, sumBy, times } from 'lodash-es';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { maxSessions, storageLimitGB } from '@/lib/constants';
+import { countKnownAlbums } from '@/lib/knownAlbums';
 import {
+  getKnownChoices,
   getLocalDeviceId,
   getSessionUrl,
   loadChoices,
@@ -25,6 +27,7 @@ interface SendToSessionProps {
 }
 
 const MB = 1024 ** 2;
+const MAX_PLACEHOLDERS = 4;
 const noteClass = 'text-sm text-slate-600 dark:text-slate-400';
 const linkButtonClass = 'font-medium underline underline-offset-2';
 
@@ -42,6 +45,9 @@ const signInAppearance = {
 /** Kept until the page is reloaded, so a link is only pasted once. */
 let rememberedLink: SessionLink | null = null;
 
+/** What this window showed last for each person or link, to show it right away while it loads again. */
+const lastChoices = new Map<string, SessionChoice[]>();
+
 const describe = ({ session: { total_photos: total }, isShared }: SessionChoice, t: Translate): string => {
   const count = t(total === 1 ? '1 photo' : '{count} photos', { count: total });
   return isShared ? t('Shared with you, {count}', { count }) : count;
@@ -51,7 +57,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
   const { t, localize } = usePageText('editor');
   const { openSignIn } = useClerk();
   const { isLoaded, user } = useUser();
-  const [choices, setChoices] = useState<SessionChoice[] | null>(null);
+  const [loadedChoices, setChoices] = useState<SessionChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -62,19 +68,22 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
   const [isReadingLink, setIsReadingLink] = useState(false);
   const userId = user?.id;
 
+  const ownerId = userId ?? getLocalDeviceId();
+  const choicesKey = linked ? `link ${linked.sessionId}` : ownerId ?? 'guest';
+
   const load = useCallback(async () => {
     if (!isLoaded) {
       return;
     }
     setError(null);
     try {
-      setChoices(
-        linked ? await loadLinkedChoices(linked, userId) : await loadChoices(userId ?? getLocalDeviceId(), userId),
-      );
+      const loaded = linked ? await loadLinkedChoices(linked, userId) : await loadChoices(ownerId, userId);
+      lastChoices.set(choicesKey, loaded);
+      setChoices(loaded);
     } catch {
       setError("Your albums couldn't be reached.");
     }
-  }, [isLoaded, linked, userId]);
+  }, [isLoaded, linked, userId, ownerId, choicesKey]);
 
   useEffect(() => {
     void load();
@@ -199,8 +208,20 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
         </>
       );
     }
+    const known = isLoaded ? lastChoices.get(choicesKey) ?? (linked ? null : getKnownChoices(ownerId, userId)) : null;
+    const choices = loadedChoices ?? known;
     if (!choices) {
-      return <p className={noteClass}>{t('Loading your albums...')}</p>;
+      const count = linked ? 1 : clamp(countKnownAlbums(ownerId ?? ''), 1, MAX_PLACEHOLDERS);
+      return (
+        <div role="status">
+          <span className="sr-only">{t('Loading your albums...')}</span>
+          <div aria-hidden="true" className="space-y-2 motion-safe:animate-pulse">
+            {times(count, (index) => (
+              <div key={index} className="h-[42px] rounded-md bg-slate-200 dark:bg-slate-800" />
+            ))}
+          </div>
+        </div>
+      );
     }
 
     const own = reject(choices, 'isShared');

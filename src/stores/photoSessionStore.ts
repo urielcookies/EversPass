@@ -47,6 +47,25 @@ const unhidePhotos = (photoIds: string[]): void =>
 
 const withoutDeleted = (photos: PhotoRecord[]): PhotoRecord[] => reject(photos, ({ id }) => $deletedPhotoIds.get().has(id));
 
+/** Photos with a like on its way. The server's count can be from before it, so theirs stays as it is. */
+const heldLikes = new Set<string>();
+
+const holdPhotoLikes = (photoId: string): void => {
+  heldLikes.add(photoId);
+};
+
+const releasePhotoLikes = (photoId: string): void => {
+  heldLikes.delete(photoId);
+};
+
+const keepHeldLikes = (loaded: PhotoRecord[], shown: PhotoRecord[]): PhotoRecord[] => {
+  if (heldLikes.size === 0) {
+    return loaded;
+  }
+  const held = new Map(shown.filter(({ id }) => heldLikes.has(id)).map(({ id, likes }) => [id, likes]));
+  return loaded.map((photo) => ({ ...photo, likes: held.get(photo.id) ?? photo.likes }));
+};
+
 interface KnownPhotos {
   photos: PhotoRecord[];
   totalItems: number;
@@ -178,7 +197,7 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1, opt
 
     $activePhotoSession.set({
       ...current,
-      photos: differenceBy(loaded, pendingPhotos, 'id'),
+      photos: keepHeldLikes(differenceBy(loaded, pendingPhotos, 'id'), current.photos),
       pendingPhotos,
       isLoading: false,
       isLoadingMore: false,
@@ -254,6 +273,15 @@ const changePhotoLikes = (photoId: string, change: 1 | -1) => {
   });
 };
 
+/** What the server counted, which includes everyone's likes. */
+const setPhotoLikes = (photoId: string, likes: number) => {
+  const store = $activePhotoSession.get();
+  $activePhotoSession.set({
+    ...store,
+    photos: store.photos.map((photo) => (photo.id === photoId ? { ...photo, likes } : photo)),
+  });
+};
+
 /** Takes a deleted photo off the screen without waiting for the live update. */
 const removePhoto = (photoId: string) => {
   const store = $activePhotoSession.get();
@@ -296,5 +324,5 @@ const clearPhotos = () => {
 };
 
 
-export { $activePhotoSession, $deletedPhotoIds, hidePhotos, unhidePhotos, fetchPhotoSession, fetchNextPageForActiveSession, fetchAllPhotos, showPendingPhotos, changePhotoLikes, removePhoto, clearPhotos, rememberPhotos, forgetPhotos, getKnownPhotos, showKnownPhotos, loadFirstImages, warmUpPhotos }; // Export the new method
+export { $activePhotoSession, $deletedPhotoIds, hidePhotos, unhidePhotos, fetchPhotoSession, fetchNextPageForActiveSession, fetchAllPhotos, showPendingPhotos, changePhotoLikes, setPhotoLikes, holdPhotoLikes, releasePhotoLikes, removePhoto, clearPhotos, rememberPhotos, forgetPhotos, getKnownPhotos, showKnownPhotos, loadFirstImages, warmUpPhotos }; // Export the new method
 export type { PhotoRecord, ActivePhotoSessionStore };

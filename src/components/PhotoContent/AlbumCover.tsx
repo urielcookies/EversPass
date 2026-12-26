@@ -40,7 +40,7 @@ const AlbumCover = ({ ref, name, photos, totalPhotos, isWaiting, expiresAt, onBa
     <header
       ref={ref}
       className={cn(
-        'relative isolate flex flex-col justify-end overflow-hidden bg-slate-950 text-white',
+        'relative isolate z-20 flex flex-col justify-end overflow-hidden bg-slate-950 text-white',
         image || isWaiting ? 'min-h-[318px] md:min-h-[372px]' : 'min-h-[230px] bg-sky-900 md:min-h-[260px]',
       )}
     >
@@ -65,17 +65,16 @@ const AlbumCover = ({ ref, name, photos, totalPhotos, isWaiting, expiresAt, onBa
         </>
       )}
 
-      <div className="absolute inset-x-0 top-0 flex h-14 items-center justify-between px-1.5 md:hidden">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label={backLabel}
-          className="flex h-11 w-11 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        >
-          <ChevronLeft className="h-7 w-7" />
-        </button>
-        {menu}
-      </div>
+      <button
+        type="button"
+        onClick={onBack}
+        aria-label={backLabel}
+        // Stays while the cover scrolls away, until the bar with the album's name takes its place
+        className="fixed left-2 top-1.5 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-slate-950/90 text-white ring-1 ring-inset ring-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white md:left-4 md:top-20 lg:hidden"
+      >
+        <ChevronLeft className="h-7 w-7 -translate-x-px" />
+      </button>
+      <div className="absolute right-2 top-1.5 md:hidden">{menu}</div>
 
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-end justify-between gap-x-8 gap-y-5 px-3.5 pb-3 pt-20 sm:px-6 md:pb-6 lg:px-8">
         <div className="min-w-0 max-w-full flex-1 md:min-w-[45%]">

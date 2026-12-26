@@ -330,7 +330,8 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   }, [isHeld, sessionId]);
 
   useInfiniteScroll(() => {
-    if (!photosLoading && !isLoadingMore && page < totalPages && session) {
+    // After a failure, the album's end has a button to try again
+    if (!error && !photosLoading && !isLoadingMore && page < totalPages && session) {
       fetchNextPageForActiveSession();
     }
   });

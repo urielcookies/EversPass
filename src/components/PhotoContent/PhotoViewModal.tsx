@@ -22,6 +22,8 @@ interface PhotoViewModalProps {
 }
 
 const LOAD_MORE_BEFORE_END = 8;
+/** In the order they're likely to be opened. */
+const NEARBY_STEPS = [1, -1, 2];
 
 /** One photo on the whole screen, for computers. */
 const PhotoViewModal = ({
@@ -63,6 +65,19 @@ const PhotoViewModal = ({
     }
     activeThumbRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [index, photos.length]);
+
+  useEffect(() => {
+    // Ready before they're opened, in the size that shows first
+    NEARBY_STEPS.forEach((step) => {
+      const nearby = photos[index + step];
+      const source = nearby && (nearby.media_type === 'video' ? nearby.video_thumbnail_url : nearby.thumbnail_1200_url);
+      if (source) {
+        const image = new Image();
+        image.fetchPriority = 'low';
+        image.src = source;
+      }
+    });
+  }, [index, photos]);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {

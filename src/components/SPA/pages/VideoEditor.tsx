@@ -128,6 +128,7 @@ const VideoEditor = () => {
   };
 
   const rename = async ({ id }: VideoProject, name: string) => {
+    setProjects((current) => current.map((item) => (item.id === id ? { ...item, name } : item)));
     await updateProject(id, { name }).catch(() => undefined);
     // It can still be the one that was open last
     if (latestRef.current?.id === id) {
@@ -142,7 +143,9 @@ const VideoEditor = () => {
   };
 
   const remove = async ({ id }: VideoProject) => {
-    await deleteProject(id);
+    setProjects((current) => current.filter((item) => item.id !== id));
+    // One that couldn't be deleted comes back
+    await deleteProject(id).catch(() => undefined);
     await refresh();
   };
 

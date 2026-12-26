@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useState, type FormEvent } from 'react';
 import { sumBy } from 'lodash-es';
 import { Film, HardDrive, Lock, MoreHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
@@ -30,7 +30,8 @@ const HEADING_CLASS = 'text-xl font-bold text-slate-950 [font-stretch:112%] dark
 const Thumbnail = ({ thumbnail }: { thumbnail?: Blob }) => {
   const [address, setAddress] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Before the first paint, so the icon doesn't flash first
+  useLayoutEffect(() => {
     if (!thumbnail) {
       return;
     }

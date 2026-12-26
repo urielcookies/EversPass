@@ -1,5 +1,6 @@
 import { atom } from 'nanostores';
 import { some } from 'lodash-es';
+import { rememberAlbums } from '@/lib/knownAlbums';
 import { createSession } from '@/services/createSession';
 import { loadSessionsByDeviceId, type SessionRecord } from '@/services/loadSessions';
 
@@ -23,6 +24,12 @@ const $sessions = atom<SessionsStore>({
   hasMore: false,
 });
 
+$sessions.subscribe(({ deviceId, sessions }) => {
+  if (deviceId) {
+    rememberAlbums(deviceId, sessions);
+  }
+});
+
 /** Stands in for the real ID in the address while an album is being created. */
 const NEW_ALBUM_ID = 'new';
 const ALBUM_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -44,6 +51,10 @@ const addToList = (session: SessionRecord): void => {
   const store = $sessions.get();
   if (store.isLoading) {
     lateSession = session;
+  }
+  if (!store.deviceId && session.device_id) {
+    // Someone's first album, made before there was a list to load
+    rememberAlbums(session.device_id, [session]);
   }
   if (store.deviceId && !store.hasMore && !some(store.sessions, { id: session.id })) {
     $sessions.set({ ...store, sessions: [...store.sessions, session] });

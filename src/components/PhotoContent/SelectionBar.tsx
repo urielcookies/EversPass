@@ -98,14 +98,14 @@ const SelectionBar = ({ count, canDelete, onCancel, onSelectAll, onSave, onDelet
 
   return (
     <>
-      <div className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-1.5 text-slate-950 dark:border-slate-800 dark:bg-slate-950 dark:text-white md:hidden">
+      <div data-selection-bar className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-1.5 text-slate-950 dark:border-slate-800 dark:bg-slate-950 dark:text-white md:hidden">
         <button type="button" onClick={onCancel} className={textButtonClasses}>{t('Cancel')}</button>
         <span className="font-bold" aria-live="polite">{countLabel}</span>
         <button type="button" onClick={onSelectAll} className={textButtonClasses}>{t('All')}</button>
       </div>
 
       <div className="pointer-events-none sticky bottom-0 z-40 flex justify-center px-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-6 max-md:bg-gradient-to-t max-md:from-white max-md:from-60% max-md:to-transparent max-md:dark:from-slate-950 md:pb-6">
-        <div className="pointer-events-auto flex w-full items-center gap-2.5 md:w-auto md:rounded-lg md:border md:border-slate-200 md:bg-white md:p-2 md:shadow-[0_10px_30px_rgb(0_0_0/0.25)] md:dark:border-slate-700 md:dark:bg-slate-900">
+        <div data-selection-bar className="pointer-events-auto flex w-full items-center gap-2.5 md:w-auto md:rounded-lg md:border md:border-slate-200 md:bg-white md:p-2 md:shadow-[0_10px_30px_rgb(0_0_0/0.25)] md:dark:border-slate-700 md:dark:bg-slate-900">
           <button
             type="button"
             onClick={onCancel}

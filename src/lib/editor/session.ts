@@ -8,6 +8,7 @@ import { decryptString, getDataParam, setDataParam, updateLocalSessionData } fro
 import findSession from '@/services/findSession';
 import { loadSessionsByDeviceId, type SessionRecord } from '@/services/loadSessions';
 import type { FileUploadResult, UploadResponse } from '@/services/upload-photos';
+import { $sessions } from '@/stores/sessionsStore';
 import { getEditedName } from './download';
 import type { Edits } from './types';
 
@@ -65,6 +66,19 @@ const openLink = async (
   return { session: result.record, isShared: true, canAdd: allowed !== 'VIEWER', url: `${path}?data=${data}` };
 };
 
+const toOwnChoice = (session: SessionRecord, userId?: string): SessionChoice => ({
+  session,
+  isShared: false,
+  canAdd: true,
+  url: getSessionUrl(session.id, userId),
+});
+
+/** The albums the albums page already loaded, if it was open before. */
+export const getKnownChoices = (ownerId?: string, userId?: string): SessionChoice[] | null => {
+  const { deviceId, sessions } = $sessions.get();
+  return ownerId && deviceId === ownerId && sessions.length > 0 ? sessions.map((session) => toOwnChoice(session, userId)) : null;
+};
+
 const loadShared = async (userId?: string): Promise<SessionChoice[]> => {
   const invited = Object.entries(getDataParam('useLocalStorage')?.invitedSessions ?? {});
   const choices = await Promise.all(
@@ -83,7 +97,7 @@ export const loadChoices = async (ownerId?: string, userId?: string): Promise<Se
   ]);
   const ownIds = own.map(({ id }) => id);
   return [
-    ...own.map((session) => ({ session, isShared: false, canAdd: true, url: getSessionUrl(session.id, userId) })),
+    ...own.map((session) => toOwnChoice(session, userId)),
     ...shared.filter(({ session }) => !ownIds.includes(session.id)),
   ];
 };
