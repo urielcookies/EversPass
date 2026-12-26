@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type MouseEvent, type RefObject } from 'react';
 import {
   ArrowLeft,
+  Captions,
   Copy,
   Drum,
   FolderOpen,
@@ -792,6 +793,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
 
   const editTools = useEditTools({
     timeline,
+    name,
+    isPro: !isSimple,
     byId,
     selected,
     player,
@@ -861,6 +864,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       onDone={endStep}
       onEditTitle={editTools.editTitle}
       color={editTools.color}
+      captions={editTools.captions}
       getCanvas={getCanvas}
     />
   );
@@ -1043,6 +1047,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
                     {iconButton('Quick Pick', Zap, () => openTool('pick'), { isDisabled: !media.some(({ kind }) => kind === 'video') })}
                     {iconButton('Beat', Drum, () => setIsBeatOpen(true), { isDisabled: isEmpty })}
                     {iconButton('Add a title', Type, editTools.openTitle, { isDisabled: isEmpty })}
+                    {editTools.captions.isShown && iconButton('Captions', Captions, editTools.captions.hasLines ? editTools.captions.edit : editTools.captions.open, { isDisabled: isEmpty })}
                     {iconButton('On top', Layers, () => void chooseFiles(['video', 'image'], 'layer'), { isDisabled: isEmpty })}
                     {iconButton('Make it shorter', Scissors, editTools.openShorten, { isDisabled: !editTools.hasSong })}
                   </div>

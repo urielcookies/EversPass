@@ -605,6 +605,8 @@ export class Player {
     if (!still || this.isPlaying || this.isScrubbing || this.isDisposed || document.hidden) {
       return;
     }
+    // Otherwise the first caption, title or look would make the video stutter
+    this.painter.prepareScene();
     this.readAround(still.clip.mediaId, still.video, still.mediaTime);
     const { time } = this;
     const { clip } = still;

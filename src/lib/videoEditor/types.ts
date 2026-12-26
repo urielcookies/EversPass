@@ -113,6 +113,27 @@ export interface Clip {
   isFromStyle?: boolean;
 }
 
+/** One word someone says, in seconds into the file, so it stays with its clip through every cut. */
+export interface CaptionWord {
+  text: string;
+  from: number;
+  to: number;
+  /** Someone wrote this caption, so it always begins here. */
+  startsLine?: boolean;
+}
+
+/** What people say in a video, written on it. */
+export interface Captions {
+  style: string;
+  /** For every file that was listened to, also when nobody talks in it. */
+  words: Record<string, CaptionWord[]>;
+  /** Where the middle of it goes, from the top of the frame. Missing means where the style has it. */
+  y?: number;
+  /** How many times larger than the style has it. */
+  size?: number;
+  color?: string;
+}
+
 export interface Timeline {
   shape: Shape;
   /** From top to bottom. */
@@ -122,6 +143,7 @@ export interface Timeline {
   look?: Look;
   /** For every clip that was filmed in log. */
   camera?: Look;
+  captions?: Captions;
   /** How long the video takes to come in from black and to go away, in ticks. */
   fadeIn?: number;
   fadeOut?: number;

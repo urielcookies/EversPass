@@ -1,12 +1,14 @@
 import { useStore } from '@nanostores/react';
 import { usePageText } from '@/i18n/usePageText';
 import { Button } from '@/components/ui/button';
+import { CAPTION_STYLES, getCaptionPlace, getCaptionStyle } from '@/lib/videoEditor/captions';
 import { $preview, PREVIEWS, setPreview, type Preview } from '@/lib/videoEditor/lightPreview';
 import { LOOKS } from '@/lib/videoEditor/looks';
 import { getSpeed, getVideoClips, setSpeed, SPEEDS, updateClip } from '@/lib/videoEditor/timeline';
 import { toSeconds, toTicks, type Clip, type Look, type Media, type Place, type Timeline } from '@/lib/videoEditor/types';
 import ColorPanel from './ColorPanel';
 import { Chips, Section, Slider, toPercent } from './controls';
+import type { CaptionTools } from './useCaptionTools';
 import type { ColorTools } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
@@ -20,6 +22,7 @@ interface InspectorProps {
   onDone: () => void;
   onEditTitle: () => void;
   color: ColorTools;
+  captions: CaptionTools;
   /** Where the video shows, to draw a graph of its light. */
   getCanvas: () => HTMLCanvasElement | null;
 }
@@ -29,7 +32,7 @@ const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Ligh
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, getCanvas }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, captions, getCanvas }: InspectorProps) => {
   const { t } = usePageText();
   const preview = useStore($preview);
   const lookItems = [{ value: null, name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...color.lutItems];
@@ -51,6 +54,30 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           <Slider label={t('Comes in from black')} value={toSeconds(timeline.fadeIn ?? 0)} min={0} max={4} step={0.1} usual={0} format={toTime} onChange={(seconds) => onChange((current) => ({ ...current, fadeIn: toTicks(seconds) || undefined }), 'video-in')} onDone={onDone} />
           <Slider label={t('Goes to black')} value={toSeconds(timeline.fadeOut ?? 0)} min={0} max={6} step={0.1} usual={0} format={toTime} onChange={(seconds) => onChange((current) => ({ ...current, fadeOut: toTicks(seconds) || undefined }), 'video-out')} onDone={onDone} />
         </Section>
+        {captions.isShown && (
+          <Section title={t('Captions')}>
+            {timeline.captions ? (
+              <>
+                <Chips<string> label={t('Captions')} items={CAPTION_STYLES.map(({ id, name }) => ({ value: id, name: t(name) }))} value={timeline.captions.style} onChange={(style) => captions.update({ style }, 'caption-style')} />
+                <Slider label={t('Up and down')} value={getCaptionPlace(timeline)} min={0.08} max={0.94} step={0.005} usual={0.86} format={toPercent} onChange={(y) => captions.update({ y }, 'caption-place')} onDone={onDone} />
+                <Slider label={t('Size')} value={timeline.captions.size ?? 1} min={0.5} max={2} step={0.01} usual={1} format={toPercent} onChange={(size) => captions.update({ size: size === 1 ? undefined : size }, 'caption-size')} onDone={onDone} />
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  {t('Color')}
+                  <input type="color" value={timeline.captions.color ?? getCaptionStyle(timeline.captions.style).color} onChange={(event) => captions.update({ color: event.target.value }, 'caption-color')} onBlur={onDone} className="h-9 w-14 cursor-pointer rounded border border-slate-300 bg-transparent dark:border-slate-700" />
+                </label>
+                {captions.hasLines && (
+                  <Button variant="secondary-cta" className="h-10 w-full" onClick={captions.edit}>
+                    {t('Edit words')}
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Button variant="secondary-cta" className="h-10 w-full" onClick={captions.open} disabled={timeline.clips.length === 0}>
+                {t('Make captions')}
+              </Button>
+            )}
+          </Section>
+        )}
         <Section title={t('Preview plays')}>
           <Chips<Preview> label={t('Preview plays')} items={PREVIEWS.map((value) => ({ value, name: t(PREVIEW_NAMES[value]) }))} value={preview} onChange={setPreview} />
           <p className="text-xs text-slate-600 dark:text-slate-400">{t('Lighter copies play more smoothly. Exports always use the originals.')}</p>

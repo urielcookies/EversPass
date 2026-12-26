@@ -19,6 +19,8 @@ export type Step =
   | 'split a clip'
   | 'played'
   | 'used a style'
+  | 'started captions'
+  | 'finished captions'
   | 'changed the colors'
   | 'opened Quick Pick'
   | 'opened Export'

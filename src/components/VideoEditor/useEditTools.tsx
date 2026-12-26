@@ -15,11 +15,14 @@ import ShortenDialog from './ShortenDialog';
 import StyleDialog from './StyleDialog';
 import TitleDialog from './TitleDialog';
 import type { ToolTab, ToolTray } from './ToolTabs';
+import { useCaptionTools } from './useCaptionTools';
 import { useColorTools } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 interface EditToolsOptions {
   timeline: Timeline;
+  name: string;
+  isPro: boolean;
   byId: Record<string, Media | undefined>;
   selected: Clip | undefined;
   player: Player | null;
@@ -75,6 +78,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const songClip = selected && kindOf(selected) === 'music' ? selected : timeline.clips.find((clip) => kindOf(clip) === 'music');
   const song = songClip && byId[songClip.mediaId];
   const videoTrack = getTrack(timeline, VIDEO_TRACK_ID);
+  const captions = useCaptionTools({ timeline, name: options.name, byId, getOpen, player, isPro: options.isPro, change, endStep, onMessage });
   const color = useColorTools({
     timeline,
     byId,
@@ -145,6 +149,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     ],
     text: [
       { label: 'Add a title', icon: Type, onClick: () => setIsWriting('new'), isDisabled: isEmpty },
+      ...(captions.isShown ? [captions.tool] : []),
       { label: 'Edit', icon: Pencil, onClick: () => setIsWriting('edit'), isDisabled: !selected?.text },
       { label: 'Duplicate', icon: Copy, onClick: options.onDuplicate, isDisabled: !selected?.text },
       { label: 'Delete', icon: Trash2, onClick: options.onDelete, isDisabled: !selected?.text, isRed: true },
@@ -264,11 +269,12 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
 
   const opened = tray && trays[tray]();
-  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : tab === 'look' ? color.tray : null;
+  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : tab === 'look' ? color.tray : tab === 'text' ? captions.tray : null;
 
   const dialogs = (
     <>
       {color.dialogs}
+      {captions.dialogs}
       {isWriting && <TitleDialog text={isWriting === 'edit' ? (selected?.text ?? null) : null} onSave={(text) => void writeTitle(text)} onClose={() => setIsWriting(null)} />}
       {isStyling && (
         <StyleDialog
@@ -315,6 +321,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     setTab: (next: ToolTab) => {
       setTray(null);
       color.closeTray();
+      captions.closeTray();
       options.onCompare(false);
       if (next === 'adjust' && !selected) {
         onSelect(getTarget()?.id ?? null);
@@ -333,5 +340,6 @@ export const useEditTools = (options: EditToolsOptions) => {
     openShorten: () => setIsShortening(true),
     hasSong: song !== undefined,
     color,
+    captions,
   };
 };

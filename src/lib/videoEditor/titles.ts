@@ -16,7 +16,7 @@ const FONTS = {
   anton: { family: 'Editor Anton', source: 'anton/v27/1Ptgg87LROyAm3Kz-C8CSKlv.woff2', weight: '400' },
   caveat: { family: 'Editor Caveat', source: 'caveat/v23/Wnz6HAc5bAfYB2Q7ZjYYiAzcPA.woff2', weight: '500 700' },
 } satisfies Record<string, Font>;
-type FontName = keyof typeof FONTS;
+export type FontName = keyof typeof FONTS;
 
 interface Line {
   font: FontName;
@@ -90,7 +90,7 @@ export const getTitleDesign = (id: string): TitleDesign => TITLE_DESIGNS.find((d
 const loading = new Map<FontName, Promise<void>>();
 const loaded = new Set<FontName>();
 
-const loadFont = (name: FontName): Promise<void> => {
+export const loadFont = (name: FontName): Promise<void> => {
   const { family, source, weight } = FONTS[name];
   const promise =
     loading.get(name) ??
@@ -115,7 +115,9 @@ export const hasTitleFonts = (id: string): boolean => {
   return loaded.has(title.font) && loaded.has(subtitle.font);
 };
 
-const getFont = ({ font, weight }: Line, size: number): string => `${weight} ${size}px "${FONTS[font].family}", Archivo, "Helvetica Neue", Arial, sans-serif`;
+export const isFontLoaded = (name: FontName): boolean => loaded.has(name);
+
+export const getFont = ({ font, weight }: Pick<Line, 'font' | 'weight'>, size: number): string => `${weight} ${size}px "${FONTS[font].family}", Archivo, "Helvetica Neue", Arial, sans-serif`;
 
 const getLetters = (text: string, { isUpper }: Line): string[] => [...(isUpper ? text.toLocaleUpperCase() : text)];
 

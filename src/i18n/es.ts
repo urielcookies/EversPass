@@ -1241,6 +1241,40 @@ export const es: Record<string, string> = {
   'Your photos, videos, names and links are never sent.': 'Tus fotos, videos, nombres y enlaces nunca se envían.',
   'Sorry about that. What you saved is still here.': 'Lo sentimos. Lo que guardaste sigue aquí.',
   'Tell us what happened': 'Cuéntanos qué pasó',
+  'Captions': 'Subtítulos',
+  'Word by word': 'Palabra por palabra',
+  'In a box': 'En un cuadro',
+  'One word': 'Una palabra',
+  'Make captions': 'Crear subtítulos',
+  'EversPass listens to your clips and writes what people say on the video.':
+    'EversPass escucha tus clips y escribe en el video lo que dice la gente.',
+  'What language do they speak?': '¿Qué idioma hablan?',
+  'Your voices stay on this device. The first time it downloads about 140 MB, so Wi-Fi is best.':
+    'Tus voces se quedan en este dispositivo. La primera vez descarga unos 140 MB, así que es mejor usar Wi-Fi.',
+  "Nobody seems to talk in these clips. If someone does, try the other language, or clips where they're closer.":
+    'Parece que nadie habla en estos clips. Si alguien habla, prueba otro idioma o clips donde esté más cerca.',
+  "The captions couldn't be made. Check your internet and try again.":
+    'No se pudieron crear los subtítulos. Revisa tu internet e intenta de nuevo.',
+  'Getting ready to listen': 'Preparándose para escuchar',
+  'Listening to your clips': 'Escuchando tus clips',
+  'This happens only the first time. After that it stays on this device.':
+    'Esto pasa solo la primera vez. Después se queda en este dispositivo.',
+  'It writes down what people say. Keep this page open.': 'Escribe lo que dice la gente. Deja esta página abierta.',
+  'Edit the words': 'Editar las palabras',
+  'Edit words': 'Editar palabras',
+  'Fix what it misheard. An empty line takes that caption away.':
+    'Corrige lo que escuchó mal. Una línea vacía quita ese subtítulo.',
+  'Play from {time}': 'Reproducir desde {time}',
+  'Caption at {time}': 'Subtítulo en {time}',
+  'Earlier': 'Antes',
+  'Later': 'Después',
+  'Save as an SRT file': 'Guardar como archivo SRT',
+  'Add new clips': 'Agregar clips nuevos',
+  'There are no clips with sound to listen to. Clips at another speed play without sound.':
+    'No hay clips con sonido para escuchar. Los clips a otra velocidad se reproducen sin sonido.',
+  'Your captions are ready. Tap Edit words to fix what it misheard.':
+    'Tus subtítulos están listos. Toca Editar palabras para corregir lo que escuchó mal.',
+  'The captions are gone. Undo brings them back.': 'Los subtítulos ya no están. Deshacer los trae de vuelta.',
   'Slowly closer': 'Acercar despacio',
   'Slowly away': 'Alejar despacio',
   'Quick': 'Rápido',

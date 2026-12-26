@@ -1,14 +1,19 @@
 import { clamp } from 'lodash-es';
+import { drawCaption } from './captionArt';
+import { getCaptionAt, getCaptionPlace, getCaptionStyle, type CaptionLine } from './captions';
 import type { SceneItem } from './compositor';
 import { getLight } from './levels';
 import { getItemColor, getLookValues } from './looks';
 import type { OpenMedia } from './media';
 import type { Painter, PictureCopy } from './painter';
 import { getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
-import { drawTitle, getTitleDesign, getTitleMotion, hasTitleFonts, loadTitleFonts } from './titles';
+import { drawTitle, getTitleDesign, getTitleMotion, hasTitleFonts, isFontLoaded, loadFont, loadTitleFonts } from './titles';
 import { toSeconds, type Clip, type LogKind, type Timeline } from './types';
 
 const MOST_TITLES = 24;
+const MOST_CAPTIONS = 40;
+/** The word that is being said grows into its place, in seconds. */
+const POP = 0.12;
 
 /** A picture for the scene, from a video, a photo or the timeline's small pictures. */
 export type ScenePicture = Pick<SceneItem, 'texture' | 'width' | 'height' | 'isUpsideDown' | 'part'>;
@@ -36,6 +41,7 @@ export const getLayersAt = (timeline: Timeline, time: number, ahead = 0): Clip[]
 export const needsScene = (timeline: Timeline, main: Clip | undefined, time: number, media: OpenMedia | undefined): boolean =>
   media?.picture !== undefined ||
   getLayersAt(timeline, time).length > 0 ||
+  getCaptionAt(timeline, time) !== null ||
   getLight(timeline, time) < 1 ||
   (main !== undefined &&
     (main.zoom !== undefined || getLookValues(timeline, main) !== null || getItemColor(timeline, main, media?.log) !== null || time - main.start < (getDissolve(timeline, main)?.duration ?? 0)));
@@ -103,6 +109,14 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
       items.push({ ...picture, place, zoom: getZoom(clip, time), opacity: comes * goes, look: getLookValues(own, clip), color: getItemColor(own, clip, sources.getLog(clip)) });
     }
   });
+  const caption = getCaptionAt(timeline, time);
+  const written = caption && art.getCaption(timeline, caption.line, caption.active);
+  if (caption && written) {
+    const { active } = getCaptionStyle(timeline.captions?.style ?? '');
+    const since = toSeconds(time - (active === 'only' ? caption.line.words[caption.active].start : caption.line.start));
+    const zoom = sources.isStill || active === 'none' ? 1 : 0.9 + 0.1 * clamp(since / POP, 0, 1);
+    items.push({ ...written.picture, place: { x: 0.5, y: getCaptionPlace(timeline), size: written.width * zoom, turn: 0, opacity: 1 } });
+  }
   return items;
 };
 
@@ -115,6 +129,7 @@ interface TitlePicture {
 /** Photos and titles, kept on the graphics chip while they're needed. */
 export class SceneArt {
   private readonly titles = new Map<string, TitlePicture>();
+  private readonly captions = new Map<string, TitlePicture>();
   private readonly pictures = new Map<TexImageSource, PictureCopy>();
 
   constructor(
@@ -152,6 +167,37 @@ export class SceneArt {
     return title;
   }
 
+  getCaption({ captions }: Timeline, line: CaptionLine, active: number): TitlePicture | null {
+    if (!captions) {
+      return null;
+    }
+    const style = getCaptionStyle(captions.style);
+    const { width, height } = this.painter.getSize();
+    const isReady = isFontLoaded(style.font);
+    if (!isReady) {
+      void loadFont(style.font).then(this.onReady, () => undefined);
+    }
+    const texts = line.words.map(({ text }) => text);
+    const key = JSON.stringify([texts, style.active === 'none' ? 0 : active, style.id, captions.color, captions.size, width, height, isReady]);
+    const known = this.captions.get(key);
+    if (known && this.painter.holds(known.copy)) {
+      return known;
+    }
+    const drawn = drawCaption(texts, active, style, captions.color ?? style.color, captions.size ?? 1, width, height);
+    if (!drawn) {
+      return null;
+    }
+    // The oldest ones were said a while ago
+    [...this.captions].slice(0, Math.max(0, this.captions.size - MOST_CAPTIONS)).forEach(([old, { copy }]) => {
+      this.painter.forget(copy);
+      this.captions.delete(old);
+    });
+    const copy = this.painter.load(drawn.canvas, drawn.canvas.width, drawn.canvas.height);
+    const caption = { copy, width: drawn.width, picture: { texture: copy.texture, width: copy.width, height: copy.height } };
+    this.captions.set(key, caption);
+    return caption;
+  }
+
   getPhoto(media: OpenMedia | undefined): ScenePicture | null {
     return media?.picture ? this.getPicture(media.picture, media.picture.width, media.picture.height) : null;
   }
@@ -165,6 +211,8 @@ export class SceneArt {
 
   dispose(): void {
     this.titles.forEach(({ copy }) => this.painter.forget(copy));
+    this.captions.forEach(({ copy }) => this.painter.forget(copy));
+    this.captions.clear();
     this.pictures.forEach((copy) => this.painter.forget(copy));
     this.titles.clear();
     this.pictures.clear();

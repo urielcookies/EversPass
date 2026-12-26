@@ -108,6 +108,8 @@ export interface Painter {
   paintCell: (cell: StripCell, fit: Clip['fit']) => void;
   /** Draws several pictures at once, with looks, titles and everything else. */
   compose: (items: SceneItem[], light: number, seed: number) => void;
+  /** Gets that ready, which takes a moment the first time. */
+  prepareScene: () => void;
   /** Puts a photo or a title on the graphics chip. */
   load: (picture: TexImageSource, width: number, height: number) => PictureCopy;
   /** For pictures that were loaded, which aren't used again for something else. */
@@ -333,6 +335,10 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     compositor.draw(items, light, seed);
   };
 
+  const prepareScene = () => {
+    compositor ??= createCompositor(gl, isNarrow);
+  };
+
   const load: Painter['load'] = (picture, width, height) => {
     const texture = createTexture();
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
@@ -352,5 +358,5 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   };
 
-  return { paint, copy, paintCopy, paintCell, compose, load, forget, holds, getSize, release, clear, dispose };
+  return { paint, copy, paintCopy, paintCell, compose, prepareScene, load, forget, holds, getSize, release, clear, dispose };
 };

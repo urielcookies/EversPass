@@ -1,12 +1,13 @@
 import { uniq } from 'lodash-es';
 import { VideoSampleSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
+import { getCaptionStyle } from './captions';
 import { getLight } from './levels';
 import { loadLuts } from './luts';
 import type { OpenMedia } from './media';
 import type { Painter, PictureCopy } from './painter';
 import { buildScene, fromCopy, getDissolve, getLayersAt, getZoom, SceneArt } from './scene';
 import { getMediaTime } from './timeline';
-import { loadTitleFonts } from './titles';
+import { loadFont, loadTitleFonts } from './titles';
 import { toSeconds, type Clip, type Timeline } from './types';
 
 /** The clip before, under a dissolve. */
@@ -67,6 +68,9 @@ export class FrameComposer {
   /** The letters have to be there before the first title is drawn. */
   async prepare(): Promise<void> {
     await loadLuts();
+    if (this.timeline.captions) {
+      await loadFont(getCaptionStyle(this.timeline.captions.style).font).catch(() => undefined);
+    }
     await Promise.all(uniq(this.timeline.clips.flatMap(({ text }) => (text ? [text.design] : []))).map(loadTitleFonts));
   }
 
