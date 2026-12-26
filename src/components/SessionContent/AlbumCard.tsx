@@ -9,6 +9,7 @@ import { usePageText } from '@/i18n/usePageText';
 import '@/lib/albumTransition';
 import { cn } from '@/lib/utils';
 import fetchPhotosForSession, { type PhotoRecord } from '@/services/fetchPhotosForSession';
+import { prepareShareLink } from '@/services/shortenUrl';
 import { getKnownPhotos, rememberPhotos, warmUpPhotos } from '@/stores/photoSessionStore';
 
 interface AlbumCardProps {
@@ -175,7 +176,16 @@ const AlbumCard = ({
   const cardRef = useRef<HTMLLIElement>(null);
   const linkRef = useRef<HTMLAnchorElement>(null);
   const [heldPictures, setHeldPictures] = useState<Element | null>(null);
-  const holdAlbum = useLongPress(() => setHeldPictures(cardRef.current?.querySelector('[data-album-pictures]') ?? null));
+  // A moment before the tap is enough for the link to be there when the window opens
+  const prepareShare = () => {
+    if (expiresAt) {
+      prepareShareLink({ sessionId, sessionName: name, expireAt: expiresAt });
+    }
+  };
+  const holdAlbum = useLongPress(() => {
+    prepareShare();
+    setHeldPictures(cardRef.current?.querySelector('[data-album-pictures]') ?? null);
+  });
   const isNear = useIsNear(cardRef);
   const { cover, hasFailed } = useCover(sessionId, photoCount === 0, isNear, version);
   const images = cover?.images ?? [];
@@ -248,6 +258,8 @@ const AlbumCard = ({
           className="relative z-10 h-10 shrink-0 border-slate-300 bg-transparent px-3 font-semibold shadow-none dark:border-slate-700"
           aria-label={t('Share {name}', { name })}
           disabled={isShareDisabled}
+          onPointerEnter={prepareShare}
+          onFocus={prepareShare}
           onClick={onShare}
         >
           <QrCode />

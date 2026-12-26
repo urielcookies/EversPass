@@ -32,6 +32,7 @@ import { getDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 import { cn } from '@/lib/utils';
 import { deletePhotoById } from '@/services/deletePhotoById';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
+import { prepareShareLink } from '@/services/shortenUrl';
 import toggleLike from '@/services/togglePhotoLikes';
 import {
   $deletedPhotoIds,
@@ -74,6 +75,8 @@ interface PhotoSessionProps {
   allSessionsSize: number;
   roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
   user: User | null;
+  /** Already open, but the backend hasn't answered yet, so nothing can be sent to it. */
+  isCreating?: boolean;
 }
 
 const PHONE_QUERY = '(max-width: 767px)';
@@ -143,6 +146,12 @@ const PhotoPlaceholders = ({ count = MAX_PLACEHOLDERS }: { count?: number }) => 
   );
 };
 
+/** Its own component, so it can start once a new album has its ID. */
+const LiveUpdates = ({ sessionId, shouldHoldNew }: { sessionId: string; shouldHoldNew: () => boolean }) => {
+  useSessionSubscription(sessionId, shouldHoldNew);
+  return null;
+};
+
 const PhotoSession = ({
   session,
   photoSession: loadedPhotos,
@@ -155,6 +164,7 @@ const PhotoSession = ({
   allSessionsSize,
   roleId,
   user,
+  isCreating = false,
 }: PhotoSessionProps) => {
   const { t, localize } = usePageText();
   const deletedIds = useStore($deletedPhotoIds);
@@ -169,6 +179,8 @@ const PhotoSession = ({
   const [isDragging, setIsDragging] = useState(false);
   const pickerRef = useRef<HTMLInputElement>(null);
   const isPicking = pickedFiles.length > 0;
+  /** Picked before a new album could take them. */
+  const [waitingFiles, setWaitingFiles] = useState<File[]>([]);
   const [showShareModal, setShowShareModal] = useState(false);
   const [oneView, setOneView] = useState(() => isFeedStep(window.history.state));
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
@@ -198,7 +210,12 @@ const PhotoSession = ({
 
   // While the cover shows, new photos can show up on their own
   const shouldHoldNew = () => sort === 'newest' && (isCoverGone || activePhotoId !== null);
-  useSessionSubscription(session.id, shouldHoldNew);
+
+  useEffect(() => {
+    if (!isCreating) {
+      prepareShareLink({ sessionId: session.id, sessionName: session.name, expireAt: session.expires_at });
+    }
+  }, [isCreating, session.id, session.name, session.expires_at]);
 
   const canEdit = roleId === 'EDITOR' || roleId === 'OWNER';
   const usedShare = allSessionsSize / (storageLimitGB * 1024 ** 3);
@@ -240,7 +257,7 @@ const PhotoSession = ({
   useEffect(() => markInAlbum(new Set(photos.map(({ id }) => id))), [photos, uploads]);
 
   useEffect(() => {
-    if (!canEdit) {
+    if (!canEdit || isCreating) {
       return;
     }
     const resume = () => {
@@ -251,7 +268,7 @@ const PhotoSession = ({
     resume();
     document.addEventListener('visibilitychange', resume);
     return () => document.removeEventListener('visibilitychange', resume);
-  }, [canEdit, session.id]);
+  }, [canEdit, isCreating, session.id]);
 
   const [justAdded, setJustAdded] = useState<PhotoRecord[]>([]);
   const newestSeenRef = useRef<string | null>(null);
@@ -614,6 +631,10 @@ const PhotoSession = ({
 
   const handleAddPicked = (files: File[]) => {
     setPickedFiles([]);
+    if (isCreating) {
+      setWaitingFiles((current) => [...current, ...files]);
+      return;
+    }
     stopSelecting();
     setSort('newest');
     addUploads(session.id, session.expires_at, files);
@@ -623,9 +644,16 @@ const PhotoSession = ({
     isShowingUploadsRef.current = true;
   };
 
+  useEffect(() => {
+    if (!isCreating && waitingFiles.length > 0) {
+      setWaitingFiles([]);
+      handleAddPicked(waitingFiles);
+    }
+  }, [isCreating, waitingFiles]);
+
   const openUpload = () => {
     // An empty album hasn't loaded anything yet, not even how much storage is left
-    if (photos.length === 0) {
+    if (photos.length === 0 && !isCreating) {
       void fetchPhotoSession(session.id, 1);
     }
     pickerRef.current?.click();
@@ -674,6 +702,7 @@ const PhotoSession = ({
 
   return (
     <div ref={albumRef} data-album-view={session.id}>
+      {!isCreating && <LiveUpdates sessionId={session.id} shouldHoldNew={shouldHoldNew} />}
       <AlbumCover
         ref={coverRef}
         name={albumName}
@@ -845,6 +874,15 @@ const PhotoSession = ({
         </div>
       )}
 
+      {waitingFiles.length > 0 && (
+        <div role="status" className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
+          <p className="flex items-center gap-3 rounded-full bg-slate-950 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.35)] dark:bg-white dark:text-slate-950">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            {t('Adding your photos...')}
+          </p>
+        </div>
+      )}
+
       <AlbumMessage
         albumId={session.id}
         onShare={handleOpenShare}
@@ -915,7 +953,7 @@ const PhotoSession = ({
       <SharePageModal
         isOpen={showShareModal}
         onClose={() => setShowShareModal(false)}
-        sessionId={session.id}
+        sessionId={isCreating ? '' : session.id}
         // Its other keys aren't here yet, and a link without one only lets people look
         roleId={isLoading && !session.editor_key ? 'VIEWER' : roleId}
         sessionName={session.name}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import AlbumCard from './AlbumCard';
 import SharePageModal from '@/components/PhotoContent/SharePageModal';
 import { usePageText } from '@/i18n/usePageText';
@@ -6,7 +6,6 @@ import { getShareKey } from '@/lib/access';
 import { moveAlbums } from '@/lib/albumTransition';
 import { getDataParam, setDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 import findSession from '@/services/findSession';
-import type { SessionRecord } from '@/services/loadSessions';
 import type { User } from '@/types/user';
 
 interface InvitedSession {
@@ -14,6 +13,12 @@ interface InvitedSession {
   albumKey?: string;
   roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
   expire_at: string;
+}
+
+interface SharedSession {
+  id: string;
+  name: string;
+  expires_at: string;
 }
 
 interface InvitedSessionsProps {
@@ -32,7 +37,7 @@ const ACCESS_LABELS: Record<InvitedSession['roleId'], string> = {
 const InvitedSessions = ({ invitedSessions, onChange, user }: InvitedSessionsProps) => {
   const { t, localize } = usePageText();
   const [loadingId, setLoadingId] = useState<string | null>(null);
-  const [sharedSession, setSharedSession] = useState<SessionRecord | null>(null);
+  const [sharedSession, setSharedSession] = useState<SharedSession | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
 
@@ -48,17 +53,37 @@ const InvitedSessions = ({ invitedSessions, onChange, user }: InvitedSessionsPro
     [JSON.stringify(invitedSessions), localize, Boolean(user)],
   );
 
+  const findInvited = (sessionId: string) =>
+    findSession(sessionId, { userId: user?.id, albumKey: invitedSessions[sessionId]?.albumKey });
+
+  // Full access can give any access, which takes keys that aren't saved here
+  const needsKeys = (sessionId: string): boolean =>
+    invitedSessions[sessionId]?.roleId === 'OWNER' && !getShareKey(sessionId, 'OWNER');
+
+  useEffect(() => {
+    Object.keys(invitedSessions).filter(needsKeys).forEach((sessionId) => void findInvited(sessionId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(invitedSessions)]);
+
   const handleShare = async (sessionId: string) => {
+    const { sessionName, expire_at: expiresAt } = invitedSessions[sessionId];
     setShareError(null);
-    setLoadingId(sessionId);
-    // Also loads the album's keys, which full access needs to let others add photos
-    const found = await findSession(sessionId, { userId: user?.id, albumKey: invitedSessions[sessionId]?.albumKey });
-    setLoadingId(null);
-    if (!found) {
-      setShareError("The album couldn't be shared. Check your connection and try again.");
-    } else if (!found.exists) {
-      setShareError('That album no longer exists.');
+    // Some old ones were saved without their end, which the link needs
+    const canOpenNow = Boolean(expiresAt) && !needsKeys(sessionId);
+    if (canOpenNow) {
+      setSharedSession({ id: sessionId, name: sessionName, expires_at: expiresAt });
+      setIsShareOpen(true);
     } else {
+      setLoadingId(sessionId);
+    }
+    const found = await findInvited(sessionId);
+    setLoadingId(null);
+    if (found && !found.exists) {
+      setIsShareOpen(false);
+      setShareError('That album no longer exists.');
+    } else if (!canOpenNow && !found) {
+      setShareError("The album couldn't be shared. Check your connection and try again.");
+    } else if (!canOpenNow && found) {
       setSharedSession(found.record);
       setIsShareOpen(true);
     }

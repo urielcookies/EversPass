@@ -566,6 +566,8 @@ export const es: Record<string, string> = {
   'Loading your albums...': 'Cargando tus álbumes...',
   'Your albums couldn\'t be reached.': 'No se pudo acceder a tus álbumes.',
   'The album couldn\'t be created.': 'No se pudo crear el álbum.',
+  'Check your connection and try again. Any photos you picked are still here.': 'Revisa tu conexión e inténtalo de nuevo. Las fotos que elegiste siguen aquí.',
+  'Adding your photos...': 'Agregando tus fotos...',
   'That link didn\'t work.': 'Ese enlace no funcionó.',
   'That link didn\'t work. Copy it from the album\'s Share button.': 'Ese enlace no funcionó. Cópialo desde el botón Compartir del álbum.',
   'The album couldn\'t be reached. Try again.': 'No se pudo abrir el álbum. Inténtalo de nuevo.',

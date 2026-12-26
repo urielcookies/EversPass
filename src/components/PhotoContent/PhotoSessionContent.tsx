@@ -4,8 +4,19 @@ import { useStore } from '@nanostores/react';
 import AlbumMessage, { showMessage } from '@/components/PhotoContent/AlbumMessage';
 import PhotoSession from '@/components/PhotoContent/PhotoSession';
 import { $activePhotoSession, clearPhotos, fetchPhotoSession, fetchNextPageForActiveSession, forgetPhotos, loadFirstImages, showKnownPhotos } from '@/stores/photoSessionStore';
-import { $sessions, fetchSessions, takeCreatedSession, type SessionRecord } from '@/stores/sessionsStore'; 
+import { $sessions, fetchSessions, NEW_ALBUM_ID, takeCreatedSession, takeNewAlbum, type NewAlbum, type SessionRecord } from '@/stores/sessionsStore'; 
 import useInfiniteScroll from '@/hooks/useInfiniteScroll';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { getAlbumUrl } from '@/components/SessionContent/CreateAlbumForm';
 import usePurgeExpiredLocalSessionData from '@/hooks/usePurgeExpiredLocalSessionData';
 import findSession from '@/services/findSession';
 import { getShareKey, rememberAlbumKeys } from '@/lib/access';
@@ -51,6 +62,10 @@ const getInvitedSession = (id: string, { sessionName, albumKey, roleId, expire_a
   };
 };
 
+/** Gives a new album its real address, without loading the page again. */
+const replaceAddress = (address: string): void =>
+  History.prototype.replaceState.call(window.history, window.history.state, '', address);
+
 /** Comes in softly after the ghost, instead of popping up. */
 const Reveal = ({ isSoft, children }: { isSoft: boolean; children: ReactNode }) => {
   const ref = useRef<HTMLDivElement>(null);
@@ -68,6 +83,11 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   const [session, setSession] = useState<SessionRecord | null>(null);
   /** Just made here, so it is known to be empty without waiting for the backend. */
   const [isNew, setIsNew] = useState(false);
+  /** Opened before the backend answered, so it has no real ID yet. */
+  const [isCreating, setIsCreating] = useState(false);
+  const [hasCreateFailed, setHasCreateFailed] = useState(false);
+  const newAlbumRef = useRef<NewAlbum | null>(null);
+  const isLeftRef = useRef(false);
   const [expectedPhotos, setExpectedPhotos] = useState<number>();
   /** Nothing is known about the photos yet, so the ghost stays until the whole album can show at once. */
   const [isHeld, setIsHeld] = useState(false);
@@ -89,9 +109,37 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
     totalDeviceSessionsSize,
   } = useStore($activePhotoSession);
 
+  const goToAlbums = () => navigate(user ? '/app' : localize('/albums'), { history: 'replace' });
+
+  const finishCreating = async (album: NewAlbum) => {
+    const created = await album.creation;
+    if (isLeftRef.current) {
+      return;
+    }
+    if (!created) {
+      setHasCreateFailed(true);
+      return;
+    }
+    replaceAddress(getAlbumUrl(created.id, user ?? null, localize));
+    setSession(created);
+    setIsCreating(false);
+    // Only this knows how much storage the other albums already use
+    void fetchPhotoSession(created.id, 1);
+  };
+
+  const retryCreating = () => {
+    const album = newAlbumRef.current;
+    if (album) {
+      setHasCreateFailed(false);
+      album.retry();
+      void finishCreating(album);
+    }
+  };
+
   // Before the first paint, so an album that is already known never shows the ghost
   useLayoutEffect(() => {
     let isCurrent = true;
+    isLeftRef.current = false;
     (async () => {
       const sessionIdParams = urlData?.sessionId;
       const roleIdParams = urlData?.roleId;
@@ -109,6 +157,22 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
       // Anonymous users need complete URL params
       if (!isLoggedInUser && (!sessionIdParams || !roleIdParams)) {
         console.log('Anonymous user missing required URL params');
+        return;
+      }
+
+      if (effectiveSessionId === NEW_ALBUM_ID) {
+        const album = takeNewAlbum();
+        if (!album) {
+          // The page was loaded again before the album had an address of its own
+          void goToAlbums();
+          return;
+        }
+        newAlbumRef.current = album;
+        setSession(album.draft);
+        setIsNew(true);
+        setIsCreating(true);
+        setIsHeld(false);
+        void finishCreating(album);
         return;
       }
 
@@ -234,6 +298,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
 
     return () => {
       isCurrent = false;
+      isLeftRef.current = true;
       clearPhotos();
     };
   }, [sessionId, user]); // Include both sessionId and user in dependencies
@@ -299,7 +364,8 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   }
 
   return (
-    <Reveal key={session.id} isSoft={wasHeld}>
+    // A new album gets its real ID while it's open, and shouldn't start over
+    <Reveal key={isNew ? NEW_ALBUM_ID : session.id} isSoft={wasHeld}>
       <PhotoSession
         session={session}
         photoSession={photos}
@@ -312,7 +378,22 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
         allSessionsSize={totalDeviceSessionsSize}
         roleId={effectiveRoleId}
         user={user || null}
+        isCreating={isCreating}
       />
+      <AlertDialog open={hasCreateFailed}>
+        <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("The album couldn't be created.")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('Check your connection and try again. Any photos you picked are still here.')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => void goToAlbums()}>{t('Back to your albums')}</AlertDialogCancel>
+            <AlertDialogAction onClick={retryCreating}>{t('Try again')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Reveal>
   );
 };

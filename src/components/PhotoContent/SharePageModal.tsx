@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Eye, ImagePlus, KeyRound, Maximize, Share, Tv, X, type LucideIcon } from 'lucide-react';
-import qrcode from 'qrcode';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { getShareKey } from '@/lib/access';
-import { setDataParam } from '@/lib/encryptRole';
-import { SITE_URL } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { usePageText } from '@/i18n/usePageText';
-import { shortenUrl } from '@/services/shortenUrl';
+import { getReadyLink, loadShareLink, type ShareLink } from '@/services/shortenUrl';
 import SharingScreen from './SharingScreen';
 
 type Access = 'VIEWER' | 'EDITOR' | 'OWNER';
@@ -17,6 +13,7 @@ type Access = 'VIEWER' | 'EDITOR' | 'OWNER';
 interface SharePageModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Empty while a new album is still being created. */
   sessionId: string;
   sessionName: string;
   expireAt: string;
@@ -62,54 +59,32 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
   const { t } = usePageText();
   const linkRef = useRef<HTMLInputElement>(null);
   const [accessLevel, setAccessLevel] = useState<Access>('VIEWER');
-  // Each is kept with what it was made for, so a slow one never shows up under another access
-  const [link, setLink] = useState<{ access: Access; url: string } | null>(null);
-  const [qrCode, setQrCode] = useState<{ url: string; image: string } | null>(null);
+  // Kept with what it was made for, so a slow one never shows up under another access
+  const [link, setLink] = useState<(ShareLink & { access: Access }) | null>(null);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [isOnTv, setIsOnTv] = useState(false);
   const [copyResult, setCopyResult] = useState<'copied' | 'failed' | null>(null);
 
-  const url = link?.access === accessLevel ? link.url : '';
-  const qrImage = url && qrCode?.url === url ? qrCode.image : null;
+  const loadedLink = link?.access === accessLevel ? link : null;
+  const { url, qrImage } = (isOpen && getReadyLink(sessionId, accessLevel)) || loadedLink || { url: '', qrImage: null };
   const canSend = typeof navigator.share === 'function';
   const { caption, detail: chosenDetail } = ACCESS_OPTIONS.find(({ access }) => access === accessLevel) ?? ACCESS_OPTIONS[0];
 
   useEffect(() => {
-    if (!isOpen) {
+    setCopyResult(null);
+    if (!isOpen || !sessionId || getReadyLink(sessionId, accessLevel)) {
       return;
     }
-    const data = setDataParam({
-      sessionId,
-      sessionName,
-      expire_at: expireAt,
-      roleId: accessLevel,
-      albumKey: getShareKey(sessionId, accessLevel),
-    });
-    const fullUrl = `${SITE_URL}/albums/photos?data=${data}`;
     let isCurrent = true;
-    const showLink = (newUrl: string) => {
+    void loadShareLink({ sessionId, sessionName, expireAt }, accessLevel).then((loaded) => {
       if (isCurrent) {
-        setLink({ access: accessLevel, url: newUrl });
+        setLink({ ...loaded, access: accessLevel });
       }
-    };
-    setLink(null);
-    setCopyResult(null);
-    // The long link works too when a short one can't be made
-    shortenUrl({ fullUrl, sessionId, roleId: accessLevel }).then(showLink, () => showLink(fullUrl));
+    });
     return () => {
       isCurrent = false;
     };
   }, [isOpen, sessionId, sessionName, expireAt, accessLevel]);
-
-  useEffect(() => {
-    if (!url) {
-      return;
-    }
-    qrcode.toDataURL(url, { errorCorrectionLevel: 'M', width: 1000, margin: 0, color: { light: '#0000' } }).then(
-      (image) => setQrCode({ url, image }),
-      (error) => console.error('Failed to generate QR code:', error),
-    );
-  }, [url]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -366,6 +341,7 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
           <Button
             type="button"
             variant="outline"
+            disabled={!sessionId}
             onClick={handleShowOnTv}
             className="mt-3 hidden h-12 w-full border-slate-300 bg-transparent text-[15px] font-semibold shadow-none dark:border-slate-700 [@media(min-width:768px)_and_(min-height:560px)]:flex"
           >
