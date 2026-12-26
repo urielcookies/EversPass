@@ -3,6 +3,7 @@
 import '@/styles/global.css'
 import Navbar from '@/components/Navbar.astro';
 import Footer from '@/components/Footer.astro';
+import InstallSuggestion from '@/components/InstallSuggestion.astro';
 import UpdateNotice from '@/components/UpdateNotice.astro';
 import { ClientRouter } from "astro:transitions";
 import { getBasePath, getLang, isTranslated, localizePath } from '@/i18n';
@@ -36,7 +37,7 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="manifest" href={lang === 'es' ? '/manifest.es.webmanifest' : '/manifest.webmanifest'} />
     <slot name="head" />
     <ClientRouter />
 
@@ -66,6 +67,8 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
   <Footer />
 
   <UpdateNotice lang={lang} />
+
+  <InstallSuggestion lang={lang} />
 
   </body>
 

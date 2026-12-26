@@ -1,0 +1,145 @@
+---
+import { X } from 'lucide-react';
+import { useTranslations, type Lang } from '@/i18n';
+
+interface Props {
+  lang: Lang;
+}
+
+const t = useTranslations(Astro.props.lang);
+const noteClasses =
+  'pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-lg bg-slate-900 p-3 text-white shadow-2xl [&[hidden]]:hidden motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 motion-safe:duration-300 dark:bg-slate-100 dark:text-slate-900';
+const actionClasses =
+  'flex h-11 shrink-0 items-center rounded-md px-3 text-sm font-bold text-sky-300 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-sky-700 dark:hover:bg-black/5';
+const closeClasses =
+  'flex h-11 w-11 shrink-0 items-center justify-center rounded-md opacity-70 hover:bg-white/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:hover:bg-black/5';
+---
+{/* The bottom of the albums page: photos shared from the gallery, or a suggestion to install */}
+<div class="pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-center px-4">
+  <div
+    data-shared-photos
+    data-one={t('1 file to add')}
+    data-many={t('{count} files to add')}
+    role="status"
+    hidden
+    class={noteClasses}
+  >
+    <span data-shared-previews class="flex shrink-0 [&_img]:-ml-4 [&_img]:h-11 [&_img]:w-11 [&_img]:rounded [&_img]:border-2 [&_img]:border-slate-900 [&_img]:object-cover [&_img:first-child]:ml-0 max-sm:[&_img:not(:first-child)]:hidden dark:[&_img]:border-slate-100"></span>
+    <span class="min-w-0 flex-1 text-sm leading-snug">
+      <span data-shared-count class="block font-bold"></span>
+      {t('Open an album or make a new one.')}
+    </span>
+    <button type="button" data-shared-edit class={actionClasses}>{t('Edit')}</button>
+    <button type="button" data-shared-close aria-label={t('Cancel')} class:list={[closeClasses, '-ml-3']}>
+      <X className="h-5 w-5" />
+    </button>
+  </div>
+  <div data-install-suggestion role="status" hidden class={noteClasses}>
+    <img src="/icons/app-192.png" alt="" width="44" height="44" class="h-11 w-11 shrink-0 rounded-lg" />
+    <span class="min-w-0 flex-1 text-sm leading-snug">
+      <span class="block font-bold">{t('Keep EversPass on your device')}</span>
+      {t('Opens like an app, even without internet.')}
+    </span>
+    <span class="flex shrink-0 max-[374px]:flex-col">
+      <button type="button" data-install class={actionClasses}>{t('Install')}</button>
+      <button type="button" data-install-later class={actionClasses.replace('font-bold text-sky-300', 'font-medium opacity-80').replace('dark:text-sky-700 ', '')}>{t('Not now')}</button>
+    </span>
+  </div>
+</div>
+
+<script>
+  import { getBasePath, localizePath } from '@/i18n';
+  import { canSuggestInstall, FINISHED_EVENT, rememberDay, stopSuggesting } from '@/lib/installSuggestion';
+  import { forgetSharedFiles, readSharedFiles, sendSharedFilesToEditor } from '@/lib/sharedFiles';
+
+  const OWN_PAGES = ['/albums', '/app', '/editor', '/video-editor'];
+  const LIST_PAGES = ['/albums', '/app'];
+  /** After the page has settled, and after the message that photos were added. */
+  const SUGGEST_AFTER_MS = 7000;
+  const MOST_PREVIEWS = 3;
+
+  const page: Window & { hasBottomNotes?: boolean } = window;
+  let suggestTimer: ReturnType<typeof setTimeout> | undefined;
+  let previewUrls: string[] = [];
+
+  const find = (name: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-${name}]`);
+  const isOn = (pages: string[]): boolean => pages.includes(getBasePath(window.location.pathname));
+  const hide = (name: string): void => find(name)?.setAttribute('hidden', '');
+
+  const showSharedFiles = async (): Promise<void> => {
+    const note = find('shared-photos');
+    if (!note || !isOn(LIST_PAGES)) {
+      return;
+    }
+    const files = await readSharedFiles();
+    const previews = find('shared-previews');
+    const count = find('shared-count');
+    if (files.length === 0 || !previews || !count || !note.isConnected) {
+      return;
+    }
+    const pictures = files.filter(({ type }) => type.startsWith('image/'));
+    previewUrls.forEach((url) => URL.revokeObjectURL(url));
+    previewUrls = pictures.slice(0, MOST_PREVIEWS).map((file) => URL.createObjectURL(file));
+    previews.replaceChildren(
+      ...previewUrls.map((url) => {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.src = url;
+        // Some kinds of photos can't be shown here, but can still be added
+        image.onerror = () => image.remove();
+        return image;
+      }),
+    );
+    count.textContent = (files.length === 1 ? note.dataset.one : note.dataset.many)?.replace('{count}', String(files.length)) ?? '';
+    find('shared-edit')?.toggleAttribute('hidden', pictures.length === 0);
+    note.hidden = false;
+  };
+
+  const suggestInstall = (): void => {
+    const root = document.documentElement;
+    const isBusy =
+      document.hidden ||
+      !navigator.onLine ||
+      find('shared-photos')?.hidden === false ||
+      root.hasAttribute('data-photo-open') ||
+      Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open], form :focus'));
+    const note = find('install-suggestion');
+    // The browser decides who can install, and says no to people who already have it
+    if (note && !isBusy && isOn(LIST_PAGES) && root.hasAttribute('data-can-install') && canSuggestInstall()) {
+      note.hidden = false;
+      stopSuggesting();
+    }
+  };
+
+  const planSuggestion = (): void => {
+    clearTimeout(suggestTimer);
+    suggestTimer = setTimeout(suggestInstall, SUGGEST_AFTER_MS);
+  };
+
+  const handleClick = (event: MouseEvent): void => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('[data-shared-close]')) {
+      hide('shared-photos');
+      void forgetSharedFiles();
+    } else if (target?.closest('[data-shared-edit]')) {
+      sendSharedFilesToEditor();
+      window.location.href = localizePath('/editor', document.documentElement.lang === 'es' ? 'es' : 'en');
+    } else if (target?.closest('[data-install-later], [data-install-suggestion] [data-install]')) {
+      hide('install-suggestion');
+    }
+  };
+
+  if (!page.hasBottomNotes) {
+    page.hasBottomNotes = true;
+    document.addEventListener('click', handleClick);
+    window.addEventListener(FINISHED_EVENT, planSuggestion);
+    // Also runs for the first page
+    document.addEventListener('astro:page-load', () => {
+      if (isOn(OWN_PAGES)) {
+        rememberDay();
+      }
+      planSuggestion();
+      void showSharedFiles();
+    });
+  }
+</script>

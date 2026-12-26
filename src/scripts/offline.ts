@@ -200,8 +200,15 @@ export const initOffline = (): void => {
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch((error) => console.warn('EversPass will not work offline here:', error));
     let keepTimer: ReturnType<typeof setTimeout> | undefined;
+    // Photos shared from the gallery open the albums in this language
+    const tellLanguage = async (): Promise<void> => {
+      const { active } = await navigator.serviceWorker.ready;
+      active?.postMessage({ type: 'language', lang: document.documentElement.lang });
+    };
+    document.addEventListener(LANGUAGE_EVENT, () => void tellLanguage());
     // Also runs for the first page
     document.addEventListener('astro:page-load', () => {
+      void tellLanguage();
       if (!isOffline()) {
         visitedPages.add(window.location.origin + window.location.pathname);
       }

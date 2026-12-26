@@ -28,6 +28,8 @@ import { Button } from '@/components/ui/button';
 import { localizePath } from '@/i18n';
 import { getPageLang, usePageText, type Translate } from '@/i18n/usePageText';
 import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/lib/editor/crop';
+import { markFinished } from '@/lib/installSuggestion';
+import { takeSharedFiles } from '@/lib/sharedFiles';
 import { $downloadSettings, downloadBlob, getEditedName, type DownloadSettings } from '@/lib/editor/download';
 import { getAutoAdjustments } from '@/lib/editor/autoAdjust';
 import { createThumbnail, decodePhoto, exportDownload, exportPhoto, renderThumbnail } from '@/lib/editor/exportImage';
@@ -334,6 +336,7 @@ const Editor = () => {
     }
     try {
       await saveEdits(pending.id, pending.edits);
+      markFinished();
       setProjects((current) =>
         current.map((project) =>
           project.id === pending.id ? { ...project, ...pending.edits } : project,
@@ -701,6 +704,21 @@ const Editor = () => {
       void returnToPhotoRef.current(lastOpen);
     }
   }, [hasLoadedSaved, lastOpen]);
+
+  const openFilesRef = useRef(openFiles);
+  openFilesRef.current = openFiles;
+  useEffect(() => {
+    if (!hasLoadedSaved || isReturning) {
+      return;
+    }
+    // Shared from the phone's gallery
+    void takeSharedFiles('editor').then((files) => {
+      const pictures = files.filter(({ type }) => type.startsWith('image/'));
+      if (pictures.length > 0) {
+        void openFilesRef.current(pictures);
+      }
+    });
+  }, [hasLoadedSaved, isReturning]);
 
   useEffect(() => {
     if (!isReturning) {

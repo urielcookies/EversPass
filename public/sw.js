@@ -18,7 +18,7 @@ const ANY_ALBUM = 'saved-album';
 const ACCOUNT_PAGES = ['/albums', '/app', `/app/albums/photos/${ANY_ALBUM}`, '/app/albums/invited', '/editor', '/video-editor'];
 const ACCOUNT_ALBUM = /^\/app\/albums\/photos\/([\w-]+)\/?$/;
 /** Shown for a moment while an album is being created, so it can't be opened later. */
-const NOT_SAVED = /\/albums\/gone\/?$|\/offline\/?$|^\/app\/albums\/photos\/new\/?$/;
+const NOT_SAVED = /\/albums\/gone\/?$|\/offline\/?$|^\/app\/albums\/photos\/new\/?$|^\/share-photos\/?$/;
 /** Big files that are only kept once someone used them. */
 const ONLY_WHEN_USED = /\.wasm$|libraw|aac|\/worker-/i;
 const ASSET = /\/_astro\/[\w.@~-]+\.(?:js|css|woff2|wasm)/g;
@@ -117,6 +117,8 @@ const loadAndSavePage = async (address, isWanted) => {
 };
 
 const never = () => false;
+
+const rememberLang = async (lang) => (await caches.open(SETTINGS)).put('/lang', new Response(lang === 'es' ? 'es' : 'en'));
 
 const getLang = async () => {
   const saved = await (await caches.open(SETTINGS)).match('/lang');
@@ -338,8 +340,7 @@ const keepPage = async (version, address, isWhole) => {
 
 /** Sent by every page once it has loaded. */
 const keep = async ({ version, pages, files, lang, isInstalled, isWhole, isSignedIn }) => {
-  const settings = await caches.open(SETTINGS);
-  await settings.put('/lang', new Response(lang === 'es' ? 'es' : 'en'));
+  await rememberLang(lang);
   for (const page of pages.filter((address) => canSavePage(new URL(address)))) {
     await keepPage(version, page, isWhole);
   }
@@ -356,6 +357,8 @@ const keep = async ({ version, pages, files, lang, isInstalled, isWhole, isSigne
     for (const address of isSignedIn ? ACCOUNT_PAGES : MAIN_PAGES) {
       await keepPage(version, lang === 'es' && !address.startsWith('/app') ? `/es${address}` : address, true);
     }
+    // Where the installed app starts, in any language
+    await keepPage(version, '/albums', false);
   }
   const marks = (await settings.keys()).filter(({ url }) => url.includes('/whole/') && !url.includes(`/whole/${version}/`));
   await Promise.all(marks.map((request) => settings.delete(request)));
@@ -410,6 +413,11 @@ const lines = { app: Promise.resolve(), pictures: Promise.resolve() };
 
 self.addEventListener('message', (event) => {
   const { type, ...message } = event.data ?? {};
+  // Doesn't wait in line, since it can be needed right away
+  if (type === 'language') {
+    event.waitUntil(rememberLang(message.lang));
+    return;
+  }
   const jobs = {
     keep: ['app', () => keep(message)],
     'keep-pictures': ['pictures', () => keepPictures(message.addresses)],
@@ -423,8 +431,36 @@ self.addEventListener('message', (event) => {
   }
 });
 
+/** Photos sent here from the phone's Share menu. src/lib/sharedFiles.ts takes them out again. */
+const receiveSharedFiles = async (request) => {
+  try {
+    const files = (await request.formData()).getAll('photos').filter((file) => file instanceof File && file.size > 0);
+    const database = await new Promise((resolve, reject) => {
+      const opening = indexedDB.open('everspass-shared', 1);
+      opening.onupgradeneeded = () => opening.result.createObjectStore('files');
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction('files', 'readwrite');
+      transaction.objectStore('files').put({ files, sharedAt: Date.now() }, 'pending');
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    database.close();
+  } catch (error) {
+    console.warn('EversPass could not take the shared photos:', error);
+  }
+  return Response.redirect((await getLang()) === 'es' ? '/es/albums' : '/albums', 303);
+};
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  if (request.method === 'POST' && new URL(request.url).pathname === '/share-photos') {
+    event.respondWith(receiveSharedFiles(request));
+    return;
+  }
   if (request.method !== 'GET' || request.headers.has('range')) {
     return;
   }

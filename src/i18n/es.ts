@@ -1110,4 +1110,10 @@ export const es: Record<string, string> = {
   'Deleting needs internet.': 'Para borrar necesitas internet.',
   'Sharing a new link needs internet.': 'Para compartir un enlace nuevo necesitas internet.',
   'Your albums': 'Tus álbumes',
+  '1 file to add': '1 archivo para agregar',
+  '{count} files to add': '{count} archivos para agregar',
+  'Open an album or make a new one.': 'Abre un álbum o crea uno nuevo.',
+  'Keep EversPass on your device': 'Ten EversPass en tu dispositivo',
+  'Opens like an app, even without internet.': 'Se abre como una app, incluso sin internet.',
+  'Install': 'Instalar',
 };

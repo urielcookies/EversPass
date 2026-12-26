@@ -1,6 +1,7 @@
 import { atom } from 'nanostores';
 import { clamp, find, last } from 'lodash-es';
 import { getShareKey, rememberAlbumKeys } from '@/lib/access';
+import { markFinished } from '@/lib/installSuggestion';
 import { readSavedSession } from '@/lib/savedAlbums';
 import { forgetUpload, getSavedUpload, getSavedUploads, getWaitingAlbumIds, saveUpload } from '@/lib/savedUploads';
 import { loadPhotosFromBackend } from '@/services/fetchPhotosForSession';
@@ -320,6 +321,7 @@ const uploadOne = async (id: string): Promise<void> => {
     }
     if (result.status === 'added' || result.status === 'exists') {
       setWaiting(false);
+      markFinished();
       change(id, { status: 'done', recordId: result.recordId, wasThere: result.status === 'exists' && !hasTried });
       letGo(id);
       return;

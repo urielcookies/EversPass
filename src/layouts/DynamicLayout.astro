@@ -2,6 +2,7 @@
 import '@/styles/global.css'
 import { ClientRouter } from "astro:transitions";
 import Navbar from '@/components/Navbar.astro';
+import InstallSuggestion from '@/components/InstallSuggestion.astro';
 import UpdateNotice from '@/components/UpdateNotice.astro';
 import { getAccountLang, LANG_COOKIE, useTranslations } from '@/i18n';
 
@@ -21,7 +22,7 @@ const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="manifest" href={lang === 'es' ? '/manifest.es.webmanifest' : '/manifest.webmanifest'} />
     <slot name="head" />
     <ClientRouter />
 
@@ -49,6 +50,8 @@ const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request
     }
 
     <UpdateNotice lang={lang} />
+
+    <InstallSuggestion lang={lang} />
 
   </body>
 

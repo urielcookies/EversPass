@@ -48,6 +48,7 @@ import type { SessionRecord } from '@/stores/sessionsStore';
 import { $uploads, addUploads, isActive, markInAlbum, resumeUploads } from '@/stores/uploadsStore';
 import { movePhoto, movePhotos } from '@/lib/albumTransition';
 import { mustStopOffline } from '@/lib/offline';
+import { takeSharedFiles } from '@/lib/sharedFiles';
 import type { User } from '@/types/user';
 import { AlbumMenu, BottomActions, CoverActions, SORT_LABELS, type SortOption } from './AlbumActions';
 import AlbumCover from './AlbumCover';
@@ -677,6 +678,17 @@ const PhotoSession = ({
   const pickFilesRef = useRef(pickFiles);
   pickFilesRef.current = pickFiles;
   const canAdd = handleAdd !== undefined;
+  useEffect(() => {
+    if (!canAdd) {
+      return;
+    }
+    // Shared from the phone's gallery, and this is the album they were meant for
+    void takeSharedFiles('album').then((files) => {
+      if (files.length > 0) {
+        pickFilesRef.current(files);
+      }
+    });
+  }, [canAdd]);
   useEffect(() => {
     if (!canAdd) {
       return;
