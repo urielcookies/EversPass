@@ -1,7 +1,7 @@
-import { sortBy } from 'lodash-es';
+import { partition, sortBy } from 'lodash-es';
 import { EncodedPacketSink, VideoSample, type EncodedPacket, type InputVideoTrack } from 'mediabunny';
 import type { DecoderJob, DecoderLine, DecoderPool } from './decoders';
-import { dropsExtra8K } from './limits';
+import { dropsOlder } from './limits';
 import { protectStill } from './opening';
 
 /** Going on from the last picture is quicker than starting over, up to this many seconds. */
@@ -23,6 +23,8 @@ export class StillReader {
   private job: DecoderJob | null = null;
   private last: EncodedPacket | null = null;
   private taken = -Infinity;
+  /** In microseconds. */
+  private wanted = -Infinity;
   private frames: ReadyFrame[] = [];
   private isClosed = false;
 
@@ -73,6 +75,7 @@ export class StillReader {
     if (!job) {
       return null;
     }
+    this.wanted = target.microsecondTimestamp;
     let beyond = 0;
     let packet: EncodedPacket | null = this.last ? await this.packets.getNextPacket(this.last) : key;
     while (packet && !this.isClosed && !line.hasFailed) {
@@ -95,7 +98,7 @@ export class StillReader {
     }
     const rotation = await this.track.getRotation();
     const sample = this.take(target.microsecondTimestamp, rotation);
-    if (dropsExtra8K && line.size > 1) {
+    if (line.limits.dropsExtra) {
       this.jump(line);
       this.last = null;
     }
@@ -116,6 +119,7 @@ export class StillReader {
         frame.close();
       } else {
         this.frames.push({ frame, time });
+        this.dropOlder();
       }
     });
   }
@@ -132,6 +136,17 @@ export class StillReader {
     this.frames = ready.slice(index + 1);
     this.taken = found.time / 1e6;
     return new VideoSample(found.frame, { rotation, timestamp: found.time / 1e6 });
+  }
+
+  /** Keeps the newest one up to the wanted picture, and what comes after. */
+  private dropOlder(): void {
+    if (!dropsOlder) {
+      return;
+    }
+    const newest = Math.max(...this.frames.filter(({ time }) => time <= this.wanted).map(({ time }) => time));
+    const [older, kept] = partition(this.frames, ({ time }) => time < newest);
+    older.forEach(({ frame }) => frame.close());
+    this.frames = kept;
   }
 
   private dropFrames(): void {

@@ -2,7 +2,6 @@ import { clamp } from 'lodash-es';
 import { AudioBufferSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import { SteadyClock } from './clock';
 import { DecoderPool } from './decoders';
-import { movesWith8K } from './limits';
 import type { OpenMedia } from './media';
 import type { Painter } from './painter';
 import { Reel } from './reel';
@@ -26,6 +25,12 @@ const REOPEN_MS = 500;
 const MAX_REOPENS = 6;
 /** The longest the playhead stands still, in seconds, where it waits for the next picture. */
 const LONGEST_STILL = 0.1;
+/** Where the next clip loads gently: the shortest time between two of its pictures, and the longest it waits for a refresh with nothing else to draw. */
+const GENTLE_GAP = 0.016;
+const GENTLE_WAIT = 0.034;
+/** Seconds. Right after the start the decoder is still busy, so the next clip waits this long, unless its turn is this close. */
+const GENTLE_START = 0.6;
+const GENTLE_CLOSEST = 0.7;
 /** Later than this, skipping ahead beats catching up. */
 const MAX_DELAY = 0.6;
 /** Two moves within this time are one movement, and the sharp picture comes this long after the last. */
@@ -66,6 +71,7 @@ export class Player {
   private standby: { reel: Reel; time: number } | null = null;
   private reopened = { count: 0, at: 0 };
   private toldAt = -Infinity;
+  private preparedAt = -Infinity;
   private soundingClips = new Set<string>();
   private reader: { mediaId: string; stills: StillReader } | null = null;
   private scrubber: { track: InputVideoTrack; mediaId: string; pictures: Scrubber } | null = null;
@@ -309,7 +315,7 @@ export class Player {
     this.time = Math.round(clamp(toTicks(seconds), 0, length));
     this.startSounds(run);
     const isNew = this.showPicture(now);
-    const waitsForPicture = movesWith8K && this.reel?.is8K === true;
+    const waitsForPicture = this.reel?.movesWithPictures === true;
     if (!waitsForPicture || isNew || now - this.toldAt >= LONGEST_STILL) {
       this.toldAt = now;
       this.handlers.onTime(this.time);
@@ -354,11 +360,22 @@ export class Player {
       this.reopen(clip);
     }
     const next = clips[index + 1];
-    if (next && !this.nextReel && toSeconds(next.start - this.time) < CLIP_AHEAD) {
+    const left = next ? toSeconds(next.start - this.time) : Infinity;
+    const isStarting = this.reel?.loadsGently === true && toSeconds(this.time) - this.startTime < GENTLE_START && left > GENTLE_CLOSEST;
+    if (next && !this.nextReel && left < CLIP_AHEAD && !isStarting) {
       this.nextReel = this.openReel(next, next.start);
     }
-    this.nextReel?.prepare();
+    this.prepareNext(now, Boolean(picture));
     return Boolean(picture);
+  }
+
+  private prepareNext(now: number, hasDrawn: boolean): void {
+    const isGentle = this.reel?.loadsGently || this.nextReel?.loadsGently;
+    if (isGentle && now - this.preparedAt < (hasDrawn ? GENTLE_WAIT : GENTLE_GAP)) {
+      return;
+    }
+    this.preparedAt = now;
+    this.nextReel?.prepare(isGentle ? 1 : undefined);
   }
 
   /** iPads and iPhones can close a decoder while it plays. */

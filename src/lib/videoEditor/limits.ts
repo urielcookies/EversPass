@@ -20,14 +20,41 @@ export const isComputer = isWindowsOrLinux || (/^Mac/.test(navigator.platform) &
 /** Videos with more pixels than this use everything the device has for decoding. */
 export const LARGEST_SHARED = isAppleTouch ? LARGEST_2K : LARGEST_4K;
 /** Giving a decoder more than this at once makes phones miss refreshes of the screen. */
-export const MAX_INSIDE = isAppleTouch ? 4 : 8;
+const MAX_INSIDE = isAppleTouch ? 4 : 8;
 /** Originals go back to the decoder quickly, because phones stop when too many are kept. */
-export const MAX_ORIGINALS = isAppleTouch ? 3 : 6;
+const MAX_ORIGINALS = isAppleTouch ? 3 : 6;
 
 /** Chrome on Linux stops when ten pictures in 8K are kept, counting the ones still on their way out. */
-export const MAX_INSIDE_8K = isWindowsOrLinux ? 4 : MAX_INSIDE;
-export const MAX_ORIGINALS_8K = isWindowsOrLinux ? 3 : MAX_ORIGINALS;
-/** So single pictures in 8K don't leave the next ones waiting in memory either. */
-export const dropsExtra8K = isWindowsOrLinux;
-/** Drawing the playhead between pictures made the browser miss refreshes in 8K, so there they move together. */
-export const movesWith8K = isWindowsOrLinux;
+const MAX_INSIDE_8K = isWindowsOrLinux ? 4 : MAX_INSIDE;
+const MAX_ORIGINALS_8K = isWindowsOrLinux ? 3 : MAX_ORIGINALS;
+/** Chrome and Edge on Windows stop when nine pictures in 4K are kept. Firefox doesn't. */
+const MAX_INSIDE_4K = 3;
+const MAX_ORIGINALS_4K = 2;
+const isChromeOnWindows = /^Win/.test(navigator.platform) && !/Firefox\//.test(navigator.userAgent);
+/** Edge loses pictures when an HEVC decoder gets a key frame while it still has others, and then playing freezes. */
+export const needsEmptyDecoder = (codec: string): boolean => isChromeOnWindows && /^(hvc1|hev1)/.test(codec);
+/** On the way to a single picture, the ones before it go back right away, so the decoder doesn't stop there either. */
+export const dropsOlder = isWindowsOrLinux;
+
+export interface DecoderLimits {
+  /** Packets a decoder gets before it has to return pictures. */
+  inside: number;
+  /** Pictures that wait to be copied. */
+  originals: number;
+  /** Single pictures don't leave the next ones waiting in memory either. */
+  dropsExtra: boolean;
+  /** Drawing the playhead between pictures made the browser miss refreshes, so there they move together. */
+  movesWithPictures: boolean;
+  /** Reading many pictures of the next clip at once made the one that plays late. */
+  loadsGently: boolean;
+}
+
+export const findLimits = (pixels: number): DecoderLimits => {
+  if (pixels > LARGEST_SHARED) {
+    return { inside: MAX_INSIDE_8K, originals: MAX_ORIGINALS_8K, dropsExtra: isWindowsOrLinux, movesWithPictures: isWindowsOrLinux, loadsGently: false };
+  }
+  if (isChromeOnWindows && pixels > LARGEST_2K) {
+    return { inside: MAX_INSIDE_4K, originals: MAX_ORIGINALS_4K, dropsExtra: true, movesWithPictures: true, loadsGently: true };
+  }
+  return { inside: MAX_INSIDE, originals: MAX_ORIGINALS, dropsExtra: false, movesWithPictures: false, loadsGently: false };
+};

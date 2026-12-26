@@ -392,6 +392,9 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     const key = event.key.toLowerCase();
     if (isCommand && key === 'z') {
       (event.shiftKey ? redo : undo)();
+    } else if (event.ctrlKey && key === 'y') {
+      // How it's done on Windows
+      redo();
     } else if (isCommand && key === 'd') {
       duplicate();
     } else if (isCommand || event.altKey) {

@@ -1,6 +1,6 @@
 import { sumBy } from 'lodash-es';
 import type { EncodedPacket, InputVideoTrack } from 'mediabunny';
-import { LARGEST_SHARED, MAX_INSIDE, MAX_INSIDE_8K } from './limits';
+import { findLimits, LARGEST_SHARED, needsEmptyDecoder, type DecoderLimits } from './limits';
 import { countLent, onDecoderLent, takeOpening, waitForReturn } from './opening';
 
 /** Added to the times of each job, in microseconds, to tell their pictures apart. Longer than any video. */
@@ -30,6 +30,7 @@ export interface DecoderJob {
 /** A decoder that stays open and takes one clip after another, since opening one freezes phones for a moment. */
 export class DecoderLine {
   hasFailed = false;
+  readonly limits: DecoderLimits;
   private readonly decoder: VideoDecoder;
   private readonly jobs = new Map<number, OnFrame>();
   private lastJob = 0;
@@ -39,6 +40,8 @@ export class DecoderLine {
   private turn: Promise<void> = Promise.resolve();
   private hasOpened = false;
   private isFed = false;
+  private readonly needsEmpty: boolean;
+  private hasLeftovers = false;
   private endOpening: (() => void) | null = null;
 
   constructor(
@@ -46,6 +49,8 @@ export class DecoderLine {
     config: VideoDecoderConfig,
     readonly size: number,
   ) {
+    this.limits = findLimits(getPixels(config));
+    this.needsEmpty = needsEmptyDecoder(config.codec);
     this.decoder = new VideoDecoder({
       output: (frame) => {
         this.inside = Math.max(0, this.inside - 1);
@@ -105,6 +110,11 @@ export class DecoderLine {
   }
 
   start(onFrame: OnFrame): DecoderJob {
+    if (this.needsEmpty && this.hasLeftovers && this.decoder.state === 'configured') {
+      // What comes next waits in the decoder's own line until this is done
+      this.hasLeftovers = false;
+      void this.decoder.flush().catch(() => undefined);
+    }
     this.lastJob = (this.lastJob % MAX_JOBS) + 1;
     const id = this.lastJob;
     this.jobs.set(id, onFrame);
@@ -120,12 +130,13 @@ export class DecoderLine {
         }
         this.inside += 1;
         this.isFed = true;
+        this.hasLeftovers = true;
         this.decoder.decode(
           new EncodedVideoChunk({ type: packet.type, timestamp: packet.microsecondTimestamp + id * JOB_GAP, data: packet.data }),
         );
       },
       waitForRoom: async () => {
-        while (isOn() && this.inside >= (this.size > 1 ? MAX_INSIDE_8K : MAX_INSIDE)) {
+        while (isOn() && this.inside >= this.limits.inside) {
           if (performance.now() - this.lastOutputAt > STUCK_MS) {
             this.inside = 0;
             return;
@@ -135,6 +146,7 @@ export class DecoderLine {
       },
       flush: async () => {
         if (isOn()) {
+          this.hasLeftovers = false;
           await this.decoder.flush().catch(() => undefined);
           this.inside = 0;
         }
@@ -186,9 +198,10 @@ export const describeConfig = ({ codec, codedWidth, codedHeight, description }: 
   return [codec, codedWidth, codedHeight, ...bytes].join();
 };
 
+const getPixels = ({ codedWidth = 0, codedHeight = 0 }: VideoDecoderConfig): number => codedWidth * codedHeight;
+
 /** How many decoders a video counts as. One in 8K takes everything some devices have. */
-export const getDecoderSize = ({ codedWidth = 0, codedHeight = 0 }: VideoDecoderConfig): number =>
-  codedWidth * codedHeight > LARGEST_SHARED ? MAX_OPEN : 1;
+export const getDecoderSize = (config: VideoDecoderConfig): number => (getPixels(config) > LARGEST_SHARED ? MAX_OPEN : 1);
 
 const getCopyConfig = async (track: InputVideoTrack): Promise<VideoDecoderConfig | null> => {
   const config = await track.getDecoderConfig();

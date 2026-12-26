@@ -14,14 +14,16 @@ import {
   Output,
   type InputAudioTrack,
   type InputVideoTrack,
+  type VideoEncodingConfig,
 } from 'mediabunny';
 import { addPicture } from './addPicture';
-import { checkColors } from './colorCheck';
+import { checkColors, savesMixedColors } from './colorCheck';
 import { describeConfig, getDecoderSize } from './decoders';
 import { readGently, readKeyFrames } from './gentleReader';
 import { isAppleTouch, isComputer, isTooSmallFor8K, LARGEST_4K } from './limits';
 import { borrowDecoder, isDecoderWanted, readPictures, waitUntilWanted } from './opening';
 import { createPainter } from './painter';
+import { createPlaneWriter, PLANE_STEP } from './planeWriter';
 import { STRIP_COLUMNS } from './strips';
 import { PEAKS_PER_SECOND, toTicks, type Media, type MediaProblem } from './types';
 
@@ -243,12 +245,22 @@ export const makeCopy = async (track: InputVideoTrack, seconds: number, turns: T
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(2, Math.round((fullWidth * scale) / 2) * 2);
   canvas.height = Math.max(2, Math.round((fullHeight * scale) / 2) * 2);
-  const { width, height } = canvas;
   const bitrate = seconds > LONG_VIDEO ? LONG_COPY_BITRATE : COPY_BITRATE;
   // The device's own encoder counts as a decoder on some tablets
   const hardwareAcceleration = 'prefer-software';
-  if (!(await canEncodeVideo('avc', { width, height, bitrate, hardwareAcceleration }))) {
+  if (!(await canEncodeVideo('avc', { width: canvas.width, height: canvas.height, bitrate, hardwareAcceleration }))) {
     return null;
+  }
+  const encoding: VideoEncodingConfig = {
+    codec: 'avc',
+    bitrate,
+    hardwareAcceleration,
+    keyFrameInterval: COPY_KEY_FRAMES,
+    latencyMode: 'realtime',
+  };
+  const isMixed = await savesMixedColors(encoding);
+  if (isMixed) {
+    canvas.width = Math.max(PLANE_STEP, Math.round(canvas.width / PLANE_STEP) * PLANE_STEP);
   }
 
   const size = await getTrackSize(track);
@@ -257,14 +269,9 @@ export const makeCopy = async (track: InputVideoTrack, seconds: number, turns: T
   const painter = createPainter(canvas, !isAppleTouch);
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat(), target });
-  const pictures = new CanvasSource(canvas, {
-    codec: 'avc',
-    bitrate,
-    hardwareAcceleration,
-    keyFrameInterval: COPY_KEY_FRAMES,
-    latencyMode: 'realtime',
-  });
-  output.addVideoTrack(pictures);
+  const planes = isMixed ? createPlaneWriter(canvas, encoding) : null;
+  const pictures = new CanvasSource(canvas, encoding);
+  output.addVideoTrack(planes?.source ?? pictures);
   try {
     await output.start();
     const sink = new VideoSampleSink(track);
@@ -282,7 +289,7 @@ export const makeCopy = async (track: InputVideoTrack, seconds: number, turns: T
         }
         sample.close();
         if (isKept) {
-          await addPicture(pictures, timestamp, COPY_SPACING);
+          await (planes ? planes.add(timestamp, COPY_SPACING) : addPicture(pictures, timestamp, COPY_SPACING));
           last = timestamp;
           // Stays where it is while something plays, since starting again takes a moment
           if (turns.isPaused()) {

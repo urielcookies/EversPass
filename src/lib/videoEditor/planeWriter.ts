@@ -3,6 +3,9 @@ import { VideoSample, VideoSampleSource, type VideoEncodingConfig } from 'mediab
 /** What nearly every video uses, and what apps expect. */
 const COLOR_SPACE = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false } as const;
 
+/** The width has to be a multiple of this. */
+export const PLANE_STEP = 8;
+
 const VERTEX = `#version 300 es
 void main() {
   gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0);
@@ -42,7 +45,7 @@ export interface PlaneWriter {
 export const createPlaneWriter = (canvas: HTMLCanvasElement, config: VideoEncodingConfig): PlaneWriter | null => {
   const gl = canvas.getContext('webgl2');
   const { width, height } = canvas;
-  if (!gl || width % 8 !== 0 || height % 2 !== 0) {
+  if (!gl || width % PLANE_STEP !== 0 || height % 2 !== 0) {
     return null;
   }
   const source = new VideoSampleSource(config);

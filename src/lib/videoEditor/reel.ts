@@ -1,7 +1,6 @@
 import { sortBy } from 'lodash-es';
 import { EncodedPacketSink, VideoSample, type InputVideoTrack } from 'mediabunny';
 import type { DecoderJob, DecoderLine, DecoderPool } from './decoders';
-import { MAX_ORIGINALS, MAX_ORIGINALS_8K } from './limits';
 import type { Painter, PictureCopy } from './painter';
 
 /** Enough to finish one clip early, and begin the next on the same decoder before it's needed. */
@@ -70,8 +69,12 @@ export class Reel {
     return this.queue.length > 1 || this.isDone;
   }
 
-  get is8K(): boolean {
-    return (this.line?.size ?? 0) > 1;
+  get loadsGently(): boolean {
+    return this.line?.limits.loadsGently === true;
+  }
+
+  get movesWithPictures(): boolean {
+    return this.line?.limits.movesWithPictures === true;
   }
 
   /** Has everything it can keep ready. */
@@ -80,15 +83,15 @@ export class Reel {
   }
 
   /** Copies new pictures. Call it on every refresh of the screen, also while waiting for the clip's turn. */
-  prepare(): void {
+  prepare(most = COPIES_PER_REFRESH): void {
     if (this.isClosed) {
       return;
     }
     const earliestInside = this.isRead ? Infinity : Math.min(Infinity, ...this.inside);
     this.originals = sortBy(this.originals, 'time');
-    const isFull = this.originals.length >= this.maxOriginals;
+    const isFull = this.originals.length >= (this.line?.limits.originals ?? Infinity);
     const inOrder = this.originals.filter(({ time }) => time * 1e6 < earliestInside).length;
-    this.originals.splice(0, Math.min(COPIES_PER_REFRESH, isFull ? Math.max(1, inOrder) : inOrder)).forEach(({ frame, time }) => {
+    this.originals.splice(0, Math.min(most, isFull ? Math.max(1, inOrder) : inOrder)).forEach(({ frame, time }) => {
       const sample = new VideoSample(frame, { rotation: this.rotation, timestamp: time });
       this.queue.push(this.painter.copy(sample));
       sample.close();
@@ -136,10 +139,6 @@ export class Reel {
     this.originals = [];
     this.queue = [];
     this.wake?.();
-  }
-
-  private get maxOriginals(): number {
-    return this.line && this.line.size > 1 ? MAX_ORIGINALS_8K : MAX_ORIGINALS;
   }
 
   private get isDone(): boolean {
@@ -191,7 +190,7 @@ export class Reel {
         }
         beyond += packet.timestamp >= to ? 1 : 0;
         await job.waitForRoom();
-        await this.waitForSpace();
+        await this.waitForSpace(line.limits.originals);
         packet = await packets.getNextPacket(packet);
       }
       this.isCut = line.hasFailed;
@@ -203,8 +202,8 @@ export class Reel {
     }
   }
 
-  private async waitForSpace(): Promise<void> {
-    while (!this.isClosed && (this.queue.length + this.originals.length >= READY_PICTURES || this.originals.length >= this.maxOriginals)) {
+  private async waitForSpace(mostOriginals: number): Promise<void> {
+    while (!this.isClosed && (this.queue.length + this.originals.length >= READY_PICTURES || this.originals.length >= mostOriginals)) {
       await new Promise<void>((resolve) => {
         this.wake = resolve;
       });
