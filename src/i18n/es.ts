@@ -481,7 +481,7 @@ export const es: Record<string, string> = {
   "The photo couldn't be straightened on this device.": 'La foto no se pudo enderezar en este dispositivo.',
   'Object': 'Objeto',
   'Looking for its edges...': 'Buscando los bordes...',
-  'Draw a line around what you want to select.': 'Dibuja una línea alrededor de lo que quieres elegir.',
+  'Draw around it, then let go. It closes by itself.': 'Dibuja alrededor y suelta. La línea se cierra sola.',
   'Draw around more to add it.': 'Rodea algo más para agregarlo.',
   'Hold {key} while drawing to take something away. Esc cancels.': 'Mantén {key} al dibujar para quitar una parte. Esc cancela.',
   'Draw the line all the way around it.': 'Dibuja la línea alrededor de todo el objeto.',

@@ -25,24 +25,92 @@ const MIN_PIECE_SHARE = 0.08;
 const MAX_HOLE_SHARE = 0.004;
 const MIN_OBJECT_SHARE = 0.03;
 const OUTLINE_TOLERANCE = 0.45;
+/** How much of the line's length can go past its start and still be extra. */
+const MAX_EXTRA_SHARE = 0.2;
+/** The line has to go this many times farther away before coming back to its start closes it. */
+const MIN_TRIP = 4;
+
+const getLength = (from: Point, to: Point): number => Math.hypot(to.x - from.x, to.y - from.y);
+
+/** Where two pieces of the line cross, or null. */
+const findCrossing = (a: Point, b: Point, c: Point, d: Point): Point | null => {
+  const size = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (size === 0) {
+    return null;
+  }
+  const along = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / size;
+  const across = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / size;
+  return along >= 0 && along <= 1 && across >= 0 && across <= 1
+    ? { x: a.x + (b.x - a.x) * along, y: a.y + (b.y - a.y) * along }
+    : null;
+};
+
+/**
+ * Closes a line that came back to within `reach` of its start, or that crossed its own beginning,
+ * leaving out what was drawn past that. Ends on its first point when it closed. Any other line
+ * comes back as it is.
+ */
+export const closeLine = (line: Point[], photo: Dimensions, reach: number): Point[] => {
+  const points = line.map(({ x, y }) => ({ x: x * photo.width, y: y * photo.height }));
+  const lengths = [0];
+  for (let index = 1; index < points.length; index += 1) {
+    lengths.push(lengths[index - 1] + getLength(points[index - 1], points[index]));
+  }
+  const total = lengths[lengths.length - 1];
+  const extra = total * MAX_EXTRA_SHARE;
+
+  let farthest = 0;
+  let nearest = Infinity;
+  let end = -1;
+  points.forEach((point, index) => {
+    const distance = getLength(points[0], point);
+    farthest = Math.max(farthest, distance);
+    if (total - lengths[index] <= extra && distance <= Math.min(reach, farthest / MIN_TRIP) && distance < nearest) {
+      nearest = distance;
+      end = index;
+    }
+  });
+  if (end > 0) {
+    return [...line.slice(0, end), line[0]];
+  }
+
+  for (let first = 0; first + 1 < points.length && lengths[first] <= extra; first += 1) {
+    for (let last = points.length - 2; last > first + 1 && total - lengths[last + 1] <= extra; last -= 1) {
+      const crossing = findCrossing(points[first], points[first + 1], points[last], points[last + 1]);
+      if (crossing) {
+        const corner = { x: crossing.x / photo.width, y: crossing.y / photo.height };
+        return [corner, ...line.slice(first + 1, last + 1), corner];
+      }
+    }
+  }
+  return line;
+};
 
 /** Marks the pixels inside the line. */
 const fillPath = (path: Point[], { width, height }: Dimensions): Uint8Array => {
   const filled = new Uint8Array(width * height);
   for (let row = 0; row < height; row += 1) {
     const y = row + 0.5;
-    const crossings: number[] = [];
+    const crossings: { x: number; turn: number }[] = [];
     path.forEach((from, index) => {
       const to = path[(index + 1) % path.length];
       if (from.y <= y !== to.y <= y) {
-        crossings.push(from.x + ((y - from.y) / (to.y - from.y)) * (to.x - from.x));
+        crossings.push({
+          x: from.x + ((y - from.y) / (to.y - from.y)) * (to.x - from.x),
+          turn: from.y < to.y ? 1 : -1,
+        });
       }
     });
-    crossings.sort((a, b) => a - b);
-    for (let index = 0; index + 1 < crossings.length; index += 2) {
-      const start = clamp(Math.round(crossings[index]), 0, width);
-      const end = clamp(Math.round(crossings[index + 1]), 0, width);
-      filled.fill(1, row * width + start, row * width + end);
+    crossings.sort((a, b) => a.x - b.x);
+    let turns = 0;
+    for (let index = 0; index + 1 < crossings.length; index += 1) {
+      turns += crossings[index].turn;
+      // Where the line overlaps itself is still inside.
+      if (turns !== 0) {
+        const start = clamp(Math.round(crossings[index].x), 0, width);
+        const end = clamp(Math.round(crossings[index + 1].x), 0, width);
+        filled.fill(1, row * width + start, row * width + end);
+      }
     }
   }
   return filled;

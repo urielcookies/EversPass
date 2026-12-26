@@ -147,7 +147,7 @@ const MaskPanel = ({
     ? 'Looking for its edges...'
     : selected && isPainted(selected) && selected.strokes.length > 0
       ? 'Draw around more to add it.'
-      : 'Draw a line around what you want to select.';
+      : 'Draw around it, then let go. It closes by itself.';
 
   const brushTools = selected && isPainted(selected) && (
     <>

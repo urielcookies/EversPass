@@ -44,6 +44,7 @@ import {
   type LibraryView,
 } from '@/lib/editor/library';
 import { findObject } from '@/lib/editor/findObject';
+import { closeLine } from '@/lib/editor/objectCut';
 import { createMask, DEFAULT_SOFTNESS, hasMaskEffect, isPainted } from '@/lib/editor/masks';
 import { readTakenAt } from '@/lib/editor/photoInfo';
 import type { Preset } from '@/lib/editor/presets';
@@ -106,6 +107,9 @@ const NO_MASKS: Mask[] = [];
 /** As shares of the photo's longest side. */
 const MIN_OBJECT_SIZE = 0.015;
 const OBJECT_LINE_STEP = 0.01;
+/** How close to its start the line closes, in pixels on the screen. */
+const FINGER_CLOSE_REACH = 28;
+const MOUSE_CLOSE_REACH = 14;
 const NO_OBJECT = "Couldn't tell it apart from what's around it. Try a closer line, or paint it with the brush.";
 const NO_SPOTS: Spot[] = [];
 const DEFAULT_SPOT_SIZE = 0.012;
@@ -309,6 +313,8 @@ const Editor = () => {
   const saveTimerRef = useRef<number | undefined>(undefined);
   const lastQueuedRef = useRef<Edits>(DEFAULT_EDITS);
   const strokeRef = useRef<BrushStroke | null>(null);
+  /** In pixels of the photo. The zoom can't change while a line is being drawn. */
+  const closeReachRef = useRef(0);
   const objectSearchRef = useRef<AbortController | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const sizeTimerRef = useRef<number | undefined>(undefined);
@@ -1349,12 +1355,22 @@ const Editor = () => {
     setIsFindingObject(false);
   }, []);
 
+  const measureCloseReach = (): number => {
+    const shown = editorRef.current?.querySelector<HTMLElement>('[data-editor-frame] canvas[role=img]');
+    if (!shown || !photo) {
+      return 0;
+    }
+    const reach = window.matchMedia('(pointer: coarse)').matches ? FINGER_CLOSE_REACH : MOUSE_CLOSE_REACH;
+    return (reach * photo.size.width) / Math.max(1, shown.offsetWidth);
+  };
+
   const finishObject = async () => {
-    const line = strokeRef.current;
-    if (!line || !image || !photo) {
+    const drawn = strokeRef.current;
+    if (!drawn || !image || !photo) {
       cancelObject();
       return;
     }
+    const line = { ...drawn, points: closeLine(drawn.points, photo.size, closeReachRef.current) };
     const xs = line.points.map(({ x }) => x * photo.size.width);
     const ys = line.points.map(({ y }) => y * photo.size.height);
     const reach = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
@@ -1371,7 +1387,8 @@ const Editor = () => {
     }
     const search = new AbortController();
     objectSearchRef.current = search;
-    strokeRef.current = null;
+    updateStroke(null);
+    setStroke(line);
     setMessage(null);
     setIsFindingObject(true);
     try {
@@ -1591,6 +1608,7 @@ const Editor = () => {
         onStart: (point, isAltHeld) => {
           if (!objectSearchRef.current) {
             setMessage(null);
+            closeReachRef.current = measureCloseReach();
             updateStroke({ size: OBJECT_LINE_STEP, softness: 0, isErasing: isAltHeld, points: [roundPoint(point)] });
           }
         },
@@ -1935,7 +1953,11 @@ const Editor = () => {
                 spots={isShowingOriginal ? NO_SPOTS : (flatEdits?.spots ?? spots)}
                 retouch={retouchHandlers}
                 brush={getBrushHandlers()}
-                objectLine={isSelectingObject && stroke ? { points: stroke.points, isFinding: isFindingObject } : null}
+                objectLine={
+                  isSelectingObject && stroke
+                    ? { points: closeLine(stroke.points, photo.size, closeReachRef.current), isFinding: isFindingObject }
+                    : null
+                }
                 onPick={getPickHandler()}
                 onMaskChange={(mask) => changeMask(mask, 'mask-shape')}
                 onStepEnd={history.endStep}
