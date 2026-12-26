@@ -53,17 +53,6 @@ export interface VideoProject {
 /** Why a file can't be used here. */
 export type MediaProblem = 'format' | 'chroma' | 'device' | 'browser' | 'empty' | 'memory' | 'hevc';
 
-/** Where a song's beats are. */
-export interface Beats {
-  /** In seconds into the file. */
-  times: number[];
-  /** The first beat that starts a bar. Every fourth one after it does too. */
-  firstBar: number;
-  perMinute: number;
-  /** Slow or soft music can have beats nobody could find. */
-  isClear: boolean;
-}
-
 /** What is known about a file someone added. The file itself is stored apart. */
 export interface Media {
   id: string;
@@ -80,8 +69,6 @@ export interface Media {
   stripCount?: number;
   /** How loud each moment is, from 0 to 255. */
   peaks?: Uint8Array;
-  /** Only songs have these. */
-  beats?: Beats;
   /** The same video, small and quick to read, to follow a finger. */
   copy?: Blob;
 }
