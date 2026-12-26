@@ -13,6 +13,7 @@ import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import type { Lang } from '@/i18n';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
+import { useLongPress } from '@/components/Editor/useLongPress';
 import { getShape, rememberShape } from './PhotoGrid';
 
 interface PhotoFeedProps {
@@ -24,6 +25,8 @@ interface PhotoFeedProps {
   onToggleLike: (photoId: string) => void;
   onDownload: (photo: PhotoRecord) => void;
   onDelete: (photoId: string) => void;
+  /** Told which picture a finger was held on. */
+  onHold: (photoId: string, element: Element) => void;
   /** Told which photo is in the middle of the screen. */
   onView: (photoId: string) => void;
 }
@@ -200,10 +203,11 @@ interface FeedPhotoProps {
   photo: PhotoRecord;
   isOpenedOn: boolean;
   isLiked: boolean;
+  holdProps: ReturnType<ReturnType<typeof useLongPress>>;
   onToggleLike: (photoId: string) => void;
 }
 
-const FeedPhoto = ({ photo, isOpenedOn, isLiked, onToggleLike }: FeedPhotoProps) => {
+const FeedPhoto = ({ photo, isOpenedOn, isLiked, holdProps, onToggleLike }: FeedPhotoProps) => {
   const { t } = usePageText();
   const zoomRef = usePinchZoom();
   const lastTapRef = useRef(0);
@@ -242,7 +246,7 @@ const FeedPhoto = ({ photo, isOpenedOn, isLiked, onToggleLike }: FeedPhotoProps)
   };
 
   return (
-    <div ref={zoomRef} onClick={handleClick} className="relative touch-pan-y select-none">
+    <div ref={zoomRef} {...holdProps} onClick={handleClick} className="relative touch-pan-y select-none [-webkit-touch-callout:none]">
       <img
         src={source}
         alt={photo.originalFilename || t('Album photo')}
@@ -263,9 +267,10 @@ const FeedPhoto = ({ photo, isOpenedOn, isLiked, onToggleLike }: FeedPhotoProps)
 };
 
 /** One photo after another for phones, each on its own card so its buttons can't be mistaken for the next one's. */
-const PhotoFeed = ({ photos, selectedPhotoId, likedIds, canDelete, onToggleLike, onDownload, onDelete, onView }: PhotoFeedProps) => {
+const PhotoFeed = ({ photos, selectedPhotoId, likedIds, canDelete, onToggleLike, onDownload, onDelete, onHold, onView }: PhotoFeedProps) => {
   const { lang, t } = usePageText();
   const feedRef = useSteadyScroll(selectedPhotoId, onView);
+  const holdPhoto = useLongPress(onHold);
 
   const iconClasses = 'flex h-11 w-11 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500';
 
@@ -291,6 +296,7 @@ const PhotoFeed = ({ photos, selectedPhotoId, likedIds, canDelete, onToggleLike,
                   photo={photo}
                   isOpenedOn={photo.id === selectedPhotoId}
                   isLiked={isLiked}
+                  holdProps={holdPhoto(photo.id)}
                   onToggleLike={onToggleLike}
                 />
               )}

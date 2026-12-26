@@ -12,11 +12,15 @@ const ignoreTap = (event: Event) => {
 };
 
 /** On the window, since whatever a long press opens can end up under the finger. */
-const ignoreNextTap = () => window.addEventListener('click', ignoreTap, { capture: true, once: true });
 const stopIgnoring = () => window.removeEventListener('click', ignoreTap, { capture: true });
+const ignoreNextTap = () => {
+  window.addEventListener('click', ignoreTap, { capture: true, once: true });
+  // The next touch is a new tap, on what the long press opened
+  window.addEventListener('pointerdown', stopIgnoring, { capture: true, once: true });
+};
 
 /** Holding a finger on something, for lists. Scrolling, or a tap, doesn't count. */
-export const useLongPress = (onLongPress: (id: string) => void) => {
+export const useLongPress = (onLongPress: (id: string, element: Element) => void) => {
   const timerRef = useRef<number | undefined>(undefined);
   const startRef = useRef({ x: 0, y: 0 });
   const onLongPressRef = useRef(onLongPress);
@@ -37,11 +41,12 @@ export const useLongPress = (onLongPress: (id: string) => void) => {
       if (event.pointerType === 'mouse' || !event.isPrimary) {
         return;
       }
+      const element = event.currentTarget;
       startRef.current = { x: event.clientX, y: event.clientY };
       timerRef.current = window.setTimeout(() => {
         ignoreNextTap();
         navigator.vibrate?.(12);
-        onLongPressRef.current(id);
+        onLongPressRef.current(id, element);
       }, HOLD_MS);
     },
     onPointerMove: ({ clientX, clientY }: PointerEvent) => {

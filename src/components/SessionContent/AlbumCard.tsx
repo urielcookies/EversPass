@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ImagePlus, MoreHorizontal, QrCode } from 'lucide-react';
+import { FolderOpen, ImagePlus, MoreHorizontal, QrCode, Trash2, X } from 'lucide-react';
 import { compact, maxBy, without } from 'lodash-es';
+import { useLongPress } from '@/components/Editor/useLongPress';
+import HoldMenu from '@/components/HoldMenu';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -171,6 +173,9 @@ const AlbumCard = ({
 }: AlbumCardProps) => {
   const { t } = usePageText();
   const cardRef = useRef<HTMLLIElement>(null);
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  const [heldPictures, setHeldPictures] = useState<Element | null>(null);
+  const holdAlbum = useLongPress(() => setHeldPictures(cardRef.current?.querySelector('[data-album-pictures]') ?? null));
   const isNear = useIsNear(cardRef);
   const { cover, hasFailed } = useCover(sessionId, photoCount === 0, isNear, version);
   const images = cover?.images ?? [];
@@ -226,7 +231,13 @@ const AlbumCard = ({
         <div className="mr-auto min-w-0 pr-2">
           <h3 className="truncate text-lg font-semibold leading-snug text-slate-950 dark:text-white" title={name}>
             {/* The link covers the whole card, below its buttons. */}
-            <a href={href} className="outline-none after:absolute after:inset-0">
+            <a
+              ref={linkRef}
+              href={href}
+              draggable={false}
+              {...(isDisabled ? undefined : holdAlbum(sessionId))}
+              className="select-none outline-none [-webkit-touch-callout:none] after:absolute after:inset-0"
+            >
               {name}
             </a>
           </h3>
@@ -264,6 +275,18 @@ const AlbumCard = ({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {heldPictures && (
+        <HoldMenu
+          element={heldPictures}
+          title={name}
+          onClose={() => setHeldPictures(null)}
+          items={[
+            { label: t('Open'), Icon: FolderOpen, onSelect: () => linkRef.current?.click() },
+            { label: t('Share'), Icon: QrCode, onSelect: onShare },
+            { label: removeLabel, Icon: accessLabel ? X : Trash2, isDanger: true, onSelect: onRemove },
+          ]}
+        />
+      )}
     </li>
   );
 };

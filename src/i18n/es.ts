@@ -691,6 +691,7 @@ export const es: Record<string, string> = {
   'Yesterday, {time}': 'Ayer, {time}',
   'Open original': 'Abrir original',
   'Like': 'Me gusta',
+  'Remove like': 'Quitar me gusta',
   '{position} of {count}': '{position} de {count}',
   'Previous photo': 'Foto anterior',
   'Next photo': 'Foto siguiente',

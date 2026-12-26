@@ -225,6 +225,7 @@ import type { Lang } from '@/i18n';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 import { $sentShare, removeUpload, retryUploads, type PhotoUpload } from '@/stores/uploadsStore';
+import { useLongPress } from '@/components/Editor/useLongPress';
 import { SORT_LABELS, type SortOption } from './AlbumActions';
 
 interface PhotoGridProps {
@@ -239,6 +240,8 @@ interface PhotoGridProps {
   selectedIds: Set<string>;
   likedIds: Set<string>;
   onOpen: (photo: PhotoRecord) => void;
+  /** Told which picture a finger was held on. */
+  onHold: (photoId: string, element: Element) => void;
   onToggleSelected: (photoId: string) => void;
   onSelectGroup: (photoIds: string[]) => void;
   onStartSelecting: () => void;
@@ -425,9 +428,10 @@ interface TileProps extends Pick<PhotoGridProps, 'isPhone' | 'isSelecting' | 'on
   isBig?: boolean;
   isSelected: boolean;
   isLiked: boolean;
+  holdProps?: ReturnType<ReturnType<typeof useLongPress>>;
 }
 
-const Tile = ({ photo, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelected, isLiked, onOpen, onToggleSelected, onDownload }: TileProps) => {
+const Tile = ({ photo, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelected, isLiked, holdProps, onOpen, onToggleSelected, onDownload }: TileProps) => {
   const { t } = usePageText();
   const isVideo = photo.media_type === 'video';
   const image = getThumbnail(photo);
@@ -465,8 +469,9 @@ const Tile = ({ photo, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelect
         aria-pressed={isSelecting && !isOnItsWay ? isSelected : undefined}
         disabled={isOnItsWay && upload?.status !== 'failed'}
         aria-label={upload?.status === 'failed' ? `${name}: ${canRetry ? t('Try again') : t('Not added')}` : undefined}
+        {...holdProps}
         onClick={handleClick}
-        className="peer absolute inset-0 focus:outline-none"
+        className="peer absolute inset-0 select-none [-webkit-touch-callout:none] focus:outline-none"
       >
         {upload ? (
           <DevelopingImage upload={upload} name={name} />
@@ -553,10 +558,12 @@ const PhotoGrid = ({
   likedIds,
   onSelectGroup,
   onStartSelecting,
+  onHold,
   ...tileProps
 }: PhotoGridProps) => {
   const { lang, t } = usePageText();
   const { ref, width } = useWidth();
+  const holdPhoto = useLongPress(onHold);
   const shapes = useShapes(photos, !isPhone);
   const uploadByPhotoId = useMemo(() => new Map(uploads.map((upload) => [upload.recordId ?? upload.id, upload])), [uploads]);
   const onTheirWay = useMemo(() => {
@@ -596,6 +603,7 @@ const PhotoGrid = ({
       isSelecting={isSelecting}
       isSelected={selectedIds.has(photo.id)}
       isLiked={likedIds.has(photo.id)}
+      holdProps={isSelecting || isPlaceholder.has(photo.id) ? undefined : holdPhoto(photo.id)}
     />
   );
 

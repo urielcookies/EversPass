@@ -9,7 +9,7 @@ import {
   type ChangeEvent,
 } from 'react';
 import { useStore } from '@nanostores/react';
-import { ChevronLeft, Download, ImagePlus, Loader2 } from 'lucide-react';
+import { ChevronLeft, CircleCheck, Download, Heart, ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import { chunk, find, last, maxBy, orderBy, partition, reject, sumBy, times, uniqBy } from 'lodash-es';
 import { navigate } from 'astro:transitions/client';
 import {
@@ -23,6 +23,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import HoldMenu from '@/components/HoldMenu';
 import StorageMeter from '@/components/SessionContent/StorageMeter';
 import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
 import { usePageText } from '@/i18n/usePageText';
@@ -182,6 +183,7 @@ const PhotoSession = ({
   if (idsToDelete.length > 0) {
     deleteCountRef.current = idsToDelete.length;
   }
+  const [held, setHeld] = useState<{ photoId: string; element: Element } | null>(null);
   const [saving, setSaving] = useState<SaveProgress | null>(null);
   const [isCoverGone, setIsCoverGone] = useState(false);
   const coverRef = useRef<HTMLElement>(null);
@@ -515,6 +517,13 @@ const PhotoSession = ({
     setIsSelecting(true);
   };
 
+  const selectPhoto = (photoId: string) => {
+    startSelecting();
+    setSelectedIds(new Set([photoId]));
+  };
+
+  const handleHold = (photoId: string, element: Element) => setHeld({ photoId, element });
+
   const handleToggleSelected = (photoId: string) =>
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -658,6 +667,7 @@ const PhotoSession = ({
       window.removeEventListener('drop', handleDrop);
     };
   }, [canAdd]);
+  const heldPhoto = held && find(photos, { id: held.photoId });
   const selectedPhotos = photos.filter(({ id }) => selectedIds.has(id));
   const toolClasses =
     'rounded-md px-2 py-2 font-semibold text-slate-700 hover:text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-200 dark:hover:text-white';
@@ -771,6 +781,7 @@ const PhotoSession = ({
                 onToggleLike={handleToggleLike}
                 onDownload={(photo) => void handleSave([photo])}
                 onDelete={(photoId) => setIdsToDelete([photoId])}
+                onHold={handleHold}
                 onView={(photoId) => {
                   viewedPhotoIdRef.current = photoId;
                 }}
@@ -786,6 +797,7 @@ const PhotoSession = ({
                 selectedIds={selectedIds}
                 likedIds={likedIds}
                 onOpen={handleOpenPhoto}
+                onHold={handleHold}
                 onToggleSelected={handleToggleSelected}
                 onSelectGroup={handleSelectGroup}
                 onStartSelecting={startSelecting}
@@ -873,6 +885,30 @@ const PhotoSession = ({
           onDownload={(photo) => void handleSave([photo])}
           onDelete={(photoId) => setIdsToDelete([photoId])}
           onNearEnd={() => void fetchNextPageForActiveSession()}
+        />
+      )}
+
+      {held && heldPhoto && (
+        <HoldMenu
+          element={held.element}
+          onClose={() => setHeld(null)}
+          items={[
+            {
+              label: likedIds.has(heldPhoto.id) ? t('Remove like') : t('Like'),
+              Icon: Heart,
+              iconClassName: likedIds.has(heldPhoto.id) ? 'fill-red-500 text-red-500 dark:fill-red-400 dark:text-red-400' : undefined,
+              onSelect: () => void handleToggleLike(heldPhoto.id),
+            },
+            {
+              label: isPhone ? t('Save to phone') : t('Download'),
+              Icon: Download,
+              onSelect: () => void handleSave([heldPhoto]),
+            },
+            { label: t('Select'), Icon: CircleCheck, onSelect: () => selectPhoto(heldPhoto.id) },
+            ...(canEdit
+              ? [{ label: t('Delete'), Icon: Trash2, isDanger: true, onSelect: () => setIdsToDelete([heldPhoto.id]) }]
+              : []),
+          ]}
         />
       )}
 
