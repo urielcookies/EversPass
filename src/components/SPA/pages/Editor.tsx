@@ -19,8 +19,9 @@ import VersionsDialog from '@/components/Editor/VersionsDialog';
 import SendToSession from '@/components/Editor/SendToSession';
 import type { RetouchHandlers } from '@/components/Editor/SpotOverlay';
 import StartScreen from '@/components/Editor/StartScreen';
-import ToolRail, { type Tool } from '@/components/Editor/ToolRail';
-import { closeIntoList, playEntrance } from '@/components/Editor/editorMotion';
+import { DropIn } from '@/components/Editor/MotionParts';
+import ToolRail, { TOOLS, type Tool } from '@/components/Editor/ToolRail';
+import { closeIntoList, playEntrance, slideTools } from '@/components/Editor/editorMotion';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
 import LogoLoader from '@/components/LogoLoader';
@@ -99,6 +100,7 @@ import {
   type Spot,
 } from '@/lib/editor/types';
 import { createZip } from '@/lib/editor/zip';
+import { shrinkAway } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
 const SAVE_DELAY_MS = 400;
@@ -768,6 +770,7 @@ const Editor = () => {
     if (photo && ids.includes(photo.id)) {
       showPhoto(null, DEFAULT_EDITS);
     }
+    await Promise.all(ids.map((id) => shrinkAway(document.querySelector(`[data-glide="${CSS.escape(id)}"]`))));
     setSelectedIds(null);
     await refreshSaved();
   };
@@ -1511,6 +1514,15 @@ const Editor = () => {
 
   const openId = photo?.id;
   const activeTool = cropDraft ? 'Crop' : tool;
+  const lastToolRef = useRef<Tool>(activeTool);
+  useLayoutEffect(() => {
+    const last = lastToolRef.current;
+    lastToolRef.current = activeTool;
+    if (last !== activeTool && editorRef.current) {
+      const find = (name: Tool) => TOOLS.findIndex((item) => item.tool === name);
+      slideTools(editorRef.current, find(activeTool) > find(last));
+    }
+  }, [activeTool]);
   const isAdjusting = activeTool === 'Light' || activeTool === 'Color' || activeTool === 'Detail';
   const isCurveOnPhoto = isPhoneCurveOpen && activeTool === 'Light';
   const isMasking = activeTool === 'Masks';
@@ -2022,7 +2034,7 @@ const Editor = () => {
             <div
               data-editor-panel
               className={cn(
-                'shrink-0 overflow-y-auto overscroll-contain lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block lg:border-l lg:border-slate-200 lg:px-5 lg:pb-6 lg:pt-3 lg:dark:border-slate-800',
+                'shrink-0 overflow-y-auto overflow-x-hidden overscroll-contain lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block lg:border-l lg:border-slate-200 lg:px-5 lg:pb-6 lg:pt-3 lg:dark:border-slate-800',
                 activeTool === 'Photos' && 'max-lg:!hidden',
                 // One height for every tool, so the photo doesn't move when switching on phones.
                 !cropDraft && 'max-lg:flex max-lg:h-[8.75rem] max-lg:flex-col max-lg:justify-center',
@@ -2196,89 +2208,101 @@ const Editor = () => {
           )}
         >
           {progress && (
-            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
-              <p role="status">
-                {t('{label}: {number} of {total}', {
-                  label: t(progress.label),
-                  number: progress.done + 1,
-                  total: progress.total,
-                })}
-              </p>
-              <button
-                type="button"
-                className="font-medium underline underline-offset-2"
-                onClick={() => {
-                  isCancelledRef.current = true;
-                  sendStopRef.current?.abort();
-                }}
-              >
-                {t('Stop')}
-              </button>
-            </div>
+            <DropIn>
+              <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+                <p role="status">
+                  {t('{label}: {number} of {total}', {
+                    label: t(progress.label),
+                    number: progress.done + 1,
+                    total: progress.total,
+                  })}
+                </p>
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-2"
+                  onClick={() => {
+                    isCancelledRef.current = true;
+                    sendStopRef.current?.abort();
+                  }}
+                >
+                  {t('Stop')}
+                </button>
+              </div>
+            </DropIn>
           )}
           {replacedLooks && (
-            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
-              <p role="status">
-                {describeReplaced(replacedLooks, t)}
-              </p>
-              <button
-                type="button"
-                className="font-medium underline underline-offset-2"
-                onClick={() => void undoLook(replacedLooks.looks)}
-              >
-                {t('Undo')}
-              </button>
-              <button type="button" onClick={() => setReplacedLooks(null)} aria-label={t('Dismiss')}>
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            <DropIn>
+              <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+                <p role="status">
+                  {describeReplaced(replacedLooks, t)}
+                </p>
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-2"
+                  onClick={() => void undoLook(replacedLooks.looks)}
+                >
+                  {t('Undo')}
+                </button>
+                <button type="button" onClick={() => setReplacedLooks(null)} aria-label={t('Dismiss')}>
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </DropIn>
           )}
           {isGrayPickable && (
-            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
-              <p role="status">{t('Pick something that should be gray or white.')}</p>
-              <button
-                type="button"
-                className="font-medium underline underline-offset-2"
-                onClick={() => changePickingGray(false)}
-              >
-                {t('Cancel')}
-              </button>
-            </div>
+            <DropIn>
+              <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+                <p role="status">{t('Pick something that should be gray or white.')}</p>
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-2"
+                  onClick={() => changePickingGray(false)}
+                >
+                  {t('Cancel')}
+                </button>
+              </div>
+            </DropIn>
           )}
           {notice && (
-            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
-              <p role="status">{notice}</p>
-              <button type="button" onClick={() => setNotice(null)} aria-label={t('Dismiss')}>
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            <DropIn>
+              <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+                <p role="status">{notice}</p>
+                <button type="button" onClick={() => setNotice(null)} aria-label={t('Dismiss')}>
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </DropIn>
           )}
           {sentNotice && (
-            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
-              <p role="status">{describeSent(sentNotice, t)}</p>
-              <a
-                href={sentNotice.url}
-                target="_blank"
-                rel="noreferrer"
-                className="shrink-0 font-medium underline underline-offset-2"
-              >
-                {t('Open')}
-              </a>
-              <button type="button" onClick={() => setSentNotice(null)} aria-label={t('Dismiss')}>
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            <DropIn>
+              <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+                <p role="status">{describeSent(sentNotice, t)}</p>
+                <a
+                  href={sentNotice.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 font-medium underline underline-offset-2"
+                >
+                  {t('Open')}
+                </a>
+                <button type="button" onClick={() => setSentNotice(null)} aria-label={t('Dismiss')}>
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </DropIn>
           )}
           {(photo || projects.length > 0) && isDragging && (
             <p className="rounded-md bg-sky-600 px-3 py-2 text-sm text-white">{t(photo ? 'Drop to open' : 'Drop to add')}</p>
           )}
           {message && (
-            <div className="pointer-events-auto flex max-w-xl items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900 shadow-lg">
-              <p role="status">{t(message)}</p>
-              <button type="button" onClick={() => setMessage(null)} aria-label={t('Dismiss')}>
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            <DropIn>
+              <div className="pointer-events-auto flex max-w-xl items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900 shadow-lg">
+                <p role="status">{t(message)}</p>
+                <button type="button" onClick={() => setMessage(null)} aria-label={t('Dismiss')}>
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </DropIn>
           )}
         </div>
       </div>

@@ -417,6 +417,34 @@ html:not([data-signed-in]) [data-when='signed-in'] {
   [data-editor-closing]::view-transition-old(editor-tools) { animation-name: editor-to-right; }
 }
 
+/* A new photo or video has no place in the list yet */
+[data-editor-closing]::view-transition-old(editor-photo):only-child { animation: album-shrink 220ms ease-in both; }
+
+/* The video editor builds itself around the preview, and again after a tool that takes over the screen */
+@keyframes editor-from-left { from { opacity: 0; transform: translateX(-3.5rem); } }
+@keyframes editor-to-left { to { opacity: 0; transform: translateX(-3.5rem); } }
+@keyframes video-welcome-in { from { opacity: 0; transform: scale(0.94); } }
+@keyframes clip-handle-in { from { opacity: 0; transform: scaleX(0); } }
+@media (prefers-reduced-motion: no-preference) {
+  .video-layout > header { animation: editor-from-top 420ms 60ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .video-layout > [data-video-tools],
+  .video-layout > section { animation: editor-from-bottom 440ms 80ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .video-layout [data-video-media] { animation: editor-from-left 440ms 80ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .video-layout [data-video-values] { animation: editor-from-right 440ms 80ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .video-values { animation: editor-from-bottom 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .video-welcome { animation: video-welcome-in 420ms 120ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .clip-handle { animation: clip-handle-in 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .sliding-marker[data-ready] { transition: transform 320ms cubic-bezier(0.3, 0, 0.1, 1), width 320ms cubic-bezier(0.3, 0, 0.1, 1), height 320ms cubic-bezier(0.3, 0, 0.1, 1); }
+}
+[data-video-opening] [data-video-main] { position: relative; z-index: 10; }
+[data-video-opening] [data-editor-area] { overflow: visible; }
+[data-editor-closing] .video-layout [data-video-tools] { view-transition-name: video-tools; }
+[data-editor-closing] .video-layout [data-video-media] { view-transition-name: video-media; }
+[data-editor-closing] .video-layout [data-video-values] { view-transition-name: video-values; }
+[data-editor-closing]::view-transition-old(video-tools) { animation: editor-to-bottom 180ms ease-in both; }
+[data-editor-closing]::view-transition-old(video-media) { animation: editor-to-left 180ms ease-in both; }
+[data-editor-closing]::view-transition-old(video-values) { animation: editor-to-right 180ms ease-in both; }
+
 /* Picked photos slide up from the bottom of phones, and fade in on bigger screens */
 @keyframes upload-sheet-in { from { transform: translateY(100%); } }
 @keyframes upload-sheet-out { to { transform: translateY(100%); } }

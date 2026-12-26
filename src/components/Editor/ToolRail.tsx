@@ -1,5 +1,6 @@
 import { Bandage, Blend, CircleDashed, Crop, Images, Sparkles, SunMedium, SwatchBook, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
+import { SlidingMarker } from './MotionParts';
 import { cn } from '@/lib/utils';
 
 export type Tool = 'Photos' | 'Presets' | 'Light' | 'Color' | 'Detail' | 'Masks' | 'Retouch' | 'Crop';
@@ -12,7 +13,7 @@ interface ToolRailProps {
   className?: string;
 }
 
-const TOOLS: { tool: Tool; icon: LucideIcon }[] = [
+export const TOOLS: { tool: Tool; icon: LucideIcon }[] = [
   { tool: 'Photos', icon: Images },
   { tool: 'Presets', icon: SwatchBook },
   { tool: 'Light', icon: SunMedium },
@@ -27,7 +28,8 @@ const TOOLS: { tool: Tool; icon: LucideIcon }[] = [
 const ToolRail = ({ tool, changed, onChange, className }: ToolRailProps) => {
   const { t } = usePageText('editor');
   return (
-  <nav aria-label={t('Editing tools')} className={cn('flex overflow-x-auto [scrollbar-width:none] lg:flex-col lg:pt-2', className)}>
+  <nav aria-label={t('Editing tools')} className={cn('relative flex overflow-x-auto [scrollbar-width:none] lg:flex-col lg:pt-2', className)}>
+    <SlidingMarker className="top-0 z-10 h-0.5 w-[calc(var(--marker-width)-2rem)] translate-x-[calc(var(--marker-x)+1rem)] bg-sky-600 dark:bg-sky-300 lg:left-auto lg:right-0 lg:h-[calc(var(--marker-height)-1.5rem)] lg:w-0.5 lg:translate-x-0 lg:translate-y-[calc(var(--marker-y)+0.75rem)]" />
     {TOOLS.map(({ tool: item, icon: Icon }) => {
       const isChanged = changed.includes(item);
       return (
@@ -55,9 +57,6 @@ const ToolRail = ({ tool, changed, onChange, className }: ToolRailProps) => {
           </span>
           {t(item)}
           {isChanged && <span className="sr-only">{t(', changed')}</span>}
-          {item === tool && (
-            <span className="absolute inset-x-4 top-0 h-0.5 bg-sky-600 dark:bg-sky-300 lg:inset-x-auto lg:inset-y-3 lg:right-0 lg:h-auto lg:w-0.5" />
-          )}
         </button>
       );
     })}

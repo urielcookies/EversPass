@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom';
+import { arrive } from '@/lib/motion';
 import { prefersLessMotion } from '@/lib/preferences';
 
 const CLOSING = 'data-editor-closing';
@@ -59,4 +60,17 @@ export const closeIntoList = (photoId: string, close: () => void): void => {
   // Skipped when the tab is hidden, which is fine: the photo still closes
   transition.ready.catch(() => undefined);
   transition.finished.then(finish, finish);
+};
+
+/** The controls of another tool come from the side its button is on: beside each other on phones, and above each other on computers. */
+export const slideTools = (editor: HTMLElement, isForward: boolean): void => {
+  const isWide = window.innerWidth >= 1024;
+  const distance = `${isForward ? 24 : -24}px`;
+  const parts = editor.querySelectorAll<HTMLElement>(':scope > [data-editor-panel] > *, :scope > [data-editor-strip] > *');
+  parts.forEach((part) => {
+    // The histogram stays the same, and so do the photos on computers
+    if (part.offsetParent && !part.matches('button') && !(isWide && part.closest('[data-editor-strip]'))) {
+      arrive(part, { opacity: 0, translate: isWide ? `0 ${distance}` : distance });
+    }
+  });
 };

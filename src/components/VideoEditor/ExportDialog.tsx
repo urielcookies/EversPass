@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
 import { Check, Download, Share2, SlidersHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
@@ -28,6 +28,7 @@ import { toSeconds, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { formatBytes } from './formatBytes';
 import { formatTime } from './formatTime';
+import { celebrate } from './videoMotion';
 
 interface ExportDialogProps {
   name: string;
@@ -133,6 +134,14 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
     }
   }, [hasSound]);
 
+  const resultRef = useRef<HTMLVideoElement>(null);
+  const isDone = step.is === 'done';
+  useLayoutEffect(() => {
+    if (isDone && resultRef.current) {
+      return celebrate(resultRef.current);
+    }
+  }, [isDone]);
+
   const address = step.is === 'done' ? step.address : null;
   useEffect(() => () => void (address && URL.revokeObjectURL(address)), [address]);
 
@@ -217,7 +226,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
     const canShare = navigator.canShare?.({ files: [step.file] }) === true;
     return (
       <EditorDialog title={t('Your video is ready')} description={`${width} × ${height}, ${formatTime(length)}, ${formatBytes(step.file.size)}`} onClose={onClose}>
-        <video src={step.address} controls playsInline className="max-h-[46dvh] w-full rounded-md bg-black" />
+        <video ref={resultRef} src={step.address} controls playsInline style={{ aspectRatio: width / height }} className="max-h-[46dvh] w-full rounded-md bg-black" />
         <div className="flex gap-2">
           {canShare && (
             <Button variant="secondary-cta" className="h-12 flex-1" onClick={() => void share(step.file)}>

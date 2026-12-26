@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ChevronLeft, Palette, Scissors, SlidersHorizontal, Sparkles, Type, Volume2, type LucideIcon } from 'lucide-react';
+import { SlidingMarker } from '@/components/Editor/MotionParts';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
+import { arriveInTurn } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { ToolButton, type Tool } from './controls';
 
@@ -41,9 +43,26 @@ interface ToolTabsProps {
 /** Everything in the simple mode, sorted by what people want to do. */
 const ToolTabs = ({ tab, tools, tray, isCompact, hasAdjust = false, onTab, onStyles, before, after }: ToolTabsProps) => {
   const { t } = usePageText();
+  const rowRef = useRef<HTMLDivElement>(null);
+  const shown = tray ? `${tab}-${tray.title}` : tab;
+  /** How far to the right it is. What opens from a tool is further than all of them. */
+  const position = tray?.onClose ? TABS.length : [...TABS, 'adjust'].indexOf(tab);
+  const lastRef = useRef({ shown, position });
+
+  // The tools come from the side their tab is on
+  useLayoutEffect(() => {
+    const last = lastRef.current;
+    lastRef.current = { shown, position };
+    const row = rowRef.current;
+    if (last.shown !== shown && row) {
+      const side = position >= last.position ? 28 : -28;
+      arriveInTurn((tray ? row.firstElementChild : row)?.children ?? [], { opacity: 0, transform: `translateX(${side}px)` });
+      row.scrollLeft = 0;
+    }
+  });
 
   const row = (
-    <div className={cn('flex h-16 shrink-0 items-center', isCompact ? 'overflow-x-auto [scrollbar-width:none]' : 'gap-1 px-3')}>
+    <div ref={rowRef} className={cn('flex h-16 shrink-0 items-center', isCompact ? 'overflow-x-auto [scrollbar-width:none]' : 'gap-1 px-3')}>
       {tray ? (
         <div className="flex h-full w-full min-w-0 items-center gap-1 px-1.5">
           {tray.onClose && (
@@ -65,8 +84,9 @@ const ToolTabs = ({ tab, tools, tray, isCompact, hasAdjust = false, onTab, onSty
     return (
       <>
         {tab !== 'adjust' && <div className="border-t border-slate-200 dark:border-slate-800">{row}</div>}
-        <nav aria-label={t('Editing tools')} className="flex shrink-0 border-t border-slate-200 dark:border-slate-800">
+        <nav aria-label={t('Editing tools')} className="relative flex shrink-0 border-t border-slate-200 dark:border-slate-800">
           <ToolButton label="Styles" icon={Sparkles} onClick={onStyles} className="h-14 flex-1" />
+          <SlidingMarker className="top-0 h-0.5 w-[calc(var(--marker-width)-2rem)] translate-x-[calc(var(--marker-x)+1rem)] bg-slate-950 dark:bg-white" />
           {[...TABS, ...(hasAdjust ? (['adjust'] as const) : [])].map((item) => (
             <button
               key={item}
@@ -74,8 +94,8 @@ const ToolTabs = ({ tab, tools, tray, isCompact, hasAdjust = false, onTab, onSty
               aria-pressed={item === tab}
               onClick={() => onTab(item)}
               className={cn(
-                'relative h-14 flex-1 text-[13px] font-semibold text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:text-slate-400',
-                item === tab && 'text-slate-950 after:absolute after:inset-x-4 after:top-0 after:h-0.5 after:bg-slate-950 dark:text-white dark:after:bg-white',
+                'relative h-14 flex-1 text-[13px] font-semibold transition-colors text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:text-slate-400',
+                item === tab && 'text-slate-950 dark:text-white',
               )}
             >
               {t(TAB_NAMES[item].name)}
@@ -88,7 +108,8 @@ const ToolTabs = ({ tab, tools, tray, isCompact, hasAdjust = false, onTab, onSty
 
   return (
     <div className="shrink-0 border-y border-slate-200 dark:border-slate-800">
-      <div className="flex h-12 items-center gap-1 px-3">
+      <div className="relative flex h-12 items-center gap-1 px-3">
+        <SlidingMarker className="top-1.5 h-9 w-[var(--marker-width)] translate-x-[var(--marker-x)] rounded-md bg-slate-100 dark:bg-slate-800" />
         {before}
         <Button variant="secondary-cta" className="mx-2 h-9 px-3" onClick={onStyles}>
           <Sparkles />
@@ -103,8 +124,8 @@ const ToolTabs = ({ tab, tools, tray, isCompact, hasAdjust = false, onTab, onSty
               aria-pressed={item === tab}
               onClick={() => onTab(item)}
               className={cn(
-                'flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-400 dark:hover:text-white',
-                item === tab && 'bg-slate-100 text-slate-950 dark:bg-slate-800 dark:text-white',
+                'relative flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-400 dark:hover:text-white',
+                item === tab && 'text-slate-950 dark:text-white',
               )}
             >
               <Icon className="h-4 w-4" aria-hidden />

@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { sumBy } from 'lodash-es';
 import { Film, HardDrive, Lock, MoreHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
+import { shrinkAway, useGlide } from '@/lib/motion';
 import { getFreeSpace, measureProjects, type SpaceUsed } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
 import type { Shape, VideoProject } from '@/lib/videoEditor/types';
@@ -16,7 +17,8 @@ import ShapePicker from './ShapePicker';
 interface StartScreenProps {
   projects: VideoProject[];
   onCreate: (shape: Shape, name: string) => void;
-  onOpen: (project: VideoProject) => void;
+  /** The place is where its picture is on the screen. */
+  onOpen: (project: VideoProject, place: DOMRect | null) => void;
   onRename: (project: VideoProject, name: string) => void;
   /** Removes the copies of its clips, and keeps the edits. */
   onFreeUp: (project: VideoProject) => void;
@@ -29,7 +31,7 @@ const NAME_CLASS =
   'h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-base focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950';
 const HEADING_CLASS = 'text-xl font-bold text-slate-950 [font-stretch:112%] dark:text-white';
 
-const Thumbnail = ({ thumbnail }: { thumbnail?: Blob }) => {
+const Thumbnail = ({ id, thumbnail }: { id: string; thumbnail?: Blob }) => {
   const [address, setAddress] = useState<string | null>(null);
 
   // Before the first paint, so the icon doesn't flash first
@@ -43,7 +45,7 @@ const Thumbnail = ({ thumbnail }: { thumbnail?: Blob }) => {
   }, [thumbnail]);
 
   return (
-    <span className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-md bg-slate-200 text-slate-400 dark:bg-slate-900 dark:text-slate-500">
+    <span data-photo-tile={id} className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-md bg-slate-200 text-slate-400 dark:bg-slate-900 dark:text-slate-500">
       {address ? <img src={address} alt="" className="h-full w-full object-contain" /> : <Film className="h-7 w-7" aria-hidden />}
     </span>
   );
@@ -64,6 +66,14 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
       .then(setUsed)
       .catch(() => undefined);
   }, [projects]);
+
+  const listRef = useRef<HTMLUListElement>(null);
+  useGlide(listRef, projects.map(({ id }) => id).join());
+
+  const remove = async (project: VideoProject) => {
+    await shrinkAway(listRef.current?.querySelector(`[data-glide="${CSS.escape(project.id)}"]`));
+    onDelete(project);
+  };
 
   const total = sumBy(Object.values(used), (item) => item?.total ?? 0);
 
@@ -87,7 +97,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
 
   return (
     // Starts as high as the albums page, unless a warning comes first
-    <div className="pb-10 first:-mt-[72px] lg:first:-mt-12">
+    <div data-photo-scroll className="pb-10 first:-mt-[72px] lg:first:-mt-12">
       <h1 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
         {t('Video Editor')}
       </h1>
@@ -102,15 +112,15 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
       {projects.length > 0 && (
         <>
           <h2 className={cn(HEADING_CLASS, 'mt-10')}>{t('Your videos')}</h2>
-          <ul className="mt-5 grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
+          <ul ref={listRef} className="mt-5 grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
             {projects.map((project) => (
-              <li key={project.id} className="min-w-0">
+              <li key={project.id} data-glide={project.id} className="min-w-0">
                 <button
                   type="button"
-                  onClick={() => onOpen(project)}
-                  className="block w-full rounded-md transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                  onClick={(event) => onOpen(project, event.currentTarget.getBoundingClientRect())}
+                  className="block w-full rounded-md transition duration-150 hover:opacity-85 motion-safe:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                 >
-                  <Thumbnail thumbnail={project.thumbnail} />
+                  <Thumbnail id={project.id} thumbnail={project.thumbnail} />
                   <span className="sr-only">{t('Open {name}', { name: project.name })}</span>
                 </button>
                 <div className="mt-1 flex items-center">
@@ -239,7 +249,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
             <Button
               className="h-11 bg-red-700 px-4 text-white hover:bg-red-800"
               onClick={() => {
-                onDelete(toDelete);
+                void remove(toDelete);
                 setToDelete(null);
               }}
             >

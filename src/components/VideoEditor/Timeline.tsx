@@ -11,6 +11,7 @@ import {
 import { clamp } from 'lodash-es';
 import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Type, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
+import { arrive } from '@/lib/motion';
 import type { BeatMark } from '@/lib/videoEditor/beatCuts';
 import type { Player } from '@/lib/videoEditor/player';
 import {
@@ -241,6 +242,38 @@ const Timeline = ({
       fit();
     }
   }, [fit, length, width]);
+
+  // Clips glide when the video changes, but follow the fingers right away while zooming
+  const lastZoomRef = useRef(zoom);
+  const isZooming = lastZoomRef.current !== zoom;
+  useLayoutEffect(() => {
+    lastZoomRef.current = zoom;
+  }, [zoom]);
+
+  // New clips pop in, and the two halves of a split jump apart for a moment
+  const lastClipsRef = useRef(timeline.clips);
+  useLayoutEffect(() => {
+    const before = lastClipsRef.current;
+    lastClipsRef.current = timeline.clips;
+    if (before === timeline.clips) {
+      return;
+    }
+    const known = new Set(before.map(({ id }) => id));
+    const find = (id: string) => contentRef.current?.querySelector(`[data-clip="${CSS.escape(id)}"]`)?.firstElementChild;
+    timeline.clips.forEach((clip) => {
+      if (known.has(clip.id)) {
+        return;
+      }
+      const old = before.find(({ trackId, start, duration }) => trackId === clip.trackId && clip.start > start && clip.start + clip.duration === start + duration);
+      const firstHalf = old && timeline.clips.find(({ id, start, duration }) => id === old.id && start + duration === clip.start);
+      if (firstHalf) {
+        arrive(find(firstHalf.id), { transform: 'translateX(-7px)' });
+        arrive(find(clip.id), { transform: 'translateX(7px)' });
+      } else {
+        arrive(find(clip.id), { opacity: 0, transform: 'scale(0.7)' });
+      }
+    });
+  }, [timeline.clips]);
 
   useLayoutEffect(place, [beatMarks, isCompact, place, timeline, zoom]);
 
@@ -659,7 +692,7 @@ const Timeline = ({
                   isSelected={selectedId === clip.id}
                   isLocked={track.isLocked === true}
                   dragLeft={drag?.id === clip.id ? drag.left : null}
-                  isStill={isStill}
+                  isStill={isStill || isZooming}
                   visibleFrom={visibleFrom - PIECE_WIDTH}
                   visibleTo={visibleFrom + width + PIECE_WIDTH * 2}
                 />

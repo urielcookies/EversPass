@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { closeIntoList } from '@/components/Editor/editorMotion';
 import EditorScreen from '@/components/VideoEditor/EditorScreen';
 import StartScreen from '@/components/VideoEditor/StartScreen';
 import { localizePath } from '@/i18n';
@@ -48,6 +49,9 @@ const VideoEditor = () => {
   openRef.current = open;
   /** The video as it was left, which can be newer than what is saved. */
   const latestRef = useRef<VideoProject | null>(null);
+  /** Where its picture was in the list, so it grows out of there. */
+  const placeRef = useRef<DOMRect | null>(null);
+  const leaveRef = useRef<(() => void) | null>(null);
 
   const refresh = useCallback(async () => {
     const saved = await listProjects();
@@ -92,11 +96,19 @@ const VideoEditor = () => {
   }, []);
 
   const close = useCallback(async () => {
-    setOpen(null);
-    const latest = latestRef.current;
-    if (latest && latest.timeline.clips.length > 0) {
-      setProjects((current) => [latest, ...current.filter(({ id }) => id !== latest.id)]);
+    const openVideo = openRef.current;
+    if (!openVideo) {
+      return;
     }
+    openRef.current = null;
+    placeRef.current = null;
+    closeIntoList(openVideo.id, () => {
+      setOpen(null);
+      const latest = latestRef.current;
+      if (latest && latest.timeline.clips.length > 0) {
+        setProjects((current) => [latest, ...current.filter(({ id }) => id !== latest.id)]);
+      }
+    });
     await refresh().catch(() => undefined);
   }, [refresh]);
 
@@ -109,11 +121,11 @@ const VideoEditor = () => {
       event.preventDefault();
       // The language can have changed since this step was made
       setHistoryStep('replaceState', false, localizePath('/video-editor', getPageLang()));
-      void close();
+      leaveRef.current?.();
     };
     document.addEventListener('everspass:back', handleBack);
     return () => document.removeEventListener('everspass:back', handleBack);
-  }, [close]);
+  }, []);
 
   const create = async (shape: Shape, name: string) => {
     const project: VideoProject = {
@@ -153,7 +165,7 @@ const VideoEditor = () => {
     return null;
   }
   if (open) {
-    return <EditorScreen key={open.id} project={open} onChange={change} onRisk={() => rememberOpen(null)} onClose={() => void close()} />;
+    return <EditorScreen key={open.id} project={open} from={placeRef.current} onChange={change} onRisk={() => rememberOpen(null)} onClose={() => void close()} leaveRef={leaveRef} />;
   }
   return (
     <>
@@ -165,7 +177,10 @@ const VideoEditor = () => {
       <StartScreen
         projects={projects}
         onCreate={(shape, name) => void create(shape, name)}
-        onOpen={setOpen}
+        onOpen={(project, place) => {
+          placeRef.current = place;
+          setOpen(project);
+        }}
         onRename={(project, name) => void rename(project, name)}
         onFreeUp={(project) => void freeUp(project)}
         onDelete={(project) => void remove(project)}

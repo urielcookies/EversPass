@@ -8,6 +8,7 @@ import Thumbnail from '@/components/Editor/Thumbnail';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { countFilters, getShownRatio, NO_FILTERS } from '@/lib/editor/library';
+import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { useLongPress } from './useLongPress';
 
@@ -89,6 +90,7 @@ const PhotoLibrary = ({
   const [width, setWidth] = useState(0);
   const [ratios, setRatios] = useState<Record<string, number>>({});
   const isSelecting = selectedIds !== null;
+  useGlide(listRef, projects.map(({ id }) => id).join());
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -281,7 +283,7 @@ const PhotoLibrary = ({
               const project = projects[index];
               const isSelected = selectedIds?.has(project.id) ?? false;
               return (
-                <li key={project.id} className="group relative" style={tile}>
+                <li key={project.id} data-glide={project.id} className="group relative" style={tile}>
                   <button
                     type="button"
                     data-photo-tile={project.id}

@@ -1,6 +1,7 @@
-import { memo } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
+import { leaveCopy } from '@/lib/motion';
 import { getSpeed } from '@/lib/videoEditor/timeline';
 import { toSeconds, type Clip, type Media } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
@@ -27,7 +28,7 @@ interface TimelineClipProps {
 }
 
 const HANDLE_CLASS =
-  'absolute inset-y-0 z-10 w-3.5 cursor-ew-resize touch-none bg-amber-500 after:absolute after:left-1/2 after:top-1/2 after:h-4 after:w-[3px] after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-slate-950 before:absolute before:-inset-x-2.5 before:-inset-y-1 [@media(pointer:coarse)]:w-[18px] [@media(pointer:coarse)]:before:-inset-x-3.5 dark:bg-amber-300';
+  'clip-handle absolute inset-y-0 z-10 w-3.5 cursor-ew-resize touch-none bg-amber-500 after:absolute after:left-1/2 after:top-1/2 after:h-4 after:w-[3px] after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-slate-950 before:absolute before:-inset-x-2.5 before:-inset-y-1 [@media(pointer:coarse)]:w-[18px] [@media(pointer:coarse)]:before:-inset-x-3.5 dark:bg-amber-300';
 const FULL_HANDLE_CLASS = 'after:h-3/5 after:bg-red-600 dark:after:bg-red-600';
 
 const TimelineClip = memo(
@@ -41,8 +42,21 @@ const TimelineClip = memo(
     const name = text ? text.title || text.subtitle || t('Title') : media?.name;
     const speed = getSpeed(clip);
 
+    const ref = useRef<HTMLDivElement>(null);
+    const isOnScreenRef = useRef(false);
+    isOnScreenRef.current = left < visibleTo && left + width > visibleFrom;
+    useLayoutEffect(() => {
+      const element = ref.current;
+      return () => {
+        if (element && isOnScreenRef.current) {
+          leaveCopy(element, { to: { opacity: 0, transform: 'scale(0.7)' } });
+        }
+      };
+    }, []);
+
     return (
       <div
+        ref={ref}
         data-clip={clip.id}
         role="button"
         tabIndex={0}
@@ -50,7 +64,7 @@ const TimelineClip = memo(
         aria-label={t('{name}, {duration}', { name: name ?? t('Missing file'), duration })}
         className={cn(
           'group absolute top-0 h-full focus-visible:outline-none',
-          dragLeft === null && !isStill && 'transition-[left] duration-200 ease-[cubic-bezier(0.3,0.9,0.3,1)] motion-reduce:transition-none',
+          dragLeft === null && !isStill && 'transition-[left,width] duration-200 ease-[cubic-bezier(0.3,0.9,0.3,1)] motion-reduce:transition-none',
           dragLeft !== null ? 'z-30 cursor-grabbing' : 'cursor-grab',
           isSelected && 'z-20',
           isLocked && 'cursor-not-allowed saturate-50',
@@ -104,13 +118,13 @@ const TimelineClip = memo(
           <>
             <span
               data-handle="start"
-              className={cn(HANDLE_CLASS, 'right-full rounded-l-[5px]', media && media.kind !== 'picture' && clip.offset === 0 && FULL_HANDLE_CLASS)}
+              className={cn(HANDLE_CLASS, 'right-full origin-right rounded-l-[5px]', media && media.kind !== 'picture' && clip.offset === 0 && FULL_HANDLE_CLASS)}
             />
             <span
               data-handle="end"
               className={cn(
                 HANDLE_CLASS,
-                'left-full rounded-r-[5px]',
+                'left-full origin-left rounded-r-[5px]',
                 media && media.kind !== 'picture' && clip.offset + clip.duration * speed >= media.duration && FULL_HANDLE_CLASS,
               )}
             />

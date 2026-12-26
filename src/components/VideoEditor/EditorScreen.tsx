@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type MouseEvent, type RefObject } from 'react';
 import {
   ArrowLeft,
   Copy,
@@ -27,6 +27,7 @@ import {
 import { partition } from 'lodash-es';
 import { useStore } from '@nanostores/react';
 import EditorDialog from '@/components/Editor/EditorDialog';
+import { DropIn } from '@/components/Editor/MotionParts';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace } from '@/lib/videoEditor/beatCuts';
@@ -36,6 +37,8 @@ import { canLink, pickLinkedFiles, readDroppedFiles, type AddedFile, type FileKi
 import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
 import { getLayerSize, isOnLayer } from '@/lib/videoEditor/layerBox';
 import { createPainter } from '@/lib/videoEditor/painter';
+import { arrive, GLIDE } from '@/lib/motion';
+import { prefersLessMotion } from '@/lib/preferences';
 import { Player } from '@/lib/videoEditor/player';
 import { getLayersAt } from '@/lib/videoEditor/scene';
 import { closeMeter } from '@/lib/videoEditor/autoColor';
@@ -84,19 +87,25 @@ import { useEditTools } from './useEditTools';
 import { useMediaQuery } from './useMediaQuery';
 import { useProjectMedia, type FailedFile } from './useProjectMedia';
 import { useTimelineHistory } from './useTimelineHistory';
+import { growFrom, tellWhenPainted } from './videoMotion';
 
 interface EditorScreenProps {
   project: VideoProject;
+  /** Where its picture was in the list. */
+  from: DOMRect | null;
   /** Right away, while saving can take a moment. */
   onChange: (id: string, changes: Partial<VideoProject>) => void;
   /** Something could close the page, so it shouldn't open this video again by itself. */
   onRisk: () => void;
   onClose: () => void;
+  /** Leaves like the arrow does, for the phone's back button. */
+  leaveRef: RefObject<(() => void) | null>;
 }
 
 const SAVE_DELAY_MS = 400;
 const COVER_DELAY_MS = 4_000;
 const MESSAGE_MS = 4_000;
+const LONGEST_COVER_MS = 2_500;
 /** The preview stays light. Exporting uses every pixel. */
 const LONGEST_PREVIEW_SIDE = 1280;
 const THUMBNAIL_WIDTH = 480;
@@ -125,7 +134,7 @@ interface OpenTool {
   sources: VideoPart[];
 }
 
-const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps) => {
+const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: EditorScreenProps) => {
   const { t } = usePageText();
   const isCompact = useMediaQuery('(max-width: 899px)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
@@ -147,7 +156,17 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
   const [isComparing, setIsComparing] = useState(false);
   const [tool, setTool] = useState<OpenTool | null>(null);
 
+  /** Its picture from the list stays over the preview until that has one of its own. */
+  const [cover, setCover] = useState<string | null>(null);
+  const [isCovered, setIsCovered] = useState(project.thumbnail !== undefined);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  /** Until then, a picture of the preview would be black. */
+  const hasPaintedRef = useRef(false);
+  const isLoadingRef = useRef(isLoading);
+  isLoadingRef.current = isLoading;
   const stageRef = useRef<HTMLDivElement>(null);
   const clockRef = useRef<HTMLSpanElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -180,7 +199,12 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       return;
     }
     try {
-      const created = new Player(createPainter(canvas), getOpen, timelineRef.current, {
+      const created = new Player(tellWhenPainted(createPainter(canvas), () => {
+        if (!isLoadingRef.current) {
+          hasPaintedRef.current = true;
+          setIsCovered(false);
+        }
+      }), getOpen, timelineRef.current, {
         onTime: (time) => {
           if (clockRef.current) {
             clockRef.current.textContent = formatTime(time, true);
@@ -258,6 +282,60 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     return () => observer.disconnect();
   }, [player, ratio]);
 
+  useLayoutEffect(() => {
+    if (!project.thumbnail) {
+      return;
+    }
+    const address = URL.createObjectURL(project.thumbnail);
+    setCover(address);
+    return () => URL.revokeObjectURL(address);
+  }, [project.thumbnail]);
+
+  // A video whose clips can't be drawn doesn't keep its cover forever
+  useEffect(() => {
+    if (isLoading || !isCovered) {
+      return;
+    }
+    const timer = window.setTimeout(() => setIsCovered(false), LONGEST_COVER_MS);
+    return () => window.clearTimeout(timer);
+  }, [isCovered, isLoading]);
+
+  const fromRef = useRef(from);
+  useLayoutEffect(() => {
+    if (frameRef.current) {
+      return growFrom(frameRef.current, fromRef.current);
+    }
+  }, []);
+
+  // The preview grows and shrinks into its new shape
+  const lastSizeRef = useRef<{ ratio: number; width: string; height: string } | null>(null);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const last = lastSizeRef.current;
+    if (!canvas) {
+      return;
+    }
+    const { width, height } = canvas.style;
+    lastSizeRef.current = { ratio, width, height };
+    if (last && last.ratio !== ratio && !prefersLessMotion()) {
+      canvas.animate(
+        [
+          { width: last.width, height: last.height, objectFit: 'cover' },
+          { width, height, objectFit: 'cover' },
+        ],
+        { duration: 420, easing: GLIDE },
+      );
+    }
+  }, [ratio]);
+
+  const lastModeRef = useRef(isSimple);
+  useLayoutEffect(() => {
+    if (lastModeRef.current !== isSimple) {
+      lastModeRef.current = isSimple;
+      arrive(barRef.current?.firstElementChild, { opacity: 0, transform: 'translateY(12px)' });
+    }
+  }, [isSimple]);
+
   // Saves by itself shortly after every change
   const pendingRef = useRef<Partial<VideoProject> | null>(null);
   const saveTimerRef = useRef<number | undefined>(undefined);
@@ -326,7 +404,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
 
   const close = async () => {
     player?.pause();
-    if (isEmpty && media.length === 0) {
+    if (isEmpty && !isLoading && media.length === 0) {
       // Nothing was ever added, so there's nothing to keep
       pendingRef.current = null;
       await deleteProject(project.id).catch(() => undefined);
@@ -336,7 +414,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     // Leaving doesn't wait for any of this, because it can take seconds with large clips
     void flushSave();
     const canvas = canvasRef.current;
-    const making = canvas && !isEmpty ? makeThumbnail(canvas).catch(() => null) : null;
+    const making = canvas && !isEmpty && hasPaintedRef.current ? makeThumbnail(canvas).catch(() => null) : null;
     onClose();
     const thumbnail = await making;
     if (thumbnail) {
@@ -344,6 +422,12 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       await updateProject(project.id, { thumbnail }).catch(() => undefined);
     }
   };
+  useEffect(() => {
+    leaveRef.current = () => void close();
+    return () => {
+      leaveRef.current = null;
+    };
+  });
 
   useEffect(() => {
     if (isStorageLow) {
@@ -706,7 +790,10 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       aria-label={t(isPlaying ? 'Pause' : 'Play')}
       title={`${t(isPlaying ? 'Pause' : 'Play')} (${t('Space')})`}
     >
-      {isPlaying ? <Pause className="!size-6 fill-current" /> : <Play className="!size-6 fill-current" />}
+      <span className="relative flex h-6 w-6">
+        <Play className={cn('absolute !size-6 fill-current motion-safe:transition motion-safe:duration-200', isPlaying && 'rotate-90 scale-50 opacity-0')} />
+        <Pause className={cn('absolute !size-6 fill-current motion-safe:transition motion-safe:duration-200', !isPlaying && '-rotate-90 scale-50 opacity-0')} />
+      </span>
     </Button>
   );
   const inspector = (
@@ -736,7 +823,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         }
       }}
       onDrop={handleDrop}
-      className="fixed inset-x-0 bottom-0 top-[var(--video-editor-top,3rem)] z-40 flex flex-col bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+      className="editor-layout video-layout fixed inset-x-0 bottom-0 top-[var(--video-editor-top,3rem)] z-40 flex flex-col bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100"
     >
       <input ref={fileInputRef} type="file" multiple accept={MEDIA_ACCEPT} onChange={handleFiles} className="hidden" />
 
@@ -777,7 +864,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         </header>
       )}
 
-      <div className={cn('grid min-h-0 flex-1', tool?.name === 'tap' && 'hidden', !isCompact && !tool && 'border-t border-slate-200 dark:border-slate-800', !isCompact && !tool && (isSimple ? 'grid-cols-[17rem_minmax(0,1fr)]' : 'grid-cols-[15rem_minmax(0,1fr)_18rem]'))}>
+      <div data-video-main className={cn('grid min-h-0 flex-1', tool?.name === 'tap' && 'hidden', !isCompact && !tool && 'border-t border-slate-200 dark:border-slate-800', !isCompact && !tool && (isSimple ? 'grid-cols-[17rem_minmax(0,1fr)]' : 'grid-cols-[15rem_minmax(0,1fr)_18rem]'))}>
         {!isCompact && !tool && (
           <MediaPanel
             media={media}
@@ -786,9 +873,17 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
           />
         )}
         <div className="relative min-h-0 bg-slate-100 p-2.5 dark:bg-[#0d0f0d] sm:p-4">
-          <div ref={stageRef} className="flex h-full min-h-0 items-center justify-center overflow-hidden">
-            <div className="relative">
-              <canvas ref={canvasRef} aria-label={t('Video preview')} onClick={pressPreview} className={cn('block bg-black', isEmpty && 'opacity-0')} />
+          <div ref={stageRef} data-editor-area className="flex h-full min-h-0 items-center justify-center overflow-hidden">
+            <div ref={frameRef} data-editor-frame className="relative">
+              <canvas ref={canvasRef} aria-label={t('Video preview')} onClick={pressPreview} className={cn('block bg-black motion-safe:transition-opacity motion-safe:duration-300', isEmpty && 'opacity-0')} />
+              {cover && !isEmpty && (
+                <img
+                  src={cover}
+                  alt=""
+                  aria-hidden
+                  className={cn('pointer-events-none absolute inset-0 h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-200', !isCovered && 'opacity-0')}
+                />
+              )}
               {selected?.place && !isPlaying && !tool && (
                 <LayerBox
                   clip={selected}
@@ -805,7 +900,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
             <button
               type="button"
               onClick={() => void chooseFiles(isCompact ? ['video', 'image'] : ['video', 'audio', 'image'])}
-              className="absolute inset-2.5 flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 text-center transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:hover:border-slate-500 sm:inset-4"
+              className="video-welcome absolute inset-2.5 flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 text-center transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:hover:border-slate-500 sm:inset-4"
             >
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-sky-600 text-white">
                 <Plus className="h-7 w-7" aria-hidden />
@@ -819,28 +914,34 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
           )}
           <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4">
             {progress && (
-              <p role="status" className="rounded-md bg-slate-950/85 px-3 py-2 text-sm font-medium text-white">
-                {t('Adding {done} of {total}', { done: Math.min(progress.done + 1, progress.total), total: progress.total })}
-              </p>
+              <DropIn key="progress">
+                <p role="status" className="rounded-md bg-slate-950/85 px-3 py-2 text-sm font-medium tabular-nums text-white">
+                  {t('Adding {done} of {total}', { done: Math.min(progress.done + 1, progress.total), total: progress.total })}
+                </p>
+              </DropIn>
             )}
             {!progress && !message && !isLoading && waiting.length > 0 && (
-              <Button variant="primary-cta" className="pointer-events-auto h-10 px-3.5" onClick={() => setIsFindingOpen(true)}>
-                <FolderOpen />
-                {needsAccess ? t('Open my clips') : t('Find missing clips')}
-              </Button>
+              <DropIn key="missing">
+                <Button variant="primary-cta" className="pointer-events-auto h-10 px-3.5" onClick={() => setIsFindingOpen(true)}>
+                  <FolderOpen />
+                  {needsAccess ? t('Open my clips') : t('Find missing clips')}
+                </Button>
+              </DropIn>
             )}
             {!progress && message && (
-              <p role="status" className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md bg-slate-950/85 py-1 pl-3 text-sm font-medium text-white">
-                {t(message)}
-                <button type="button" onClick={() => setMessage(null)} aria-label={t('Close')} className="p-2.5 opacity-80 hover:opacity-100">
-                  <X className="h-4 w-4" />
-                </button>
-              </p>
+              <DropIn key={message}>
+                <p role="status" className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md bg-slate-950/85 py-1 pl-3 text-sm font-medium text-white">
+                  {t(message)}
+                  <button type="button" onClick={() => setMessage(null)} aria-label={t('Close')} className="p-2.5 opacity-80 hover:opacity-100">
+                    <X className="h-4 w-4" />
+                  </button>
+                </p>
+              </DropIn>
             )}
           </div>
         </div>
         {!isCompact && !tool && !isSimple && (
-          <aside aria-label={t('Every value')} className="min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800">
+          <aside data-video-values aria-label={t('Every value')} className="min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800">
             {inspector}
           </aside>
         )}
@@ -862,7 +963,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         />
       )}
       {!tool && (
-        <>
+        <div ref={barRef} data-video-tools className="flex shrink-0 flex-col">
           {isSimple && !isCompact ? (
             <ToolTabs
               {...editTools}
@@ -914,7 +1015,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
           )}
 
           {isAdjusting && (
-            <section aria-label={t('Every value')} className="h-[44dvh] shrink-0 overflow-y-auto [scrollbar-width:thin]">
+            <section aria-label={t('Every value')} className="video-values h-[44dvh] shrink-0 overflow-y-auto [scrollbar-width:thin]">
               {inspector}
             </section>
           )}
@@ -941,7 +1042,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
           </div>
 
           {isCompact && <ToolTabs {...editTools} isCompact hasAdjust={!isSimple} onTab={editTools.setTab} onStyles={editTools.openStyles} />}
-        </>
+        </div>
       )}
 
       {isDraggingFiles && (

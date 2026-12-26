@@ -1,9 +1,11 @@
+import { useRef } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import PhotoActions, { type PhotoActionsProps } from '@/components/Editor/PhotoActions';
 import PhotoRating, { RatingBadge } from '@/components/Editor/PhotoRating';
 import Thumbnail from '@/components/Editor/Thumbnail';
 import { usePageText } from '@/i18n/usePageText';
 import { getShownRatio } from '@/lib/editor/library';
+import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
 interface PhotoStripProps extends PhotoActionsProps {
@@ -17,6 +19,8 @@ const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
   const { projects, openId, isDisabled, selectedIds, onSelectedChange, onRemove, onDetailsChange } = actions;
   const openProject = projects.find(({ id }) => id === openId);
   const isSelecting = selectedIds !== null;
+  const listRef = useRef<HTMLUListElement>(null);
+  useGlide(listRef, projects.map(({ id }) => id).join());
 
   const getTitle = (): string => {
     if (isSelecting) {
@@ -67,12 +71,12 @@ const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {projects.length > 0 && (
-          <ul data-photo-scroll className="flex min-w-0 gap-2 overflow-x-auto p-1 [scrollbar-width:thin]">
+          <ul ref={listRef} data-photo-scroll className="flex min-w-0 gap-2 overflow-x-auto p-1 [scrollbar-width:thin]">
             {projects.map((project) => {
               const isSelected = selectedIds?.has(project.id) ?? false;
               const isMarked = isSelecting ? isSelected : project.id === openId;
               return (
-                <li key={project.id} className="group relative shrink-0">
+                <li key={project.id} data-glide={project.id} className="group relative shrink-0">
                   <button
                     type="button"
                     onClick={() => (isSelecting ? toggle(project.id) : onOpen(project.id))}
