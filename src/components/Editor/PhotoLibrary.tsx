@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Check, Heart, X } from 'lucide-react';
 import LibraryBar, { type LibraryBarProps } from '@/components/Editor/LibraryBar';
 import PhotoActions, { type PhotoActionsProps } from '@/components/Editor/PhotoActions';
@@ -8,7 +8,7 @@ import Thumbnail from '@/components/Editor/Thumbnail';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { countFilters, getShownRatio, NO_FILTERS } from '@/lib/editor/library';
-import { useGlide } from '@/lib/motion';
+import { useGlide, useSoftly } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { useLongPress } from './useLongPress';
 
@@ -69,6 +69,21 @@ const layOutRows = (ratios: number[], width: number, gap: number): Tile[] => {
   return tiles;
 };
 
+/** The bottom of a phone's screen while photos are being picked. */
+const SelectBar = ({ children }: { children: ReactNode }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useSoftly(ref, { from: { transform: 'translateY(100%)' } });
+  return (
+    <div
+      ref={ref}
+      data-select-bar
+      className="shrink-0 border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950 lg:hidden"
+    >
+      {children}
+    </div>
+  );
+};
+
 const PhotoLibrary = ({
   onOpen,
   onChoose,
@@ -85,12 +100,13 @@ const PhotoLibrary = ({
   const { t } = usePageText('editor');
   const sectionRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const movingRef = useRef<HTMLDivElement>(null);
   /** Tapping away from an open menu only closes the menu. */
   const wasMenuOpenRef = useRef(false);
   const [width, setWidth] = useState(0);
   const [ratios, setRatios] = useState<Record<string, number>>({});
   const isSelecting = selectedIds !== null;
-  useGlide(listRef, projects.map(({ id }) => id).join());
+  useGlide(movingRef, projects.map(({ id }) => id).join());
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -257,117 +273,119 @@ const PhotoLibrary = ({
             onDeleteFolder={onDeleteFolder}
           />
 
-          {projects.length === 0 && (
-            <div className="py-16 text-center">
-              <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                {t(isNarrowed ? 'No photos match' : 'This folder is empty')}
-              </p>
-              {isNarrowed ? (
-                <Button
-                  variant="secondary-cta"
-                  className="mt-4"
-                  onClick={() => onViewChange({ ...view, search: '', filters: NO_FILTERS })}
-                >
-                  {t('Show all photos here')}
-                </Button>
-              ) : (
-                <p className="mx-auto mt-2 max-w-sm text-sm text-slate-600 dark:text-slate-400">
-                  {t('Open photos to add them here, or choose Select in All photos and move some in.')}
+          <div ref={movingRef} className="relative">
+            {projects.length === 0 && (
+              <div className="py-16 text-center">
+                <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  {t(isNarrowed ? 'No photos match' : 'This folder is empty')}
                 </p>
-              )}
-            </div>
-          )}
-
-          <ul ref={listRef} className="flex flex-wrap" style={{ gap }}>
-            {tiles.map((tile, index) => {
-              const project = projects[index];
-              const isSelected = selectedIds?.has(project.id) ?? false;
-              return (
-                <li key={project.id} data-glide={project.id} className="group relative" style={tile}>
-                  <button
-                    type="button"
-                    data-photo-tile={project.id}
-                    {...holdToSelect(project.id)}
-                    onClick={() => (isSelecting ? toggle(project.id) : onOpen(project.id))}
-                    disabled={isDisabled}
-                    aria-pressed={isSelecting ? isSelected : undefined}
-                    aria-label={isSelecting ? t('Select {name}', { name: project.name }) : t('Edit {name}', { name: project.name })}
-                    className={cn(
-                      'block h-full w-full select-none overflow-hidden rounded bg-slate-200 [-webkit-touch-callout:none] outline outline-2 outline-offset-2 outline-transparent transition-[outline-color] dark:bg-slate-900',
-                      isSelected ? 'outline-sky-500' : 'hover:outline-slate-400 focus-visible:outline-sky-500',
-                    )}
+                {isNarrowed ? (
+                  <Button
+                    variant="secondary-cta"
+                    className="mt-4"
+                    onClick={() => onViewChange({ ...view, search: '', filters: NO_FILTERS })}
                   >
-                    <Thumbnail
-                      project={project}
-                      onRatio={(ratio) =>
-                        setRatios((current) => (current[project.id] === ratio ? current : { ...current, [project.id]: ratio }))
-                      }
-                      className={cn('h-full w-full object-cover transition-opacity', isSelecting && !isSelected && 'opacity-60')}
-                    />
-                  </button>
-                  {isSelecting ? (
-                    <span
-                      aria-hidden
+                    {t('Show all photos here')}
+                  </Button>
+                ) : (
+                  <p className="mx-auto mt-2 max-w-sm text-sm text-slate-600 dark:text-slate-400">
+                    {t('Open photos to add them here, or choose Select in All photos and move some in.')}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <ul ref={listRef} className="flex flex-wrap" style={{ gap }}>
+              {tiles.map((tile, index) => {
+                const project = projects[index];
+                const isSelected = selectedIds?.has(project.id) ?? false;
+                return (
+                  <li key={project.id} data-glide={project.id} className="group relative" style={tile}>
+                    <button
+                      type="button"
+                      data-photo-tile={project.id}
+                      {...holdToSelect(project.id)}
+                      onClick={() => (isSelecting ? toggle(project.id) : onOpen(project.id))}
+                      disabled={isDisabled}
+                      aria-pressed={isSelecting ? isSelected : undefined}
+                      aria-label={isSelecting ? t('Select {name}', { name: project.name }) : t('Edit {name}', { name: project.name })}
                       className={cn(
-                        'pointer-events-none absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border border-white text-white',
-                        isSelected ? 'bg-sky-600' : 'bg-black/40',
+                        'block h-full w-full select-none overflow-hidden rounded bg-slate-200 [-webkit-touch-callout:none] outline outline-2 outline-offset-2 outline-transparent transition-[outline-color] dark:bg-slate-900',
+                        isSelected ? 'outline-sky-500' : 'hover:outline-slate-400 focus-visible:outline-sky-500',
                       )}
                     >
-                      {isSelected && <Check className="h-4 w-4" />}
-                    </span>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onDetailsChange([project], { isFavorite: !project.isFavorite })}
-                        disabled={isDisabled}
-                        aria-pressed={project.isFavorite ?? false}
-                        aria-label={t('Favorite {name}', { name: project.name })}
-                        className={cn(
-                          'absolute left-0 top-0 flex h-11 w-11 items-center justify-center text-white transition-opacity focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
-                          project.isFavorite ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-                        )}
-                      >
-                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55">
-                          <Heart
-                            className={cn('h-4 w-4', project.isFavorite && 'fill-red-400 text-red-400')}
-                            strokeWidth={1.75}
-                          />
-                        </span>
-                      </button>
+                      <Thumbnail
+                        project={project}
+                        onRatio={(ratio) =>
+                          setRatios((current) => (current[project.id] === ratio ? current : { ...current, [project.id]: ratio }))
+                        }
+                        className={cn('h-full w-full object-cover transition-opacity', isSelecting && !isSelected && 'opacity-60')}
+                      />
+                    </button>
+                    {isSelecting ? (
                       <span
                         aria-hidden
-                        className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b bg-gradient-to-t from-black/75 to-transparent px-2.5 pb-2 pt-7 text-xs font-medium text-white opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden"
+                        className={cn(
+                          'pointer-events-none absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border border-white text-white',
+                          isSelected ? 'bg-sky-600' : 'bg-black/40',
+                        )}
                       >
-                        {project.name}
+                        {isSelected && <Check className="h-4 w-4" />}
                       </span>
-                      {/* Without a mouse there is no hover, so photos are removed with Select instead. */}
-                      <button
-                        type="button"
-                        onClick={() => onRemove([project])}
-                        disabled={isDisabled}
-                        aria-label={t('Remove {name}', { name: project.name })}
-                        title={t('Remove')}
-                        className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity hover:bg-red-600 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </>
-                  )}
-                  <RatingBadge
-                    photo={isSelecting ? project : { rating: project.rating }}
-                    className="absolute bottom-2 right-2"
-                  />
-                </li>
-              );
-            })}
-          </ul>
-          <PhotosNote photoCount={allProjects.length} />
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onDetailsChange([project], { isFavorite: !project.isFavorite })}
+                          disabled={isDisabled}
+                          aria-pressed={project.isFavorite ?? false}
+                          aria-label={t('Favorite {name}', { name: project.name })}
+                          className={cn(
+                            'absolute left-0 top-0 flex h-11 w-11 items-center justify-center text-white transition-opacity focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+                            project.isFavorite ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                          )}
+                        >
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55">
+                            <Heart
+                              className={cn('h-4 w-4', project.isFavorite && 'fill-red-400 text-red-400')}
+                              strokeWidth={1.75}
+                            />
+                          </span>
+                        </button>
+                        <span
+                          aria-hidden
+                          className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b bg-gradient-to-t from-black/75 to-transparent px-2.5 pb-2 pt-7 text-xs font-medium text-white opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden"
+                        >
+                          {project.name}
+                        </span>
+                        {/* Without a mouse there is no hover, so photos are removed with Select instead. */}
+                        <button
+                          type="button"
+                          onClick={() => onRemove([project])}
+                          disabled={isDisabled}
+                          aria-label={t('Remove {name}', { name: project.name })}
+                          title={t('Remove')}
+                          className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity hover:bg-red-600 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </>
+                    )}
+                    <RatingBadge
+                      photo={isSelecting ? project : { rating: project.rating }}
+                      className="absolute bottom-2 right-2"
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+            <PhotosNote photoCount={allProjects.length} />
+          </div>
         </div>
       </section>
 
       {isSelecting && (
-        <div className="shrink-0 border-t border-slate-200 bg-white duration-200 ease-out animate-in slide-in-from-bottom motion-reduce:animate-none dark:border-slate-800 dark:bg-slate-950 lg:hidden">
+        <SelectBar>
           <div className="mx-auto max-w-lg px-1.5 pb-1.5">
             <div className="flex h-11 items-center justify-between pl-2.5">
               <span className="text-sm font-semibold" aria-live="polite">
@@ -385,7 +403,7 @@ const PhotoLibrary = ({
               <PhotoActions {...actions} openId={null} layout="bar" />
             </div>
           </div>
-        </div>
+        </SelectBar>
       )}
     </div>
   );

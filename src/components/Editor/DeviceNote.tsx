@@ -17,7 +17,7 @@ const isForgetful = () => navigator.vendor.startsWith('Apple') && !window.matchM
 const DeviceNote = ({ area, usage, advice }: DeviceNoteProps) => {
   const { t } = usePageText(area === 'photo' ? 'editor' : undefined);
   return (
-    <section className="mt-10 max-w-xl border-t border-slate-200 pt-5 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-400">
+    <section data-device-note data-glide="note" className="mt-10 max-w-xl border-t border-slate-200 pt-5 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-400">
       <h2 className="flex items-center gap-2 font-semibold text-slate-950 dark:text-white">
         <HardDrive className="h-4 w-4 shrink-0" aria-hidden />
         {t('Saved on this device, not in the cloud')}

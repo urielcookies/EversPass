@@ -103,7 +103,7 @@ import {
   type Spot,
 } from '@/lib/editor/types';
 import { createZip } from '@/lib/editor/zip';
-import { shrinkAway } from '@/lib/motion';
+import { fadeBetween, waitForClosed } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
 const SAVE_DELAY_MS = 400;
@@ -776,18 +776,29 @@ const Editor = () => {
       pendingSaveRef.current = null;
     }
     try {
-      await Promise.all(ids.map(deleteProject));
+      await Promise.all([waitForClosed(), ...ids.map(deleteProject)]);
     } catch {
       setMessage(targets.length === 1 ? "That photo couldn't be removed." : "Some photos couldn't be removed.");
       await refreshSaved();
       return;
     }
+    const takeOff = () => {
+      setProjects((current) => current.filter(({ id }) => !ids.includes(id)));
+      setSelectedIds(null);
+    };
     if (photo && ids.includes(photo.id)) {
-      showPhoto(null, DEFAULT_EDITS);
+      await new Promise<void>((resolve) =>
+        closeIntoList(photo.id, () => {
+          showPhoto(null, DEFAULT_EDITS);
+          takeOff();
+          resolve();
+        }),
+      );
+    } else if (!photo && projects.every(({ id }) => ids.includes(id))) {
+      await fadeBetween(takeOff);
+    } else {
+      takeOff();
     }
-    await Promise.all(ids.map((id) => shrinkAway(document.querySelector(`[data-glide="${CSS.escape(id)}"]`))));
-    setSelectedIds(null);
-    await refreshSaved();
   };
 
   const removeSentPhotos = async (targets: EditorProject[]) => {
@@ -859,7 +870,7 @@ const Editor = () => {
 
   const removeFolder = async ({ id }: Folder) => {
     try {
-      await deleteFolder(id);
+      await Promise.all([waitForClosed(), deleteFolder(id)]);
     } catch {
       setMessage("That folder couldn't be deleted.");
       return;
@@ -1253,7 +1264,7 @@ const Editor = () => {
 
   const removePreset = async (preset: Preset) => {
     try {
-      await deletePreset(preset.id);
+      await Promise.all([waitForClosed(), deletePreset(preset.id)]);
     } catch {
       setMessage("That preset couldn't be deleted.");
       return;

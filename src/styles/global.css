@@ -524,6 +524,21 @@ html:not([data-signed-in]) [data-when='signed-in'] {
 [data-album-moving~='photos'][data-album-moving~='swap']::view-transition-old(*.album-bar):only-child { animation: album-fade-out 100ms 120ms ease-in both; }
 [data-album-moving~='photos'][data-album-moving~='swap']::view-transition-new(*) { animation: album-fade-in 220ms 140ms ease-out both; }
 
+/* The last photo or video is gone, and the empty page takes over. The note at the end moves to its new place. */
+[data-screen-fading]::view-transition { pointer-events: none; }
+[data-screen-fading]::view-transition-group(*) { animation-duration: 380ms; animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1); }
+[data-screen-fading]::view-transition { background: theme('colors.white'); }
+.dark[data-screen-fading]::view-transition { background: theme('colors.slate.950'); }
+/* One leaves before the other shows, so their words never overlap */
+[data-screen-fading]::view-transition-old(root) { animation: album-fade-out 140ms ease-in both; }
+[data-screen-fading]::view-transition-new(root) { animation: album-fade-in 220ms 140ms ease-out both; }
+[data-screen-fading] [data-device-note] { view-transition-name: device-note; }
+[data-screen-fading] [data-select-bar] { view-transition-name: select-bar; }
+[data-screen-fading]::view-transition-old(select-bar) { animation: editor-to-bottom 180ms ease-in both; }
+[data-screen-fading] #main-nav { view-transition-name: screen-nav; }
+[data-screen-fading]::view-transition-old(screen-nav) { display: none; }
+[data-screen-fading]::view-transition-new(screen-nav) { animation: none; }
+
 /* The next page is on its way */
 .page-progress {
   position: fixed;

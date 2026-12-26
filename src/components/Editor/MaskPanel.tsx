@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Lasso, Pipette, SunMedium, Sunset, Trash2, type LucideIcon } from 'lucide-react';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { hasMaskEffect, isPainted, MAX_MASKS } from '@/lib/editor/masks';
@@ -10,6 +10,7 @@ import {
   type MaskKey,
   type MaskKind,
 } from '@/lib/editor/types';
+import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { SettingPicker, useStepHandlers } from './AdjustmentPanel';
 import AdjustmentSlider from './AdjustmentSlider';
@@ -109,6 +110,8 @@ const MaskPanel = ({
   const [phoneKey, setPhoneKey] = useState<AdjustmentKey>('exposure');
   const stepHandlers = useStepHandlers(onStepEnd);
   const isFull = masks.length >= MAX_MASKS;
+  const listRef = useRef<HTMLDivElement>(null);
+  useGlide(listRef, masks.map(({ id }) => id).join());
 
   const add = (kind: MaskKind) => {
     setIsPhoneAreaOpen(kind !== 'linear' && kind !== 'radial');
@@ -358,7 +361,7 @@ const MaskPanel = ({
   return (
     <div {...stepHandlers}>
       <div className="lg:hidden">{renderPhone()}</div>
-      <div className="hidden lg:block">
+      <div ref={listRef} className="relative hidden lg:block">
         {addButtons}
         {masks.length === 0 && (
           <p className="mt-4 text-sm text-slate-600 dark:text-slate-400">
@@ -376,6 +379,7 @@ const MaskPanel = ({
               return (
                 <li
                   key={mask.id}
+                  data-glide={mask.id}
                   className={cn('flex items-center rounded-md', isSelected && 'bg-slate-100 dark:bg-slate-800')}
                 >
                   <button

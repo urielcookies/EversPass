@@ -57,7 +57,7 @@ const MediaPanel = ({ media, onAddFiles, onUse }: MediaPanelProps) => {
           {t('Add clips or audio')}
         </Button>
       </div>
-      <ul ref={listRef} className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-x-2.5 gap-y-3 overflow-y-auto px-3.5 pb-4 [scrollbar-width:thin]">
+      <ul ref={listRef} className="relative grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-x-2.5 gap-y-3 overflow-y-auto px-3.5 pb-4 [scrollbar-width:thin]">
         {media.map((item) => (
           <li key={item.id} data-glide={item.id} className="min-w-0">
             <button

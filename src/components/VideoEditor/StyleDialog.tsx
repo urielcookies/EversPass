@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { loadTitleFonts } from '@/lib/videoEditor/titles';
 import { applyStyle, getStyleSources, learnStyle, readMyStyles, saveMyStyles, VIDEO_STYLES, type StyledVideo, type VideoStyle } from '@/lib/videoEditor/styles';
 import { createId, getVideoClips } from '@/lib/videoEditor/timeline';
 import type { Media, Timeline } from '@/lib/videoEditor/types';
+import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { Chips } from './controls';
 
@@ -35,6 +36,8 @@ const StyleDialog = ({ timeline, byId, isListening, onApply, onClose }: StyleDia
   const [hasProblem, setHasProblem] = useState(false);
   const styles = useMemo(() => [...VIDEO_STYLES, ...mine], [mine]);
   const style = styles.find(({ id }) => id === styleId) ?? VIDEO_STYLES[0];
+  const listRef = useRef<HTMLUListElement>(null);
+  useGlide(listRef, mine.map(({ id }) => id).join());
   const hasSong = timeline.clips.some(({ mediaId }) => byId[mediaId]?.kind === 'music');
 
   const keep = (next: VideoStyle[]) => {
@@ -58,11 +61,11 @@ const StyleDialog = ({ timeline, byId, isListening, onApply, onClose }: StyleDia
       description={hasSong ? t('A style puts your clips together with the song. You can change everything afterward.') : t('A style puts your clips together. Add a song first and it follows the beat too.')}
       onClose={onClose}
     >
-      <ul className="max-h-[38dvh] space-y-1.5 overflow-y-auto">
+      <ul ref={listRef} className="relative max-h-[38dvh] space-y-1.5 overflow-y-auto">
         {styles.map((item) => {
           const isMine = mine.includes(item);
           return (
-            <li key={item.id} className="flex items-stretch gap-1">
+            <li key={item.id} data-glide={item.id} className="flex items-stretch gap-1">
               <button
                 type="button"
                 aria-pressed={item.id === styleId}

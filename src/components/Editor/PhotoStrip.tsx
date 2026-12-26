@@ -71,7 +71,7 @@ const PhotoStrip = ({ onOpen, onChoose, ...actions }: PhotoStripProps) => {
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {projects.length > 0 && (
-          <ul ref={listRef} data-photo-scroll className="flex min-w-0 gap-2 overflow-x-auto p-1 [scrollbar-width:thin]">
+          <ul ref={listRef} data-photo-scroll className="relative flex min-w-0 gap-2 overflow-x-auto p-1 [scrollbar-width:thin]">
             {projects.map((project) => {
               const isSelected = selectedIds?.has(project.id) ?? false;
               const isMarked = isSelecting ? isSelected : project.id === openId;

@@ -6,7 +6,7 @@ import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
-import { shrinkAway, useGlide } from '@/lib/motion';
+import { fadeBetween, useGlide, waitForClosed } from '@/lib/motion';
 import { getFreeSpace, measureProjects, type SpaceUsed } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
 import type { Shape, VideoProject } from '@/lib/videoEditor/types';
@@ -66,12 +66,16 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
       .catch(() => undefined);
   }, [projects]);
 
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   useGlide(listRef, projects.map(({ id }) => id).join());
 
   const remove = async (project: VideoProject) => {
-    await shrinkAway(listRef.current?.querySelector(`[data-glide="${CSS.escape(project.id)}"]`));
-    onDelete(project);
+    await waitForClosed();
+    if (projects.length === 1) {
+      await fadeBetween(() => onDelete(project));
+    } else {
+      onDelete(project);
+    }
   };
 
   const total = sumBy(Object.values(used), (item) => item?.total ?? 0);
@@ -96,7 +100,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
 
   return (
     // Starts as high as the albums page, unless a warning comes first
-    <div data-photo-scroll className="pb-10 first:-mt-[72px] lg:first:-mt-12">
+    <div ref={listRef} data-photo-scroll className="relative pb-10 first:-mt-[72px] lg:first:-mt-12">
       <h1 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
         {t('Video Editor')}
       </h1>
@@ -111,7 +115,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
       {projects.length > 0 && (
         <>
           <h2 className={cn(HEADING_CLASS, 'mt-10')}>{t('Your videos')}</h2>
-          <ul ref={listRef} className="mt-5 grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
+          <ul className="mt-5 grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
             {projects.map((project) => (
               <li key={project.id} data-glide={project.id} className="min-w-0">
                 <button

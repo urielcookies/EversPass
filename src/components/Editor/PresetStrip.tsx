@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { isEqual } from 'lodash-es';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { renderLooks } from '@/lib/editor/exportImage';
 import { applyStrength, BASIC_PRESETS, FILM_PRESETS, findStrength, type Preset } from '@/lib/editor/presets';
 import type { EditorImage } from '@/lib/editor/rawDecoder';
 import { DEFAULT_ADJUSTMENTS, type Adjustments } from '@/lib/editor/types';
+import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
 interface PresetStripProps {
@@ -34,6 +35,8 @@ const PresetStrip = ({
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [lastUsedId, setLastUsedId] = useState<string | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useGlide(listRef, savedPresets.map(({ id }) => id).join());
 
   const presets = useMemo(() => [...BASIC_PRESETS, ...FILM_PRESETS, ...savedPresets], [savedPresets]);
   const groups = [
@@ -144,7 +147,7 @@ const PresetStrip = ({
         )}
       </div>
 
-      <div className="flex gap-6 overflow-x-auto p-1 lg:flex-col lg:gap-7 lg:overflow-visible lg:p-0">
+      <div ref={listRef} className="relative flex gap-6 overflow-x-auto p-1 lg:flex-col lg:gap-7 lg:overflow-visible lg:p-0">
         {groups.map(({ title, items }) => (
           <div key={title} className="shrink-0">
             {/* Stays in view on phones while its presets scroll by. */}
@@ -156,7 +159,7 @@ const PresetStrip = ({
               const isActive = preset.id === active?.id;
               const isSaved = savedPresets.some(({ id }) => id === preset.id);
               return (
-                <li key={preset.id} className="relative w-20 shrink-0 lg:w-auto">
+                <li key={preset.id} data-glide={preset.id} className="relative w-20 shrink-0 lg:w-auto">
                   <button
                     type="button"
                     aria-pressed={isActive}
