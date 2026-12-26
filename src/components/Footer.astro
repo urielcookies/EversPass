@@ -1,12 +1,14 @@
 ---
-import { getLang, localizePath, useTranslations } from '@/i18n';
+import { getBasePath, getLang, localizePath, useTranslations } from '@/i18n';
 
 const year = new Date().getFullYear();
 const lang = getLang(Astro.url.pathname);
 const t = useTranslations(lang);
+// The editors cover the whole page, so the Tab key shouldn't land on links behind them
+const isCovered = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pathname));
 ---
 
-<footer class="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+<footer {...(isCovered && { inert: true })} class="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
     <div class="flex flex-col md:flex-row justify-between gap-8">
       <!-- Brand -->
@@ -20,18 +22,18 @@ const t = useTranslations(lang);
 
       <!-- Links -->
       <div class="flex flex-wrap gap-x-10 gap-y-6">
-        <div class="flex flex-col gap-2">
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">{t('Product')}</p>
-          <a href={localizePath('/pricing', lang)} class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Pricing', 'nav')}</a>
-          <a href={localizePath('/how-to-use', lang)} class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('How to Use')}</a>
-          <a href={localizePath('/faq', lang)} class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('FAQ')}</a>
-          <a href={localizePath('/editor', lang)} data-astro-reload class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Photo Editor')}</a>
-          <a href={localizePath('/video-editor', lang)} data-astro-reload class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Video Editor')}</a>
+        <div class="flex flex-col md:-mb-1">
+          <p class="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">{t('Product')}</p>
+          <a href={localizePath('/pricing', lang)} class="py-2 md:py-1 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Pricing', 'nav')}</a>
+          <a href={localizePath('/how-to-use', lang)} class="py-2 md:py-1 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('How to Use')}</a>
+          <a href={localizePath('/faq', lang)} class="py-2 md:py-1 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('FAQ')}</a>
+          <a href={localizePath('/editor', lang)} data-astro-reload class="py-2 md:py-1 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Photo Editor')}</a>
+          <a href={localizePath('/video-editor', lang)} data-astro-reload class="py-2 md:py-1 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Video Editor')}</a>
         </div>
-        <div class="flex flex-col gap-2">
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">{t('Legal')}</p>
-          <a href="/privacy" class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Privacy Policy')}</a>
-          <a href="/terms" class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Terms of Use')}</a>
+        <div class="flex flex-col md:-mb-1">
+          <p class="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">{t('Legal')}</p>
+          <a href="/privacy" class="py-2 md:py-1 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Privacy Policy')}</a>
+          <a href="/terms" class="py-2 md:py-1 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors">{t('Terms of Use')}</a>
         </div>
       </div>
     </div>

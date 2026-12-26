@@ -355,10 +355,40 @@ const userButtonAppearanceConfig = {
 
   initLanguageSwitch();
 
+  let themeFade: ViewTransition | undefined;
+
   // Listeners are on the document, so they keep working after moving to another page.
   const setMenuOpen = (isOpen: boolean) => {
     document.querySelector('[data-menu-toggle]')?.setAttribute('aria-expanded', String(isOpen));
     document.getElementById('mobile-menu')?.toggleAttribute('hidden', !isOpen);
+  };
+
+  /** Fades the whole screen at once, instead of every button changing at its own speed. */
+  const changeTheme = () => {
+    const root = document.documentElement;
+    const isDark = localStorage.getItem('theme') === 'light';
+    localStorage.setItem('theme', isDark ? 'dark' : 'light');
+    const apply = () => {
+      root.classList.toggle('dark', isDark);
+      root.classList.toggle('light', !isDark);
+      setMenuOpen(false);
+    };
+    if (typeof document.startViewTransition !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      apply();
+      return;
+    }
+    root.setAttribute('data-theme-changing', '');
+    const transition = document.startViewTransition(apply);
+    const finish = () => {
+      // A second tap starts another fade, which still needs this
+      if (themeFade === transition) {
+        root.removeAttribute('data-theme-changing');
+      }
+    };
+    themeFade = transition;
+    transition.finished.then(finish, finish);
+    // Tapping again skips the fade, which isn't a problem
+    transition.ready.catch(() => {});
   };
 
   const install = async () => {
@@ -381,10 +411,7 @@ const userButtonAppearanceConfig = {
       return;
     }
     if (target.closest('[data-theme-toggle]')) {
-      const isDark = document.documentElement.classList.toggle('dark');
-      document.documentElement.classList.toggle('light', !isDark);
-      localStorage.setItem('theme', isDark ? 'dark' : 'light');
-      setMenuOpen(false);
+      changeTheme();
       return;
     }
     const menuToggle = target.closest('[data-menu-toggle]');

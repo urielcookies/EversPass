@@ -256,6 +256,7 @@ const PhotoSession = ({
     }
     return orderBy(ownPhotos, ['created'], [sort === 'oldest' ? 'asc' : 'desc']);
   }, [ownPhotos, sort]);
+  const photosInAlbum = Math.max(totalPhotos - pendingPhotos.length, photos.length);
 
   const { error: loadError } = useStore($activePhotoSession);
   const hasFailedToLoadMore = hasMore && Boolean(loadError) && !isLoading && !isLoadingMore;
@@ -829,6 +830,7 @@ const PhotoSession = ({
             {isFeed ? (
               <PhotoFeed
                 photos={photos}
+                totalPhotos={photosInAlbum}
                 selectedPhotoId={selectedPhotoId}
                 likedIds={likedIds}
                 canDelete={canEdit}
@@ -843,6 +845,7 @@ const PhotoSession = ({
             ) : (
               <PhotoGrid
                 photos={photos}
+                totalPhotos={photosInAlbum}
                 uploads={uploads}
                 isPhone={isPhone}
                 sort={sort}
@@ -949,7 +952,7 @@ const PhotoSession = ({
       {activePhotoId && !isPhone && (
         <PhotoViewModal
           photos={photos}
-          totalPhotos={Math.max(totalPhotos - pendingPhotos.length, photos.length)}
+          totalPhotos={photosInAlbum}
           activePhotoId={activePhotoId}
           likedIds={likedIds}
           canDelete={canEdit}

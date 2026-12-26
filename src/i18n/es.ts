@@ -1116,4 +1116,13 @@ export const es: Record<string, string> = {
   'Keep EversPass on your device': 'Ten EversPass en tu dispositivo',
   'Opens like an app, even without internet.': 'Se abre como una app, incluso sin internet.',
   'Install': 'Instalar',
+  'Skip to content': 'Saltar al contenido',
+  'Photo {position} of {count}': 'Foto {position} de {count}',
+  'Video {position} of {count}': 'Video {position} de {count}',
+  'Download photo {position}': 'Descargar foto {position}',
+  'Download video {position}': 'Descargar video {position}',
+  'Like photo {position}': 'Me gusta la foto {position}',
+  'Options for photo {position}': 'Opciones de la foto {position}',
+  'Adding 1 photo': 'Agregando 1 foto',
+  'Adding {count} photos': 'Agregando {count} fotos',
 };

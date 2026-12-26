@@ -14,10 +14,11 @@ import type { Lang } from '@/i18n';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 import { useLongPress } from '@/components/Editor/useLongPress';
-import { getShape, rememberShape } from './PhotoGrid';
+import { getPhotoName, getShape, rememberShape } from './PhotoGrid';
 
 interface PhotoFeedProps {
   photos: PhotoRecord[];
+  totalPhotos: number;
   /** The photo to open on. */
   selectedPhotoId: string | null;
   likedIds: Set<string>;
@@ -46,18 +47,20 @@ export const getAge = (created: string, lang: Lang, t: Translate): string => {
 
 interface PhotoMenuProps {
   photo: PhotoRecord;
+  /** Read aloud, so it's clear which photo the options are for. */
+  label: string;
   canDelete: boolean;
   onDelete: (photoId: string) => void;
   className?: string;
 }
 
-export const PhotoMenu = ({ photo, canDelete, onDelete, className }: PhotoMenuProps) => {
+export const PhotoMenu = ({ photo, label, canDelete, onDelete, className }: PhotoMenuProps) => {
   const { t } = usePageText();
   return (
     // A menu that blocks the page's clicks can leave them blocked when a dialog closes with it.
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label={t('Options')} className={className}>
+        <button type="button" aria-label={label} className={className}>
           <MoreHorizontal className="h-6 w-6" />
         </button>
       </DropdownMenuTrigger>
@@ -201,14 +204,14 @@ const useSteadyScroll = (selectedPhotoId: string | null, onView: (photoId: strin
 
 interface FeedPhotoProps {
   photo: PhotoRecord;
+  name: string;
   isOpenedOn: boolean;
   isLiked: boolean;
   holdProps: ReturnType<ReturnType<typeof useLongPress>>;
   onToggleLike: (photoId: string) => void;
 }
 
-const FeedPhoto = ({ photo, isOpenedOn, isLiked, holdProps, onToggleLike }: FeedPhotoProps) => {
-  const { t } = usePageText();
+const FeedPhoto = ({ photo, name, isOpenedOn, isLiked, holdProps, onToggleLike }: FeedPhotoProps) => {
   const zoomRef = usePinchZoom();
   const lastTapRef = useRef(0);
   const [heartKey, setHeartKey] = useState(0);
@@ -249,7 +252,7 @@ const FeedPhoto = ({ photo, isOpenedOn, isLiked, holdProps, onToggleLike }: Feed
     <div ref={zoomRef} {...holdProps} onClick={handleClick} className="relative touch-pan-y select-none [-webkit-touch-callout:none]">
       <img
         src={source}
-        alt={photo.originalFilename || t('Album photo')}
+        alt={name}
         onLoad={handleLoad}
         loading={isOpenedOn ? 'eager' : 'lazy'}
         decoding={isOpenedOn ? 'sync' : 'async'}
@@ -267,7 +270,7 @@ const FeedPhoto = ({ photo, isOpenedOn, isLiked, holdProps, onToggleLike }: Feed
 };
 
 /** One photo after another for phones, each on its own card so its buttons can't be mistaken for the next one's. */
-const PhotoFeed = ({ photos, selectedPhotoId, likedIds, canDelete, onToggleLike, onDownload, onDelete, onHold, onView }: PhotoFeedProps) => {
+const PhotoFeed = ({ photos, totalPhotos, selectedPhotoId, likedIds, canDelete, onToggleLike, onDownload, onDelete, onHold, onView }: PhotoFeedProps) => {
   const { lang, t } = usePageText();
   const feedRef = useSteadyScroll(selectedPhotoId, onView);
   const holdPhoto = useLongPress(onHold);
@@ -276,16 +279,19 @@ const PhotoFeed = ({ photos, selectedPhotoId, likedIds, canDelete, onToggleLike,
 
   return (
     <div id="photo-grid" ref={feedRef} className="text-slate-900 [overflow-anchor:none] dark:text-white">
-      {photos.map((photo) => {
+      {photos.map((photo, index) => {
+        const position = index + 1;
         const isLiked = likedIds.has(photo.id);
+        const name = getPhotoName(photo, position, totalPhotos, t);
         return (
-          <article key={photo.id} data-photo-id={photo.id} className="px-2.5 pt-5 first:pt-3">
+          <article key={photo.id} aria-label={name} data-photo-id={photo.id} className="px-2.5 pt-5 first:pt-3">
             <div className="rounded-lg bg-slate-100 ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-slate-700">
               {photo.media_type === 'video' ? (
                 <video
                   src={photo.image_url}
                   poster={photo.video_thumbnail_url ?? undefined}
                   controls
+                  aria-label={name}
                   playsInline
                   preload={photo.video_thumbnail_url ? 'none' : 'metadata'}
                   style={{ aspectRatio: getShape(photo) }}
@@ -294,6 +300,7 @@ const PhotoFeed = ({ photos, selectedPhotoId, likedIds, canDelete, onToggleLike,
               ) : (
                 <FeedPhoto
                   photo={photo}
+                  name={name}
                   isOpenedOn={photo.id === selectedPhotoId}
                   isLiked={isLiked}
                   holdProps={holdPhoto(photo.id)}
@@ -306,7 +313,7 @@ const PhotoFeed = ({ photos, selectedPhotoId, likedIds, canDelete, onToggleLike,
                   type="button"
                   onClick={() => onToggleLike(photo.id)}
                   aria-pressed={isLiked}
-                  aria-label={t('Like')}
+                  aria-label={t('Like photo {position}', { position })}
                   className={cn(iconClasses, 'w-auto min-w-11 gap-2 px-2 font-bold')}
                 >
                   <Heart
@@ -315,10 +322,10 @@ const PhotoFeed = ({ photos, selectedPhotoId, likedIds, canDelete, onToggleLike,
                   {photo.likes > 0 && photo.likes}
                 </button>
                 <span className="ml-1 truncate text-sm text-slate-600 dark:text-slate-300">{getAge(photo.created, lang, t)}</span>
-                <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download')} className={cn(iconClasses, 'ml-auto')}>
+                <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download photo {position}', { position })} className={cn(iconClasses, 'ml-auto')}>
                   <Download className="h-6 w-6" />
                 </button>
-                <PhotoMenu photo={photo} canDelete={canDelete} onDelete={onDelete} className={iconClasses} />
+                <PhotoMenu photo={photo} label={t('Options for photo {position}', { position })} canDelete={canDelete} onDelete={onDelete} className={iconClasses} />
               </div>
             </div>
           </article>

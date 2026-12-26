@@ -5,6 +5,7 @@ import { findIndex } from 'lodash-es';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import { isSlowConnection } from '@/lib/connection';
 import { usePageText } from '@/i18n/usePageText';
+import { getPhotoName } from './PhotoGrid';
 import { cn } from '@/lib/utils';
 import { PhotoMenu } from './PhotoFeed';
 
@@ -104,6 +105,7 @@ const PhotoViewModal = ({
   }
 
   const isLiked = likedIds.has(photo.id);
+  const name = getPhotoName(photo, index + 1, totalPhotos, t);
   const iconClasses =
     'flex h-11 min-w-11 items-center justify-center rounded-md text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white';
   const arrowClasses =
@@ -122,7 +124,7 @@ const PhotoViewModal = ({
           }}
           className="fixed inset-0 z-50 flex flex-col bg-[#0c0e0c] text-white duration-200 animate-in fade-in focus:outline-none"
         >
-          <DialogPrimitive.Title className="sr-only">{photo.originalFilename || t('Photo View')}</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="sr-only">{name}</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">{t('Large view of the selected photo.')}</DialogPrimitive.Description>
 
           <div className="flex h-16 shrink-0 items-center gap-2 px-4">
@@ -130,7 +132,7 @@ const PhotoViewModal = ({
               <X className="h-6 w-6" />
               <span className="sr-only">{t('Close')}</span>
             </DialogPrimitive.Close>
-            <p className="ml-2 tabular-nums text-white/60">{t('{position} of {count}', { position: index + 1, count: totalPhotos })}</p>
+            <p aria-live="polite" className="ml-2 tabular-nums text-white/60">{t('{position} of {count}', { position: index + 1, count: totalPhotos })}</p>
             <button
               type="button"
               onClick={() => onToggleLike(photo.id)}
@@ -144,7 +146,7 @@ const PhotoViewModal = ({
             <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download')} className={iconClasses}>
               <Download className="h-6 w-6" />
             </button>
-            <PhotoMenu photo={photo} canDelete={canDelete} onDelete={onDelete} className={iconClasses} />
+            <PhotoMenu photo={photo} label={t('Options')} canDelete={canDelete} onDelete={onDelete} className={iconClasses} />
           </div>
 
           <div className="relative min-h-0 flex-1 px-20">
@@ -159,13 +161,14 @@ const PhotoViewModal = ({
                 src={photo.image_url}
                 poster={photo.video_thumbnail_url ?? undefined}
                 controls
+                aria-label={name}
                 className="h-full w-full object-contain"
               />
             ) : (
               <img
                 key={photo.id}
                 src={photo.image_url}
-                alt={photo.originalFilename || t('Enlarged album photo')}
+                alt={name}
                 // Only the smaller copies are kept for offline use
                 onError={({ currentTarget }) => {
                   if (currentTarget.src !== photo.thumbnail_1200_url) {
@@ -185,7 +188,7 @@ const PhotoViewModal = ({
           </div>
 
           <div className="flex h-24 shrink-0 items-center gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
-            {photos.map((item) => {
+            {photos.map((item, itemIndex) => {
               const isActive = item.id === photo.id;
               const image = item.media_type === 'video' ? item.video_thumbnail_url : item.thumbnail_420_url;
               return (
@@ -194,7 +197,7 @@ const PhotoViewModal = ({
                   ref={isActive ? activeThumbRef : undefined}
                   type="button"
                   onClick={() => onChange(item.id)}
-                  aria-label={item.originalFilename || t('Album photo')}
+                  aria-label={getPhotoName(item, itemIndex + 1, totalPhotos, t)}
                   aria-current={isActive || undefined}
                   className={cn(
                     'flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-slate-800 transition-opacity first:ml-auto last:mr-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-white',

@@ -231,6 +231,7 @@ import { SORT_LABELS, type SortOption } from './AlbumActions';
 
 interface PhotoGridProps {
   photos: PhotoRecord[];
+  totalPhotos: number;
   /** Photos this person is adding, including the ones that just got to the album. */
   uploads: PhotoUpload[];
   isPhone: boolean;
@@ -446,8 +447,14 @@ const DevelopingImage = ({ upload, name }: { upload: PhotoUpload; name: string }
   );
 };
 
+export const getPhotoName = ({ media_type }: PhotoRecord, position: number, count: number, t: Translate): string =>
+  t(media_type === 'video' ? 'Video {position} of {count}' : 'Photo {position} of {count}', { position, count });
+
 interface TileProps extends Pick<PhotoGridProps, 'isPhone' | 'isSelecting' | 'onOpen' | 'onToggleSelected' | 'onDownload'> {
   photo: PhotoRecord;
+  /** Read aloud by screen readers, since file names say little. */
+  position: number;
+  totalPhotos: number;
   upload?: PhotoUpload;
   /** Not in the album yet, so there is nothing to open. */
   isOnItsWay: boolean;
@@ -457,11 +464,13 @@ interface TileProps extends Pick<PhotoGridProps, 'isPhone' | 'isSelecting' | 'on
   holdProps?: ReturnType<ReturnType<typeof useLongPress>>;
 }
 
-const Tile = ({ photo, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelected, isLiked, holdProps, onOpen, onToggleSelected, onDownload }: TileProps) => {
+const Tile = ({ photo, position, totalPhotos, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelected, isLiked, holdProps, onOpen, onToggleSelected, onDownload }: TileProps) => {
   const { t } = usePageText();
   const isVideo = photo.media_type === 'video';
   const image = getThumbnail(photo);
-  const name = photo.originalFilename || t(isVideo ? 'Video thumbnail' : 'Album photo');
+  const name = isOnItsWay
+    ? photo.originalFilename || t('Album photo')
+    : getPhotoName(photo, position, totalPhotos, t);
   const canRetry = upload?.reason === 'broken';
 
   const handleClick = () => {
@@ -554,7 +563,7 @@ const Tile = ({ photo, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelect
           <button
             type="button"
             onClick={() => onDownload(photo)}
-            aria-label={t('Download')}
+            aria-label={t(isVideo ? 'Download video {position}' : 'Download photo {position}', { position })}
             className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-md bg-slate-950/75 text-white opacity-0 transition-opacity hover:bg-slate-950 focus:outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-white group-hover:opacity-100"
           >
             <Download className="h-[18px] w-[18px]" />
@@ -575,6 +584,7 @@ const Tile = ({ photo, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelect
 
 const PhotoGrid = ({
   photos,
+  totalPhotos,
   uploads,
   isPhone,
   sort,
@@ -617,6 +627,11 @@ const PhotoGrid = ({
   const coming = useMemo(() => times(comingCount, makeComing), [comingCount]);
   const isPlaceholder = useMemo(() => new Set(onTheirWay.map(({ id, recordId }) => recordId ?? id)), [onTheirWay]);
 
+  const positions = useMemo(
+    () => new Map(groups.flatMap((group) => group.photos).filter(({ id }) => !isPlaceholder.has(id)).map(({ id }, index) => [id, index + 1])),
+    [groups, isPlaceholder],
+  );
+
   /** Stays the same when a photo gets its place in the album, so it doesn't flash. */
   const getKey = ({ id }: PhotoRecord): string => uploadByPhotoId.get(id)?.id ?? id;
 
@@ -630,6 +645,8 @@ const PhotoGrid = ({
     <Tile
       {...tileProps}
       photo={photo}
+      position={positions.get(photo.id) ?? 0}
+      totalPhotos={totalPhotos}
       upload={uploadByPhotoId.get(photo.id)}
       isOnItsWay={isPlaceholder.has(photo.id)}
       isBig={isBig}

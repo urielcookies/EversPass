@@ -515,3 +515,27 @@ html:not([data-signed-in]) [data-when='signed-in'] {
   animation: page-progress 12s cubic-bezier(0.1, 0.7, 0.2, 1) both;
 }
 @keyframes page-progress { from { transform: scaleX(0.05); } to { transform: scaleX(0.92); } }
+
+/* Switching between light and dark */
+[data-theme-changing] *, [data-theme-changing] *::before, [data-theme-changing] *::after { transition: none !important; }
+[data-theme-changing]::view-transition { pointer-events: none; }
+[data-theme-changing]::view-transition-old(root) { animation: none; }
+[data-theme-changing]::view-transition-new(root) { animation: theme-in 550ms ease-in-out both; mix-blend-mode: normal; }
+@keyframes theme-in { from { opacity: 0; } }
+
+/* Updating dims the page until the new version is there, which then brightens up again */
+[data-updating] body {
+  opacity: 0.4;
+  transition: opacity 200ms ease-out;
+}
+[data-updated] body { animation: update-in 420ms ease-out; }
+@keyframes update-in { from { opacity: 0.4; } }
+
+/* Windows and messages show and hide at once for people who turned animations off */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  .animate-in, .animate-out {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+  }
+}

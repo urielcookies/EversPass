@@ -6,7 +6,7 @@ import Footer from '@/components/Footer.astro';
 import InstallSuggestion from '@/components/InstallSuggestion.astro';
 import UpdateNotice from '@/components/UpdateNotice.astro';
 import { ClientRouter } from "astro:transitions";
-import { getBasePath, getLang, isTranslated, localizePath } from '@/i18n';
+import { getBasePath, getLang, isTranslated, localizePath, useTranslations } from '@/i18n';
 
 /** Stamped on every build by astro.config.mjs */
 declare const __APP_VERSION__: string;
@@ -38,6 +38,19 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href={lang === 'es' ? '/manifest.es.webmanifest' : '/manifest.webmanifest'} />
+    <script is:inline>
+      // Before anything is drawn, so light mode doesn't start dark and an update fades in instead of flashing
+      try {
+        document.documentElement.classList.toggle('dark', localStorage.getItem('theme') !== 'light');
+        document.documentElement.classList.toggle('light', localStorage.getItem('theme') === 'light');
+        if (sessionStorage.getItem('everspass-updating')) {
+          sessionStorage.removeItem('everspass-updating');
+          document.documentElement.setAttribute('data-updated', '');
+        }
+      } catch {
+        // Without storage, it stays dark
+      }
+    </script>
     <slot name="head" />
     <ClientRouter />
 
@@ -51,12 +64,21 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
   </head>
   <body class="bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 antialiased">
 
+    {/* Only shows up for people who use the Tab key */}
+    <a
+      href="#content"
+      onclick="event.preventDefault(); const content = document.getElementById('content'); content.focus({ preventScroll: true }); content.scrollIntoView({ behavior: 'instant' });"
+      class="fixed left-4 top-2 z-[60] flex h-12 -translate-y-20 items-center rounded-md bg-sky-600 px-4 font-semibold text-white focus:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+    >
+      {useTranslations(lang)('Skip to content')}
+    </a>
+
     <Navbar currentPage={currentPage} isAppSubdomain={isAppSubdomain} />
 
     {isFullWidth
-      ? <slot />
+      ? <main id="content" tabindex="-1" class="focus:outline-none"><slot /></main>
       : (
-          <main class="pt-16 has-[[data-album-view]]:pt-0">
+          <main id="content" tabindex="-1" class="overflow-x-clip pt-16 focus:outline-none has-[[data-album-view]]:pt-0">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 has-[[data-album-view]]:max-w-none has-[[data-album-view]]:p-0">
               <slot />
             </div>

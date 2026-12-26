@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { atom } from 'nanostores';
 import { useStore } from '@nanostores/react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
@@ -105,6 +105,15 @@ const FAIL_DETAILS: Record<FailReason, string> = {
   unreadable: "Your device couldn't open it. Pick it again.",
 };
 
+interface MessageContent {
+  icon: ReactNode;
+  title: string;
+  /** Said by screen readers instead of the title. */
+  spokenTitle?: string;
+  detail?: string;
+  action?: { label: string; onClick: () => void };
+}
+
 interface AlbumMessageProps {
   albumId?: string;
   onShare?: () => void;
@@ -144,6 +153,8 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
 
   const countAdded = (count: number) => (count === 1 ? t('1 photo added') : t('{count} photos added', { count }));
 
+  const countAdding = (count: number) => (count === 1 ? t('Adding 1 photo') : t('Adding {count} photos', { count }));
+
   const handleStop = () => {
     stopUploads(albumId ?? '');
     hideTimes.set(`${uploads[0]?.batch}-0`, 0);
@@ -154,7 +165,7 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
     });
   };
 
-  const getContent = () => {
+  const getContent = (): MessageContent | null => {
     if (deletedCount > 0) {
       return {
         icon: <Trash2 className="mx-1 h-6 w-6 shrink-0" strokeWidth={1.75} aria-hidden="true" />,
@@ -180,6 +191,8 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
         title: isWaiting
           ? t('Waiting for internet')
           : t('Adding {current} of {total}', { current: finished + 1, total: uploads.length }),
+        // Otherwise a screen reader would talk again for every photo
+        spokenTitle: isWaiting ? undefined : countAdding(uploads.length),
         detail: isWaiting ? t("It goes on by itself when you're back online.") : t('You can keep looking around.'),
         action: { label: t('Stop'), onClick: handleStop },
       };
@@ -233,7 +246,10 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
         <div className="pointer-events-auto flex min-h-[3.75rem] items-center gap-3 rounded-lg bg-slate-950 py-2.5 pl-3 pr-1.5 text-white shadow-[0_10px_34px_rgb(0_0_0/0.4)] duration-300 ease-out animate-in fade-in slide-in-from-bottom-6 dark:bg-white dark:text-slate-950">
           {content.icon}
           <div className="min-w-0 flex-1 pr-2">
-            <p className="font-bold leading-tight [font-variant-numeric:tabular-nums]">{content.title}</p>
+            {content.spokenTitle && <p className="sr-only">{content.spokenTitle}</p>}
+            <p aria-hidden={content.spokenTitle ? true : undefined} className="font-bold leading-tight [font-variant-numeric:tabular-nums]">
+              {content.title}
+            </p>
             {content.detail && (
               <p className="mt-0.5 text-sm leading-snug text-slate-300 dark:text-slate-600">{content.detail}</p>
             )}
