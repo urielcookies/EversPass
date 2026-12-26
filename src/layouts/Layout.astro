@@ -7,6 +7,9 @@ import UpdateNotice from '@/components/UpdateNotice.astro';
 import { ClientRouter } from "astro:transitions";
 import { getBasePath, getLang, isTranslated, localizePath } from '@/i18n';
 
+/** Stamped on every build by astro.config.mjs */
+declare const __APP_VERSION__: string;
+
 const { title, description, currentPage, isAppSubdomain, isFullWidth } = Astro.props;
 
 const { pathname } = Astro.url;
@@ -16,7 +19,7 @@ const translated = isTranslated(pathname);
 const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
 ---
 <!DOCTYPE html>
-<html lang={lang} class="scroll-smooth dark">
+<html lang={lang} data-app-version={__APP_VERSION__} class="scroll-smooth dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -34,7 +37,6 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <slot name="head" />
     <ClientRouter />
 

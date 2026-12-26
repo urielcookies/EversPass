@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePageText } from '@/i18n/usePageText';
 import { setDataParam } from '@/lib/encryptRole';
+import { mustStopOffline } from '@/lib/offline';
 import { cn } from '@/lib/utils';
 import { createSession } from '@/services/createSession';
 import { NEW_ALBUM_ID, rememberCreatedSession, startNewAlbum } from '@/stores/sessionsStore';
@@ -116,6 +117,9 @@ const CreateAlbumForm = ({
       return;
     }
     setHasFailed(false);
+    if (mustStopOffline(t('Creating an album needs internet.'))) {
+      return;
+    }
     setCreating(true);
     const page = getAlbumPage(pageAddress);
     if (page && navigator.onLine) {

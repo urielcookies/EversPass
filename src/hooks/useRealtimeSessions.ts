@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isEqual, isUndefined, uniq } from "lodash-es";
 import { BACKEND_API, sessionsPerRequest } from "@/lib/constants";
 import { fetchSessions } from '@/stores/sessionsStore'; 
+import { isShowingSaved } from "@/lib/offline";
 import { moveGuestAlbums } from "@/services/moveGuestAlbums";
 import { getGuestId } from "@/lib/access";
 import { getDataParam, updateLocalSessionData } from "@/lib/encryptRole";
@@ -121,7 +122,7 @@ const useRealtimeSessions = (user: User | null = null) => {
 
       // Events sent while disconnected are lost, so a reconnect has to refetch
       events.addEventListener('connected', () => {
-        if (hasConnected) {
+        if (hasConnected || isShowingSaved()) {
           refresh();
         }
         hasConnected = true;
@@ -130,7 +131,10 @@ const useRealtimeSessions = (user: User | null = null) => {
       return events;
     });
 
+    window.addEventListener('online', refresh);
+
     return () => {
+      window.removeEventListener('online', refresh);
       streams.forEach((events) => events.close());
     };
   }, [deviceId]);

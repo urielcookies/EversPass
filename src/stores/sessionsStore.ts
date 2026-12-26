@@ -1,6 +1,7 @@
 import { atom } from 'nanostores';
 import { some } from 'lodash-es';
 import { rememberAlbums } from '@/lib/knownAlbums';
+import { saveSession } from '@/lib/savedAlbums';
 import { createSession } from '@/services/createSession';
 import { loadSessionsByDeviceId, type SessionRecord } from '@/services/loadSessions';
 
@@ -48,6 +49,7 @@ let lateSession: SessionRecord | null = null;
 
 /** Already in the list when going back to it. */
 const addToList = (session: SessionRecord): void => {
+  void saveSession(session);
   const store = $sessions.get();
   if (store.isLoading) {
     lateSession = session;

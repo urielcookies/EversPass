@@ -2,6 +2,8 @@ import CreateSession from '@/components/SessionContent/CreateSession';
 import LoadSession from '@/components/SessionContent/LoadSession';
 import { useStore } from '@nanostores/react';
 import { $sessions } from '@/stores/sessionsStore';
+import { resumeAllUploads } from '@/stores/uploadsStore';
+import { useEffect } from 'react';
 import useIsFindingAccount from '@/hooks/useIsFindingAccount';
 import useRealtimeSessions from '@/hooks/useRealtimeSessions';
 import usePurgeExpiredLocalSessionData from '@/hooks/usePurgeExpiredLocalSessionData';
@@ -26,6 +28,14 @@ const SessionContent = ({ user = null }: SessionContentProps) => {
 
   usePurgeExpiredLocalSessionData(!!user);
   const isFindingAccount = useIsFindingAccount(user);
+
+  useEffect(() => {
+    // Photos picked without internet go on from here too, not only from inside their album
+    const resume = () => void resumeAllUploads();
+    resume();
+    window.addEventListener('online', resume);
+    return () => window.removeEventListener('online', resume);
+  }, []);
 
   // Once loaded, the albums stay up while they are checked again, so deleting the last one doesn't flash.
   if (isFindingAccount || (isLoading && loadedDeviceId !== deviceId)) {

@@ -53,6 +53,12 @@ export const forgetUpload = async (id: string): Promise<void> => {
 export const getSavedUpload = (id: string): Promise<SavedUpload | undefined> =>
   runTransaction('readonly', (store) => store.get(id) as IDBRequest<SavedUpload | undefined>);
 
+/** Albums with photos that still have to be sent. */
+export const getWaitingAlbumIds = async (): Promise<string[]> => {
+  const all = await runTransaction('readonly', (store) => store.getAll() as IDBRequest<SavedUpload[]>);
+  return [...new Set(all.filter(({ expiresAt }) => expiresAt > Date.now()).map(({ albumId }) => albumId))];
+};
+
 /** Also clears out what was left for albums that already deleted themselves. */
 export const getSavedUploads = async (albumId: string): Promise<SavedUpload[]> => {
   const all = await runTransaction('readonly', (store) => store.getAll() as IDBRequest<SavedUpload[]>);

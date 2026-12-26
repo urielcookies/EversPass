@@ -1,7 +1,9 @@
 import { atom } from 'nanostores';
 import { clamp, find, last } from 'lodash-es';
-import { forgetUpload, getSavedUpload, getSavedUploads, saveUpload } from '@/lib/savedUploads';
-import fetchPhotosForSession from '@/services/fetchPhotosForSession';
+import { getShareKey, rememberAlbumKeys } from '@/lib/access';
+import { readSavedSession } from '@/lib/savedAlbums';
+import { forgetUpload, getSavedUpload, getSavedUploads, getWaitingAlbumIds, saveUpload } from '@/lib/savedUploads';
+import { loadPhotosFromBackend } from '@/services/fetchPhotosForSession';
 import { sendPhoto, type SendResult } from '@/services/upload-photos';
 
 /**
@@ -219,7 +221,7 @@ const getReadableFile = async (id: string): Promise<Blob | null> => {
 /** Two guests can have different photos with the same name, and the album only takes a name once. */
 const isSamePhoto = async (item: PhotoUpload, recordId?: string): Promise<{ isSame: boolean; recordId?: string }> => {
   for (let page = 1; ; page += 1) {
-    const { items, totalItems } = await fetchPhotosForSession(item.albumId, page, MOST_PER_PAGE);
+    const { items, totalItems } = await loadPhotosFromBackend(item.albumId, page, MOST_PER_PAGE);
     const existing = items.find(({ id, originalFilename }) => id === recordId || originalFilename === item.name);
     if (existing) {
       return { isSame: existing.size === item.size, recordId: existing.id };
@@ -454,6 +456,20 @@ export const resumeUploads = async (albumId: string): Promise<void> => {
     $uploads.set({ ...store, items: [...store.items, item] });
   }
   void run();
+};
+
+/** Goes on with every album, also when none of them is open. */
+export const resumeAllUploads = async (): Promise<void> => {
+  for (const albumId of await getWaitingAlbumIds().catch(() => [])) {
+    const record = await readSavedSession(albumId);
+    if (record && !getShareKey(albumId, record.access ?? 'VIEWER')) {
+      rememberAlbumKeys(record);
+    }
+    // Without a key it would be refused, so it waits until the album is opened
+    if (record) {
+      await resumeUploads(albumId);
+    }
+  }
 };
 
 export const retryUploads = (ids: string[]): void => {

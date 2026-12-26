@@ -32,7 +32,7 @@ import { storageLimitGB } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { deletePhotoById } from '@/services/deletePhotoById';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
-import { prepareShareLink } from '@/services/shortenUrl';
+import { getReadyLink, prepareShareLink } from '@/services/shortenUrl';
 import {
   $activePhotoSession,
   $deletedPhotoIds,
@@ -47,6 +47,7 @@ import {
 import type { SessionRecord } from '@/stores/sessionsStore';
 import { $uploads, addUploads, isActive, markInAlbum, resumeUploads } from '@/stores/uploadsStore';
 import { movePhoto, movePhotos } from '@/lib/albumTransition';
+import { mustStopOffline } from '@/lib/offline';
 import type { User } from '@/types/user';
 import { AlbumMenu, BottomActions, CoverActions, SORT_LABELS, type SortOption } from './AlbumActions';
 import AlbumCover from './AlbumCover';
@@ -580,6 +581,12 @@ const PhotoSession = ({
     }
   };
 
+  const askToDelete = (ids: string[]) => {
+    if (!mustStopOffline(t('Deleting needs internet.'))) {
+      setIdsToDelete(ids);
+    }
+  };
+
   const handleDelete = async () => {
     const items = photoSession.filter(({ id }) => idsToDelete.includes(id));
     const ids = items.map(({ id }) => id);
@@ -613,7 +620,11 @@ const PhotoSession = ({
   // From one photo, back means the grid it was opened from
   const handleBackArrow = isFeed ? closeFeed : goToAlbums;
   const backLabel = isFeed ? t('Grid View') : t('Albums');
-  const handleOpenShare = () => setShowShareModal(true);
+  const handleOpenShare = () => {
+    if (getReadyLink(session.id, 'VIEWER') || !mustStopOffline(t('Sharing a new link needs internet.'))) {
+      setShowShareModal(true);
+    }
+  };
 
   const pickFiles = (files: File[]) => {
     const photosAndVideos = files.filter(isPhotoOrVideo);
@@ -811,7 +822,7 @@ const PhotoSession = ({
                 canDelete={canEdit}
                 onToggleLike={handleToggleLike}
                 onDownload={(photo) => void handleSave([photo])}
-                onDelete={(photoId) => setIdsToDelete([photoId])}
+                onDelete={(photoId) => askToDelete([photoId])}
                 onHold={handleHold}
                 onView={(photoId) => {
                   viewedPhotoIdRef.current = photoId;
@@ -863,7 +874,7 @@ const PhotoSession = ({
           onCancel={stopSelecting}
           onSelectAll={() => void handleSelectAll()}
           onSave={() => void handleSave(selectedPhotos)}
-          onDelete={() => setIdsToDelete(selectedPhotos.map(({ id }) => id))}
+          onDelete={() => askToDelete(selectedPhotos.map(({ id }) => id))}
         />
       ) : (
         <BottomActions onAdd={handleAdd} onShare={handleOpenShare} isFeed={isFeed} />
@@ -934,7 +945,7 @@ const PhotoSession = ({
           onClose={() => setActivePhotoId(null)}
           onToggleLike={handleToggleLike}
           onDownload={(photo) => void handleSave([photo])}
-          onDelete={(photoId) => setIdsToDelete([photoId])}
+          onDelete={(photoId) => askToDelete([photoId])}
           onNearEnd={() => void fetchNextPageForActiveSession()}
         />
       )}
@@ -957,7 +968,7 @@ const PhotoSession = ({
             },
             { label: t('Select'), Icon: CircleCheck, onSelect: () => selectPhoto(heldPhoto.id) },
             ...(canEdit
-              ? [{ label: t('Delete'), Icon: Trash2, isDanger: true, onSelect: () => setIdsToDelete([heldPhoto.id]) }]
+              ? [{ label: t('Delete'), Icon: Trash2, isDanger: true, onSelect: () => askToDelete([heldPhoto.id]) }]
               : []),
           ]}
         />

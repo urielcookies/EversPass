@@ -166,6 +166,12 @@ const PhotoViewModal = ({
                 key={photo.id}
                 src={photo.image_url}
                 alt={photo.originalFilename || t('Enlarged album photo')}
+                // Only the smaller copies are kept for offline use
+                onError={({ currentTarget }) => {
+                  if (currentTarget.src !== photo.thumbnail_1200_url) {
+                    currentTarget.src = photo.thumbnail_1200_url;
+                  }
+                }}
                 // The smaller copy shows while the original loads
                 style={{ backgroundImage: `url("${photo.thumbnail_1200_url}")` }}
                 className="h-full w-full bg-contain bg-center bg-no-repeat object-contain"

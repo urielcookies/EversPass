@@ -1,6 +1,8 @@
 import axios from "axios";
 import { BACKEND_API } from "@/lib/constants";
+import { loadOrSaved } from "@/lib/offline";
 import { READ_LIMIT_MS, withRetries } from "@/lib/request";
+import { readSavedPhotos, savePhotoPage } from "@/lib/savedAlbums";
 
 interface PhotoRecord {
   id: string;
@@ -28,6 +30,17 @@ interface PagedPhotoResponse {
   totalDeviceSessionsSize: number;
 }
 
+/** What is in the album right now. Fails without internet, for when an older copy would be wrong. */
+export const loadPhotosFromBackend = async (sessionId: string, page: number, perPage: number): Promise<PagedPhotoResponse> => {
+  const { data } = await withRetries(() =>
+    axios.get<PagedPhotoResponse>(`${BACKEND_API}/photosession/${sessionId}/photos?page=${page}&perPage=${perPage}`, {
+      timeout: READ_LIMIT_MS,
+    }),
+  );
+  void savePhotoPage(sessionId, data);
+  return data;
+};
+
 const fetchPhotosForSession = async (
   sessionId: string,
   page: number = 1,
@@ -37,12 +50,10 @@ const fetchPhotosForSession = async (
     throw new Error('fetchPhotosForSession: sessionId is required');
   }
   try {
-    const response = await withRetries(() =>
-      axios.get<PagedPhotoResponse>(`${BACKEND_API}/photosession/${sessionId}/photos?page=${page}&perPage=${perPage}`, {
-        timeout: READ_LIMIT_MS,
-      }),
+    return await loadOrSaved(
+      () => loadPhotosFromBackend(sessionId, page, perPage),
+      () => readSavedPhotos(sessionId, page, perPage),
     );
-    return response.data;
   } catch (error) {
     console.error(`Failed to load photos for session ${sessionId}:`, error);
     throw error;

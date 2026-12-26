@@ -14,7 +14,7 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
   id="update-notice"
   role="status"
   data-in-editor={isEditor}
-  class="pointer-events-none fixed inset-x-0 top-20 z-[45] flex justify-center px-4 [[data-photo-open]_&]:top-[8.25rem] lg:[[data-photo-open]_&]:top-28"
+  class="pointer-events-none fixed inset-x-0 top-20 z-[45] flex flex-col items-center gap-2 px-4 [[data-photo-open]_&]:top-[8.25rem] lg:[[data-photo-open]_&]:top-28"
 >
   <div
     data-update-bar
@@ -40,7 +40,78 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
       <X className="h-4 w-4" />
     </button>
   </div>
+  <div
+    data-offline-note
+    data-offline={isEditor ? t('No internet right now. You can keep editing.') : t("No internet right now. Albums you've opened are still here.")}
+    data-back={t('Back online')}
+    data-login={t('Logging in needs internet.')}
+    hidden
+    class="max-w-full rounded-lg bg-slate-900 px-4 py-3 text-center text-sm font-medium text-white shadow-lg [&[hidden]]:hidden motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2 dark:bg-slate-100 dark:text-slate-900"
+  ></div>
 </div>
+
+<script is:inline>
+  // The login code can't load without internet, and no page starts without it. This stands in until it can.
+  (() => {
+    const root = document.documentElement;
+    if (window.offlineReady) {
+      return;
+    }
+    window.offlineReady = true;
+    if (navigator.onLine && !root.hasAttribute('data-saved-copy')) {
+      return;
+    }
+    window.everspassStartedOffline = true;
+    const path = location.pathname.replace(/\/+$/, '');
+    // Clerk would send someone with an account to their own page
+    if (/(?:^|; )__client_uat(?:_[^=]*)?=[1-9]/.test(document.cookie)) {
+      if (/^(\/es)?\/albums$/.test(path)) {
+        location.replace('/app');
+      } else if (/^(\/es)?\/albums\/photos$/.test(path) && location.search) {
+        location.replace(`/app/albums/invited${location.search}`);
+      }
+    }
+    if (window.Clerk) {
+      return;
+    }
+    let login = null;
+    let hasStarted = false;
+    let markReady;
+    const ready = new Promise((resolve) => {
+      markReady = resolve;
+    });
+    const listeners = [];
+    window.Clerk = new Proxy({}, {
+      get: (_, key) => {
+        if (login) {
+          return typeof login[key] === 'function' ? login[key].bind(login) : login[key];
+        }
+        if (key === 'load') {
+          return () => {
+            // Only the first one holds up the page. The others want to know who is logged in
+            const answer = hasStarted ? ready : Promise.resolve();
+            hasStarted = true;
+            return answer;
+          };
+        }
+        if (key === 'addListener') {
+          return (listener) => {
+            listeners.push(listener);
+            return () => {};
+          };
+        }
+        return typeof key === 'string' && /^(un)?mount/.test(key) ? () => {} : undefined;
+      },
+    });
+    window.everspassLoginStandIn = {
+      finish: (realLogin) => {
+        login = realLogin;
+        listeners.forEach((listener) => realLogin.addListener(listener));
+        markReady();
+      },
+    };
+  })();
+</script>
 
 <style>
   /* The editor's progress and messages appear in the same spot, and updating would cancel a send or download */
@@ -50,10 +121,12 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
 </style>
 
 <script>
+  import { initOffline } from '@/scripts/offline';
+
   /** Stamped on every build by astro.config.mjs */
   declare const __APP_VERSION__: string;
 
-  const page: Window & { hasUpdateNotice?: boolean } = window;
+  const page: Window & { hasUpdateNotice?: boolean; hasOfflineNotes?: boolean } = window;
 
   // Coming back to the app checks right away, but switching back and forth shouldn't ask every time
   const MIN_GAP_MS = 60_000;
@@ -130,5 +203,10 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
       void checkVersion();
     });
     void checkVersion();
+  }
+
+  if (!page.hasOfflineNotes) {
+    page.hasOfflineNotes = true;
+    initOffline();
   }
 </script>

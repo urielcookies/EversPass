@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { isEqual } from 'lodash-es';
 import { BACKEND_API } from '@/lib/constants';
+import { isShowingSaved } from '@/lib/offline';
 import { movePhotos } from '@/lib/albumTransition';
 import { $deletedPhotoIds, fetchPhotoSession, removePhoto } from '@/stores/photoSessionStore';
 import { showDeletedPhoto } from '@/components/PhotoContent/AlbumMessage';
@@ -61,7 +62,8 @@ const useSessionSubscription = (sessionId: string, shouldHoldNew: () => boolean)
 
     // Events sent while disconnected are lost, so a reconnect has to refetch
     events.addEventListener('connected', () => {
-      if (hasConnected) {
+      // What is on screen can also be a copy from before the internet went away
+      if (hasConnected || isShowingSaved()) {
         refresh();
       }
       hasConnected = true;
@@ -109,8 +111,11 @@ const useSessionSubscription = (sessionId: string, shouldHoldNew: () => boolean)
       refresh();
     };
 
+    window.addEventListener('online', refresh);
+
     return () => {
       isClosed = true;
+      window.removeEventListener('online', refresh);
       events.close();
     };
   }, []);

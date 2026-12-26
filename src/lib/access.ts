@@ -1,4 +1,5 @@
 import CryptoJS from 'crypto-js';
+import { isOffline } from '@/lib/offline';
 
 /**
  * How the backend knows who is asking. An account sends its login, a guest a private key kept in this browser,
@@ -46,6 +47,9 @@ export const forgetGuestKey = (): void => localStorage.removeItem(GUEST_KEY);
 export const getGuestId = (): string => `guest_${CryptoJS.SHA256(getGuestKey()).toString()}`;
 
 const getLoginToken = async (): Promise<string> => {
+  if (isOffline()) {
+    throw new Error('Logging in takes internet.');
+  }
   const giveUpAt = Date.now() + CLERK_TIMEOUT;
   while (!window.Clerk?.loaded && Date.now() < giveUpAt) {
     await new Promise((resolve) => setTimeout(resolve, 50));

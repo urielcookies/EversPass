@@ -26,9 +26,11 @@ import { usePageText } from '@/i18n/usePageText';
 import { maxSessions, sessionsPerRequest } from '@/lib/constants';
 import { getDataParam } from '@/lib/encryptRole';
 import { moveAlbums } from '@/lib/albumTransition';
+import { mustStopOffline } from '@/lib/offline';
 import { cn } from '@/lib/utils';
 import { deleteSessionById } from '@/services/deleteSession';
 import type { SessionRecord } from '@/services/loadSessions';
+import { getReadyLink } from '@/services/shortenUrl';
 import { $sessions, fetchSessions } from '@/stores/sessionsStore';
 import type { User } from '@/types/user';
 
@@ -195,10 +197,16 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
                 removeLabel={t('Delete album')}
                 isDisabled={isSessionDeleting}
                 onRemove={() => {
+                  if (mustStopOffline(t('Deleting needs internet.'))) {
+                    return;
+                  }
                   setSessionToDelete(session);
                   setIsDeleteDialogOpen(true);
                 }}
                 onShare={() => {
+                  if (!getReadyLink(session.id, 'VIEWER') && mustStopOffline(t('Sharing a new link needs internet.'))) {
+                    return;
+                  }
                   setSharedSession(session);
                   setIsShareOpen(true);
                 }}

@@ -1,0 +1,9 @@
+---
+export const prerender = true;
+import Layout from '@/layouts/Layout.astro';
+import OfflinePage from '@/components/OfflinePage.astro';
+---
+<Layout title="No internet">
+  <meta slot="head" name="robots" content="noindex" />
+  <OfflinePage />
+</Layout>
