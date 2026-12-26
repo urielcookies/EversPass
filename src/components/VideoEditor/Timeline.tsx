@@ -9,7 +9,7 @@ import {
   type Ref,
 } from 'react';
 import { clamp } from 'lodash-es';
-import { Film, Lock, LockOpen, Music, Volume2, VolumeX } from 'lucide-react';
+import { AudioLines, Film, Lock, LockOpen, Volume2, VolumeX } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import type { Player } from '@/lib/videoEditor/player';
 import {
@@ -85,7 +85,7 @@ const MOVE_START = 4;
 
 const buzz = () => navigator.vibrate?.(8);
 
-const TRACK_NAMES: Record<Track['kind'], string> = { video: 'Video', music: 'Music' };
+const TRACK_NAMES: Record<Track['kind'], string> = { video: 'Video', music: 'Audio' };
 
 const Timeline = ({
   ref,
@@ -576,7 +576,7 @@ const Timeline = ({
         <div className="z-20 w-40 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950">
           <div style={{ height: RULER_HEIGHT }} />
           {timeline.tracks.map((track) => {
-            const Icon = track.kind === 'video' ? Film : Music;
+            const Icon = track.kind === 'video' ? Film : AudioLines;
             const lockLabel = t(track.isLocked ? 'Unlock' : 'Lock');
             return (
               <div key={track.id} className="flex items-center pl-3 pr-1" style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>

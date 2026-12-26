@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   ArrowLeft,
+  AudioLines,
   Copy,
   Film,
   Magnet,
-  Music,
   Pause,
   Play,
   Plus,
@@ -456,7 +456,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
 
   const tools: { label: string; icon: LucideIcon; onClick: () => void; isDisabled?: boolean; isRed?: boolean }[] = [
     { label: 'Add clips', icon: Film, onClick: () => chooseFiles('video/*') },
-    { label: 'Add music', icon: Music, onClick: () => chooseFiles('audio/*') },
+    { label: 'Add audio', icon: AudioLines, onClick: () => chooseFiles('audio/*') },
     { label: 'Split', icon: SquareSplitHorizontal, onClick: split, isDisabled: isEmpty },
     { label: 'Duplicate', icon: Copy, onClick: duplicate, isDisabled: !selected },
     { label: 'Delete', icon: Trash2, onClick: remove, isDisabled: !selected, isRed: true },

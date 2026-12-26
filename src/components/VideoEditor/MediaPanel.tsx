@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Film, Music, Plus } from 'lucide-react';
+import { AudioLines, Film, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { STRIP_COLUMNS } from '@/lib/videoEditor/strips';
@@ -24,7 +24,7 @@ const Picture = ({ media: { strip, stripCount = 1, kind } }: { media: Media }) =
     return () => URL.revokeObjectURL(next);
   }, [strip]);
 
-  const Icon = kind === 'music' ? Music : Film;
+  const Icon = kind === 'music' ? AudioLines : Film;
   return (
     <span className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
       {address ? (
@@ -50,7 +50,7 @@ const MediaPanel = ({ media, onAddFiles, onUse }: MediaPanelProps) => {
       <div className="p-3.5">
         <Button variant="primary-cta" className="h-10 w-full" onClick={onAddFiles}>
           <Plus />
-          {t('Add clips or music')}
+          {t('Add clips or audio')}
         </Button>
       </div>
       <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-x-2.5 gap-y-3 overflow-y-auto px-3.5 pb-4 [scrollbar-width:thin]">
