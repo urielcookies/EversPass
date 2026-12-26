@@ -197,7 +197,7 @@ export const es: Record<string, string> = {
   'Does EversPass use my photos for anything?': '¿EversPass usa mis fotos para algo?',
   'Never. Your photos are stored solely for the purpose of sharing them within your album. We do not analyze, train AI models on, or use your photos in any way. They\'re deleted at expiry.': 'Nunca. Tus fotos se guardan únicamente para compartirlas dentro de tu álbum. No las analizamos, no entrenamos modelos de IA con ellas ni las usamos de ninguna forma. Se borran al expirar.',
   'Can I request deletion of my account data?': '¿Puedo pedir que borren los datos de mi cuenta?',
-  'Yes. You can delete your account at any time from settings, which will permanently remove all your albums, photos, and account information. You can also email us at privacy@everspass.com for data requests.': 'Sí. Puedes borrar tu cuenta en cualquier momento desde los ajustes, lo que elimina para siempre todos tus álbumes, fotos y datos de la cuenta. También puedes escribirnos a privacy@everspass.com para solicitudes sobre tus datos.',
+  'Yes. You can delete your account at any time from settings, which will permanently remove all your albums, photos, and account information. You can also email us at everspass@everscode.com for data requests.': 'Sí. Puedes borrar tu cuenta en cualquier momento desde los ajustes, lo que elimina para siempre todos tus álbumes, fotos y datos de la cuenta. También puedes escribirnos a everspass@everscode.com para solicitudes sobre tus datos.',
   'Account': 'cuenta',
   'Still Have Questions?': '¿Todavía tienes preguntas?',
   'Our support team is here to help. Reach out and we\'ll get back to you quickly.': 'Nuestro equipo de soporte está para ayudarte. Escríbenos y te responderemos pronto.',
