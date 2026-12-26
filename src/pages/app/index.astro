@@ -2,6 +2,8 @@
 import SessionContent from "@/components/SessionContent/SessionContent";
 import DynamicLayout from "@/layouts/DynamicLayout.astro";
 import type { User } from "@/types/user";
+import PageLoading from '@/components/PageLoading.astro';
+import { getAccountLang, LANG_COOKIE } from '@/i18n';
 
 const { userId } = Astro.locals.auth();
 
@@ -12,8 +14,12 @@ if (!userId) {
 const user: User = {
   id: userId!,
 }
+
+const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request.headers.get('accept-language'));
 ---
 
 <DynamicLayout>
-  <SessionContent client:only="react" user={user} />
+  <PageLoading lang={lang}>
+    <SessionContent client:only="react" user={user} />
+  </PageLoading>
 </Layout>

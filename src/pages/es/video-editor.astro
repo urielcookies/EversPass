@@ -2,6 +2,7 @@
 import Layout from '@/layouts/Layout.astro';
 import App from '@/components/SPA';
 import { SITE_URL } from '@/lib/constants';
+import PageLoading from '@/components/PageLoading.astro';
 
 // The browser only shares saved guest sessions within one address, so the editor lives on the main site.
 if (Astro.url.hostname.startsWith('app.')) {
@@ -9,5 +10,7 @@ if (Astro.url.hostname.startsWith('app.')) {
 }
 ---
 <Layout title="Editor de video | EversPass" description="Muy pronto en EversPass: un editor de video gratis que funciona en tu navegador. Sin cuenta, y tus clips se quedan en tu dispositivo.">
-  <App client:only="react" />
+  <PageLoading>
+    <App client:only="react" />
+  </PageLoading>
 </Layout>

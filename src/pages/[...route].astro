@@ -1,6 +1,7 @@
 ---
 import Layout from '@/layouts/Layout.astro';
 import App from '@/components/SPA';
+import PageLoading from '@/components/PageLoading.astro';
 
 const url = Astro.url; // available in Astro 3+
 const isAppSubdomain = url.hostname.startsWith('app.');
@@ -16,5 +17,7 @@ if (!isAppSubdomain) {
 console.log('isApp', isAppSubdomain)
 ---
 <Layout isAppSubdomain={isAppSubdomain}>
-  <App client:only="react" />
+  <PageLoading>
+    <App client:only="react" />
+  </PageLoading>
 </Layout>

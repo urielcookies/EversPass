@@ -1,0 +1,37 @@
+---
+import LogoLoader from '@/components/LogoLoader';
+import { getLang } from '@/i18n';
+
+const { lang = getLang(Astro.url.pathname) } = Astro.props;
+---
+<div class="page-loading">
+  <div class="page-loading-ghost">
+    <LogoLoader label={lang === 'es' ? 'Cargando...' : 'Loading...'} />
+  </div>
+  <slot />
+</div>
+
+<style is:global>
+  .page-loading-ghost {
+    display: none;
+    justify-content: center;
+    /* A full screen, so the footer isn't seen until the page is ready */
+    min-height: 100svh;
+    /* The middle of the screen, counting the nav bar and the space above */
+    padding-top: max(3rem, calc(50svh - 13rem));
+  }
+
+  /*
+   * This ghost comes with the page, so it is there before any code is. It stays while the page has nothing to
+   * show, or only a ghost of its own, so it is one ghost from start to end instead of several.
+   */
+  .page-loading:not(:has(astro-island > *)) > .page-loading-ghost,
+  .page-loading:has(astro-island .text-center > .logo-loader) > .page-loading-ghost,
+  .page-loading:has(astro-island > [role='status']:only-child:empty) > .page-loading-ghost {
+    display: flex;
+  }
+
+  .page-loading:has(astro-island .text-center > .logo-loader) > astro-island {
+    display: none !important;
+  }
+</style>

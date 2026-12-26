@@ -2,6 +2,8 @@
 import DynamicLayout from '@/layouts/DynamicLayout.astro';
 import PhotoSessionContent from '@/components/PhotoContent/PhotoSessionContent';
 import type { User } from '@/types/user';
+import PageLoading from '@/components/PageLoading.astro';
+import { getAccountLang, LANG_COOKIE } from '@/i18n';
 
 // Get the sessionId from the URL parameters
 const { sessionId } = Astro.params;
@@ -19,7 +21,11 @@ if (!sessionId) {
 const userData: User = {
   id: userId!,
 }
+
+const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request.headers.get('accept-language'));
 ---
 <DynamicLayout title="Photo Album">
-  <PhotoSessionContent client:only="react" user={userData} sessionId={sessionId} />
+  <PageLoading lang={lang}>
+    <PhotoSessionContent client:only="react" user={userData} sessionId={sessionId} />
+  </PageLoading>
 </DynamicLayout>

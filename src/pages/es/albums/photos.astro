@@ -1,7 +1,10 @@
 ---
 import Layout from '@/layouts/Layout.astro';
 import PhotoSessionContent from '@/components/PhotoContent/PhotoSessionContent';
+import PageLoading from '@/components/PageLoading.astro';
 ---
 <Layout title="Álbum de fotos" currentPage="/photos">
-  <PhotoSessionContent client:only="react" />
+  <PageLoading>
+    <PhotoSessionContent client:only="react" />
+  </PageLoading>
 </Layout>

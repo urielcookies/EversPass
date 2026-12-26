@@ -18,11 +18,18 @@ const Root = () => {
   const { isSignedIn, isLoaded } = useUser();
   const { pathname } = useLocation();
 
+  const isPublic = includes(['/signin', '/signup', '/editor', '/es/editor', '/video-editor', '/es/video-editor'], pathname);
+
   useEffect(() => {
-    if (isLoaded && !isSignedIn && !includes(['/signin', '/signup', '/editor', '/es/editor', '/video-editor', '/es/video-editor'], pathname)) {
+    if (isLoaded && !isSignedIn && !isPublic) {
       window.location.href = SITE_URL;
     }
   }, [isLoaded]);
+
+  // The page shows its ghost while there is nothing here
+  if (!isLoaded && !isPublic) {
+    return null;
+  }
 
   return (
     <>

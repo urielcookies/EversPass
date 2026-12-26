@@ -2,7 +2,10 @@
 export const prerender = true;
 import Layout from '@/layouts/Layout.astro';
 import SessionContent from '@/components/SessionContent/SessionContent';
+import PageLoading from '@/components/PageLoading.astro';
 ---
 <Layout title="Álbumes" currentPage="/albums">
-  <SessionContent client:only="react" />
+  <PageLoading>
+    <SessionContent client:only="react" />
+  </PageLoading>
 </Layout>

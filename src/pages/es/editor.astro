@@ -2,6 +2,7 @@
 import Layout from '@/layouts/Layout.astro';
 import App from '@/components/SPA';
 import { SITE_URL } from '@/lib/constants';
+import PageLoading from '@/components/PageLoading.astro';
 
 // The browser only shares saved guest sessions within one address, so the editor lives on the main site.
 if (Astro.url.hostname.startsWith('app.')) {
@@ -9,5 +10,7 @@ if (Astro.url.hostname.startsWith('app.')) {
 }
 ---
 <Layout title="Editor de fotos gratis para RAW y JPEG | EversPass" description="Edita fotos RAW y JPEG gratis en tu navegador. Corrige luz y color, usa máscaras, quita manchas y edita muchas fotos a la vez. Sin cuenta y sin instalar nada.">
-  <App client:only="react" />
+  <PageLoading>
+    <App client:only="react" />
+  </PageLoading>
 </Layout>
