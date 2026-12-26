@@ -8,6 +8,7 @@ import { Reel } from './reel';
 import { Scrubber } from './scrubber';
 import type { StripCell } from './strips';
 import { followLevels, getLevelPoints, getLight, isAudible, isPlainLevel } from './levels';
+import { markHeavy, playsLight } from './lightPreview';
 import { LiveLayers } from './liveLayers';
 import { buildScene, fromCopy, getDissolve, getZoom, needsScene, SceneArt, type ScenePicture, type SceneSources } from './scene';
 import { createClipVolume, createMix } from './sound';
@@ -44,6 +45,11 @@ const WARM_UP_MS = 250;
 const SHARP_LEAD = 0.25;
 /** Faster than this, only the small version can be read quickly enough. */
 const FAST = 1.6;
+/** Pictures this late, in seconds, are easy to see. When that adds up to this much in one clip, the device can't keep up. */
+const SEEN_DELAY = 0.15;
+const MOST_LATE = 0.7;
+/** Longer than this since the last refresh was another reason, like another tab. */
+const LONGEST_REFRESH = 0.1;
 
 interface PlayerHandlers {
   onTime: (time: number) => void;
@@ -52,6 +58,8 @@ interface PlayerHandlers {
   onMovingChange: (isMoving: boolean) => void;
   /** A small picture that is ready for a moment of a file, in seconds. */
   findCell: (mediaId: string, seconds: number) => StripCell | null;
+  /** This device can't keep up with a clip, so its lighter copy plays from now on. */
+  onHeavy: (hasCopy: boolean) => void;
 }
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -77,6 +85,8 @@ export class Player {
   private reopened = { count: 0, at: 0 };
   private toldAt = -Infinity;
   private preparedAt = -Infinity;
+  /** How long pictures were late in the clip that plays, and when that was last looked at. */
+  private late = { clipId: '', seconds: 0, at: 0 };
   private soundingClips = new Set<string>();
   private reader: { mediaId: string; stills: StillReader } | null = null;
   private scrubber: { track: InputVideoTrack; mediaId: string; pictures: Scrubber } | null = null;
@@ -221,6 +231,13 @@ export class Player {
     requestAnimationFrame((now) => this.tick(run, now / 1000));
   }
 
+  /** Something about how clips are read changed. */
+  refresh(): void {
+    this.pause();
+    this.closeStandby();
+    this.redraw();
+  }
+
   redraw(): void {
     // The sharp picture comes when the movement ends
     if (this.isScrubbing) {
@@ -271,7 +288,7 @@ export class Player {
   private openReel(clip: Clip, time: number): Reel | null {
     const media = this.getMedia(clip.mediaId);
     const speed = getSpeed(clip);
-    const copy = speed > FAST ? media?.copy?.video : null;
+    const copy = speed > FAST || (media && playsLight(media)) ? media?.copy?.video : null;
     const video = copy ?? media?.video;
     if (!video) {
       return null;
@@ -379,6 +396,7 @@ export class Player {
       this.nextReel = null;
       this.reel = this.openReel(clip, this.time);
     }
+    this.watchDelay(clip, mediaTime, now);
     if (this.reel?.isStuck) {
       this.reopen(clip);
     }
@@ -423,6 +441,30 @@ export class Player {
     }
     this.preparedAt = now;
     this.nextReel?.prepare(isGentle ? 1 : undefined);
+  }
+
+  /** Changes to the lighter copy when pictures keep coming late, instead of letting the video stutter. */
+  private watchDelay(clip: Clip, mediaTime: number, now: number): void {
+    const { reel } = this;
+    if (this.late.clipId !== clip.id) {
+      this.late = { clipId: clip.id, seconds: 0, at: now };
+    }
+    const passed = now - this.late.at;
+    this.late.at = now;
+    if (!reel || passed > LONGEST_REFRESH || reel.getDelay(mediaTime) / getSpeed(clip) < SEEN_DELAY) {
+      return;
+    }
+    this.late.seconds += passed;
+    const media = this.getMedia(clip.mediaId);
+    if (this.late.seconds > MOST_LATE && media && markHeavy(media)) {
+      this.handlers.onHeavy(media.copy !== undefined);
+      if (media.copy) {
+        reel.close();
+        this.nextReel?.close();
+        this.nextReel = null;
+        this.reel = this.openReel(clip, this.time);
+      }
+    }
   }
 
   /** iPads and iPhones can close a decoder while it plays. */

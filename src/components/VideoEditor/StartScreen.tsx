@@ -23,6 +23,7 @@ interface StartScreenProps {
   /** Removes the copies of its clips, and keeps the edits. */
   onFreeUp: (project: VideoProject) => void;
   onDelete: (project: VideoProject) => void;
+  onReport: () => void;
 }
 
 /** Safari deletes what a site keeps when nobody uses it for a week, except from the Home Screen. */
@@ -51,7 +52,7 @@ const Thumbnail = ({ id, thumbnail }: { id: string; thumbnail?: Blob }) => {
   );
 };
 
-const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete }: StartScreenProps) => {
+const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete, onReport }: StartScreenProps) => {
   const { t } = usePageText();
   const [toDelete, setToDelete] = useState<VideoProject | null>(null);
   const [toFreeUp, setToFreeUp] = useState<VideoProject | null>(null);
@@ -181,6 +182,9 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
           {t("If you clear this browser's data or switch devices, they won't be there. Export the ones you want to keep.")}
           {isForgetful() && ` ${t("Safari can also delete them if you don't open EversPass for a week.")}`}
         </p>
+        <button type="button" onClick={onReport} className="mt-3 h-11 font-semibold text-sky-700 dark:text-sky-300">
+          {t('Report a problem')}
+        </button>
       </section>
 
       {newShape && (

@@ -9,6 +9,7 @@ interface FailedFilesProps {
   hasOthers: boolean;
   onClose: () => void;
   onTryAnyway: (files: FailedFile[]) => void;
+  onReport: () => void;
 }
 
 /** Each says what is really in the way, and what to do instead. */
@@ -47,7 +48,7 @@ const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
   },
 };
 
-const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway }: FailedFilesProps) => {
+const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway, onReport }: FailedFilesProps) => {
   const { t } = usePageText();
   const risky = files.filter(({ problem }) => problem === 'memory');
   return (
@@ -73,6 +74,9 @@ const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway }: FailedFilesProp
           {t('Try it anyway')}
         </Button>
       )}
+      <Button variant="ghost" className="h-11 w-full" onClick={onReport}>
+        {t('Report a problem')}
+      </Button>
     </EditorDialog>
   );
 };

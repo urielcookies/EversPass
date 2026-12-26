@@ -24,7 +24,7 @@ import {
   ZoomOut,
   type LucideIcon,
 } from 'lucide-react';
-import { partition } from 'lodash-es';
+import { compact, partition, sumBy } from 'lodash-es';
 import { useStore } from '@nanostores/react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { DropIn } from '@/components/Editor/MotionParts';
@@ -37,15 +37,19 @@ import { canLink, pickLinkedFiles, readDroppedFiles, type AddedFile, type FileKi
 import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
 import { getLayerSize, isOnLayer } from '@/lib/videoEditor/layerBox';
 import { createPainter } from '@/lib/videoEditor/painter';
+import { savesPower } from '@/lib/videoEditor/powerSaving';
 import { arrive, GLIDE } from '@/lib/motion';
 import { prefersLessMotion } from '@/lib/preferences';
 import { Player } from '@/lib/videoEditor/player';
 import { getLayersAt } from '@/lib/videoEditor/scene';
 import { closeMeter } from '@/lib/videoEditor/autoColor';
+import { watchForClosing } from '@/lib/videoEditor/closedEarly';
+import { describeClips } from '@/lib/videoEditor/deviceReport';
+import { $preview } from '@/lib/videoEditor/lightPreview';
 import { withoutColors } from '@/lib/videoEditor/looks';
 import { $luts } from '@/lib/videoEditor/luts';
 import { findStripCell } from '@/lib/videoEditor/strips';
-import { deleteProject, updateProject } from '@/lib/videoEditor/storage';
+import { deleteProject, getFreeSpace, updateProject } from '@/lib/videoEditor/storage';
 import {
   addLayer,
   addMedia,
@@ -67,6 +71,7 @@ import {
   VIDEO_TRACK_ID,
   type VideoPart,
 } from '@/lib/videoEditor/timeline';
+import type { ProblemKind } from '@/services/reportProblem';
 import { SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, type Media, type Timeline, type VideoProject } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
@@ -79,7 +84,9 @@ import MediaPanel from './MediaPanel';
 import MissingClips from './MissingClips';
 import ModeSwitch from './ModeSwitch';
 import QuickPick from './QuickPick';
+import ReportDialog from './ReportDialog';
 import ShapePicker from './ShapePicker';
+import SpaceDialog from './SpaceDialog';
 import TapCuts from './TapCuts';
 import TimelineView, { type TimelineHandle } from './Timeline';
 import ToolTabs from './ToolTabs';
@@ -105,6 +112,10 @@ interface EditorScreenProps {
 const SAVE_DELAY_MS = 400;
 const COVER_DELAY_MS = 4_000;
 const MESSAGE_MS = 4_000;
+/** Longer messages stay longer, for each letter. */
+const LETTER_MS = 65;
+/** Lets a clip that was just opened or stopped finish its work first. */
+const REST_MS = 900;
 const LONGEST_COVER_MS = 2_500;
 /** The preview stays light. Exporting uses every pixel. */
 const LONGEST_PREVIEW_SIDE = 1280;
@@ -155,6 +166,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const [isBeatOpen, setIsBeatOpen] = useState(false);
   const [isComparing, setIsComparing] = useState(false);
   const [tool, setTool] = useState<OpenTool | null>(null);
+  const [reported, setReported] = useState<ProblemKind | null>(null);
+  /** Clips that need more room than there is. */
+  const [tooLarge, setTooLarge] = useState<{ files: AddedFile[]; isLayer: boolean; needed: number; free: number } | null>(null);
 
   /** Its picture from the list stays over the preview until that has one of its own. */
   const [cover, setCover] = useState<string | null>(null);
@@ -217,6 +231,12 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           const item = byIdRef.current[mediaId];
           return item ? findStripCell(item, seconds, toSeconds(item.duration)) : null;
         },
+        onHeavy: (hasCopy) =>
+          setMessage(
+            hasCopy
+              ? 'This clip is heavy for this device, so a lighter copy plays here. Your finished video stays sharp.'
+              : 'This clip is heavy for this device. It plays better in a moment, when its lighter copy is ready.',
+          ),
       });
       setPlayer(created);
       return () => created.dispose();
@@ -225,6 +245,23 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     }
   }, [getOpen, setIsPaused]);
 
+  // Otherwise people would think the editor is slow
+  const knowsPowerRef = useRef(false);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  useEffect(() => {
+    if (knowsPowerRef.current || isPlaying || isLoading || isEmpty || progress) {
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      if ((await savesPower(() => !isPlayingRef.current)) && !knowsPowerRef.current) {
+        knowsPowerRef.current = true;
+        setMessage('Your device is saving power, so the preview is less smooth. Plug it in or turn off power saving. Your finished video is not affected.');
+      }
+    }, REST_MS);
+    return () => window.clearTimeout(timer);
+  }, [isEmpty, isLoading, isPlaying, progress]);
+
   useEffect(() => setIsPaused('busy', isPlaying || isExportOpen), [isExportOpen, isPlaying, setIsPaused]);
   const beatMarks = useMemo(() => getBeatMarks(timeline, byId), [byId, timeline]);
   const shown = useMemo(() => tool?.timeline ?? (isComparing ? withoutColors(timeline) : timeline), [isComparing, timeline, tool]);
@@ -232,6 +269,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   // Tables are read from storage, which can be after the first picture
   useEffect(() => $luts.listen(() => player?.redraw()), [player]);
   useEffect(() => closeMeter, []);
+  useEffect(watchForClosing, []);
+  // What waits at the red line was made the other way
+  useEffect(() => $preview.listen(() => player?.refresh()), [player]);
   const lastToolRef = useRef(tool);
   useEffect(() => {
     if (lastToolRef.current !== tool) {
@@ -439,7 +479,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     if (!message) {
       return;
     }
-    const timer = window.setTimeout(() => setMessage(null), MESSAGE_MS);
+    const timer = window.setTimeout(() => setMessage(null), Math.max(MESSAGE_MS, message.length * LETTER_MS));
     return () => window.clearTimeout(timer);
   }, [message]);
 
@@ -461,7 +501,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     return time === 0 ? getLength(timelineRef.current) : time;
   };
 
-  const addFiles = async (all: AddedFile[], { allowsRisky = false, isLayer = false } = {}) => {
+  const addFiles = async (all: AddedFile[], { allowsRisky = false, isLayer = false, isSure = false } = {}) => {
     const [tables, files] = partition(all, ({ file }) => /\.cube$/i.test(file.name));
     if (tables.length > 0) {
       const added = await editTools.color.addLutFiles(tables.map(({ file }) => file));
@@ -470,6 +510,13 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       }
     }
     if (files.length === 0 || progress) {
+      return;
+    }
+    // Linked files stay where they are, and take no room
+    const needed = sumBy(files, ({ file, link }) => (link ? 0 : file.size));
+    const free = needed > 0 && !isSure ? await getFreeSpace() : null;
+    if (free !== null && needed > free) {
+      setTooLarge({ files, isLayer, needed, free });
       return;
     }
     player?.pause();
@@ -1064,7 +1111,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
         </EditorDialog>
       )}
       {isExportOpen && (
-        <ExportDialog name={name} timeline={timeline} byId={byId} getMedia={getOpen} isSimple={isSimple} onClose={() => setIsExportOpen(false)} />
+        <ExportDialog name={name} timeline={timeline} byId={byId} getMedia={getOpen} isSimple={isSimple} onReport={() => setReported('export')} onClose={() => setIsExportOpen(false)} />
       )}
       {failed.length > 0 && (
         <FailedFiles
@@ -1076,8 +1123,24 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
             onRisk();
             void addFiles(files, { allowsRisky: true });
           }}
+          onReport={() => {
+            setFailed([]);
+            setReported('add');
+          }}
         />
       )}
+      {tooLarge && (
+        <SpaceDialog
+          needed={tooLarge.needed}
+          free={tooLarge.free}
+          onClose={() => setTooLarge(null)}
+          onAdd={() => {
+            setTooLarge(null);
+            void addFiles(tooLarge.files, { isLayer: tooLarge.isLayer, isSure: true });
+          }}
+        />
+      )}
+      {reported && <ReportDialog kind={reported} getDetails={() => describeClips(compact(media.map(({ id }) => getOpen(id))))} onClose={() => setReported(null)} />}
       {editTools.dialogs}
       {isBeatOpen && (
         <BeatDialog

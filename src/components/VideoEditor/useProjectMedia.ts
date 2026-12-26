@@ -3,6 +3,7 @@ import { compact, keyBy } from 'lodash-es';
 import { findLog } from '@/lib/videoEditor/log';
 import { createId } from '@/lib/videoEditor/timeline';
 import { findBeats, NO_BEATS } from '@/lib/videoEditor/beats';
+import { learnKind } from '@/lib/videoEditor/lightPreview';
 import { askForAccess, holdLink, readLink, type AddedFile, type MissingReason } from '@/lib/videoEditor/linkedFiles';
 import { inspectMedia, isPhoto, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, prepareLog, readLog, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
@@ -51,6 +52,7 @@ const openSaved = async ({ copy: small, log }: Media, file: Blob): Promise<OpenM
   const open = await openFile(file).catch(() => null);
   if (open) {
     await prepareLog(open, log);
+    await learnKind(open);
     open.copy = small && (await openMedia(small).catch(() => undefined));
   }
   return open;
@@ -377,6 +379,7 @@ export const useProjectMedia = (projectId: string) => {
             });
             const log = await readLog(open, file);
             await prepareLog(open, log);
+            await learnKind(open);
             const item: Media = { id: createId(), projectId, name: file.name, size: file.size, ...info, log };
             openRef.current.set(item.id, open);
             update(item);

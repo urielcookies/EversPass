@@ -1,5 +1,7 @@
+import { useStore } from '@nanostores/react';
 import { usePageText } from '@/i18n/usePageText';
 import { Button } from '@/components/ui/button';
+import { $preview, PREVIEWS, setPreview, type Preview } from '@/lib/videoEditor/lightPreview';
 import { LOOKS } from '@/lib/videoEditor/looks';
 import { getSpeed, getVideoClips, setSpeed, SPEEDS, updateClip } from '@/lib/videoEditor/timeline';
 import { toSeconds, toTicks, type Clip, type Look, type Media, type Place, type Timeline } from '@/lib/videoEditor/types';
@@ -22,11 +24,14 @@ interface InspectorProps {
   getCanvas: () => HTMLCanvasElement | null;
 }
 
+const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Lighter copies', full: 'Originals' };
+
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
 const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, getCanvas }: InspectorProps) => {
   const { t } = usePageText();
+  const preview = useStore($preview);
   const lookItems = [{ value: null, name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...color.lutItems];
 
   const lookFields = (look: Look | undefined, group: string, save: (look: Look | undefined) => void) => (
@@ -45,6 +50,10 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
         <Section title={t('Fades')}>
           <Slider label={t('Comes in from black')} value={toSeconds(timeline.fadeIn ?? 0)} min={0} max={4} step={0.1} usual={0} format={toTime} onChange={(seconds) => onChange((current) => ({ ...current, fadeIn: toTicks(seconds) || undefined }), 'video-in')} onDone={onDone} />
           <Slider label={t('Goes to black')} value={toSeconds(timeline.fadeOut ?? 0)} min={0} max={6} step={0.1} usual={0} format={toTime} onChange={(seconds) => onChange((current) => ({ ...current, fadeOut: toTicks(seconds) || undefined }), 'video-out')} onDone={onDone} />
+        </Section>
+        <Section title={t('Preview plays')}>
+          <Chips<Preview> label={t('Preview plays')} items={PREVIEWS.map((value) => ({ value, name: t(PREVIEW_NAMES[value]) }))} value={preview} onChange={setPreview} />
+          <p className="text-xs text-slate-600 dark:text-slate-400">{t('Lighter copies play more smoothly. Exports always use the originals.')}</p>
         </Section>
         <p className="px-4 py-4 text-sm text-slate-600 dark:text-slate-400">{t('Select a clip, a title or a song to change only that.')}</p>
       </>

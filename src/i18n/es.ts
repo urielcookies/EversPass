@@ -1110,6 +1110,79 @@ export const es: Record<string, string> = {
   'Before': 'Antes',
   'Adjust': 'Ajustar',
   'Your LUTs are in Look now.': 'Tus LUTs ya están en Color.',
+  "A clip or song can't be added": 'No se puede agregar un clip o una canción',
+  'Check that it plays on your device. An MP4 with H.264 works almost everywhere.':
+    'Revisa que se reproduzca en tu dispositivo. Un MP4 con H.264 funciona casi en todas partes.',
+  "The video doesn't play well": 'El video no se reproduce bien',
+  'Plug your device in, close other tabs and apps, and let your clips finish getting ready.':
+    'Conecta tu dispositivo a la corriente, cierra otras pestañas y apps, y deja que tus clips terminen de prepararse.',
+  'Your device is saving power, so the preview is less smooth. Plug it in or turn off power saving. Your finished video is not affected.':
+    'Tu dispositivo está ahorrando energía, así que la vista previa es menos fluida. Conéctalo o desactiva el ahorro de energía. Tu video final no se ve afectado.',
+  "Exporting didn't work": 'La exportación no funcionó',
+  'Choose a smaller size, close other apps, and keep the page open until it finishes.':
+    'Elige un tamaño más pequeño, cierra otras apps y deja la página abierta hasta que termine.',
+  'The colors look wrong': 'Los colores se ven mal',
+  'If your clips look gray, open Look and then Camera.': 'Si tus clips se ven grises, abre Color y luego Cámara.',
+  'The sound is wrong': 'El sonido está mal',
+  'Check that the track is not muted. Clips at another speed play without sound.':
+    'Revisa que la pista no esté silenciada. Los clips a otra velocidad se reproducen sin sonido.',
+  'The page closed or froze': 'La página se cerró o se congeló',
+  'Update your browser, and use fewer or smaller clips.': 'Actualiza tu navegador y usa menos clips o más pequeños.',
+  'Something else': 'Otra cosa',
+  'Reloading the page fixes many things. Your video is saved.':
+    'Recargar la página arregla muchas cosas. Tu video está guardado.',
+  'Only once': 'Solo una vez',
+  'Sometimes': 'A veces',
+  'Every time': 'Siempre',
+  "You've sent a few reports today already. Thank you. You can send more tomorrow.":
+    'Ya enviaste algunos reportes hoy. Gracias. Mañana puedes enviar más.',
+  "This couldn't be sent. Describe it in your own words, without links, and check your email address.":
+    'No se pudo enviar. Descríbelo con tus palabras, sin enlaces, y revisa tu correo.',
+  "This couldn't be sent. Check your internet and try again. What you wrote is still here.":
+    'No se pudo enviar. Revisa tu internet e intenta de nuevo. Lo que escribiste sigue aquí.',
+  'Thank you': 'Gracias',
+  'Your report was sent. It really helps to make this better.': 'Tu reporte se envió. De verdad ayuda a mejorar esto.',
+  'Report a problem': 'Reportar un problema',
+  'Three questions, and it takes about a minute.': 'Tres preguntas, y toma como un minuto.',
+  'What went wrong?': '¿Qué salió mal?',
+  'Try this first:': 'Prueba esto primero:',
+  'How often does it happen?': '¿Qué tan seguido pasa?',
+  "It still doesn't work": 'Sigue sin funcionar',
+  'What were you doing, and what happened?': '¿Qué estabas haciendo y qué pasó?',
+  'A little more, please ({count} letters)': 'Un poco más, por favor ({count} letras)',
+  'Your email, if you want an answer': 'Tu correo, si quieres una respuesta',
+  'Include what device this is': 'Incluir qué dispositivo es',
+  'See what gets sent': 'Ver qué se envía',
+  'Your clips and their names are never sent.': 'Tus clips y sus nombres nunca se envían.',
+  'Sending': 'Enviando',
+  'Send report': 'Enviar reporte',
+  "These clips don't fit on this device": 'Estos clips no caben en este dispositivo',
+  'They need {needed}, and this browser has room for about {free}.':
+    'Necesitan {needed}, y este navegador tiene espacio para unos {free}.',
+  'Choose fewer clips, delete an old video here, or free up space on your device.':
+    'Elige menos clips, borra un video anterior aquí o libera espacio en tu dispositivo.',
+  "Add them anyway. They won't be here after I leave": 'Agregarlos de todos modos. No estarán aquí cuando me vaya',
+  'EversPass closed by itself': 'EversPass se cerró solo',
+  'Your video is saved. Heavy clips can be too much for some devices.':
+    'Tu video está guardado. Los clips pesados pueden ser demasiado para algunos dispositivos.',
+  'Play lighter copies from now on': 'Usar copias más ligeras de ahora en adelante',
+  'The preview looks a little softer. Your finished video stays as sharp as always.':
+    'La vista previa se ve un poco más suave. Tu video final queda igual de nítido que siempre.',
+  'Go on as before': 'Seguir como antes',
+  'This device has room for about {free}, so this video may not fit. Free some up, or choose a smaller size.':
+    'Este dispositivo tiene espacio para unos {free}, así que puede que este video no quepa. Libera espacio o elige un tamaño más pequeño.',
+  'This one takes a while. Plug your device in and keep this page open.':
+    'Este tarda un rato. Conecta tu dispositivo a la corriente y deja esta página abierta.',
+  'Automatic': 'Automático',
+  'Lighter copies': 'Copias ligeras',
+  'Originals': 'Originales',
+  'Preview plays': 'La vista previa usa',
+  'Lighter copies play more smoothly. Exports always use the originals.':
+    'Las copias ligeras se reproducen con más fluidez. Las exportaciones siempre usan los originales.',
+  'This clip is heavy for this device, so a lighter copy plays here. Your finished video stays sharp.':
+    'Este clip es pesado para este dispositivo, así que aquí se reproduce una copia más ligera. Tu video final queda nítido.',
+  'This clip is heavy for this device. It plays better in a moment, when its lighter copy is ready.':
+    'Este clip es pesado para este dispositivo. En un momento se verá mejor, cuando su copia ligera esté lista.',
   'Slowly closer': 'Acercar despacio',
   'Slowly away': 'Alejar despacio',
   'Quick': 'Rápido',
@@ -1188,7 +1261,6 @@ export const es: Record<string, string> = {
   'Clearer gray text and lines.': 'Textos grises y líneas más claros de ver.',
   'Pinch to zoom': 'Zoom con dos dedos',
   'Zoom any page with two fingers. The editors always have their own zoom.': 'Acerca cualquier página con dos dedos. Los editores siempre tienen su propio zoom.',
-  'On this device': 'En este dispositivo',
   'Offline copies': 'Copias sin internet',
   'Albums you opened, kept so you can see them without internet. Clearing them never deletes your albums.': 'Los álbumes que abriste, guardados para verlos sin internet. Borrar las copias nunca borra tus álbumes.',
   'Nothing saved right now.': 'No hay nada guardado.',
@@ -1196,4 +1268,21 @@ export const es: Record<string, string> = {
   'Cleared.': 'Copias borradas.',
   'Connect to the internet first. These copies are all you can see right now.': 'Conéctate primero a internet. Estas copias son lo único que puedes ver ahora.',
   'Clear|copies': 'Borrar',
+  'Editing': 'Edición',
+  'Photo download size': 'Tamaño al descargar fotos',
+  'Full size|setting': 'Completo',
+  'Photo file type': 'Tipo de archivo de fotos',
+  'Video editor': 'Editor de video',
+  'App': 'App',
+  'Vibration': 'Vibración',
+  'A tiny buzz when you hold a photo or snap a clip into place.': 'Una vibración breve al mantener presionada una foto o encajar un clip.',
+  'Opens from your home screen, like any other app.': 'Se abre desde tu pantalla de inicio, como cualquier otra app.',
+  'Storage|section': 'Almacenamiento',
+  'Photos in the editor': 'Fotos en el editor',
+  'Videos in the editor': 'Videos en el editor',
+  'Remove them in the photo editor.': 'Puedes borrarlas en el editor de fotos.',
+  'Remove them in the video editor.': 'Puedes borrarlos en el editor de video.',
+  'Help and about': 'Ayuda e información',
+  'Updated {date}': 'Actualizada el {date}',
+  'The app version is always included.': 'La versión de la app siempre se incluye.',
 };
