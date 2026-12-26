@@ -6,7 +6,8 @@ import type { TransitionBeforePreparationEvent } from 'astro:transitions/client'
  * grid. The next view is only shown once its pictures are ready, so nothing flashes in between.
  */
 
-const MOVING = 'data-album-moving';
+/** Also stops the list from sliding by itself. */
+export const MOVING = 'data-album-moving';
 const PICTURE_NAME = 'album-picture';
 /** Longer than this and the page shows its ghost instead of seeming stuck. */
 const MAX_WAIT_MS = 450;
@@ -42,7 +43,7 @@ const setName = (element: Element | null | undefined, name: string): void => {
 };
 
 const waitForImages = async (): Promise<void> => {
-  const images = Array.from(document.querySelectorAll<HTMLImageElement>('main img')).filter(isOnScreen);
+  const images = Array.from(document.querySelectorAll<HTMLImageElement>('main img, [role="dialog"] img')).filter(isOnScreen);
   const loads = images.map((image) => {
     // The page isn't drawn while it waits, and lazy pictures only start once they are
     image.loading = 'eager';
@@ -104,6 +105,153 @@ export const movePhoto = (findOld: () => Element | null | undefined, change: () 
   finishWith(transition, () => [before, after]);
 };
 
+const waitForClosed = async (): Promise<void> => {
+  const end = Date.now() + MAX_WAIT_MS;
+  while (document.querySelector('[role="alertdialog"], [role="menu"]') && Date.now() < end) {
+    await pause(8);
+  }
+};
+
+const isNearScreen = (element: Element): boolean => {
+  const { top, bottom, width } = element.getBoundingClientRect();
+  return width > 0 && bottom > -window.innerHeight && top < window.innerHeight * 2;
+};
+
+/**
+ * Takes an album off the list, or puts one back. It drops away while everything else glides to its new place, as
+ * pictures, so text doesn't wobble and the page getting shorter doesn't make it jump.
+ */
+export const moveAlbums = async (change: () => void, removedId?: string): Promise<void> => {
+  // The question or menu it came from would be fading on top
+  await waitForClosed();
+  if (!canAnimate() || document.documentElement.hasAttribute(MOVING)) {
+    change();
+    return;
+  }
+  const named = new Map<Element, string>();
+  document.querySelectorAll<HTMLElement>('[data-slide]:not([data-slide="shared"]), #shared-albums').forEach((item, index) => {
+    if (isNearScreen(item)) {
+      named.set(item, removedId && item.dataset.slide === removedId ? 'album-removed' : `album-item-${index}`);
+    }
+  });
+  const footer = document.querySelector('body > footer');
+  if (footer) {
+    named.set(footer, 'album-footer');
+  }
+  // Last, so albums that are scrolled under it stay under it
+  const nav = document.querySelector('#main-nav');
+  if (nav) {
+    named.set(nav, 'album-nav');
+  }
+  named.forEach((name, element) => setName(element, name));
+  document.documentElement.setAttribute(MOVING, 'list');
+  const transition = document.startViewTransition(() => {
+    flushSync(change);
+    if (!document.querySelector('#my-albums')) {
+      // A different screen now, which starts at its top
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      document.documentElement.setAttribute(MOVING, 'swap last');
+    }
+  });
+  finishWith(transition, () => Array.from(named.keys()));
+  await transition.finished.catch(() => undefined);
+};
+
+/** What stays in place while photos scroll under it, which has to stay above them here too. */
+const findBars = (): Element[] =>
+  Array.from(document.querySelectorAll('#main-nav, [data-album-view] > *')).filter((element) => {
+    const { position, opacity } = getComputedStyle(element);
+    return ['fixed', 'sticky'].includes(position) && opacity !== '0' && isOnScreen(element);
+  });
+
+/**
+ * Takes photos out of an album, or puts them back. They fade away together while the others glide to their new place.
+ * Pass the photos that go, so nothing moves when none of them are around.
+ */
+export const movePhotos = async (removedIds: string[], change: () => void): Promise<void> => {
+  // The question or menu it came from would be fading on top
+  await waitForClosed();
+  const isViewer = document.querySelector('[role="dialog"]') !== null;
+  const findPhotos = () => Array.from(document.querySelectorAll<HTMLElement>('[data-photo-id]')).filter(isNearScreen);
+  const isAround = removedIds.length === 0 || findPhotos().some(({ dataset }) => removedIds.includes(dataset.photoId ?? ''));
+  if (!canAnimate() || document.documentElement.hasAttribute(MOVING) || !(isViewer || isAround)) {
+    change();
+    return;
+  }
+
+  const names = new Map<string | Element, string>();
+  const named = new Set<Element>();
+  const nameAll = (canAdd: boolean) => {
+    const give = (element: Element, key: string | Element, kind: string) => {
+      if (canAdd && !names.has(key)) {
+        names.set(key, `${kind}-${names.size}`);
+      }
+      const name = names.get(key);
+      if (name && element instanceof HTMLElement) {
+        setName(element, name);
+        element.style.setProperty('view-transition-class', kind);
+        named.add(element);
+      }
+    };
+    // Computers put photos in other rows, so they are found again by their id
+    findPhotos().forEach((photo) => give(photo, `photo ${photo.dataset.photoId}`, 'album-photo'));
+    document.querySelectorAll('#photo-grid > section').forEach((group) => {
+      const heading = group.firstElementChild;
+      if (heading && isNearScreen(heading)) {
+        give(heading, `group ${group.getAttribute('aria-label')}`, 'album-heading');
+      }
+    });
+    const footer = document.querySelector('body > footer');
+    if (footer && isNearScreen(footer)) {
+      give(footer, footer, 'album-footer');
+    }
+  };
+  const nameBars = () => {
+    findBars().forEach((bar) => {
+      const name = names.get(bar) ?? `album-bar-${names.size}`;
+      names.set(bar, name);
+      setName(bar, name);
+      if (bar instanceof HTMLElement) {
+        bar.style.setProperty('view-transition-class', 'album-bar');
+      }
+      named.add(bar);
+    });
+  };
+  const clearNames = () => {
+    named.forEach((element) => {
+      setName(element, '');
+      if (element instanceof HTMLElement) {
+        element.style.removeProperty('view-transition-class');
+      }
+    });
+    named.clear();
+  };
+
+  // The viewer covers the album, so only what is in it changes
+  if (!isViewer) {
+    nameAll(true);
+    nameBars();
+  }
+  document.documentElement.setAttribute(MOVING, 'photos');
+  const hadPhotos = document.querySelector('#photo-grid') !== null;
+  const transition = document.startViewTransition(async () => {
+    clearNames();
+    flushSync(change);
+    if (hadPhotos && !document.querySelector('#photo-grid')) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      document.documentElement.setAttribute(MOVING, 'photos swap');
+    }
+    await waitForImages();
+    if (!isViewer) {
+      nameAll(false);
+      nameBars();
+    }
+  });
+  finishWith(transition, () => []);
+  await transition.finished.catch(() => undefined);
+  clearNames();
+};
+
 const isList = ({ pathname }: URL): boolean => /^\/(?:(?:es\/)?albums|app)\/?$/.test(pathname);
 const isAlbum = ({ pathname }: URL): boolean => /^\/(?:(?:es\/)?albums\/photos|app\/albums\/.+)\/?$/.test(pathname);
 
@@ -149,7 +297,12 @@ const prepareChange = ({ from, to, sourceElement }: TransitionBeforePreparationE
     Reflect.deleteProperty(document, 'startViewTransition');
     const update = typeof options === 'function' ? options : () => undefined;
     const content = Array.from(getIsland()?.childNodes ?? [], (node) => node.cloneNode(true));
-    leftPages.set(isOpening ? 'list' : 'album', { address: getAddress(from), content, top: window.scrollY });
+    if (isOpening && !albumId) {
+      // A new album isn't in what the list looked like
+      leftPages.delete('list');
+    } else {
+      leftPages.set(isOpening ? 'list' : 'album', { address: getAddress(from), content, top: window.scrollY });
+    }
     const known = leftPages.get(isOpening ? 'album' : 'list');
     const leftPage = known?.address === getAddress(to) ? known : undefined;
     if (!isMovingPage) {
@@ -163,12 +316,22 @@ const prepareChange = ({ from, to, sourceElement }: TransitionBeforePreparationE
     }
     let after: Element | null = null;
     const root = document.documentElement;
-    root.setAttribute(MOVING, 'album');
+    const isNew = isOpening && !albumId;
+    const kind = isNew ? 'swap' : 'album';
+    const navs: (Element | null)[] = [];
+    const nameNav = () => {
+      const nav = isNew ? document.querySelector('#main-nav') : null;
+      setName(nav, 'album-nav');
+      navs.push(nav);
+    };
+    nameNav();
+    root.setAttribute(MOVING, kind);
 
     const transition = start.call(document, async () => {
       await update();
       // Changing the page also replaces this
-      root.setAttribute(MOVING, 'album');
+      root.setAttribute(MOVING, kind);
+      nameNav();
       if (!(await waitFor(isOpening ? '[data-album-view]' : '[data-slide]'))) {
         return;
       }
@@ -181,7 +344,7 @@ const prepareChange = ({ from, to, sourceElement }: TransitionBeforePreparationE
         setName(after, PICTURE_NAME);
       }
     });
-    finishWith(transition, () => [before, after]);
+    finishWith(transition, () => [before, after, ...navs]);
     return transition;
   };
 };
@@ -205,15 +368,17 @@ if (typeof document !== 'undefined') {
   // Sent for every step back, before Astro changes the page
   document.addEventListener('everspass:back', () => {
     isGoingBack = true;
+    // Everything that step changes starts before this
+    setTimeout(() => {
+      isGoingBack = false;
+    });
   });
-  const startMoving = (event: Event) => {
-    isGoingBack = false;
-    if (moving && event.type === 'pointerdown' && event.target === document.documentElement) {
+  const keepFromPage = (event: PointerEvent) => {
+    if (moving && event.target === document.documentElement) {
       // An open window would take it for a tap outside and close
       event.stopImmediatePropagation();
     }
   };
   window.addEventListener('click', (event) => void passOnTap(event), { capture: true });
-  window.addEventListener('pointerdown', startMoving, { capture: true });
-  window.addEventListener('keydown', startMoving, { capture: true });
+  window.addEventListener('pointerdown', keepFromPage, { capture: true });
 }

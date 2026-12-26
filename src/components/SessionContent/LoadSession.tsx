@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
 import { isEmpty, sumBy, without } from 'lodash-es';
 import { Plus } from 'lucide-react';
-import { throwAway, useSliding } from './albumMotion';
+import { useSliding } from './albumMotion';
 import AlbumCard from './AlbumCard';
 import CreateAlbumForm, { getAlbumUrl } from './CreateAlbumForm';
 import CreateSession from './CreateSession';
@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { maxSessions, sessionsPerRequest } from '@/lib/constants';
 import { getDataParam } from '@/lib/encryptRole';
+import { moveAlbums } from '@/lib/albumTransition';
 import { cn } from '@/lib/utils';
 import { deleteSessionById } from '@/services/deleteSession';
 import type { SessionRecord } from '@/services/loadSessions';
@@ -76,15 +77,15 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
         return false;
       },
     );
-    const bringBack = await throwAway(pageRef.current?.querySelector(`[data-slide="${id}"]`));
-    setDeletedIds((current) => [...current, id]);
-    setFrozenSessions(null);
+    await moveAlbums(() => {
+      setDeletedIds((current) => [...current, id]);
+      setFrozenSessions(null);
+    }, id);
 
     if (await deletion) {
       await fetchSessions(deviceId, 1, sessionsPerRequest, true);
     } else {
-      bringBack();
-      setDeletedIds((current) => without(current, id));
+      await moveAlbums(() => setDeletedIds((current) => without(current, id)));
       setHasDeleteFailed(true);
     }
     setIsSessionDeleting(false);
@@ -120,12 +121,12 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
     );
   }
 
-  if (!hasAlbums && !hasInvited) {
-    return <CreateSession deviceId={deviceId} user={user} />;
-  }
-
   // The new album would show up here just before its own page opens
   const handleCreatingChange = (isCreating: boolean) => setFrozenSessions(isCreating ? sessions : null);
+
+  if (!hasAlbums && !hasInvited) {
+    return <CreateSession deviceId={deviceId} user={user} onCreatingChange={handleCreatingChange} />;
+  }
 
   const createTile = hasCreateTile && (
     <li data-slide="create" className="hidden h-72 list-none flex-col justify-end rounded-md border border-slate-300 p-6 dark:border-slate-700 sm:max-lg:h-56 sm:max-lg:p-4 sm:flex">

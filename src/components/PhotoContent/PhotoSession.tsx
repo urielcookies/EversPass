@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { useStore } from '@nanostores/react';
 import { ChevronLeft, Download, ImagePlus, Loader2 } from 'lucide-react';
-import { find, last, maxBy, orderBy, partition, sumBy, times, uniqBy } from 'lodash-es';
+import { chunk, find, last, maxBy, orderBy, partition, reject, sumBy, times, uniqBy } from 'lodash-es';
 import { navigate } from 'astro:transitions/client';
 import {
   AlertDialog,
@@ -33,16 +33,19 @@ import { deletePhotoById } from '@/services/deletePhotoById';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import toggleLike from '@/services/togglePhotoLikes';
 import {
+  $deletedPhotoIds,
   changePhotoLikes,
   fetchAllPhotos,
   fetchNextPageForActiveSession,
   fetchPhotoSession,
+  hidePhotos,
   removePhoto,
   showPendingPhotos,
+  unhidePhotos,
 } from '@/stores/photoSessionStore';
 import type { SessionRecord } from '@/stores/sessionsStore';
 import { $uploads, addUploads, isActive, markInAlbum, resumeUploads } from '@/stores/uploadsStore';
-import { movePhoto } from '@/lib/albumTransition';
+import { movePhoto, movePhotos } from '@/lib/albumTransition';
 import type { User } from '@/types/user';
 import { AlbumMenu, BottomActions, CoverActions, SORT_LABELS, type SortOption } from './AlbumActions';
 import AlbumCover from './AlbumCover';
@@ -109,6 +112,8 @@ const saveLikes = ({ id, expires_at }: SessionRecord, likes: string[]) => {
   updateLocalSessionData({ likedPhotos: { ...likedPhotos, [id]: { expire_at: expires_at, likes } } });
 };
 
+/** How many photos are deleted at the same time. */
+const DELETES_AT_ONCE = 4;
 const MAX_PLACEHOLDERS = 13;
 
 /** The shape of the photos that are on their way, so the page doesn't jump when they get here. */
@@ -139,18 +144,25 @@ const PhotoPlaceholders = ({ count = MAX_PLACEHOLDERS }: { count?: number }) => 
 
 const PhotoSession = ({
   session,
-  photoSession,
+  photoSession: loadedPhotos,
   pendingPhotos: heldPhotos,
   isLoading,
   isLoadingMore,
   hasMore,
-  totalPhotos,
+  totalPhotos: loadedTotal,
   expectedPhotos,
   allSessionsSize,
   roleId,
   user,
 }: PhotoSessionProps) => {
   const { t, localize } = usePageText();
+  const deletedIds = useStore($deletedPhotoIds);
+  const photoSession = useMemo(() => reject(loadedPhotos, ({ id }) => deletedIds.has(id)), [loadedPhotos, deletedIds]);
+  // The server's count can be behind while it deletes, and with everything loaded it isn't needed
+  const totalPhotos =
+    deletedIds.size > 0 && !hasMore
+      ? photoSession.length + heldPhotos.length
+      : Math.max(loadedTotal - (loadedPhotos.length - photoSession.length), 0);
   const isPhone = useIsPhone();
   const [pickedFiles, setPickedFiles] = useState<File[]>([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -165,6 +177,11 @@ const PhotoSession = ({
   const [isSelecting, setIsSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set<string>());
   const [idsToDelete, setIdsToDelete] = useState<string[]>([]);
+  // The question still shows its count while it closes
+  const deleteCountRef = useRef(0);
+  if (idsToDelete.length > 0) {
+    deleteCountRef.current = idsToDelete.length;
+  }
   const [saving, setSaving] = useState<SaveProgress | null>(null);
   const [isCoverGone, setIsCoverGone] = useState(false);
   const coverRef = useRef<HTMLElement>(null);
@@ -205,7 +222,9 @@ const PhotoSession = ({
     return { ownPhotos: uniqBy([...ownHeld, ...shown], 'id'), pendingPhotos: pending };
   }, [photoSession, heldPhotos, uploads]);
 
-  const isEmpty = ownPhotos.length === 0 && pendingPhotos.length === 0 && !uploads.some(({ isInAlbum }) => !isInAlbum);
+  // When everything loaded so far is deleted, the rest is still on its way
+  const isMoreComing = hasMore && photoSession.length < loadedPhotos.length && totalPhotos > 0;
+  const isEmpty = !isMoreComing && ownPhotos.length === 0 && pendingPhotos.length === 0 && !uploads.some(({ isInAlbum }) => !isInAlbum);
 
   const isWaiting = isEmpty && isLoading && expectedPhotos !== 0;
 
@@ -240,7 +259,9 @@ const PhotoSession = ({
     }
     const all = [...pendingPhotos, ...ownPhotos];
     const newestSeen = newestSeenRef.current;
-    newestSeenRef.current = maxBy(all, 'created')?.created ?? newestSeen ?? '';
+    const newest = maxBy(all, 'created')?.created ?? '';
+    // Deleting the newest photo doesn't make the one before it news
+    newestSeenRef.current = newestSeen !== null && newestSeen > newest ? newestSeen : newest;
     // What was there when the album opened isn't news
     if (newestSeen === null) {
       return;
@@ -532,23 +553,24 @@ const PhotoSession = ({
   };
 
   const handleDelete = async () => {
-    const ids = idsToDelete;
+    const items = photoSession.filter(({ id }) => idsToDelete.includes(id));
+    const ids = items.map(({ id }) => id);
     setIdsToDelete([]);
-    stopSelecting();
-    let failed = 0;
-    for (const id of ids) {
-      const photo = find(photoSession, { id });
-      if (photo) {
-        try {
-          await deletePhotoById(id, photo.session_id);
-          removePhoto(id);
-        } catch {
-          failed += 1;
-        }
-      }
+    // First, so the message that they're deleted doesn't show while they're still there
+    await movePhotos(ids, () => {
+      hidePhotos(ids);
+      stopSelecting();
+    });
+    const failed: string[] = [];
+    for (const group of chunk(items, DELETES_AT_ONCE)) {
+      await Promise.all(
+        group.map(({ id, session_id }) => deletePhotoById(id, session_id).catch(() => failed.push(id))),
+      );
     }
-    if (failed > 0) {
-      showError(t("{failed} of {total} photos couldn't be deleted.", { failed, total: ids.length }));
+    ids.filter((id) => !failed.includes(id)).forEach(removePhoto);
+    if (failed.length > 0) {
+      await movePhotos([], () => unhidePhotos(failed));
+      showError(t("{failed} of {total} photos couldn't be deleted.", { failed: failed.length, total: ids.length }));
     }
   };
 
@@ -868,7 +890,7 @@ const PhotoSession = ({
         <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-lg">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {idsToDelete.length === 1 ? t('Delete this photo?') : t('Delete {count} photos?', { count: idsToDelete.length })}
+              {deleteCountRef.current === 1 ? t('Delete this photo?') : t('Delete {count} photos?', { count: deleteCountRef.current })}
             </AlertDialogTitle>
             <AlertDialogDescription>{t("Everyone in the album will lose access, and this can't be undone.")}</AlertDialogDescription>
           </AlertDialogHeader>

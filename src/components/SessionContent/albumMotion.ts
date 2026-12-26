@@ -1,34 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { MOVING } from '@/lib/albumTransition';
 
 const EASE = 'cubic-bezier(0.45, 0, 0.35, 1)';
-const THROW_MS = 650;
 const SLIDE_MS = 700;
 
 const prefersReducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** Drops an album while it fades away and leaves it hidden. Returns how to bring it back. */
-export const throwAway = async (card: Element | null | undefined): Promise<() => void> => {
-  if (!card || prefersReducedMotion()) {
-    return () => {};
-  }
-  // The fade has its own timing, so the album is gone before it stops moving
-  const animations = [
-    card.animate(
-      [
-        { transform: 'none', zIndex: 1 },
-        { transform: 'translateY(90px) rotate(4deg) scale(0.95)', zIndex: 1 },
-      ],
-      { duration: THROW_MS, easing: EASE, fill: 'forwards' },
-    ),
-    card.animate([{ opacity: 1 }, { opacity: 1, offset: 0.15 }, { opacity: 0, offset: 0.9 }, { opacity: 0 }], {
-      duration: THROW_MS,
-      fill: 'forwards',
-    }),
-  ];
-  // Rejects if the card is removed first, which is fine: there is nothing left to show.
-  await Promise.all(animations.map(({ finished }) => finished)).catch(() => undefined);
-  return () => animations.forEach((animation) => animation.cancel());
-};
 
 /** Slides everything marked with data-slide to its new place whenever the albums change. */
 export const useSliding = (containerRef: RefObject<HTMLElement | null>, albumsKey: string): void => {
@@ -57,7 +33,7 @@ export const useSliding = (containerRef: RefObject<HTMLElement | null>, albumsKe
     heightRef.current = height;
     const hasChanged = lastKeyRef.current !== albumsKey;
     lastKeyRef.current = albumsKey;
-    if (!hasChanged || prefersReducedMotion()) {
+    if (!hasChanged || prefersReducedMotion() || document.documentElement.hasAttribute(MOVING)) {
       return;
     }
     if (height !== previousHeight) {

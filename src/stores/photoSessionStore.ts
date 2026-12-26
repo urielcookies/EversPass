@@ -36,6 +36,17 @@ const $activePhotoSession = atom<ActivePhotoSessionStore>({
   totalDeviceSessionsSize: 0,
 });
 
+/** Photos that left the screen while the server still deletes them. */
+const $deletedPhotoIds = atom<ReadonlySet<string>>(new Set());
+
+const hidePhotos = (photoIds: string[]): void => $deletedPhotoIds.set(new Set([...$deletedPhotoIds.get(), ...photoIds]));
+
+/** Puts photos back that couldn't be deleted. */
+const unhidePhotos = (photoIds: string[]): void =>
+  $deletedPhotoIds.set(new Set([...$deletedPhotoIds.get()].filter((id) => !photoIds.includes(id))));
+
+const withoutDeleted = (photos: PhotoRecord[]): PhotoRecord[] => reject(photos, ({ id }) => $deletedPhotoIds.get().has(id));
+
 interface KnownPhotos {
   photos: PhotoRecord[];
   totalItems: number;
@@ -219,7 +230,7 @@ const fetchAllPhotos = async (): Promise<PhotoRecord[]> => {
     if (isLoading || isLoadingMore) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     } else if (page >= totalPages) {
-      return photos;
+      return withoutDeleted(photos);
     } else {
       await fetchNextPageForActiveSession();
     }
@@ -261,8 +272,10 @@ const removePhoto = (photoId: string) => {
  */
 const clearPhotos = () => {
   queued = null;
-  const { sessionId, photos, page, totalItems, totalDeviceSessionsSize } = $activePhotoSession.get();
+  const { sessionId, photos: loaded, page, totalItems: loadedTotal, totalDeviceSessionsSize } = $activePhotoSession.get();
   if (sessionId && page > 0) {
+    const photos = withoutDeleted(loaded);
+    const totalItems = loadedTotal - (loaded.length - photos.length);
     rememberPhotos(sessionId, { photos, totalItems, totalDeviceSessionsSize });
     setPhotoCount(sessionId, totalItems);
   }
@@ -283,5 +296,5 @@ const clearPhotos = () => {
 };
 
 
-export { $activePhotoSession, fetchPhotoSession, fetchNextPageForActiveSession, fetchAllPhotos, showPendingPhotos, changePhotoLikes, removePhoto, clearPhotos, rememberPhotos, forgetPhotos, getKnownPhotos, showKnownPhotos, loadFirstImages, warmUpPhotos }; // Export the new method
+export { $activePhotoSession, $deletedPhotoIds, hidePhotos, unhidePhotos, fetchPhotoSession, fetchNextPageForActiveSession, fetchAllPhotos, showPendingPhotos, changePhotoLikes, removePhoto, clearPhotos, rememberPhotos, forgetPhotos, getKnownPhotos, showKnownPhotos, loadFirstImages, warmUpPhotos }; // Export the new method
 export type { PhotoRecord, ActivePhotoSessionStore };

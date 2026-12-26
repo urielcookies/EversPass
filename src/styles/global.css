@@ -436,3 +436,30 @@ html:not([data-signed-in]) [data-when='signed-in'] {
 [data-album-moving]::view-transition-new(*) { animation: album-fade-in 240ms ease-out both; mix-blend-mode: normal; }
 [data-album-moving]::view-transition-old(album-picture),
 [data-album-moving]::view-transition-new(album-picture) { width: 100%; height: 100%; object-fit: cover; overflow: clip; }
+
+/* An album leaving the list drops away first, and then the rest closes the gap */
+@keyframes album-drop { to { opacity: 0; transform: translateY(40px); } }
+@keyframes album-fade-out { to { opacity: 0; } }
+[data-album-moving='list']::view-transition-group(*) { animation-duration: 420ms; animation-delay: 200ms; }
+[data-album-moving='list']::view-transition-new(root) { animation: album-fade-in 240ms 200ms ease-out both; }
+[data-album-moving]::view-transition-old(album-removed) { animation: album-drop 240ms cubic-bezier(0.4, 0, 0.8, 0.6) both; }
+/* Between two different screens, one leaves before the other shows, so their words never overlap */
+[data-album-moving~='swap']::view-transition { background: theme('colors.white'); }
+.dark[data-album-moving~='swap']::view-transition { background: theme('colors.slate.950'); }
+[data-album-moving~='swap']::view-transition-old(root) { animation: album-fade-out 140ms ease-in both; }
+[data-album-moving~='swap']::view-transition-new(root) { animation: album-fade-in 220ms 140ms ease-out both; }
+[data-album-moving~='last']::view-transition-group(*) { animation-delay: 200ms; }
+[data-album-moving~='last']::view-transition-new(root) { animation-delay: 230ms; }
+/* Photos that leave shrink away together, and then the others close the gap */
+@keyframes album-shrink { to { opacity: 0; transform: scale(0.9); } }
+[data-album-moving~='photos']::view-transition-group(*) { animation-duration: 380ms; animation-delay: 120ms; }
+[data-album-moving~='photos']::view-transition-old(*) { animation: album-fade-out 220ms 120ms ease-out both; mix-blend-mode: plus-lighter; }
+[data-album-moving~='photos']::view-transition-new(*) { animation: album-fade-in 220ms 120ms ease-out both; mix-blend-mode: plus-lighter; }
+[data-album-moving~='photos']::view-transition-old(*.album-photo),
+[data-album-moving~='photos']::view-transition-new(*.album-photo) { width: 100%; height: 100%; object-fit: cover; }
+[data-album-moving~='photos']::view-transition-old(*.album-photo):only-child { animation: album-shrink 200ms ease-in both; }
+/* Stays until the bar that takes its place covers the photos */
+[data-album-moving~='photos']::view-transition-old(*.album-bar):only-child { animation: album-fade-out 100ms 340ms ease-in both; }
+[data-album-moving~='photos'][data-album-moving~='swap']::view-transition-old(*) { animation: album-fade-out 140ms ease-in both; }
+[data-album-moving~='photos'][data-album-moving~='swap']::view-transition-old(*.album-bar):only-child { animation: album-fade-out 100ms 120ms ease-in both; }
+[data-album-moving~='photos'][data-album-moving~='swap']::view-transition-new(*) { animation: album-fade-in 220ms 140ms ease-out both; }

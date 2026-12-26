@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { isEqual } from 'lodash-es';
 import { BACKEND_API } from '@/lib/constants';
-import { fetchPhotoSession, removePhoto } from '@/stores/photoSessionStore';
+import { movePhotos } from '@/lib/albumTransition';
+import { $deletedPhotoIds, fetchPhotoSession, removePhoto } from '@/stores/photoSessionStore';
 import { showDeletedPhoto } from '@/components/PhotoContent/AlbumMessage';
 // import { toast } from 'sonner';
 
@@ -23,6 +24,9 @@ interface LiveEvent {
 //   }
 // }
 
+/** Photos deleted one after another leave the screen together. */
+const TOGETHER_MS = 200;
+
 /** Told on every photo added, whether it should wait instead of moving what is on screen. */
 const useSessionSubscription = (sessionId: string, shouldHoldNew: () => boolean) => {
   const shouldHoldNewRef = useRef(shouldHoldNew);
@@ -33,6 +37,27 @@ const useSessionSubscription = (sessionId: string, shouldHoldNew: () => boolean)
 
     const events = new EventSource(`${BACKEND_API}/photosession/${sessionId}/live`);
     let hasConnected = false;
+    let isClosed = false;
+    let deletedIds: string[] = [];
+    let isRemoving = false;
+
+    const removeDeleted = async () => {
+      if (isRemoving) {
+        return;
+      }
+      isRemoving = true;
+      while (deletedIds.length > 0 && !isClosed) {
+        await new Promise((resolve) => setTimeout(resolve, TOGETHER_MS));
+        const ids = deletedIds;
+        deletedIds = [];
+        await movePhotos(ids, () => ids.forEach(removePhoto));
+        ids.forEach(showDeletedPhoto);
+      }
+      isRemoving = false;
+      if (!isClosed) {
+        void refresh();
+      }
+    };
 
     // Events sent while disconnected are lost, so a reconnect has to refetch
     events.addEventListener('connected', () => {
@@ -62,7 +87,13 @@ const useSessionSubscription = (sessionId: string, shouldHoldNew: () => boolean)
       }
       if (isEqual(e.action, 'delete') && e.record) {
         const record = e.record as NewlyCreated;
-        removePhoto(record.id);
+        const isHidden = $deletedPhotoIds.get().has(record.id);
+        if (isHidden) {
+          removePhoto(record.id);
+        } else {
+          deletedIds.push(record.id);
+          void removeDeleted();
+        }
         // toast.success(`Photo deleted ${record.originalFilename}`);
         // window.showToast(`Photo deleted ${record.originalFilename}`, 'success');
         // window.iziToast.success({
@@ -70,12 +101,16 @@ const useSessionSubscription = (sessionId: string, shouldHoldNew: () => boolean)
         //   message: `Photo deleted ${record.originalFilename}`,
         //   position,
         // });
+        if (!isHidden) {
+          return;
+        }
         showDeletedPhoto();
       }
       refresh();
     };
 
     return () => {
+      isClosed = true;
       events.close();
     };
   }, []);

@@ -3,6 +3,7 @@ import AlbumCard from './AlbumCard';
 import SharePageModal from '@/components/PhotoContent/SharePageModal';
 import { usePageText } from '@/i18n/usePageText';
 import { getShareKey } from '@/lib/access';
+import { moveAlbums } from '@/lib/albumTransition';
 import { getDataParam, setDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 import findSession from '@/services/findSession';
 import type { SessionRecord } from '@/services/loadSessions';
@@ -66,8 +67,10 @@ const InvitedSessions = ({ invitedSessions, onChange, user }: InvitedSessionsPro
   const removeAlbum = (sessionId: string) => {
     const remaining = { ...getDataParam('useLocalStorage')?.invitedSessions };
     delete remaining[sessionId];
-    updateLocalSessionData({ invitedSessions: remaining });
-    onChange();
+    void moveAlbums(() => {
+      updateLocalSessionData({ invitedSessions: remaining });
+      onChange();
+    }, sessionId);
   };
 
   return (

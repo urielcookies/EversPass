@@ -6,12 +6,13 @@ interface CreateSessionProps {
   deviceId: string;
   user?: User | null;
   setHasCreatedSessionTrueHandler?: () => void;
+  onCreatingChange?: (isCreating: boolean) => void;
 }
 
 const PRINT_CLASS = 'absolute inset-0 rounded-sm border-[9px] border-b-[30px] border-slate-200 shadow-md';
 
 /** Shown while there are no albums. */
-const CreateSession = ({ deviceId, user = null, setHasCreatedSessionTrueHandler }: CreateSessionProps) => {
+const CreateSession = ({ deviceId, user = null, setHasCreatedSessionTrueHandler, onCreatingChange }: CreateSessionProps) => {
   const { t } = usePageText();
 
   return (
@@ -23,7 +24,7 @@ const CreateSession = ({ deviceId, user = null, setHasCreatedSessionTrueHandler 
         <p className="mb-7 mt-4 leading-relaxed text-slate-600 dark:text-slate-400">
           {t("Name an album, share the QR code, and everyone's photos land in one place. It deletes itself after 24 hours.")}
         </p>
-        <CreateAlbumForm isInline deviceId={deviceId} user={user} onCreated={setHasCreatedSessionTrueHandler} />
+        <CreateAlbumForm isInline deviceId={deviceId} user={user} onCreated={setHasCreatedSessionTrueHandler} onCreatingChange={onCreatingChange} />
       </div>
       <div aria-hidden className="relative mx-auto hidden h-56 w-48 shrink-0 lg:block">
         <span className={`${PRINT_CLASS} -translate-x-14 -rotate-[11deg] bg-[#e3b04b]`} />
