@@ -390,7 +390,7 @@ interface SearchGrid extends Dimensions {
   values: Float32Array;
 }
 
-const readSearchGrid = (image: EditorImage, box: Box, cell: number): SearchGrid => {
+export const readSearchGrid = (image: EditorImage, box: Box, cell: number): SearchGrid => {
   const width = Math.max(1, Math.ceil(box.width / cell));
   const height = Math.max(1, Math.ceil(box.height / cell));
   const values = new Float32Array(width * height * 3);

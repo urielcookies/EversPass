@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Sunset, Trash2, type LucideIcon } from 'lucide-react';
+import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Lasso, Sunset, Trash2, type LucideIcon } from 'lucide-react';
 import { usePageText, type Translate } from '@/i18n/usePageText';
-import { hasMaskEffect, MAX_MASKS } from '@/lib/editor/masks';
+import { hasMaskEffect, isPainted, MAX_MASKS } from '@/lib/editor/masks';
 import {
   MASK_KEYS,
   SLIDER_GROUPS,
@@ -19,6 +19,8 @@ export interface BrushSettings {
   size: number;
   softness: number;
   isErasing: boolean;
+  /** On an object mask, drawing around things instead of painting. */
+  isSelecting: boolean;
 }
 
 interface MaskPanelProps {
@@ -27,6 +29,8 @@ interface MaskPanelProps {
   brush: BrushSettings;
   /** Whether the area is tinted even when the mask already changes the photo. */
   isAreaShown: boolean;
+  /** Looking for the object someone drew around. */
+  isFinding: boolean;
   onAdd: (kind: MaskKind) => void;
   onSelect: (id: string | null) => void;
   onRemove: (id: string) => void;
@@ -45,12 +49,14 @@ interface ShapeSliderProps {
 }
 
 const KINDS: Record<MaskKind, { label: string; icon: LucideIcon }> = {
+  object: { label: 'Object', icon: Lasso },
   brush: { label: 'Brush', icon: Brush },
   linear: { label: 'Gradient', icon: Sunset },
   radial: { label: 'Circle', icon: Circle },
 };
-const KIND_ORDER: MaskKind[] = ['brush', 'linear', 'radial'];
+const KIND_ORDER: MaskKind[] = ['object', 'brush', 'linear', 'radial'];
 
+const ALT_KEY = /Mac/.test(navigator.userAgent) ? 'Option' : 'Alt';
 const MAX_BRUSH_SIZE = 0.2;
 const MIN_BRUSH_SIZE = 0.004;
 
@@ -84,6 +90,7 @@ const MaskPanel = ({
   selected,
   brush,
   isAreaShown,
+  isFinding,
   onAdd,
   onSelect,
   onRemove,
@@ -99,7 +106,7 @@ const MaskPanel = ({
   const isFull = masks.length >= MAX_MASKS;
 
   const add = (kind: MaskKind) => {
-    setIsPhoneAreaOpen(kind === 'brush');
+    setIsPhoneAreaOpen(kind === 'brush' || kind === 'object');
     onAdd(kind);
   };
 
@@ -110,7 +117,7 @@ const MaskPanel = ({
   };
 
   const addButtons = (
-    <div className="grid grid-cols-3 gap-2">
+    <div className="grid grid-cols-4 gap-2">
       {KIND_ORDER.map((kind) => {
         const { label, icon: Icon } = KINDS[kind];
         return (
@@ -129,12 +136,31 @@ const MaskPanel = ({
     </div>
   );
 
-  const brushTools = selected?.kind === 'brush' && (
+  const isObject = selected?.kind === 'object';
+  const isSelecting = isObject && brush.isSelecting;
+  const objectHint = isFinding
+    ? 'Looking for its edges...'
+    : selected && isPainted(selected) && selected.strokes.length > 0
+      ? 'Draw around more to add it.'
+      : 'Draw a line around what you want to select.';
+
+  const brushTools = selected && isPainted(selected) && (
     <>
+      {isObject && (
+        <button
+          type="button"
+          aria-pressed={isSelecting}
+          onClick={() => onBrushChange({ ...brush, isSelecting: true })}
+          className={toggleClass}
+        >
+          <Lasso className="h-4 w-4" />
+          {t('Select')}
+        </button>
+      )}
       <button
         type="button"
-        aria-pressed={!brush.isErasing}
-        onClick={() => onBrushChange({ ...brush, isErasing: false })}
+        aria-pressed={!isSelecting && !brush.isErasing}
+        onClick={() => onBrushChange({ ...brush, isErasing: false, isSelecting: false })}
         className={toggleClass}
       >
         <Brush className="h-4 w-4" />
@@ -142,8 +168,8 @@ const MaskPanel = ({
       </button>
       <button
         type="button"
-        aria-pressed={brush.isErasing}
-        onClick={() => onBrushChange({ ...brush, isErasing: true })}
+        aria-pressed={!isSelecting && brush.isErasing}
+        onClick={() => onBrushChange({ ...brush, isErasing: true, isSelecting: false })}
         className={toggleClass}
       >
         <Eraser className="h-4 w-4" />
@@ -162,7 +188,7 @@ const MaskPanel = ({
         className={toggleClass}
       >
         <Contrast className="h-4 w-4" />
-        {t('Invert')}
+        <span className={cn(isObject && 'sr-only')}>{t('Invert')}</span>
       </button>
       <button
         type="button"
@@ -174,14 +200,22 @@ const MaskPanel = ({
         className={toggleClass}
       >
         <Eye className="h-4 w-4" />
-        {t('Show')}
+        <span className={cn(isObject && 'sr-only')}>{t('Show')}</span>
       </button>
     </>
   );
 
   const shapeSliders = (
     <>
-      {selected?.kind === 'brush' && (
+      {isSelecting && (
+        <div aria-live="polite" className="px-2 pt-2 text-sm text-slate-600 dark:text-slate-400 lg:px-0">
+          <p className={cn(isFinding && 'animate-pulse motion-reduce:animate-none')}>{t(objectHint)}</p>
+          <p className="mt-2 hidden lg:[@media(pointer:fine)]:block">
+            {t('Hold {key} while drawing to take something away. Esc cancels.', { key: ALT_KEY })}
+          </p>
+        </div>
+      )}
+      {selected && isPainted(selected) && !isSelecting && (
         <>
           <ShapeSlider
             label="Size"
@@ -286,7 +320,7 @@ const MaskPanel = ({
         {masks.length === 0 && (
           <p className="mt-4 text-sm text-slate-600 dark:text-slate-400">
             {t(
-              'Edit only one part of the photo. Paint it with the brush, use a gradient for skies, or a circle for faces.',
+              'Edit only one part of the photo. Draw around an object, paint with the brush, use a gradient for skies, or a circle for faces.',
             )}
           </p>
         )}

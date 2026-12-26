@@ -620,7 +620,15 @@ export const moveWithLens = (
   const moveMask = (mask: Mask): Mask => {
     switch (mask.kind) {
       case 'brush':
-        return { ...mask, strokes: mask.strokes.map((stroke) => ({ ...stroke, points: stroke.points.map(move) })) };
+      case 'object':
+        return {
+          ...mask,
+          strokes: mask.strokes.map((stroke) => ({
+            ...stroke,
+            points: stroke.points.map(move),
+            ...(stroke.rings && { rings: stroke.rings.map((ring) => ring.map(move)) }),
+          })),
+        };
       case 'linear':
         return { ...mask, start: move(mask.start), end: move(mask.end) };
       case 'radial':

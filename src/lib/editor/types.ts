@@ -84,6 +84,8 @@ export interface BrushStroke {
   /** From 0 to 100. */
   softness: number;
   isErasing: boolean;
+  /** The outlines of an object that was found. It is filled, and has no painted points. */
+  rings?: MaskPoint[][];
 }
 
 interface MaskBase {
@@ -95,7 +97,8 @@ interface MaskBase {
 }
 
 export interface BrushMask extends MaskBase {
-  kind: 'brush';
+  /** An object starts by drawing around something, and can be painted on like a brush mask. */
+  kind: 'brush' | 'object';
   strokes: BrushStroke[];
 }
 

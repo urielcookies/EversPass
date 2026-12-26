@@ -40,7 +40,8 @@ import {
   organizePhotos,
   type LibraryView,
 } from '@/lib/editor/library';
-import { createMask, DEFAULT_SOFTNESS, hasMaskEffect } from '@/lib/editor/masks';
+import { findObject } from '@/lib/editor/findObject';
+import { createMask, DEFAULT_SOFTNESS, hasMaskEffect, isPainted } from '@/lib/editor/masks';
 import { readTakenAt } from '@/lib/editor/photoInfo';
 import type { Preset } from '@/lib/editor/presets';
 import { developPhoto, isRawFile, isRawImage, PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
@@ -96,6 +97,10 @@ const OPEN_PHOTO_KEY = 'everspass-open-photo';
 // Phones hold the whole file in memory, so large sets are split into several downloads.
 const MAX_ZIP_BYTES = 400_000_000;
 const NO_MASKS: Mask[] = [];
+/** As shares of the photo's longest side. */
+const MIN_OBJECT_SIZE = 0.015;
+const OBJECT_LINE_STEP = 0.01;
+const NO_OBJECT = "Couldn't tell it apart from what's around it. Try a closer line, or paint it with the brush.";
 const NO_SPOTS: Spot[] = [];
 const DEFAULT_SPOT_SIZE = 0.012;
 const SIZE_SHOWN_MS = 800;
@@ -249,7 +254,8 @@ const Editor = () => {
   const [isPhoneCurveOpen, setIsPhoneCurveOpen] = useState(false);
   const [openMaskId, setOpenMaskId] = useState<string | null>(null);
   const [isMaskAreaShown, setIsMaskAreaShown] = useState(false);
-  const [brush, setBrush] = useState<BrushSettings>({ size: 0.04, softness: DEFAULT_SOFTNESS, isErasing: false });
+  const [brush, setBrush] = useState<BrushSettings>({ size: 0.04, softness: DEFAULT_SOFTNESS, isErasing: false, isSelecting: false });
+  const [isFindingObject, setIsFindingObject] = useState(false);
   const [isBrushSizeShown, setIsBrushSizeShown] = useState(false);
   /** The stroke being painted. It joins the edits once finished, as one undo step. */
   const [stroke, setStroke] = useState<BrushStroke | null>(null);
@@ -294,6 +300,7 @@ const Editor = () => {
   const saveTimerRef = useRef<number | undefined>(undefined);
   const lastQueuedRef = useRef<Edits>(DEFAULT_EDITS);
   const strokeRef = useRef<BrushStroke | null>(null);
+  const objectSearchRef = useRef<AbortController | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const sizeTimerRef = useRef<number | undefined>(undefined);
   const isCancelledRef = useRef(false);
@@ -1245,7 +1252,12 @@ const Editor = () => {
     changeMasks((current) => [...current, mask]);
     setOpenMaskId(mask.id);
     setIsMaskAreaShown(false);
-    setBrush((current) => ({ ...current, isErasing: false }));
+    setBrush((current) => ({ ...current, isErasing: false, isSelecting: kind === 'object' }));
+  };
+
+  const openMaskById = (id: string | null) => {
+    setOpenMaskId(id);
+    setBrush((current) => ({ ...current, isSelecting: true }));
   };
 
   const changeCamera = (next: CameraSettings) =>
@@ -1280,15 +1292,67 @@ const Editor = () => {
     }
   };
 
+  const addStroke = (added: BrushStroke) =>
+    changeMasks((current) =>
+      current.map((mask) =>
+        isPainted(mask) && mask.id === openMaskId ? { ...mask, strokes: [...mask.strokes, added] } : mask,
+      ),
+    );
+
   const finishStroke = () => {
     const finished = strokeRef.current;
     updateStroke(null);
     if (finished) {
-      changeMasks((current) =>
-        current.map((mask) =>
-          mask.kind === 'brush' && mask.id === openMaskId ? { ...mask, strokes: [...mask.strokes, finished] } : mask,
-        ),
-      );
+      addStroke(finished);
+    }
+  };
+
+  const cancelObject = useCallback(() => {
+    objectSearchRef.current?.abort();
+    objectSearchRef.current = null;
+    strokeRef.current = null;
+    setStroke(null);
+    setIsFindingObject(false);
+  }, []);
+
+  const finishObject = async () => {
+    const line = strokeRef.current;
+    if (!line || !image || !photo) {
+      cancelObject();
+      return;
+    }
+    const xs = line.points.map(({ x }) => x * photo.size.width);
+    const ys = line.points.map(({ y }) => y * photo.size.height);
+    const reach = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    if (reach < Math.max(photo.size.width, photo.size.height) * MIN_OBJECT_SIZE) {
+      cancelObject();
+      setMessage('Draw the line all the way around it.');
+      return;
+    }
+    // Taking away follows the line itself, because what goes is often only a piece of something.
+    if (line.isErasing) {
+      cancelObject();
+      addStroke({ points: [], size: 0, softness: 0, isErasing: true, rings: [line.points] });
+      return;
+    }
+    const search = new AbortController();
+    objectSearchRef.current = search;
+    strokeRef.current = null;
+    setMessage(null);
+    setIsFindingObject(true);
+    try {
+      const rings = await findObject(image, line.points, search.signal);
+      cancelObject();
+      if (rings.length === 0) {
+        setMessage(NO_OBJECT);
+      } else {
+        addStroke({ points: [], size: 0, softness: 0, isErasing: false, rings });
+      }
+    } catch {
+      if (!search.signal.aborted) {
+        cancelObject();
+        setMessage(NO_OBJECT);
+      }
     }
   };
 
@@ -1370,6 +1434,7 @@ const Editor = () => {
     changedTools.push('Crop');
   }
 
+  const openId = photo?.id;
   const activeTool = cropDraft ? 'Crop' : tool;
   const isAdjusting = activeTool === 'Light' || activeTool === 'Color' || activeTool === 'Detail';
   const isCurveOnPhoto = isPhoneCurveOpen && activeTool === 'Light';
@@ -1380,17 +1445,37 @@ const Editor = () => {
   const isMaskEditable = openMask !== undefined && !isComparing;
   const shownMaskId = isMaskEditable && (isMaskAreaShown || !hasMaskEffect(openMask)) ? openMask.id : null;
 
+  const isSelectingObject = isMaskEditable && openMask.kind === 'object' && brush.isSelecting;
+
+  // Leaving in the middle of a line, or while the object is being looked for, drops it.
+  useEffect(() => {
+    if (!isSelectingObject) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && (strokeRef.current || objectSearchRef.current)) {
+        event.preventDefault();
+        cancelObject();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      cancelObject();
+    };
+  }, [cancelObject, isSelectingObject, openMaskId, openId]);
+
   // Kept the same between renders, because a new list redraws the photo.
   const drawnMasks = useMemo(() => {
     if (isShowingOriginal) {
       return NO_MASKS;
     }
-    return stroke
+    return stroke && !isSelectingObject
       ? masks.map((mask) =>
-          mask.kind === 'brush' && mask.id === openMaskId ? { ...mask, strokes: [...mask.strokes, stroke] } : mask,
+          isPainted(mask) && mask.id === openMaskId ? { ...mask, strokes: [...mask.strokes, stroke] } : mask,
         )
       : masks;
-  }, [isShowingOriginal, masks, openMaskId, stroke]);
+  }, [isSelectingObject, isShowingOriginal, masks, openMaskId, stroke]);
 
   const getBrushHandlers = (): BrushHandlers | null => {
     const shared = {
@@ -1409,11 +1494,35 @@ const Editor = () => {
         onEnd: finishSpot,
       };
     }
-    if (isMaskEditable && openMask.kind === 'brush') {
+    if (isSelectingObject) {
+      return {
+        ...shared,
+        size: 0,
+        isSizeShown: false,
+        onStart: (point, isAltHeld) => {
+          if (!objectSearchRef.current) {
+            setMessage(null);
+            updateStroke({ size: OBJECT_LINE_STEP, softness: 0, isErasing: isAltHeld, points: [roundPoint(point)] });
+          }
+        },
+        // While it looks for the object, touches only move the photo.
+        onCancel: () => {
+          if (!objectSearchRef.current) {
+            cancelObject();
+          }
+        },
+        onEnd: () => {
+          if (!objectSearchRef.current) {
+            void finishObject();
+          }
+        },
+      };
+    }
+    if (isMaskEditable && isPainted(openMask)) {
       return {
         ...shared,
         size: brush.size,
-        onStart: (point) => updateStroke({ ...brush, points: [roundPoint(point)] }),
+        onStart: (point) => updateStroke({ ...pick(brush, ['size', 'softness', 'isErasing']), points: [roundPoint(point)] }),
         onEnd: finishStroke,
       };
     }
@@ -1457,7 +1566,6 @@ const Editor = () => {
   };
 
   const openedProject = projects.find(({ id }) => id === photo?.id);
-  const openId = photo?.id;
   const shownProjects = useMemo(() => organizePhotos(projects, view, openId), [openId, projects, view]);
   // Photos can stop matching while picked, for example after losing their stars.
   const shownSelectedIds = useMemo(
@@ -1665,6 +1773,7 @@ const Editor = () => {
                 spots={isShowingOriginal ? NO_SPOTS : spots}
                 retouch={retouchHandlers}
                 brush={getBrushHandlers()}
+                objectLine={isSelectingObject && stroke ? { points: stroke.points, isFinding: isFindingObject } : null}
                 onMaskChange={(mask) => changeMask(mask, 'mask-shape')}
                 onStepEnd={history.endStep}
                 crop={edits.crop}
@@ -1769,8 +1878,9 @@ const Editor = () => {
                   selected={masks.find(({ id }) => id === openMaskId)}
                   brush={brush}
                   isAreaShown={isMaskAreaShown}
+                  isFinding={isFindingObject}
                   onAdd={addMask}
-                  onSelect={setOpenMaskId}
+                  onSelect={openMaskById}
                   onRemove={(id) => changeMasks((current) => current.filter((mask) => mask.id !== id))}
                   onChange={changeMask}
                   onBrushChange={changeBrush}

@@ -3,6 +3,7 @@ import { getCropSize, getPhotoBounds, type Dimensions, type Point } from './crop
 import {
   DEFAULT_MASK_ADJUSTMENTS,
   MASK_KEYS,
+  type BrushMask,
   type BrushStroke,
   type Crop,
   type Mask,
@@ -16,6 +17,8 @@ export const DEFAULT_SOFTNESS = 60;
 const RASTER_EDGE = 1280;
 const STAMP_SPACING = 0.12;
 const STAMP_STOPS = 12;
+/** Softens the edge of an object a little, in pixels, so it doesn't look cut out with scissors. */
+const OBJECT_EDGE = 2;
 
 /** Turns a spot on the cropped result, from 0 to 1, into a spot on the photo. */
 export const toPhotoPoint = (crop: Crop, photo: Dimensions, { x, y }: Point): Point => {
@@ -30,10 +33,12 @@ export const toPhotoPoint = (crop: Crop, photo: Dimensions, { x, y }: Point): Po
 
 export const hasMaskEffect = (mask: Mask): boolean => MASK_KEYS.some((key) => mask.adjustments[key] !== 0);
 
+export const isPainted = (mask: Mask): mask is BrushMask => mask.kind === 'brush' || mask.kind === 'object';
+
 /** Starts where it is easy to grab: gradients cover the top half, circles the middle. */
 export const createMask = (kind: MaskKind, id: string, crop: Crop, photo: Dimensions): Mask => {
   const base = { id, isInverted: false, adjustments: DEFAULT_MASK_ADJUSTMENTS };
-  if (kind === 'brush') {
+  if (kind === 'brush' || kind === 'object') {
     return { ...base, kind, strokes: [] };
   }
   if (kind === 'linear') {
@@ -108,7 +113,32 @@ export const createBrushRaster = (photo: Dimensions): BrushRaster => {
   let drawn: BrushStroke[] = [];
   let stamp: { key: string; image: HTMLCanvasElement } | null = null;
 
+  const fillObject = (rings: Point[][], isErasing: boolean): void => {
+    const shape = new Path2D();
+    rings.forEach((ring) => {
+      ring.forEach(({ x, y }, index) => {
+        if (index === 0) {
+          shape.moveTo(x * size.width, y * size.height);
+        } else {
+          shape.lineTo(x * size.width, y * size.height);
+        }
+      });
+      shape.closePath();
+    });
+    context.globalCompositeOperation = isErasing ? 'darken' : 'lighten';
+    context.lineWidth = OBJECT_EDGE;
+    context.lineJoin = 'round';
+    context.strokeStyle = isErasing ? '#999' : '#666';
+    context.stroke(shape);
+    context.fillStyle = isErasing ? '#000' : '#fff';
+    context.fill(shape, 'evenodd');
+  };
+
   const drawStroke = (stroke: BrushStroke, from: number): void => {
+    if (stroke.rings) {
+      fillObject(stroke.rings, stroke.isErasing);
+      return;
+    }
     const radius = Math.max(1, stroke.size * longEdge);
     const key = `${radius} ${stroke.softness} ${stroke.isErasing}`;
     if (stamp?.key !== key) {
@@ -141,6 +171,7 @@ export const createBrushRaster = (photo: Dimensions): BrushRaster => {
     (before.size === after.size &&
       before.softness === after.softness &&
       before.isErasing === after.isErasing &&
+      before.rings === after.rings &&
       before.points.length <= after.points.length &&
       before.points.every((point, index) => point === after.points[index]));
 
@@ -162,7 +193,10 @@ export const createBrushRaster = (photo: Dimensions): BrushRaster => {
       }
       strokes.slice(Math.max(0, drawn.length - 1)).forEach((stroke, index) => {
         const isContinued = index === 0 && drawn.length > 0;
-        drawStroke(stroke, isContinued ? drawn[drawn.length - 1].points.length : 0);
+        // An object is drawn once, or its edge would get harder every time.
+        if (!isContinued || !stroke.rings) {
+          drawStroke(stroke, isContinued ? drawn[drawn.length - 1].points.length : 0);
+        }
       });
       drawn = strokes;
       return true;

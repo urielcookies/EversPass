@@ -24,22 +24,23 @@ import { decodeFull } from '@/lib/editor/exportImage';
 import { $histogram, measureHistogram } from '@/lib/editor/histogram';
 import { isRawImage, type EditorImage } from '@/lib/editor/rawDecoder';
 import { createRenderer, type EditorRenderer, type Region } from '@/lib/editor/renderer';
-import { toPhotoPoint } from '@/lib/editor/masks';
+import { isPainted, toPhotoPoint } from '@/lib/editor/masks';
 import { createHealer } from '@/lib/editor/spots';
 import type { Adjustments, CameraSettings, Crop, Mask, Spot } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
 import CropOverlay from './CropOverlay';
 import MaskOverlay from './MaskOverlay';
+import ObjectLine from './ObjectLine';
 import SpotOverlay, { type RetouchHandlers } from './SpotOverlay';
 import { useZoom, type Size } from './useZoom';
 
 /** Set while a brush mask is open or while retouching: one finger or the mouse paints instead of moving the photo. */
 export interface BrushHandlers {
-  /** Radius as a share of the photo's longest side. */
+  /** Radius as a share of the photo's longest side. Zero when drawing around an object. */
   size: number;
   /** Shows the size in the middle of the photo, for phones, which have no pointer to show it at. */
   isSizeShown: boolean;
-  onStart: (point: Point) => void;
+  onStart: (point: Point, isAltHeld: boolean) => void;
   onMove: (point: Point) => void;
   onEnd: () => void;
   onCancel: () => void;
@@ -60,6 +61,8 @@ interface EditorCanvasProps {
   /** Tints the area this mask covers. */
   shownMaskId: string | null;
   brush: BrushHandlers | null;
+  /** The line being drawn around an object, and whether the object is being looked for. */
+  objectLine: { points: Point[]; isFinding: boolean } | null;
   onMaskChange: (mask: Mask) => void;
   onStepEnd: () => void;
   crop: Crop;
@@ -143,6 +146,7 @@ const EditorCanvas = ({
   openMask,
   shownMaskId,
   brush,
+  objectLine,
   onMaskChange,
   onStepEnd,
   crop,
@@ -547,7 +551,7 @@ const EditorCanvas = ({
       brush.onCancel();
     } else if (pointersRef.current.size === 1 && !isSpaceHeldRef.current) {
       paintingPointerRef.current = event.pointerId;
-      brush.onStart(toPoint(event.clientX, event.clientY));
+      brush.onStart(toPoint(event.clientX, event.clientY), event.altKey);
     }
   };
 
@@ -629,7 +633,7 @@ const EditorCanvas = ({
               className="absolute inset-0 h-full w-full"
             />
             <canvas ref={detailCanvasRef} aria-hidden className="absolute" style={{ display: 'none' }} />
-            {openMask && openMask.kind !== 'brush' && (
+            {openMask && !isPainted(openMask) && (
               <MaskOverlay
                 mask={openMask}
                 photo={photoSize}
@@ -638,6 +642,7 @@ const EditorCanvas = ({
                 onStepEnd={onStepEnd}
               />
             )}
+            {objectLine && <ObjectLine {...objectLine} photo={photoSize} />}
             {retouch && (
               <SpotOverlay
                 {...retouch}
@@ -650,7 +655,7 @@ const EditorCanvas = ({
           </div>
         </div>
 
-        {brush && (
+        {brush && brush.size > 0 && (
           <div
             ref={brushCursorRef}
             aria-hidden

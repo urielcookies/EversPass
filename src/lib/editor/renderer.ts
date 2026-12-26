@@ -1,7 +1,7 @@
 import { isEqual } from 'lodash-es';
 import type { CameraLook } from './cameraMatch';
 import type { Dimensions, SplitLine } from './crop';
-import { createBrushRaster, hasMaskEffect, MAX_MASKS, type BrushRaster } from './masks';
+import { createBrushRaster, hasMaskEffect, isPainted, MAX_MASKS, type BrushRaster } from './masks';
 import { isRawImage, type EditorImage } from './rawDecoder';
 import {
   createDetailLoadShader,
@@ -51,7 +51,7 @@ const DETAIL_UNIT = 2;
 const SMOOTH_UNIT = 3;
 const KEPT_UNIT = 4;
 const BRUSH_UNIT = 5;
-const MASK_KIND_IDS: Record<MaskKind, number> = { linear: 0, radial: 1, brush: 2 };
+const MASK_KIND_IDS: Record<MaskKind, number> = { linear: 0, radial: 1, brush: 2, object: 2 };
 
 /** At full strength, how far grain moves a middle tone. */
 const MAX_GRAIN = 0.16;
@@ -523,7 +523,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     masks: Mask[],
     shownMaskId: string | null,
   ): void => {
-    const brushes = masks.filter((mask) => mask.kind === 'brush');
+    const brushes = masks.filter(isPainted);
     if (brushes.length > 0) {
       brushLayers ??= createBrushLayers(gl);
       brushLayers.update(brushes, photoSize);
@@ -539,6 +539,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
         case 'radial':
           return [mask.center.x * aspectX, mask.center.y * aspectY, mask.radiusX, mask.radiusY];
         case 'brush':
+        case 'object':
           return [0, 0, 0, 0];
       }
     });
@@ -546,7 +547,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       MASK_KIND_IDS[mask.kind],
       mask.kind === 'radial' ? mask.softness / 100 : 0,
       mask.isInverted ? 1 : 0,
-      mask.kind === 'brush' ? brushes.indexOf(mask) : 0,
+      isPainted(mask) ? brushes.indexOf(mask) : 0,
     ]);
 
     gl.uniform4fv(uniforms.base, getAmounts(adjustments));
