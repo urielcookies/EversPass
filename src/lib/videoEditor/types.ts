@@ -13,13 +13,41 @@ export type Shape = (typeof SHAPES)[number];
 /** Width divided by height. */
 export const SHAPE_RATIOS: Record<Shape, number> = { landscape: 16 / 9, portrait: 9 / 16, square: 1 };
 
-export type TrackKind = 'video' | 'music';
+/** Layers are pictures and videos on top of the main one. */
+export type TrackKind = 'video' | 'music' | 'layer' | 'text';
 
 export interface Track {
   id: string;
   kind: TrackKind;
   isMuted?: boolean;
   isLocked?: boolean;
+}
+
+/** Where something on top of the video is. Everything is a part of the frame's size, so it fits every shape. */
+export interface Place {
+  /** The middle of it, from 0 to 1. */
+  x: number;
+  y: number;
+  /** How much of the frame's width it takes. */
+  size: number;
+  /** In degrees. */
+  turn: number;
+  opacity: number;
+}
+
+export interface TitleText {
+  title: string;
+  subtitle: string;
+  design: string;
+  /** Like #ffffff. */
+  color: string;
+}
+
+/** How a video's colors change. The id is one of the ready-made looks. */
+export interface Look {
+  id: string;
+  /** From 0 to 1. */
+  strength: number;
 }
 
 export interface Clip {
@@ -33,6 +61,27 @@ export interface Clip {
   offset: number;
   /** Whether the picture covers the whole frame, or all of it shows. */
   fit: 'fill' | 'fit';
+  /** How many times faster than it was filmed. Missing means 1, like everything below that isn't there. */
+  speed?: number;
+  /** From 0 to 2. */
+  volume?: number;
+  /** Someone wants to hear this clip, so the song gets quieter while it plays. */
+  isHeard?: boolean;
+  /** How close it is at the start and at the end, where 1 is normal. Over is for quick ones, in ticks. */
+  zoom?: { from: number; to: number; over?: number };
+  /** Blends with the clip before it for this long, in ticks. */
+  dissolve?: number;
+  /** Goes on this long after its end while it gets quiet, in ticks, to hide a join in a song. */
+  tail?: number;
+  /** Comes in and goes away softly, in ticks. */
+  fadeIn?: number;
+  fadeOut?: number;
+  /** Only on top of the video. */
+  place?: Place;
+  text?: TitleText;
+  look?: Look;
+  /** Another style can replace it. */
+  isFromStyle?: boolean;
 }
 
 export interface Timeline {
@@ -40,6 +89,15 @@ export interface Timeline {
   /** From top to bottom. */
   tracks: Track[];
   clips: Clip[];
+  /** For every clip that has none of its own. */
+  look?: Look;
+  /** How long the video takes to come in from black and to go away, in ticks. */
+  fadeIn?: number;
+  fadeOut?: number;
+  /** The clips before a style changed them, so another one can start from the same place. */
+  styledFrom?: Omit<Clip, 'id' | 'trackId' | 'start'>[];
+  /** The song before a style moved it. */
+  styledSong?: Pick<Clip, 'id' | 'offset' | 'duration'>;
 }
 
 export interface VideoProject {
@@ -51,7 +109,7 @@ export interface VideoProject {
 }
 
 /** Why a file can't be used here. */
-export type MediaProblem = 'format' | 'chroma' | 'device' | 'browser' | 'empty' | 'memory' | 'hevc';
+export type MediaProblem = 'format' | 'chroma' | 'device' | 'browser' | 'empty' | 'memory' | 'hevc' | 'picture';
 
 /** Where a song's beats are. */
 export interface Beats {
@@ -64,12 +122,14 @@ export interface Beats {
   isClear: boolean;
 }
 
+export type MediaKind = 'video' | 'music' | 'picture';
+
 /** What is known about a file someone added. The file itself is stored apart. */
 export interface Media {
   id: string;
   projectId: string;
   name: string;
-  kind: TrackKind;
+  kind: MediaKind;
   size: number;
   duration: number;
   width: number;

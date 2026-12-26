@@ -31,6 +31,7 @@ export class StillReader {
   constructor(
     private readonly track: InputVideoTrack,
     private readonly decoders: DecoderPool,
+    private readonly isCopy = false,
   ) {
     this.packets = new EncodedPacketSink(track);
   }
@@ -43,7 +44,7 @@ export class StillReader {
   }
 
   private async readStill(wanted: number): Promise<VideoSample | null> {
-    const line = await this.decoders.getLine(this.track);
+    const line = await this.decoders.getLine(this.track, this.isCopy);
     const endTurn = await line?.takeTurn();
     try {
       return line && !this.isClosed ? await this.readFrom(line, wanted + ROUNDING) : null;

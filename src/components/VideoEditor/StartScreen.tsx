@@ -15,7 +15,7 @@ import ShapePicker from './ShapePicker';
 
 interface StartScreenProps {
   projects: VideoProject[];
-  onCreate: (shape: Shape) => void;
+  onCreate: (shape: Shape, name: string) => void;
   onOpen: (project: VideoProject) => void;
   onRename: (project: VideoProject, name: string) => void;
   /** Removes the copies of its clips, and keeps the edits. */
@@ -25,6 +25,8 @@ interface StartScreenProps {
 
 /** Safari deletes what a site keeps when nobody uses it for a week, except from the Home Screen. */
 const isForgetful = () => navigator.vendor.startsWith('Apple') && !window.matchMedia('(display-mode: standalone)').matches;
+const NAME_CLASS =
+  'h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-base focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950';
 const HEADING_CLASS = 'text-xl font-bold text-slate-950 [font-stretch:112%] dark:text-white';
 
 const Thumbnail = ({ thumbnail }: { thumbnail?: Blob }) => {
@@ -52,6 +54,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
   const [toDelete, setToDelete] = useState<VideoProject | null>(null);
   const [toFreeUp, setToFreeUp] = useState<VideoProject | null>(null);
   const [toRename, setToRename] = useState<VideoProject | null>(null);
+  const [newShape, setNewShape] = useState<Shape | null>(null);
   const [used, setUsed] = useState<Record<string, SpaceUsed | undefined>>({});
   const [freeSpace, setFreeSpace] = useState<number | null>(null);
 
@@ -63,6 +66,15 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
   }, [projects]);
 
   const total = sumBy(Object.values(used), (item) => item?.total ?? 0);
+
+  const create = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
+    if (newShape) {
+      onCreate(newShape, name || t('My video'));
+    }
+    setNewShape(null);
+  };
 
   const rename = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -85,7 +97,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
       </p>
 
       <h2 className={cn(HEADING_CLASS, 'mt-8 lg:mt-9')}>{t('New video')}</h2>
-      <ShapePicker className="mt-5 max-w-xl" onChange={onCreate} />
+      <ShapePicker className="mt-5 max-w-xl" onChange={setNewShape} />
 
       {projects.length > 0 && (
         <>
@@ -161,6 +173,17 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
         </p>
       </section>
 
+      {newShape && (
+        <EditorDialog title={t('Name your video')} description={t('You can change it any time.')} onClose={() => setNewShape(null)}>
+          <form onSubmit={create} className="space-y-4">
+            <input name="name" placeholder={t('My video')} autoFocus autoComplete="off" aria-label={t('Name of this video')} className={NAME_CLASS} />
+            <Button type="submit" variant="primary-cta" className="h-11 w-full">
+              {t('Create')}
+            </Button>
+          </form>
+        </EditorDialog>
+      )}
+
       {toRename && (
         <EditorDialog title={t('Rename')} description={t('Exported videos get this name too.')} onClose={() => setToRename(null)}>
           <form onSubmit={rename} className="space-y-4">
@@ -170,7 +193,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
               autoFocus
               onFocus={(event) => event.currentTarget.select()}
               aria-label={t('Name of this video')}
-              className="h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-base focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950"
+              className={NAME_CLASS}
             />
             <Button type="submit" variant="primary-cta" className="h-11 w-full">
               {t('Save')}

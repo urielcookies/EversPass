@@ -20,11 +20,12 @@ interface PickerOptions {
 }
 type WindowWithPicker = Window & { showOpenFilePicker?: (options: PickerOptions) => Promise<FileSystemFileHandle[]> };
 
-export type FileKind = 'video' | 'audio';
+export type FileKind = 'video' | 'audio' | 'image';
 
 const ENDINGS: Record<FileKind, string[]> = {
   video: ['.mp4', '.mov', '.m4v', '.mkv', '.webm'],
   audio: ['.mp3', '.m4a', '.wav', '.aac', '.flac', '.ogg'],
+  image: ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.avif'],
 };
 
 const { showOpenFilePicker } = typeof window === 'undefined' ? {} : (window as WindowWithPicker);

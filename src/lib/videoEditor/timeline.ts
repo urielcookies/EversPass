@@ -1,8 +1,13 @@
-import { clamp, minBy, orderBy, sumBy } from 'lodash-es';
-import { toTicks, type Clip, type Media, type Shape, type Timeline, type Track } from './types';
+import { clamp, minBy, orderBy, sortBy, sumBy } from 'lodash-es';
+import { toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText, type Track, type TrackKind } from './types';
 
 export const MIN_DURATION = toTicks(0.1);
 export const VIDEO_TRACK_ID = 'video';
+/** How long a photo or a title stays when it's added. */
+export const PICTURE_DURATION = toTicks(3);
+const TITLE_DURATION = toTicks(4);
+/** Photos can be as long as anyone wants. */
+export const NO_END = Number.MAX_SAFE_INTEGER;
 
 type NewClip = Pick<Media, 'id' | 'kind' | 'duration'>;
 
@@ -18,6 +23,15 @@ export const createTimeline = (shape: Shape): Timeline => ({
 });
 
 const getEnd = ({ start, duration }: Clip): number => start + duration;
+
+export const getSpeed = ({ speed = 1 }: Pick<Clip, 'speed'>): number => speed;
+
+/** The moment of the file that shows at a time on the timeline. */
+export const getMediaTime = (clip: Clip, time: number): number => clip.offset + Math.round((time - clip.start) * getSpeed(clip));
+
+/** How long a file is, where photos never end. */
+export const getMediaLength = (media: Pick<Media, 'kind' | 'duration'> | undefined): number =>
+  !media ? 0 : media.kind === 'picture' ? NO_END : media.duration;
 
 export const getTrackClips = ({ clips }: Timeline, trackId: string): Clip[] =>
   orderBy(clips.filter((clip) => clip.trackId === trackId), 'start');
@@ -45,20 +59,21 @@ const layOut = (timeline: Timeline, videoClips: Clip[]): Timeline => {
 };
 
 /** A piece of a video, before it has a place. One that was on the timeline already keeps its id. */
-export type VideoPart = Pick<Clip, 'mediaId' | 'offset' | 'duration' | 'fit'> & { id?: string };
+export type VideoPart = Omit<Clip, 'id' | 'trackId' | 'start'> & { id?: string };
 
 /** Puts these pieces on the video track, one after another, instead of what was there. */
 export const setVideos = (timeline: Timeline, parts: VideoPart[]): Timeline =>
   layOut(
     timeline,
-    parts.map(({ id = createId(), mediaId, offset, duration, fit }) => ({ id, trackId: VIDEO_TRACK_ID, mediaId, start: -1, offset, duration: Math.round(duration), fit })),
+    parts.map(({ id = createId(), duration, ...part }) => ({ ...part, id, trackId: VIDEO_TRACK_ID, start: -1, duration: Math.round(duration) })),
   );
 
 const toWholeParts = (media: NewClip[]): VideoPart[] =>
-  media.filter(({ kind }) => kind === 'video').map(({ id, duration }) => ({ mediaId: id, offset: 0, duration, fit: 'fill' }));
+  media.filter(({ kind }) => kind !== 'music').map(({ id, kind, duration }) => ({ mediaId: id, offset: 0, duration: kind === 'picture' ? PICTURE_DURATION : duration, fit: 'fill' }));
 
 /** Every clip from start to end, to watch and pick from. */
-export const createReel = (shape: Shape, media: NewClip[]): Timeline => setVideos(createTimeline(shape), toWholeParts(media));
+export const createReel = (shape: Shape, media: NewClip[]): Timeline =>
+  setVideos(createTimeline(shape), toWholeParts(media.filter(({ kind }) => kind === 'video')));
 
 /** Only the song and other sounds, to tap along with. */
 export const removeVideos = (timeline: Timeline): Timeline => setVideos(timeline, []);
@@ -71,7 +86,7 @@ export const hasOnlyWholeClips = (timeline: Timeline, media: NewClip[]): boolean
 export const getSources = (timeline: Timeline, media: NewClip[]): VideoPart[] => {
   const used = getVideoClips(timeline);
   return [
-    ...used.map(({ mediaId, offset, duration, fit }) => ({ mediaId, offset, duration, fit })),
+    ...used.map(({ id: _id, trackId: _trackId, start: _start, ...part }) => part),
     ...toWholeParts(media.filter(({ id }) => !used.some(({ mediaId }) => mediaId === id))),
   ];
 };
@@ -89,23 +104,71 @@ const replaceClip = (timeline: Timeline, clip: Clip): Timeline => {
 const isFree = (timeline: Timeline, trackId: string, start: number, duration: number): boolean =>
   getTrackClips(timeline, trackId).every((clip) => start >= getEnd(clip) || start + duration <= clip.start);
 
-/** Puts music on the first track with room there, or on a new one. */
-const placeMusic = (timeline: Timeline, clip: Clip): Timeline => {
-  const track = timeline.tracks.find(
-    ({ id, kind, isLocked }) => kind === 'music' && !isLocked && isFree(timeline, id, clip.start, clip.duration),
-  );
+/** Titles are on top of everything, then come pictures and videos, the main one, and what can only be heard. */
+const TRACK_ORDER: TrackKind[] = ['text', 'layer', 'video', 'music'];
+
+/** Puts a clip on the first track of its kind with room there, or on a new one. */
+const placeFree = (timeline: Timeline, clip: Clip, kind: TrackKind): Timeline => {
+  const track = timeline.tracks.find((item) => item.kind === kind && !item.isLocked && isFree(timeline, item.id, clip.start, clip.duration));
   const trackId = track?.id ?? createId();
-  const tracks: Track[] = track ? timeline.tracks : [...timeline.tracks, { id: trackId, kind: 'music' }];
+  // What is newer goes on top, except for music, where nothing covers anything
+  const added: Track[] = kind === 'music' ? [...timeline.tracks, { id: trackId, kind }] : [{ id: trackId, kind }, ...timeline.tracks];
+  const tracks = track ? timeline.tracks : sortBy(added, (item) => TRACK_ORDER.indexOf(item.kind));
   return { ...timeline, tracks, clips: [...timeline.clips, { ...clip, trackId }] };
+};
+
+const placeMusic = (timeline: Timeline, clip: Clip): Timeline => placeFree(timeline, clip, 'music');
+
+const MIDDLE: Place = { x: 0.5, y: 0.5, size: 1, turn: 0, opacity: 1 };
+
+export const addTitle = (timeline: Timeline, text: TitleText, start: number, duration = TITLE_DURATION, place = MIDDLE): { timeline: Timeline; newId: string } => {
+  const id = createId();
+  const clip: Clip = { id, trackId: '', mediaId: '', start: Math.round(start), duration: Math.round(duration), offset: 0, fit: 'fit', place, text };
+  return { timeline: placeFree(timeline, clip, 'text'), newId: id };
+};
+
+/** Puts a picture or a video on top of the main one, in a corner. */
+export const addLayer = (timeline: Timeline, { id: mediaId, kind, duration }: NewClip, start: number): { timeline: Timeline; newId: string } => {
+  const id = createId();
+  const clip: Clip = {
+    id,
+    trackId: '',
+    mediaId,
+    start: Math.round(start),
+    duration: kind === 'picture' ? PICTURE_DURATION : duration,
+    offset: 0,
+    fit: 'fit',
+    place: { ...MIDDLE, x: 0.74, y: 0.26, size: 0.4 },
+  };
+  return { timeline: placeFree(timeline, clip, 'layer'), newId: id };
+};
+
+/** Changes anything about a clip that doesn't move other ones. */
+export const updateClip = (timeline: Timeline, id: string, change: Partial<Omit<Clip, 'id' | 'trackId' | 'start' | 'duration' | 'speed'>>): Timeline => ({
+  ...timeline,
+  clips: timeline.clips.map((clip) => (clip.id === id ? { ...clip, ...change } : clip)),
+});
+
+export const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4, 8] as const;
+
+/** The same part of the file, in less or more time. */
+export const setSpeed = (timeline: Timeline, id: string, speed: number): Timeline => {
+  const clip = timeline.clips.find((current) => current.id === id);
+  if (!clip) {
+    return timeline;
+  }
+  const duration = Math.max(MIN_DURATION, Math.round((clip.duration * getSpeed(clip)) / speed));
+  const room = clip.trackId === VIDEO_TRACK_ID ? Infinity : getRoom(timeline, clip).to - clip.start;
+  return replaceClip(timeline, { ...clip, speed: speed === 1 ? undefined : speed, duration: Math.min(duration, room) });
 };
 
 /** Adds videos between the clips closest to the time, and music at the time itself. */
 export const addMedia = (timeline: Timeline, items: NewClip[], time: number): { timeline: Timeline; ids: string[] } => {
   const created = items.map(({ id, kind, duration }) => ({
     kind,
-    clip: { id: createId(), trackId: VIDEO_TRACK_ID, mediaId: id, start: 0, duration, offset: 0, fit: 'fill' as const },
+    clip: { id: createId(), trackId: VIDEO_TRACK_ID, mediaId: id, start: 0, duration: kind === 'picture' ? PICTURE_DURATION : duration, offset: 0, fit: 'fill' as const },
   }));
-  const videos = created.filter(({ kind }) => kind === 'video').map(({ clip }) => clip);
+  const videos = created.filter(({ kind }) => kind !== 'music').map(({ clip }) => clip);
   const current = getVideoClips(timeline);
   const next = current.findIndex((clip) => time < clip.start + clip.duration / 2);
   const index = next < 0 ? current.length : next;
@@ -129,21 +192,29 @@ export const splitClip = (timeline: Timeline, id: string, time: number): { timel
     return null;
   }
   const length = time - clip.start;
+  // Both halves together zoom like the whole clip did
+  const { zoom } = clip;
+  const middle = zoom && !zoom.over ? zoom.from + ((zoom.to - zoom.from) * length) / clip.duration : 1;
   const second: Clip = {
     ...clip,
     id: createId(),
     start: time,
     duration: clip.duration - length,
-    offset: clip.offset + length,
+    offset: getMediaTime(clip, time),
+    dissolve: undefined,
+    fadeIn: undefined,
+    zoom: zoom && !zoom.over ? { from: middle, to: zoom.to } : undefined,
   };
-  const clips = timeline.clips.flatMap((current) =>
-    current.id === id ? [{ ...clip, duration: length }, second] : [current],
-  );
+  const first: Clip = { ...clip, duration: length, fadeOut: undefined, tail: undefined, zoom: zoom && !zoom.over ? { from: zoom.from, to: middle } : zoom };
+  const clips = timeline.clips.flatMap((current) => (current.id === id ? [first, second] : [current]));
   return { timeline: { ...timeline, clips }, newId: second.id };
 };
 
 export const removeClips = (timeline: Timeline, ids: string[]): Timeline => {
-  const next = { ...timeline, clips: timeline.clips.filter(({ id }) => !ids.includes(id)) };
+  const clips = timeline.clips.filter(({ id }) => !ids.includes(id));
+  // Titles and layers come back with a new track, so an empty one would only take up room
+  const tracks = timeline.tracks.filter(({ id, kind }) => (kind !== 'text' && kind !== 'layer') || clips.some(({ trackId }) => trackId === id));
+  const next = { ...timeline, tracks, clips };
   return layOut(next, getVideoClips(next));
 };
 
@@ -154,7 +225,7 @@ export const duplicateClip = (timeline: Timeline, id: string): { timeline: Timel
   }
   const copy = { ...clip, id: createId(), start: getEnd(clip) };
   if (clip.trackId !== VIDEO_TRACK_ID) {
-    return { timeline: placeMusic(timeline, copy), newId: copy.id };
+    return { timeline: placeFree(timeline, copy, getTrack(timeline, clip.trackId)?.kind ?? 'music'), newId: copy.id };
   }
   const videos = getVideoClips(timeline).flatMap((current) => (current.id === id ? [current, copy] : [current]));
   return { timeline: layOut(timeline, videos), newId: copy.id };
@@ -208,24 +279,26 @@ export const trimEnd = (timeline: Timeline, id: string, end: number, mediaDurati
     return timeline;
   }
   const room = clip.trackId === VIDEO_TRACK_ID ? Infinity : getRoom(timeline, clip).to - clip.start;
-  const longest = Math.min(mediaDuration - clip.offset, room);
+  const longest = Math.min((mediaDuration - clip.offset) / getSpeed(clip), room);
   return replaceClip(timeline, { ...clip, duration: Math.round(clamp(end - clip.start, MIN_DURATION, longest)) });
 };
 
 /** Video clips keep their place and get shorter, so what comes after moves up. Music begins later instead. */
-export const trimStart = (timeline: Timeline, id: string, start: number): Timeline => {
+export const trimStart = (timeline: Timeline, id: string, start: number, isEndless = false): Timeline => {
   const clip = timeline.clips.find((current) => current.id === id);
   if (!clip) {
     return timeline;
   }
   const isVideo = clip.trackId === VIDEO_TRACK_ID;
-  const from = Math.max(clip.start - clip.offset, isVideo ? -Infinity : getRoom(timeline, clip).from);
+  // Titles and photos have nothing before their start, so they can always begin earlier
+  const before = isEndless ? Infinity : clip.offset / getSpeed(clip);
+  const from = Math.max(clip.start - before, isVideo ? -Infinity : getRoom(timeline, clip).from);
   const change = Math.round(clamp(start, from, getEnd(clip) - MIN_DURATION)) - clip.start;
   return replaceClip(timeline, {
     ...clip,
     start: isVideo ? clip.start : clip.start + change,
     duration: clip.duration - change,
-    offset: clip.offset + change,
+    offset: isEndless ? 0 : clip.offset + Math.round(change * getSpeed(clip)),
   });
 };
 

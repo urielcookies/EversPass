@@ -38,7 +38,7 @@ const MIDDLE = 90;
 const window = Float32Array.from({ length: WINDOW }, (_, index) => 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / WINDOW));
 
 /** Splits sound into its frequencies, in place. */
-const transform = (real: Float32Array, imaginary: Float32Array): void => {
+export const splitSound = (real: Float32Array, imaginary: Float32Array): void => {
   const { length } = real;
   for (let index = 1, other = 0; index < length; index += 1) {
     let bit = length >> 1;
@@ -128,7 +128,7 @@ class Listener {
       this.real[index] = this.held[index] * window[index];
     }
     this.imaginary.fill(0);
-    transform(this.real, this.imaginary);
+    splitSound(this.real, this.imaginary);
     const levels = Float32Array.from({ length: BANDS }, (_, band) => {
       let energy = 0;
       const to = Math.max(this.edges[band + 1], this.edges[band] + 1);

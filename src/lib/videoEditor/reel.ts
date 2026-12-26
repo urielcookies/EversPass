@@ -47,6 +47,8 @@ export class Reel {
     to: number,
     private readonly decoders: DecoderPool,
     private readonly painter: Pick<Painter, 'copy' | 'release'>,
+    /** Reads the small version, and how much faster than filmed it plays. */
+    private readonly options: { isCopy?: boolean; speed?: number } = {},
   ) {
     void this.read(track, from, to)
       // The rest of this clip can't be read. Its last picture stays until the next clip
@@ -93,7 +95,7 @@ export class Reel {
     const inOrder = this.originals.filter(({ time }) => time * 1e6 < earliestInside).length;
     this.originals.splice(0, Math.min(most, isFull ? Math.max(1, inOrder) : inOrder)).forEach(({ frame, time }) => {
       const sample = new VideoSample(frame, { rotation: this.rotation, timestamp: time });
-      this.queue.push(this.painter.copy(sample));
+      this.queue.push(this.painter.copy(sample, undefined, this.options.isCopy));
       sample.close();
     });
     this.wake?.();
@@ -106,9 +108,10 @@ export class Reel {
     while (this.queue.length > 1) {
       const [current, next] = this.queue;
       const duration = next.timestamp - current.timestamp;
+      const stay = duration / (this.options.speed ?? 1);
       const early = next.timestamp - time;
       const isLate = early <= -duration * MAX_LATE;
-      const isDue = !hasMoved && early <= duration * MAX_EARLY && now - this.shownAt >= duration * SHORTEST_STAY;
+      const isDue = !hasMoved && early <= duration * MAX_EARLY && now - this.shownAt >= stay * SHORTEST_STAY;
       if (!isLate && !isDue) {
         break;
       }
@@ -123,6 +126,11 @@ export class Reel {
     this.shown = picture;
     this.shownAt = now;
     return picture;
+  }
+
+  /** The picture that shows right now. */
+  get current(): PictureCopy | null {
+    return this.shown;
   }
 
   /** How many seconds the pictures are late, when this device can't keep up. */
@@ -148,7 +156,7 @@ export class Reel {
   private async read(track: InputVideoTrack, from: number, to: number): Promise<void> {
     const packets = new EncodedPacketSink(track);
     const [line, first, key] = await Promise.all([
-      this.decoders.getLine(track),
+      this.decoders.getLine(track, this.options.isCopy),
       packets.getPacket(from + ROUNDING, { metadataOnly: true }),
       packets.getKeyPacket(from + ROUNDING, { verifyKeyPackets: true }),
     ]);

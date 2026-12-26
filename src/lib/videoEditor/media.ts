@@ -25,17 +25,20 @@ import { borrowDecoder, isDecoderWanted, readPictures, waitUntilWanted } from '.
 import { createPainter } from './painter';
 import { createPlaneWriter, PLANE_STEP } from './planeWriter';
 import { STRIP_COLUMNS } from './strips';
+import { PICTURE_DURATION } from './timeline';
 import { PEAKS_PER_SECOND, toTicks, type Media, type MediaProblem } from './types';
 
 /** A file that is ready to be read. */
 export interface OpenMedia {
-  input: Input;
+  input: Pick<Input, 'dispose' | 'getPrimaryAudioTrack'>;
   video: InputVideoTrack | null;
   audio: InputAudioTrack | null;
   /** When the first picture shows, in seconds. Some cameras start a little after zero. */
   firstPicture: number;
   /** The small version of it, when that is ready. */
   copy?: OpenMedia;
+  /** Photos have this instead of a video. */
+  picture?: ImageBitmap;
 }
 
 export type MediaInfo = Pick<Media, 'kind' | 'duration' | 'width' | 'height' | 'hasSound'>;
@@ -65,7 +68,7 @@ const LONG_COPY_BITRATE = 800_000;
 const HEVC_CHROMA_BYTE = 16;
 const CHROMA_422 = 2;
 
-export const MEDIA_ACCEPT = 'video/*,audio/*,.mp4,.mov,.m4v,.mkv,.webm,.mp3,.m4a,.wav,.aac,.flac,.ogg';
+export const MEDIA_ACCEPT = 'video/*,audio/*,image/*,.mp4,.mov,.m4v,.mkv,.webm,.mp3,.m4a,.wav,.aac,.flac,.ogg';
 
 /** Kinds of video that already showed a picture. Clips from one camera are all the same kind. */
 const shownKinds = new Set<string>();
@@ -145,8 +148,41 @@ const canShow = async (track: InputVideoTrack): Promise<boolean> => {
   }
 };
 
+/** Larger photos would only fill the memory, since no video is that sharp. */
+const LARGEST_PHOTO = 4096;
+
+export const isPhoto = (file: Blob): boolean => file.type.startsWith('image/') || (file instanceof File && /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(file.name));
+
+export const openPhoto = async (file: Blob): Promise<OpenMedia> => {
+  const whole = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => {
+    throw new MediaError('picture');
+  });
+  const scale = LARGEST_PHOTO / Math.max(whole.width, whole.height);
+  const picture =
+    scale >= 1
+      ? whole
+      : await createImageBitmap(whole, { resizeWidth: Math.round(whole.width * scale), resizeHeight: Math.round(whole.height * scale), resizeQuality: 'high' });
+  if (picture !== whole) {
+    whole.close();
+  }
+  return { input: { dispose: () => picture.close(), getPrimaryAudioTrack: async () => null }, video: null, audio: null, firstPicture: 0, picture };
+};
+
+/** The photo as it shows on the timeline. */
+export const makePhotoStrip = async (picture: ImageBitmap): Promise<{ strip: Blob; stripCount: number } | null> => {
+  const canvas = document.createElement('canvas');
+  canvas.height = STRIP_HEIGHT;
+  canvas.width = Math.max(2, Math.round((STRIP_HEIGHT * picture.width) / picture.height));
+  canvas.getContext('2d')?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  const strip = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  return strip && { strip, stripCount: 1 };
+};
+
 /** Risky files are ones that could close the page. */
-export const inspectMedia = async ({ input, video, audio }: OpenMedia, allowsRisky = false): Promise<MediaInfo> => {
+export const inspectMedia = async ({ input, video, audio, picture }: OpenMedia, allowsRisky = false): Promise<MediaInfo> => {
+  if (picture) {
+    return { kind: 'picture', duration: PICTURE_DURATION, width: picture.width, height: picture.height, hasSound: false };
+  }
   if (!canUseVideo()) {
     throw new MediaError('browser');
   }

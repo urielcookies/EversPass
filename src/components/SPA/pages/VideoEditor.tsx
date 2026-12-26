@@ -115,10 +115,10 @@ const VideoEditor = () => {
     return () => document.removeEventListener('everspass:back', handleBack);
   }, [close]);
 
-  const create = async (shape: Shape) => {
+  const create = async (shape: Shape, name: string) => {
     const project: VideoProject = {
       id: createId(),
-      name: t('My video'),
+      name,
       timeline: createTimeline(shape),
       updatedAt: Date.now(),
     };
@@ -164,7 +164,7 @@ const VideoEditor = () => {
       )}
       <StartScreen
         projects={projects}
-        onCreate={(shape) => void create(shape)}
+        onCreate={(shape, name) => void create(shape, name)}
         onOpen={setOpen}
         onRename={(project, name) => void rename(project, name)}
         onFreeUp={(project) => void freeUp(project)}

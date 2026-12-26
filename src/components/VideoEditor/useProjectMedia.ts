@@ -3,7 +3,7 @@ import { compact, keyBy } from 'lodash-es';
 import { createId } from '@/lib/videoEditor/timeline';
 import { findBeats, NO_BEATS } from '@/lib/videoEditor/beats';
 import { askForAccess, holdLink, readLink, type AddedFile, type MissingReason } from '@/lib/videoEditor/linkedFiles';
-import { inspectMedia, makeCopy, makePeaks, makeStrip, MediaError, openMedia, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
+import { inspectMedia, isPhoto, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
 import { toSeconds, toTicks, type Media, type MediaProblem } from '@/lib/videoEditor/types';
 
@@ -44,8 +44,10 @@ const readSaved = async ({ id, size }: Media): Promise<Blob | MissingReason> => 
   return stored?.file ?? (stored?.link ? readLink(stored.link, size) : 'gone');
 };
 
+const openFile = (file: Blob): Promise<OpenMedia> => (isPhoto(file) ? openPhoto(file) : openMedia(file));
+
 const openSaved = async ({ copy: small }: Media, file: Blob): Promise<OpenMedia | null> => {
-  const open = await openMedia(file).catch(() => null);
+  const open = await openFile(file).catch(() => null);
   if (open) {
     open.copy = small && (await openMedia(small).catch(() => undefined));
   }
@@ -53,7 +55,7 @@ const openSaved = async ({ copy: small }: Media, file: Blob): Promise<OpenMedia 
 };
 
 const isSameVideo = async (item: Media, file: File): Promise<boolean> => {
-  const open = await openMedia(file).catch(() => null);
+  const open = await openFile(file).catch(() => null);
   const info = open && (await inspectMedia(open).catch(() => null));
   open?.input.dispose();
   return (
@@ -199,6 +201,9 @@ export const useProjectMedia = (projectId: string) => {
         try {
           if (open.video && !item.strip) {
             await change(id, (await makeStrip(open.video, seconds, turns)) ?? {});
+          }
+          if (open.picture && !item.strip) {
+            await change(id, (await makePhotoStrip(open.picture)) ?? {});
           }
           if (open.audio && !item.peaks) {
             await change(id, { peaks: await makePeaks(open.audio, seconds, turns) });
@@ -357,7 +362,7 @@ export const useProjectMedia = (projectId: string) => {
           if (known && (openRef.current.has(known.id) || (await findAgain([added])) > 0)) {
             onAdded(known);
           } else {
-            const open = await openMedia(file);
+            const open = await openFile(file);
             const info = await inspectMedia(open, allowsRisky).catch((error: unknown) => {
               open.input.dispose();
               throw error;

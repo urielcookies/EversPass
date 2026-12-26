@@ -1,5 +1,5 @@
 import { findLast, maxBy, minBy, range } from 'lodash-es';
-import { getTrack, getVideoClips, MIN_DURATION, setVideos, type VideoPart } from './timeline';
+import { getMediaLength, getSpeed, getTrack, getVideoClips, MIN_DURATION, setVideos, type VideoPart } from './timeline';
 import { toTicks, type Media, type Timeline } from './types';
 
 type MediaById = Record<string, Media | undefined>;
@@ -47,7 +47,8 @@ export const matchCuts = (timeline: Timeline, marks: BeatMark[], byId: MediaById
   let start = 0;
   let previous = 0;
   const parts = getVideoClips(timeline).map((clip): VideoPart => {
-    const longest = (byId[clip.mediaId]?.duration ?? clip.offset + clip.duration) - clip.offset;
+    const speed = getSpeed(clip);
+    const longest = (getMediaLength(byId[clip.mediaId]) - clip.offset) / speed || clip.duration;
     const fits = ({ time }: BeatMark) => time >= start + SHORTEST_CLIP && time <= start + longest;
     const usual = start + (pace === 'keep' ? clip.duration : previous || clip.duration);
     const end =
@@ -95,8 +96,8 @@ export const fillCuts = (timeline: Timeline, sources: VideoPart[], cuts: number[
       break;
     }
     const duration = Math.min(length, source.duration);
-    parts.push({ mediaId: source.mediaId, offset: source.offset, duration, fit: source.fit });
-    source.offset += duration;
+    parts.push({ ...source, duration });
+    source.offset += Math.round(duration * getSpeed(source));
     source.duration -= duration;
     next = left.indexOf(source) + 1;
     start += duration;

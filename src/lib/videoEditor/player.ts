@@ -7,9 +7,12 @@ import type { Painter } from './painter';
 import { Reel } from './reel';
 import { Scrubber } from './scrubber';
 import type { StripCell } from './strips';
+import { followLevels, getLevelPoints, getLight, isAudible, isPlainLevel } from './levels';
+import { LiveLayers } from './liveLayers';
+import { buildScene, fromCopy, getDissolve, getZoom, needsScene, SceneArt, type ScenePicture, type SceneSources } from './scene';
 import { createClipVolume, createMix } from './sound';
 import { StillReader } from './stills';
-import { getLength, getTrack, getVideoClipAt, getVideoClips } from './timeline';
+import { getLength, getMediaTime, getSpeed, getVideoClipAt, getVideoClips } from './timeline';
 import { toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 /** Seconds of sound to have ready, and how early to open the next clip. */
@@ -39,6 +42,8 @@ const MOVING_MS = 140;
 const WARM_UP_MS = 250;
 /** A sharper picture is worth being this much farther from the finger, in seconds. */
 const SHARP_LEAD = 0.25;
+/** Faster than this, only the small version can be read quickly enough. */
+const FAST = 1.6;
 
 interface PlayerHandlers {
   onTime: (time: number) => void;
@@ -86,6 +91,8 @@ export class Player {
   private isDrawing = false;
   private needsDrawing = false;
   private isDisposed = false;
+  private readonly layers: LiveLayers;
+  private readonly art: SceneArt;
 
   constructor(
     private readonly painter: Painter,
@@ -94,6 +101,8 @@ export class Player {
     private readonly handlers: PlayerHandlers,
   ) {
     this.timeline = timeline;
+    this.layers = new LiveLayers(painter, this.decoders, getMedia);
+    this.art = new SceneArt(painter, () => this.redraw());
     document.addEventListener('visibilitychange', this.handleHidden);
   }
 
@@ -234,6 +243,8 @@ export class Player {
     this.closeReader();
     this.closeScrubber();
     this.closeStandby();
+    this.layers.dispose();
+    this.art.dispose();
     this.decoders.dispose();
     this.still?.sample.close();
     this.still = null;
@@ -246,6 +257,7 @@ export class Player {
       this.closeReader();
       this.closeScrubber();
       this.closeStandby();
+      this.layers.dispose();
       // Other apps can need the decoders
       this.decoders.close();
     }
@@ -257,12 +269,18 @@ export class Player {
   }
 
   private openReel(clip: Clip, time: number): Reel | null {
-    const video = this.getMedia(clip.mediaId)?.video;
+    const media = this.getMedia(clip.mediaId);
+    const speed = getSpeed(clip);
+    const copy = speed > FAST ? media?.copy?.video : null;
+    const video = copy ?? media?.video;
     if (!video) {
       return null;
     }
-    const from = clip.offset + Math.max(0, time - clip.start);
-    return new Reel(clip.id, video, toSeconds(from), toSeconds(clip.offset + clip.duration), this.decoders, this.painter);
+    const from = getMediaTime(clip, Math.max(time, clip.start));
+    return new Reel(clip.id, video, toSeconds(from), toSeconds(getMediaTime(clip, clip.start + clip.duration)), this.decoders, this.painter, {
+      isCopy: Boolean(copy),
+      speed,
+    });
   }
 
   private closeReader(): void {
@@ -292,6 +310,7 @@ export class Player {
   }
 
   private closeReels(): void {
+    this.layers.closeReels();
     this.reel?.close();
     this.nextReel?.close();
     this.reel = null;
@@ -329,7 +348,7 @@ export class Player {
     const index = clips.findIndex((clip) => this.time >= clip.start && this.time < clip.start + clip.duration);
     const clip = clips[index];
     if (!clip) {
-      this.painter.clear();
+      this.showScene(undefined, null, now);
       return false;
     }
     if (this.reel?.clipId !== clip.id) {
@@ -340,16 +359,20 @@ export class Player {
       }
       this.reel = this.nextReel ?? this.openReel(clip, this.time);
       this.nextReel = null;
-      if (!this.reel) {
-        this.painter.clear();
-      }
     }
-    const mediaTime = toSeconds(clip.offset + this.time - clip.start);
+    const mediaTime = toSeconds(getMediaTime(clip, this.time));
     const picture = this.reel?.take(mediaTime, now);
-    if (picture) {
+    const photo = this.art.getPhoto(this.getMedia(clip.mediaId));
+    if (needsScene(this.timeline, clip, this.time, photo !== null)) {
+      const { current = null } = this.reel ?? {};
+      this.showScene(clip, photo ?? (current && fromCopy(current)), now);
+    } else if (picture) {
       this.painter.paintCopy(picture, clip.fit);
+    } else if (!this.reel) {
+      this.painter.clear();
     }
-    if (this.reel && this.reel.getDelay(mediaTime) > MAX_DELAY) {
+    this.layers.play(this.timeline, clip, this.time, now);
+    if (this.reel && this.reel.getDelay(mediaTime) / getSpeed(clip) > MAX_DELAY) {
       this.reel.close();
       // It would be waiting for the decoder in front of this one
       this.nextReel?.close();
@@ -367,6 +390,30 @@ export class Player {
     }
     this.prepareNext(now, Boolean(picture));
     return Boolean(picture);
+  }
+
+  /** Everything at once: the video, what's on top of it, looks and titles. */
+  private showScene(clip: Clip | undefined, main: ScenePicture | null, now: number): void {
+    const before = clip && getDissolve(this.timeline, clip)?.before;
+    this.compose(this.timeline, clip, this.time, {
+      main,
+      tail: (before && this.art.getPhoto(this.getMedia(before.mediaId))) ?? this.layers.getPlayingTail(clip),
+      getLayer: ({ id, mediaId }) => this.art.getPhoto(this.getMedia(mediaId)) ?? this.layers.getPlaying(id),
+    });
+    if (!clip) {
+      this.layers.play(this.timeline, clip, this.time, now);
+    }
+  }
+
+  private compose(timeline: Timeline, main: Clip | undefined, time: number, sources: SceneSources): void {
+    const items = buildScene(timeline, main, time, sources, this.art);
+    if (items.length > 0) {
+      // A video that comes in from black would only be black at the start, where everyone begins
+      const isOpening = sources.isStill && time < (timeline.fadeIn ?? 0) / 2;
+      this.painter.compose(items, isOpening ? 1 : getLight(timeline, time), time / 10_000);
+    } else {
+      this.painter.clear();
+    }
   }
 
   private prepareNext(now: number, hasDrawn: boolean): void {
@@ -396,8 +443,8 @@ export class Player {
         (clip) =>
           !this.soundingClips.has(clip.id) &&
           clip.start < until &&
-          clip.start + clip.duration > this.time &&
-          !getTrack(this.timeline, clip.trackId)?.isMuted,
+          clip.start + clip.duration + (clip.tail ?? 0) > this.time &&
+          isAudible(this.timeline, clip),
       )
       .forEach((clip) => {
         this.soundingClips.add(clip.id);
@@ -414,11 +461,17 @@ export class Player {
     const clipStart = toSeconds(clip.start);
     const offset = toSeconds(clip.offset);
     const from = Math.max(this.startTime, clipStart);
-    const to = toSeconds(Math.min(clip.start + clip.duration, getLength(this.timeline)));
+    const to = toSeconds(Math.min(clip.start + clip.duration + (clip.tail ?? 0), getLength(this.timeline)));
     /** Turns a time on the timeline into one on the sound's own clock. */
     const toClock = (time: number): number => this.startedAt + time - this.startTime;
 
-    const volume = createClipVolume(sound, output, toClock(from), toClock(to));
+    const points = getLevelPoints(this.timeline, clip);
+    const level = isPlainLevel(points) ? null : sound.createGain();
+    if (level) {
+      level.connect(output);
+      followLevels(level.gain, points, toTicks(from), toClock);
+    }
+    const volume = createClipVolume(sound, level ?? output, toClock(from), toClock(to));
 
     try {
       for await (const { buffer, timestamp } of new AudioBufferSink(audio).buffers(offset + from - clipStart, offset + to - clipStart)) {
@@ -453,7 +506,7 @@ export class Player {
     if (!clip || !video) {
       return null;
     }
-    const mediaTime = Math.max(firstPicture, toSeconds(clip.offset + clamp(time - clip.start, 0, clip.duration - 1)));
+    const mediaTime = Math.max(firstPicture, toSeconds(getMediaTime(clip, clip.start + clamp(time - clip.start, 0, clip.duration - 1))));
     return { clip, video, mediaTime };
   }
 
@@ -539,13 +592,19 @@ export class Player {
     requestAnimationFrame(this.follow);
     const still = this.getStill();
     if (!still) {
-      this.painter.clear();
+      this.composeMoving(null);
       this.scrubbed = null;
       return;
     }
     const { clip, mediaTime } = still;
     const sharp = this.scrubber?.mediaId === clip.mediaId ? this.scrubber.pictures.find() : null;
     const cell = this.handlers.findCell(clip.mediaId, mediaTime);
+    if (needsScene(this.timeline, clip, this.shownTime, false)) {
+      const isSharp = sharp && (!cell || sharp.distance <= cell.distance + SHARP_LEAD);
+      this.composeMoving(isSharp ? fromCopy(sharp.picture) : cell && this.getCell(cell));
+      this.scrubbed = null;
+      return;
+    }
     if (sharp && (!cell || sharp.distance <= cell.distance + SHARP_LEAD)) {
       if (this.scrubbed !== sharp.picture) {
         this.painter.paintCopy(sharp.picture, clip.fit);
@@ -559,6 +618,36 @@ export class Player {
       this.scrubbed = key;
     }
   };
+
+  /** The time that shows, which isn't the playhead while someone trims. */
+  private get shownTime(): number {
+    return this.peeked?.time ?? Math.min(this.time, Math.max(0, getLength(this.timeline) - 1));
+  }
+
+  private get shownClip(): Clip | undefined {
+    return this.peeked?.clip ?? getVideoClipAt(this.timeline, this.shownTime);
+  }
+
+  private getCell({ bitmap, x, y, width, height }: StripCell): ScenePicture {
+    const whole = this.art.getPicture(bitmap, bitmap.width, bitmap.height);
+    // Half a pixel in, so the pictures beside it don't show at the edges
+    return { ...whole, part: [(x + 0.5) / bitmap.width, (y + 0.5) / bitmap.height, (width - 1) / bitmap.width, (height - 1) / bitmap.height] };
+  }
+
+  /** A frame while a finger moves, from pictures that are ready. */
+  private composeMoving(main: ScenePicture | null): void {
+    const [time, clip] = [this.shownTime, this.shownClip];
+    const photo = clip && this.art.getPhoto(this.getMedia(clip.mediaId));
+    this.compose(this.timeline, clip, time, {
+      isStill: true,
+      main: photo ?? main,
+      tail: null,
+      getLayer: (layer) => {
+        const cell = this.handlers.findCell(layer.mediaId, toSeconds(getMediaTime(layer, time)));
+        return this.art.getPhoto(this.getMedia(layer.mediaId)) ?? (cell && this.getCell(cell));
+      },
+    });
+  }
 
   private async drawStill(): Promise<void> {
     this.isDrawing = true;
@@ -581,7 +670,7 @@ export class Player {
     this.scrubber?.pictures.rest();
     const wanted = this.getStill();
     if (!wanted) {
-      this.painter.clear();
+      await this.drawScene(null);
       return;
     }
     const { clip, video, mediaTime } = wanted;
@@ -600,8 +689,33 @@ export class Player {
       this.still = { key, sample };
     }
     if (!this.isPlaying && !this.isScrubbing) {
-      this.painter.paint(this.still.sample, clip.fit);
+      if (needsScene(this.timeline, clip, this.shownTime, false)) {
+        await this.drawScene(this.still.sample);
+      } else {
+        this.painter.paint(this.still.sample, clip.fit);
+      }
       this.warmTimer = window.setTimeout(this.warmUp, WARM_UP_MS);
+    }
+  }
+
+  /** The exact frame, for when nothing moves. */
+  private async drawScene(sample: VideoSample | null): Promise<void> {
+    const [time, clip] = [this.shownTime, this.shownClip];
+    await this.layers.read(this.timeline, clip, time);
+    if (this.isPlaying || this.isScrubbing || this.isDisposed || time !== this.shownTime) {
+      return;
+    }
+    const copy = sample && clip && this.painter.copy(sample, undefined, false, Math.max(1, getZoom(clip, time)));
+    const photo = clip && this.art.getPhoto(this.getMedia(clip.mediaId));
+    const before = clip && getDissolve(this.timeline, clip)?.before;
+    this.compose(this.timeline, clip, time, {
+      main: photo ?? (copy ? fromCopy(copy) : null),
+      tail: (before && this.art.getPhoto(this.getMedia(before.mediaId))) ?? this.layers.getStillTail(clip),
+      getLayer: ({ id, mediaId }) => this.art.getPhoto(this.getMedia(mediaId)) ?? this.layers.getStill(id),
+      isStill: true,
+    });
+    if (copy) {
+      this.painter.release(copy);
     }
   }
 }

@@ -1,0 +1,83 @@
+import { clamp, sortedUniq } from 'lodash-es';
+import { getLength, getTrack, getVideoClips, VIDEO_TRACK_ID } from './timeline';
+import { toSeconds, toTicks, type Clip, type Timeline } from './types';
+
+/** How loud the song stays while someone wants to hear a clip. */
+const UNDER_VOICE = 0.22;
+/** How long the song takes to get quieter and to come back, in ticks. */
+const DUCK = toTicks(0.35);
+
+export interface LevelPoint {
+  /** In ticks, on the timeline. */
+  time: number;
+  level: number;
+}
+
+/** Whether a clip makes any sound. Clips at another speed don't, because voices would sound wrong. */
+export const isAudible = (timeline: Timeline, clip: Clip): boolean =>
+  !clip.text && (clip.speed ?? 1) === 1 && (clip.volume ?? 1) > 0 && (clip.isHeard === true || !getTrack(timeline, clip.trackId)?.isMuted);
+
+/** Where the song has to be quiet. */
+const getHeardParts = (timeline: Timeline): { from: number; to: number }[] =>
+  timeline.clips.filter((clip) => clip.isHeard && getTrack(timeline, clip.trackId)?.kind !== 'music' && isAudible(timeline, clip)).map(({ start, duration }) => ({ from: start, to: start + duration }));
+
+const ramp = (time: number, from: number, to: number): number => (to === from ? (time < from ? 0 : 1) : clamp((time - from) / (to - from), 0, 1));
+
+/** How loud a clip is over time, as points with straight lines between them. */
+export const getLevelPoints = (timeline: Timeline, clip: Clip): LevelPoint[] => {
+  const { start, duration, volume = 1, fadeIn = 0, fadeOut = 0, tail = 0 } = clip;
+  const end = start + duration;
+  const length = getLength(timeline);
+  const isMusic = getTrack(timeline, clip.trackId)?.kind === 'music';
+  const parts = isMusic ? getHeardParts(timeline) : [];
+  const [opening, ending] = [timeline.fadeIn ?? 0, timeline.fadeOut ?? 0];
+
+  const getLevel = (time: number): number => {
+    const quiet = Math.max(0, ...parts.map(({ from, to }) => Math.min(ramp(time, from - DUCK, from), 1 - ramp(time, to, to + DUCK))));
+    return (
+      volume *
+      (1 - quiet * (1 - UNDER_VOICE)) *
+      (fadeIn > 0 ? ramp(time, start, start + fadeIn) : 1) *
+      (fadeOut > 0 ? 1 - ramp(time, end - fadeOut, end) : 1) *
+      (tail > 0 ? 1 - ramp(time, end, end + tail) : 1) *
+      (opening > 0 ? ramp(time, 0, opening) : 1) *
+      (ending > 0 ? 1 - ramp(time, length - ending, length) : 1)
+    );
+  };
+  const corners = [
+    start,
+    end + tail,
+    ...(fadeIn > 0 ? [start + fadeIn] : []),
+    ...(fadeOut > 0 ? [end - fadeOut] : []),
+    ...(tail > 0 ? [end] : []),
+    ...(opening > 0 ? [0, opening] : []),
+    ...(ending > 0 ? [length - ending, length] : []),
+    ...parts.flatMap(({ from, to }) => [from - DUCK, from, to, to + DUCK]),
+  ].filter((time) => time >= start && time <= end + tail);
+  return sortedUniq(corners.sort((a, b) => a - b)).map((time) => ({ time, level: getLevel(time) }));
+};
+
+export const isPlainLevel = (points: LevelPoint[]): boolean => points.every(({ level }) => level === 1);
+
+/** Follows the points on a sound's clock. ToClock turns a time on the timeline, in seconds, into one there. */
+export const followLevels = (gain: AudioParam, points: LevelPoint[], from: number, toClock: (seconds: number) => number): void => {
+  const first = points.findLastIndex(({ time }) => time <= from);
+  const [before, after] = [points[Math.max(0, first)], points[first + 1]];
+  if (!before) {
+    return;
+  }
+  const part = after && after.time > before.time ? clamp((from - before.time) / (after.time - before.time), 0, 1) : 0;
+  gain.setValueAtTime(before.level + ((after?.level ?? before.level) - before.level) * part, Math.max(0, toClock(toSeconds(from))));
+  points.slice(Math.max(0, first + 1)).forEach(({ time, level }) => gain.linearRampToValueAtTime(level, Math.max(0, toClock(toSeconds(time)))));
+};
+
+/** How bright the whole picture is, for coming in from black and going away. */
+export const getLight = (timeline: Timeline, time: number): number => {
+  const length = getLength(timeline);
+  const [opening, ending] = [timeline.fadeIn ?? 0, timeline.fadeOut ?? 0];
+  const clip = getVideoClips(timeline).find((item) => time >= item.start && time < item.start + item.duration);
+  const own = clip ? (clip.fadeIn ? ramp(time, clip.start, clip.start + clip.fadeIn) : 1) * (clip.fadeOut ? 1 - ramp(time, clip.start + clip.duration - clip.fadeOut, clip.start + clip.duration) : 1) : 1;
+  return own * (opening > 0 ? ramp(time, 0, opening) : 1) * (ending > 0 ? 1 - ramp(time, length - ending, length) : 1);
+};
+
+export const isMainClip = ({ trackId }: Clip): boolean => trackId === VIDEO_TRACK_ID;

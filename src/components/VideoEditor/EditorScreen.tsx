@@ -1,19 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type MouseEvent } from 'react';
 import {
   ArrowLeft,
-  AudioLines,
   Copy,
   Drum,
-  Film,
   FolderOpen,
+  Layers,
   Magnet,
   Pause,
   Play,
   Plus,
   RectangleHorizontal,
   Redo2,
+  Scissors,
+  SlidersHorizontal,
+  Sparkles,
   SquareSplitHorizontal,
   Trash2,
+  Type,
   Undo2,
   Upload,
   X,
@@ -31,11 +34,14 @@ import { checkColors } from '@/lib/videoEditor/colorCheck';
 import { $editorMode } from '@/lib/videoEditor/editorMode';
 import { canLink, pickLinkedFiles, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
 import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
+import { getLayerSize, isOnLayer } from '@/lib/videoEditor/layerBox';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { Player } from '@/lib/videoEditor/player';
+import { getLayersAt } from '@/lib/videoEditor/scene';
 import { findStripCell } from '@/lib/videoEditor/strips';
 import { deleteProject, updateProject } from '@/lib/videoEditor/storage';
 import {
+  addLayer,
   addMedia,
   canSplit,
   createReel,
@@ -51,6 +57,7 @@ import {
   setShape,
   setVideos,
   splitClip,
+  updateClip,
   VIDEO_TRACK_ID,
   type VideoPart,
 } from '@/lib/videoEditor/timeline';
@@ -60,6 +67,8 @@ import BeatDialog from './BeatDialog';
 import ExportDialog from './ExportDialog';
 import FailedFiles from './FailedFiles';
 import { formatTime } from './formatTime';
+import Inspector from './Inspector';
+import LayerBox from './LayerBox';
 import MediaPanel from './MediaPanel';
 import MissingClips from './MissingClips';
 import ModeSwitch from './ModeSwitch';
@@ -67,6 +76,8 @@ import QuickPick from './QuickPick';
 import ShapePicker from './ShapePicker';
 import TapCuts from './TapCuts';
 import TimelineView, { type TimelineHandle } from './Timeline';
+import ToolTabs from './ToolTabs';
+import { useEditTools } from './useEditTools';
 import { useMediaQuery } from './useMediaQuery';
 import { useProjectMedia, type FailedFile } from './useProjectMedia';
 import { useTimelineHistory } from './useTimelineHistory';
@@ -89,6 +100,9 @@ const THUMBNAIL_WIDTH = 480;
 
 const NO_MARKS: BeatMark[] = [];
 
+/** What someone chooses files for. */
+type FilePurpose = 'add' | 'layer' | 'missing';
+
 const isTyping = (target: EventTarget | null): boolean =>
   target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type !== 'range');
 
@@ -107,34 +121,6 @@ interface OpenTool {
   /** What it can fill the video with. */
   sources: VideoPart[];
 }
-
-interface Tool {
-  label: string;
-  icon: LucideIcon;
-  onClick: () => void;
-  isDisabled?: boolean;
-  isRed?: boolean;
-}
-
-/** A button with its name under it. */
-const ToolButton = ({ label, icon: Icon, onClick, isDisabled, isRed, className }: Tool & { className: string }) => {
-  const { t } = usePageText();
-  return (
-    <button
-      type="button"
-      disabled={isDisabled}
-      onClick={onClick}
-      className={cn(
-        'flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-700 transition active:scale-95 disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-300',
-        isRed && !isDisabled && 'text-red-600 dark:text-red-400',
-        className,
-      )}
-    >
-      <Icon className="h-[21px] w-[21px]" strokeWidth={1.75} aria-hidden />
-      {t(label)}
-    </button>
-  );
-};
 
 const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps) => {
   const { t } = usePageText();
@@ -155,6 +141,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
   const [isFindingOpen, setIsFindingOpen] = useState(false);
   const [hasWrongFiles, setHasWrongFiles] = useState(false);
   const [isBeatOpen, setIsBeatOpen] = useState(false);
+  const [isInspecting, setIsInspecting] = useState(false);
   const [tool, setTool] = useState<OpenTool | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -370,7 +357,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     timelineRef.current = result.timeline;
     change(() => result.timeline, group);
     const clip = result.timeline.clips.find(({ id }) => id === result.ids[0]);
-    return item.kind === 'video' && clip ? clip.start + clip.duration : time;
+    return item.kind !== 'music' && clip ? clip.start + clip.duration : time;
   };
 
   /** New clips go to the end, unless the red line was moved somewhere else. */
@@ -382,7 +369,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     return time === 0 ? getLength(timelineRef.current) : time;
   };
 
-  const addFiles = async (files: AddedFile[], allowsRisky = false) => {
+  const addFiles = async (files: AddedFile[], { allowsRisky = false, isLayer = false } = {}) => {
     if (files.length === 0 || progress) {
       return;
     }
@@ -395,7 +382,12 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       files,
       allowsRisky,
       onAdded: (item) => {
-        if (item.kind === 'video') {
+        if (isLayer && item.kind !== 'music') {
+          const result = addLayer(timelineRef.current, item, player?.getTime() ?? 0);
+          timelineRef.current = result.timeline;
+          change(() => result.timeline, group);
+          setSelectedId(result.newId);
+        } else if (item.kind !== 'music') {
           videoTime = place(item, videoTime, group);
         } else {
           place(item, musicTime, group);
@@ -414,16 +406,17 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       setHasWrongFiles((await findAgain(files)) < files.length);
     }
   };
-  const isFindingRef = useRef(false);
+  const purposeRef = useRef<FilePurpose>('add');
+  const receiveFiles = (files: AddedFile[]) => (purposeRef.current === 'missing' ? find(files) : addFiles(files, { isLayer: purposeRef.current === 'layer' }));
 
   /** For new clips, or for the ones that are missing. */
-  const chooseFiles = async (kinds: FileKind[], isForMissing = false) => {
-    isFindingRef.current = isForMissing;
-    const files = canLink ? await pickLinkedFiles(kinds, t('Videos and audio')) : null;
+  const chooseFiles = async (kinds: FileKind[], purpose: FilePurpose = 'add') => {
+    purposeRef.current = purpose;
+    const files = canLink ? await pickLinkedFiles(kinds, t('Videos, photos and audio')) : null;
     if (files) {
-      await (isForMissing ? find(files) : addFiles(files));
+      await receiveFiles(files);
     } else if (fileInputRef.current) {
-      fileInputRef.current.accept = kinds.length > 1 ? MEDIA_ACCEPT : `${kinds[0]}/*`;
+      fileInputRef.current.accept = kinds.length > 2 ? MEDIA_ACCEPT : kinds.map((kind) => `${kind}/*`).join();
       fileInputRef.current.click();
     }
   };
@@ -431,7 +424,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
   const handleFiles = (event: ChangeEvent<HTMLInputElement>) => {
     const files = [...(event.target.files ?? [])].map((file) => ({ file }));
     event.target.value = '';
-    void (isFindingRef.current ? find(files) : addFiles(files));
+    void receiveFiles(files);
   };
 
   const handleDrop = (event: DragEvent) => {
@@ -535,7 +528,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       setIsFindingOpen(true);
       return;
     }
-    if (timeline.clips.some(({ mediaId }) => !mediaIds.has(mediaId))) {
+    if (timeline.clips.some(({ mediaId, text }) => !text && !mediaIds.has(mediaId))) {
       setMessage('Remove the clips with missing files first.');
       return;
     }
@@ -633,16 +626,82 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     </p>
   );
 
-  const playTool: Tool = { label: isPlaying ? 'Pause' : 'Play', icon: isPlaying ? Pause : Play, onClick: () => player?.toggle(), isDisabled: length === 0 };
-  const tools: Tool[] = [
-    { label: 'Add clips', icon: Film, onClick: () => void chooseFiles(['video']) },
-    { label: 'Add audio', icon: AudioLines, onClick: () => void chooseFiles(['audio']) },
-    { label: 'Split', icon: SquareSplitHorizontal, onClick: split, isDisabled: isEmpty },
-    { label: 'Delete', icon: Trash2, onClick: remove, isDisabled: !selected, isRed: true },
-    { label: 'Quick Pick', icon: Zap, onClick: () => openTool('pick'), isDisabled: !media.some(({ kind }) => kind === 'video') },
-    { label: 'Beat', icon: Drum, onClick: () => setIsBeatOpen(true), isDisabled: isEmpty },
-    { label: 'Duplicate', icon: Copy, onClick: duplicate, isDisabled: !selected },
-  ];
+  /** Something on top of the video can only be moved where it shows, so the red line goes there. */
+  const select = (id: string | null) => {
+    setSelectedId(id);
+    const clip = timeline.clips.find((item) => item.id === id);
+    const time = player?.getTime() ?? 0;
+    if (clip?.place && (time < clip.start || time >= clip.start + clip.duration)) {
+      player?.seek(clip.start + Math.min(clip.duration / 2, TICKS_PER_SECOND));
+    }
+  };
+
+  const editTools = useEditTools({
+    timeline,
+    byId,
+    selected,
+    player,
+    getOpen,
+    change,
+    endStep,
+    undo,
+    onSelect: select,
+    onMessage: setMessage,
+    onResult: showResult,
+    onAddClips: () => void chooseFiles(['video', 'image']),
+    onAddAudio: () => void chooseFiles(['audio']),
+    onAddLayer: () => void chooseFiles(['video', 'image'], 'layer'),
+    onSplit: split,
+    onDelete: remove,
+    onDuplicate: duplicate,
+    onQuickPick: () => openTool('pick'),
+    onBeat: () => setIsBeatOpen(true),
+    hasVideos: media.some(({ kind }) => kind === 'video'),
+  });
+
+  /** A tap on something on top of the video selects it, and anywhere else it plays. */
+  const pressPreview = (event: MouseEvent<HTMLCanvasElement>) => {
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    const [x, y] = [(event.clientX - left) / width, (event.clientY - top) / height];
+    const hit =
+      !isPlaying && !tool
+        ? getLayersAt(timeline, player?.getTime() ?? 0).findLast((clip) => {
+            const size = getLayerSize(clip, byId[clip.mediaId], ratio);
+            return clip.place && size && isOnLayer(x, y, clip.place, size, ratio);
+          })
+        : undefined;
+    if (hit) {
+      setSelectedId(hit.id);
+    } else {
+      player?.toggle();
+    }
+  };
+
+  const playButton = (
+    <Button
+      variant="ghost"
+      size="icon"
+      rounded="full"
+      className="h-11 w-11"
+      disabled={length === 0}
+      onClick={() => player?.toggle()}
+      aria-label={t(isPlaying ? 'Pause' : 'Play')}
+      title={`${t(isPlaying ? 'Pause' : 'Play')} (${t('Space')})`}
+    >
+      {isPlaying ? <Pause className="!size-6 fill-current" /> : <Play className="!size-6 fill-current" />}
+    </Button>
+  );
+  const inspector = (
+    <Inspector
+      timeline={timeline}
+      clip={selected}
+      media={selected && byId[selected.mediaId]}
+      isMain={selected?.trackId === VIDEO_TRACK_ID}
+      onChange={change}
+      onDone={endStep}
+      onEditTitle={editTools.editTitle}
+    />
+  );
 
   return (
     <div
@@ -697,27 +756,34 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         </header>
       )}
 
-      <div className={cn('grid min-h-0 flex-1', tool?.name === 'tap' && 'hidden', !isCompact && !tool && 'grid-cols-[17rem_minmax(0,1fr)] border-t border-slate-200 dark:border-slate-800')}>
+      <div className={cn('grid min-h-0 flex-1', tool?.name === 'tap' && 'hidden', !isCompact && !tool && 'border-t border-slate-200 dark:border-slate-800', !isCompact && !tool && (isSimple ? 'grid-cols-[17rem_minmax(0,1fr)]' : 'grid-cols-[15rem_minmax(0,1fr)_18rem]'))}>
         {!isCompact && !tool && (
           <MediaPanel
             media={media}
-            onAddFiles={() => void chooseFiles(['video', 'audio'])}
+            onAddFiles={() => void chooseFiles(['video', 'audio', 'image'])}
             onUse={(item) => place(item, getPlace(item.kind), null)}
           />
         )}
         <div className="relative min-h-0 bg-slate-100 p-2.5 dark:bg-[#0d0f0d] sm:p-4">
           <div ref={stageRef} className="flex h-full min-h-0 items-center justify-center overflow-hidden">
-            <canvas
-              ref={canvasRef}
-              aria-label={t('Video preview')}
-              onClick={() => player?.toggle()}
-              className={cn('block bg-black', isEmpty && 'opacity-0')}
-            />
+            <div className="relative">
+              <canvas ref={canvasRef} aria-label={t('Video preview')} onClick={pressPreview} className={cn('block bg-black', isEmpty && 'opacity-0')} />
+              {selected?.place && !isPlaying && !tool && (
+                <LayerBox
+                  clip={selected}
+                  media={byId[selected.mediaId]}
+                  ratio={ratio}
+                  onChange={(place) => change((current) => updateClip(current, selected.id, { place }), `place-${selected.id}`)}
+                  onDone={endStep}
+                  onEdit={selected.text ? editTools.editTitle : null}
+                />
+              )}
+            </div>
           </div>
           {isEmpty && !progress && !isLoading && (
             <button
               type="button"
-              onClick={() => void chooseFiles(isCompact ? ['video'] : ['video', 'audio'])}
+              onClick={() => void chooseFiles(isCompact ? ['video', 'image'] : ['video', 'audio', 'image'])}
               className="absolute inset-2.5 flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 text-center transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:hover:border-slate-500 sm:inset-4"
             >
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-sky-600 text-white">
@@ -752,6 +818,11 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
             )}
           </div>
         </div>
+        {!isCompact && !tool && !isSimple && (
+          <aside aria-label={t('Every value')} className="min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800">
+            {inspector}
+          </aside>
+        )}
       </div>
 
       {tool?.name === 'pick' && (
@@ -772,44 +843,37 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       {!tool && (
         <>
           {isSimple && !isCompact ? (
-            <div className="flex h-[4.5rem] shrink-0 items-center gap-1 border-y border-slate-200 px-3 dark:border-slate-800">
-              {[playTool, ...tools.slice(2)].map((item) => (
-                <ToolButton key={item.label} {...item} className="h-[3.75rem] w-[5.25rem] rounded-md text-xs hover:bg-slate-100 dark:hover:bg-slate-800" />
-              ))}
-              <div className="ml-auto flex items-center gap-2">
-                {clock}
-                <div className="flex">{zoomButtons}</div>
-              </div>
-            </div>
+            <ToolTabs
+              {...editTools}
+              isCompact={false}
+              onTab={editTools.setTab}
+              onStyles={editTools.openStyles}
+              before={playButton}
+              after={
+                <>
+                  {clock}
+                  <div className="flex">{zoomButtons}</div>
+                </>
+              }
+            />
           ) : (
             <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
               {!isCompact ? (
-                <div className="flex items-center gap-1">
+                <div className="flex min-w-0 items-center overflow-hidden">
                   {clock}
-                  <Button variant="ghost" className="ml-3 h-10 px-2.5" disabled={!media.some(({ kind }) => kind === 'video')} onClick={() => openTool('pick')}>
-                    <Zap />
-                    {t('Quick Pick')}
-                  </Button>
-                  <Button variant="ghost" className="h-10 px-2.5" disabled={isEmpty} onClick={() => setIsBeatOpen(true)}>
-                    <Drum />
-                    {t('Beat')}
-                  </Button>
+                  <div className="ml-2 flex">
+                    {iconButton('Styles', Sparkles, editTools.openStyles)}
+                    {iconButton('Quick Pick', Zap, () => openTool('pick'), { isDisabled: !media.some(({ kind }) => kind === 'video') })}
+                    {iconButton('Beat', Drum, () => setIsBeatOpen(true), { isDisabled: isEmpty })}
+                    {iconButton('Add a title', Type, editTools.openTitle, { isDisabled: isEmpty })}
+                    {iconButton('On top', Layers, () => void chooseFiles(['video', 'image'], 'layer'), { isDisabled: isEmpty })}
+                    {iconButton('Make it shorter', Scissors, editTools.openShorten, { isDisabled: !editTools.hasSong })}
+                  </div>
                 </div>
               ) : (
                 clock
               )}
-              <Button
-                variant="ghost"
-                size="icon"
-                rounded="full"
-                className="h-11 w-11"
-                disabled={length === 0}
-                onClick={() => player?.toggle()}
-                aria-label={t(isPlaying ? 'Pause' : 'Play')}
-                title={`${t(isPlaying ? 'Pause' : 'Play')} (${t('Space')})`}
-              >
-                {isPlaying ? <Pause className="!size-6 fill-current" /> : <Play className="!size-6 fill-current" />}
-              </Button>
+              {playButton}
               <div className="flex items-center justify-end">
                 {!isCompact && (
                   <>
@@ -820,6 +884,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
                 )}
                 {!isSimple && (
                   <>
+                    {isCompact && iconButton('Every value', SlidersHorizontal, () => setIsInspecting(true))}
                     {iconButton('Snap to edges', Magnet, () => setIsSnapping((current) => !current), { isPressed: isSnapping })}
                     {zoomButtons}
                   </>
@@ -842,19 +907,13 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
             isSnapping={isSnapping || isSimple}
             beatMarks={isSimple ? NO_MARKS : beatMarks}
             isSimple={isSimple}
-            onSelect={setSelectedId}
+            onSelect={select}
             onChange={change}
             onStepEnd={endStep}
             onCancel={undo}
           />
 
-          {isCompact && (
-            <nav aria-label={t('Editing tools')} className="flex shrink-0 overflow-x-auto border-t border-slate-200 [scrollbar-width:none] dark:border-slate-800">
-              {tools.map((item) => (
-                <ToolButton key={item.label} {...item} className="h-16 min-w-[4.4rem] flex-1 focus-visible:ring-inset" />
-              ))}
-            </nav>
-          )}
+          {isCompact && <ToolTabs {...editTools} isCompact onTab={editTools.setTab} onStyles={editTools.openStyles} />}
         </>
       )}
 
@@ -887,9 +946,15 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
           onTryAnyway={(files) => {
             setFailed([]);
             onRisk();
-            void addFiles(files, true);
+            void addFiles(files, { allowsRisky: true });
           }}
         />
+      )}
+      {editTools.dialogs}
+      {isInspecting && (
+        <EditorDialog title={t('Every value')} description={selected ? t('These are for what you selected.') : t('These are for the whole video.')} onClose={() => setIsInspecting(false)}>
+          <div className="-mx-4">{inspector}</div>
+        </EditorDialog>
       )}
       {isBeatOpen && (
         <BeatDialog
@@ -912,7 +977,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
           files={waiting}
           hasWrongFiles={hasWrongFiles}
           onAllow={allowAccess}
-          onChoose={() => void chooseFiles(['video', 'audio'], true)}
+          onChoose={() => void chooseFiles(['video', 'audio', 'image'], 'missing')}
           onClose={() => {
             setIsFindingOpen(false);
             setHasWrongFiles(false);

@@ -37,6 +37,10 @@ const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
     reason: 'This is an 8K video, and this iPad may not have enough memory for it. The page could close.',
     fix: 'Use a 4K version, or add it on a computer.',
   },
+  picture: {
+    reason: "This browser can't open this kind of photo.",
+    fix: 'Save it as a JPG or PNG, then add it again.',
+  },
   empty: {
     reason: "There's no video or sound in this file.",
     fix: 'Check that it plays on your device, then add it again.',

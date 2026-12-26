@@ -9,7 +9,7 @@ import {
   type Ref,
 } from 'react';
 import { clamp } from 'lodash-es';
-import { AudioLines, Film, Lock, LockOpen, Volume2, VolumeX } from 'lucide-react';
+import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Type, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import type { BeatMark } from '@/lib/videoEditor/beatCuts';
 import type { Player } from '@/lib/videoEditor/player';
@@ -23,6 +23,7 @@ import {
   getVideoClips,
   moveMusicClip,
   moveVideoClip,
+  NO_END,
   trimEnd,
   trimStart,
   updateTrack,
@@ -93,7 +94,8 @@ const MOVE_START = 4;
 
 const buzz = () => navigator.vibrate?.(8);
 
-const TRACK_NAMES: Record<Track['kind'], string> = { video: 'Video', music: 'Audio' };
+const TRACK_NAMES: Record<Track['kind'], string> = { video: 'Video', music: 'Audio', layer: 'On top', text: 'Text' };
+const TRACK_ICONS: Record<Track['kind'], LucideIcon> = { video: Film, music: AudioLines, layer: Layers, text: Type };
 
 const Timeline = ({
   ref,
@@ -134,7 +136,7 @@ const Timeline = ({
   const snappedRef = useRef<number | null>(null);
   const hasFitRef = useRef(false);
 
-  const heights: Record<Track['kind'], number> = isCompact ? { video: 58, music: 44 } : { video: 66, music: 48 };
+  const heights: Record<Track['kind'], number> = isCompact ? { video: 58, music: 44, layer: 40, text: 32 } : { video: 66, music: 48, layer: 44, text: 34 };
   const length = getLength(timeline);
   const latestRef = useRef({ timeline, isCompact, isSnapping, beatMarks, player, selectedId, length });
   latestRef.current = { timeline, isCompact, isSnapping, beatMarks, player, selectedId, length };
@@ -302,6 +304,7 @@ const Timeline = ({
     const view = viewRef.current;
     const moved = toTicks((x - getLeft() - gesture.startPlace) / view.zoom);
     const isVideo = clip.trackId === VIDEO_TRACK_ID;
+    const isEndless = clip.text !== undefined || byId[clip.mediaId]?.kind === 'picture';
 
     if (gesture.type === 'move' && isVideo) {
       const left = clip.start + moved;
@@ -334,15 +337,15 @@ const Timeline = ({
     const stuck = gesture.type === 'start' && isVideo ? null : snap(edge, clip.id, origin);
     const next =
       gesture.type === 'end'
-        ? trimEnd(origin, clip.id, stuck ?? edge, byId[clip.mediaId]?.duration ?? clip.offset + clip.duration)
-        : trimStart(origin, clip.id, stuck ?? edge);
+        ? trimEnd(origin, clip.id, stuck ?? edge, isEndless ? NO_END : (byId[clip.mediaId]?.duration ?? clip.offset + clip.duration))
+        : trimStart(origin, clip.id, stuck ?? edge, isEndless);
     const trimmed = next.clips.find(({ id }) => id === clip.id);
     if (!trimmed) {
       return;
     }
     if (gesture.type === 'start' && isVideo) {
       // The clip keeps its place, so everything moves over to keep the edge under the finger
-      view.nudge = toSeconds(trimmed.offset - clip.offset) * view.zoom;
+      view.nudge = toSeconds(clip.duration - trimmed.duration) * view.zoom;
     }
     const shownEdge = gesture.type === 'end' ? trimmed.start + trimmed.duration : trimmed.start;
     showGuide(stuck !== null && stuck === shownEdge ? stuck : null);
@@ -563,8 +566,9 @@ const Timeline = ({
   };
 
   const muteButton = (track: Track, className: string) => {
-    const label = t(track.isMuted ? 'Turn sound on' : 'Turn sound off');
-    const Icon = track.isMuted ? VolumeX : Volume2;
+    const isSeen = track.kind === 'text' || track.kind === 'layer';
+    const label = isSeen ? t(track.isMuted ? 'Show' : 'Hide') : t(track.isMuted ? 'Turn sound on' : 'Turn sound off');
+    const Icon = isSeen ? (track.isMuted ? EyeOff : Eye) : track.isMuted ? VolumeX : Volume2;
     return (
       <button
         type="button"
@@ -591,7 +595,7 @@ const Timeline = ({
         <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', isSimple ? 'w-32' : 'w-40')}>
           <div style={{ height: RULER_HEIGHT }} />
           {timeline.tracks.map((track) => {
-            const Icon = track.kind === 'video' ? Film : AudioLines;
+            const Icon = TRACK_ICONS[track.kind];
             const lockLabel = t(track.isLocked ? 'Unlock' : 'Lock');
             return (
               <div key={track.id} className="flex items-center pl-3 pr-1" style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
@@ -637,7 +641,7 @@ const Timeline = ({
         />
         <div ref={contentRef} className="relative will-change-transform" style={{ width: toSeconds(length) * zoom }}>
           {timeline.tracks.map((track) => (
-            <div key={track.id} className={cn('relative', track.isMuted && track.kind === 'music' && 'opacity-40')} style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
+            <div key={track.id} className={cn('relative', track.isMuted && track.kind !== 'video' && 'opacity-40')} style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
               {isCompact &&
                 muteButton(
                   track,
@@ -648,7 +652,7 @@ const Timeline = ({
                   key={clip.id}
                   clip={clip}
                   media={byId[clip.mediaId]}
-                  isMissing={!isLoading && isFileMissing(clip.mediaId)}
+                  isMissing={!isLoading && !clip.text && isFileMissing(clip.mediaId)}
                   isDrawing={isLoading || drawingIds.has(clip.mediaId)}
                   pixelsPerSecond={zoom}
                   height={heights[track.kind]}

@@ -10,6 +10,7 @@ import {
   StreamTarget,
   VideoSampleSink,
   type VideoEncodingConfig,
+  type VideoSample,
 } from 'mediabunny';
 import { addPicture } from './addPicture';
 import { checkColors, savesMixedColors } from './colorCheck';
@@ -19,9 +20,12 @@ import { getTrackSize, type OpenMedia } from './media';
 import { lendToEncoder, readPictures } from './opening';
 import { createPainter } from './painter';
 import { createPlaneWriter } from './planeWriter';
+import { FrameComposer } from './frameComposer';
+import { followLevels, getLevelPoints, isAudible, isPlainLevel } from './levels';
+import { needsScene } from './scene';
 import { createClipVolume, createMix } from './sound';
-import { getLength, getTrack, getVideoClips } from './timeline';
-import { TICKS_PER_SECOND, toSeconds, type Clip, type Timeline } from './types';
+import { getLength, getMediaTime, getVideoClips } from './timeline';
+import { TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 type GetMedia = (id: string) => OpenMedia | undefined;
 
@@ -50,7 +54,7 @@ const FRAME_LENGTHS = [24_000 / 1001, 24, 25, 30_000 / 1001, 30, 50, 60_000 / 10
 
 /** The rate most of the video was filmed at. */
 export const findFrameRate = async (timeline: Timeline, getMedia: GetMedia): Promise<number> => {
-  const clips = getVideoClips(timeline);
+  const clips = getVideoClips(timeline).filter(({ mediaId }) => getMedia(mediaId)?.video);
   const rates = await Promise.all(
     uniq(clips.map(({ mediaId }) => mediaId)).map(async (mediaId) => {
       const stats = await getMedia(mediaId)?.video?.computePacketStats(120).catch(() => null);
@@ -124,9 +128,9 @@ const mixPart = async (timeline: Timeline, getMedia: GetMedia, from: number, to:
   const length = toSeconds(getLength(timeline));
   for (const clip of timeline.clips) {
     const start = toSeconds(clip.start);
-    const end = Math.min(length, start + toSeconds(clip.duration));
+    const end = Math.min(length, start + toSeconds(clip.duration + (clip.tail ?? 0)));
     const media = getMedia(clip.mediaId);
-    if (!media || getTrack(timeline, clip.trackId)?.isMuted || end <= from || start >= to) {
+    if (!media || !isAudible(timeline, clip) || end <= from || start >= to) {
       continue;
     }
     const plays = Math.max(from, start);
@@ -135,7 +139,13 @@ const mixPart = async (timeline: Timeline, getMedia: GetMedia, from: number, to:
     if (sound) {
       const source = context.createBufferSource();
       source.buffer = sound.buffer;
-      source.connect(createClipVolume(context, mix, start - from, end - from));
+      const points = getLevelPoints(timeline, clip);
+      const level = isPlainLevel(points) ? null : context.createGain();
+      if (level) {
+        level.connect(mix);
+        followLevels(level.gain, points, toTicks(plays), (seconds) => seconds - from);
+      }
+      source.connect(createClipVolume(context, level ?? mix, start - from, end - from));
       source.start(plays - from);
     }
   }
@@ -186,7 +196,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
   };
   output.addVideoTrack(planes?.source ?? pictures, { frameRate: rate, maximumPacketCount: frameCount + 10 });
 
-  const hasSound = timeline.clips.some((clip) => getMedia(clip.mediaId)?.audio && !getTrack(timeline, clip.trackId)?.isMuted);
+  const hasSound = timeline.clips.some((clip) => getMedia(clip.mediaId)?.audio && isAudible(timeline, clip));
   // Stop has to work while the encoder is still downloading
   const stopped = new Promise<false>((resolve) => signal.addEventListener('abort', () => resolve(false), { once: true }));
   const codec = hasSound && !(await Promise.race([canSaveAac(), stopped])) ? 'opus' : 'aac';
@@ -210,7 +220,9 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     onProgress({ done: drawn / frameCount, secondsLeft: spent > 2 ? (spent / drawn) * (frameCount - drawn) : null });
   };
 
+  const composer = new FrameComposer(timeline, painter, getMedia);
   const addPictures = async () => {
+    await composer.prepare();
     const drawClip = async (clip: Clip, isLast: boolean) => {
       const { video, firstPicture = 0 } = getMedia(clip.mediaId) ?? {};
       const end = isLast ? frameCount : Math.min(frameCount, Math.round((clip.start + clip.duration) / frameLength));
@@ -218,27 +230,31 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
         for (let frame = drawn; frame < end; frame += 1) {
           // The middle of each frame, so rounding never picks the one before
           const time = clamp((frame + 0.5) * frameLength - clip.start, 0, clip.duration - 1);
-          yield Math.max(firstPicture, toSeconds(clip.offset + time));
+          yield Math.max(firstPicture, toSeconds(getMediaTime(clip, clip.start + time)));
         }
       };
-      const add = async () => {
+      const isPhoto = getMedia(clip.mediaId)?.picture !== undefined;
+      const add = async (sample: VideoSample | null) => {
         signal.throwIfAborted();
+        const time = Math.min(length - 1, (drawn + 0.5) * frameLength);
+        if (needsScene(timeline, clip, time, isPhoto)) {
+          await composer.draw(clip, time, sample);
+        } else if (sample) {
+          painter.paint(sample, clip.fit);
+        }
+        sample?.close();
         await send();
         drawn += 1;
         report();
       };
       if (video) {
         for await (const sample of readPictures(await getTrackSize(video), () => new VideoSampleSink(video).samplesAtTimestamps(getTimes()))) {
-          if (sample) {
-            painter.paint(sample, clip.fit);
-            sample.close();
-          }
-          await add();
+          await add(sample);
         }
       }
       // A clip that ends early keeps its last picture, so what comes after stays in time
       while (drawn < end) {
-        await add();
+        await add(null);
       }
     };
     painter.clear();
@@ -247,6 +263,10 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     }
     while (drawn < frameCount) {
       signal.throwIfAborted();
+      const time = Math.min(length - 1, (drawn + 0.5) * frameLength);
+      if (needsScene(timeline, undefined, time, false)) {
+        await composer.draw(undefined, time, null);
+      }
       await send();
       drawn += 1;
       report();
@@ -281,6 +301,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     throw error;
   } finally {
     endLoan();
+    composer.dispose();
     painter.dispose();
   }
 };

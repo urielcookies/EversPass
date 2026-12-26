@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
+import { getSpeed } from '@/lib/videoEditor/timeline';
 import { toSeconds, type Clip, type Media } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import ClipPicture from './ClipPicture';
@@ -36,6 +37,9 @@ const TimelineClip = memo(
     const width = toSeconds(clip.duration) * pixelsPerSecond;
     const isMusic = media?.kind === 'music';
     const duration = formatDuration(clip.duration);
+    const { text } = clip;
+    const name = text ? text.title || text.subtitle || t('Title') : media?.name;
+    const speed = getSpeed(clip);
 
     return (
       <div
@@ -43,7 +47,7 @@ const TimelineClip = memo(
         role="button"
         tabIndex={0}
         aria-pressed={isSelected}
-        aria-label={t('{name}, {duration}', { name: media?.name ?? t('Missing file'), duration })}
+        aria-label={t('{name}, {duration}', { name: name ?? t('Missing file'), duration })}
         className={cn(
           'group absolute top-0 h-full focus-visible:outline-none',
           dragLeft === null && !isStill && 'transition-[left] duration-200 ease-[cubic-bezier(0.3,0.9,0.3,1)] motion-reduce:transition-none',
@@ -56,7 +60,7 @@ const TimelineClip = memo(
         <div
           className={cn(
             'absolute inset-x-px inset-y-0 overflow-hidden rounded-[5px] group-focus-visible:ring-2 group-focus-visible:ring-sky-500',
-            isMusic ? 'bg-sky-200 text-sky-800 dark:bg-sky-800 dark:text-sky-300' : 'bg-slate-200 dark:bg-slate-800',
+            text ? 'bg-amber-200 text-amber-950 dark:bg-amber-900 dark:text-amber-100' : isMusic ? 'bg-sky-200 text-sky-800 dark:bg-sky-800 dark:text-sky-300' : 'bg-slate-200 dark:bg-slate-800',
             dragLeft !== null && 'scale-[1.03] shadow-2xl',
             isSelected && 'rounded-none',
           )}
@@ -68,7 +72,7 @@ const TimelineClip = memo(
             <ClipPicture
               media={media}
               offset={toSeconds(clip.offset)}
-              pixelsPerSecond={pixelsPerSecond}
+              pixelsPerSecond={pixelsPerSecond / speed}
               width={width}
               height={height}
               from={visibleFrom - left}
@@ -86,11 +90,12 @@ const TimelineClip = memo(
               aria-hidden
               className={cn(
                 'pointer-events-none absolute left-1.5 right-1 top-1 flex gap-1 overflow-hidden whitespace-nowrap text-[11px] font-semibold leading-4',
-                !isMusic && 'text-white [&>span]:rounded-[3px] [&>span]:bg-slate-950/70 [&>span]:px-1',
+                !isMusic && !text && 'text-white [&>span]:rounded-[3px] [&>span]:bg-slate-950/70 [&>span]:px-1',
               )}
             >
-              {width > 110 && <span className="min-w-0 truncate">{media?.name.replace(/\.[^.]+$/, '')}</span>}
-              <span className="shrink-0 tabular-nums">{duration}</span>
+              {(width > 110 || text) && <span className="min-w-0 truncate">{text ? name : name?.replace(/\.[^.]+$/, '')}</span>}
+              {!text && <span className="shrink-0 tabular-nums">{duration}</span>}
+              {speed !== 1 && <span className="shrink-0 tabular-nums">{speed}x</span>}
             </span>
           )}
           {isSelected && <span aria-hidden className="pointer-events-none absolute inset-0 border-y-2 border-amber-500 dark:border-amber-300" />}
@@ -99,14 +104,14 @@ const TimelineClip = memo(
           <>
             <span
               data-handle="start"
-              className={cn(HANDLE_CLASS, 'right-full rounded-l-[5px]', clip.offset === 0 && FULL_HANDLE_CLASS)}
+              className={cn(HANDLE_CLASS, 'right-full rounded-l-[5px]', media && media.kind !== 'picture' && clip.offset === 0 && FULL_HANDLE_CLASS)}
             />
             <span
               data-handle="end"
               className={cn(
                 HANDLE_CLASS,
                 'left-full rounded-r-[5px]',
-                media && clip.offset + clip.duration >= media.duration && FULL_HANDLE_CLASS,
+                media && media.kind !== 'picture' && clip.offset + clip.duration * speed >= media.duration && FULL_HANDLE_CLASS,
               )}
             />
           </>

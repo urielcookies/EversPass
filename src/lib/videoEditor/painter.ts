@@ -1,5 +1,6 @@
 import type { VideoSample } from 'mediabunny';
 import { hasMixedColors, MIXED_COLOR_FIX } from './colorCheck';
+import { createCompositor, type Compositor, type SceneItem } from './compositor';
 import type { StripCell } from './strips';
 import type { Clip } from './types';
 
@@ -54,6 +55,8 @@ const createProgram = (gl: WebGL2RenderingContext): WebGLProgram => {
     gl.compileShader(shader);
     gl.attachShader(program, shader);
   });
+  // Where the drawing of layers expects it too
+  gl.bindAttribLocation(program, 0, 'corner');
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
     throw new Error(gl.getProgramInfoLog(program) ?? 'The video preview could not start.');
@@ -73,11 +76,20 @@ export interface PictureCopy {
 export interface Painter {
   paint: (sample: VideoSample, fit: Clip['fit']) => void;
   /** Copies a picture, so the original can go back to the decoder. Phones stop decoding when too many are kept. */
-  copy: (sample: VideoSample, longestSide?: number, hasRightColors?: boolean) => PictureCopy;
+  copy: (sample: VideoSample, longestSide?: number, hasRightColors?: boolean, zoom?: number) => PictureCopy;
   paintCopy: (copy: PictureCopy, fit: Clip['fit']) => void;
   release: (copy: PictureCopy) => void;
   /** Draws one of the timeline's small pictures, which are always ready. */
   paintCell: (cell: StripCell, fit: Clip['fit']) => void;
+  /** Draws several pictures at once, with looks, titles and everything else. */
+  compose: (items: SceneItem[], light: number, seed: number) => void;
+  /** Puts a photo or a title on the graphics chip. */
+  load: (picture: TexImageSource, width: number, height: number) => PictureCopy;
+  /** For pictures that were loaded, which aren't used again for something else. */
+  forget: (copy: PictureCopy) => void;
+  /** Whether a picture is still there. Phones can take the graphics chip away. */
+  holds: (copy: PictureCopy) => boolean;
+  getSize: () => { width: number; height: number };
   clear: () => void;
   /** Gives the graphics chip back, since pages can only use it a few times at once. */
   dispose: () => void;
@@ -106,6 +118,8 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
   let framebuffer: WebGLFramebuffer | null = null;
   /** Used again instead of making new ones for every picture. */
   let spares: PictureCopy[] = [];
+  /** Only made when something needs it. */
+  let compositor: Compositor | null = null;
 
   const createTexture = (): WebGLTexture => {
     const texture = gl.createTexture();
@@ -127,6 +141,7 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     isMixed = gl.getUniformLocation(program, 'isMixed');
     gl.uniformMatrix3fv(gl.getUniformLocation(program, 'mixedFix'), false, MIXED_COLOR_FIX);
     strip = null;
+    compositor = null;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
@@ -191,12 +206,12 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.uniform1i(isMixed, 0);
   };
 
-  const copy: Painter['copy'] = (sample, longestSide = Infinity, hasRightColors = false) => {
+  const copy: Painter['copy'] = (sample, longestSide = Infinity, hasRightColors = false, zoom = 1) => {
     // Large enough to cover the canvas, and never larger than the original
     const scale = Math.min(
       1,
       longestSide / Math.max(sample.displayWidth, sample.displayHeight),
-      Math.max(canvas.width / sample.displayWidth, canvas.height / sample.displayHeight),
+      Math.max(canvas.width / sample.displayWidth, canvas.height / sample.displayHeight) * zoom,
     );
     const width = Math.max(1, Math.round(sample.displayWidth * scale));
     const height = Math.max(1, Math.round(sample.displayHeight * scale));
@@ -208,6 +223,11 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     }
     const isMixedUp = !hasRightColors && hasMixedColors(sample.colorSpace.matrix);
     upload(sample, isMixedUp);
+    const isShrunk = isFine && 1 / scale > MAX_SHRINK;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isShrunk ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    if (isShrunk) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     gl.viewport(0, 0, width, height);
@@ -261,10 +281,30 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     }
   };
 
+  const compose: Painter['compose'] = (items, light, seed) => {
+    clear();
+    compositor ??= createCompositor(gl, isNarrow);
+    compositor.draw(items, light, seed);
+  };
+
+  const load: Painter['load'] = (picture, width, height) => {
+    const texture = createTexture();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+    // Photos are often much larger than the video
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return { texture, width, height, timestamp: 0 };
+  };
+
+  const forget: Painter['forget'] = ({ texture }) => gl.deleteTexture(texture);
+
+  const holds: Painter['holds'] = ({ texture }) => gl.isTexture(texture);
+  const getSize = () => ({ width: canvas.width, height: canvas.height });
+
   const dispose = () => {
     canvas.removeEventListener('webglcontextrestored', prepare);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   };
 
-  return { paint, copy, paintCopy, paintCell, release, clear, dispose };
+  return { paint, copy, paintCopy, paintCell, compose, load, forget, holds, getSize, release, clear, dispose };
 };
