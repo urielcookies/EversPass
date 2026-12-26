@@ -24,11 +24,12 @@ const languageSwitch = (isTranslated(pathname) || isAccountPage) && {
 const isPhotoEditor = basePath === '/editor';
 const isVideoEditor = basePath === '/video-editor';
 const isEditor = isPhotoEditor || isVideoEditor;
+const isSettings = basePath === '/settings';
 // The editor has a router of its own, and logged-in pages keep their address, so both need a full page load.
 const isSwitchFullLoad = isEditor || isAccountPage || undefined;
-const isApp = isAppSubdomain || isAccountPage || isEditor || /^\/albums(\/|$)/.test(basePath);
+const isApp = isAppSubdomain || isAccountPage || isEditor || isSettings || /^\/albums(\/|$)/.test(basePath);
 
-const links = isEditor
+const links = isEditor || isSettings
   ? [
       // The editor has a router of its own, so leaving it needs a full page load.
       { href: localizePath('/albums', lang), label: t('Albums'), isActive: false, isFullLoad: true, when: 'signed-out' },
@@ -139,7 +140,7 @@ const userButtonAppearanceConfig = {
     }
     window.languageChoiceReady = true;
     const KEY = 'everspass-lang';
-    const translatedPaths = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos', '/editor', '/video-editor'];
+    const translatedPaths = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos', '/editor', '/video-editor', '/settings'];
     // The server reads this one, for pages that have the same address in both languages.
     const saveCookie = (lang) => {
       document.cookie = `${KEY}=${lang}; path=/; max-age=31536000; samesite=lax`;
@@ -352,10 +353,9 @@ const userButtonAppearanceConfig = {
   import { $isLoadedStore, updateClerkOptions } from '@clerk/astro/client';
   import { runInjectionScript } from '@clerk/astro/internal';
   import { initLanguageSwitch, LANGUAGE_EVENT } from '@/scripts/languageSwitch';
+  import { fadeTheme } from '@/scripts/theme';
 
   initLanguageSwitch();
-
-  let themeFade: ViewTransition | undefined;
 
   // Listeners are on the document, so they keep working after moving to another page.
   const setMenuOpen = (isOpen: boolean) => {
@@ -363,32 +363,12 @@ const userButtonAppearanceConfig = {
     document.getElementById('mobile-menu')?.toggleAttribute('hidden', !isOpen);
   };
 
-  /** Fades the whole screen at once, instead of every button changing at its own speed. */
   const changeTheme = () => {
-    const root = document.documentElement;
-    const isDark = localStorage.getItem('theme') === 'light';
-    localStorage.setItem('theme', isDark ? 'dark' : 'light');
-    const apply = () => {
-      root.classList.toggle('dark', isDark);
-      root.classList.toggle('light', !isDark);
+    localStorage.setItem('theme', document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+    fadeTheme(() => {
+      window.applyPreferences?.();
       setMenuOpen(false);
-    };
-    if (typeof document.startViewTransition !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      apply();
-      return;
-    }
-    root.setAttribute('data-theme-changing', '');
-    const transition = document.startViewTransition(apply);
-    const finish = () => {
-      // A second tap starts another fade, which still needs this
-      if (themeFade === transition) {
-        root.removeAttribute('data-theme-changing');
-      }
-    };
-    themeFade = transition;
-    transition.finished.then(finish, finish);
-    // Tapping again skips the fade, which isn't a problem
-    transition.ready.catch(() => {});
+    });
   };
 
   const install = async () => {

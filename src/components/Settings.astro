@@ -1,0 +1,263 @@
+---
+import { getLang, localizePath, useTranslations } from '@/i18n';
+
+const lang = getLang(Astro.url.pathname);
+const t = useTranslations(lang);
+
+const segments = 'flex w-fit max-w-full flex-wrap gap-1 rounded-lg border border-slate-300 p-1 dark:border-slate-700';
+const segment = 'flex min-h-10 cursor-pointer items-center justify-center rounded-md px-3.5 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-950 dark:text-slate-300 dark:hover:text-white';
+const focusRing = 'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-sky-500';
+const chosen = 'has-[:checked]:bg-sky-600 has-[:checked]:!text-white';
+const row = 'flex flex-col gap-3 border-t border-slate-200 py-5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between sm:gap-8';
+const rowTitle = 'font-semibold text-slate-950 dark:text-white';
+const rowText = 'mt-0.5 text-sm text-slate-600 dark:text-slate-400';
+const heading = 'text-xl font-bold text-slate-950 dark:text-white';
+
+const themes = [
+  { value: 'light', label: t('Light', 'theme') },
+  { value: 'dark', label: t('Dark') },
+  { value: 'system', label: t('Same as my device') },
+];
+const textSizes = [
+  { value: 'normal', label: t('Normal') },
+  { value: 'large', label: t('Large', 'text') },
+  { value: 'larger', label: t('Extra large') },
+];
+const switches = [
+  { setting: 'motion', value: 'less', off: 'full', label: t('Less motion'), text: t('Turns off slides, fades and moving drawings.') },
+  { setting: 'contrast', value: 'more', off: '', label: t('Stronger contrast'), text: t('Clearer gray text and lines.') },
+  { setting: 'zoom', value: 'on', off: '', label: t('Pinch to zoom'), text: t('Zoom any page with two fingers. The editors always have their own zoom.') },
+];
+const notes = [
+  { note: 'empty', text: t('Nothing saved right now.') },
+  { note: 'size', text: t('Using {size}.') },
+  { note: 'cleared', text: t('Cleared.') },
+  { note: 'offline', text: t('Connect to the internet first. These copies are all you can see right now.') },
+  { note: 'failed', text: t("That didn't work. Try again.") },
+];
+---
+
+<div class="mx-auto max-w-2xl pb-10">
+  <h1 class="text-4xl font-bold tracking-tight text-slate-950 dark:text-white">{t('Settings')}</h1>
+  <p class="mt-2 text-slate-600 dark:text-slate-400">{t('Saved on this device as you change them.')}</p>
+
+  <section class="mt-10" aria-labelledby="settings-look">
+    <h2 id="settings-look" class={`${heading} mb-4`}>{t('Look and language')}</h2>
+    <div class={row} role="radiogroup" aria-labelledby="settings-theme">
+      <p id="settings-theme" class={rowTitle}>{t('Theme')}</p>
+      <div class={segments}>
+        {themes.map(({ value, label }) => (
+          <label class:list={[segment, chosen, focusRing]}>
+            <input type="radio" name="theme" value={value} data-setting="theme" class="sr-only" />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+    <div class={row} role="group" aria-labelledby="settings-language">
+      <p id="settings-language" class={rowTitle}>{t('Language')}</p>
+      <div class={segments}>
+        <a href={localizePath('/settings', 'en')} hreflang="en" lang="en" data-lang-switch="en" class:list={['settings-language', segment, 'focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500']}>English</a>
+        <a href={localizePath('/settings', 'es')} hreflang="es" lang="es" data-lang-switch="es" class:list={['settings-language', segment, 'focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500']}>Español</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="mt-10" aria-labelledby="settings-accessibility">
+    <h2 id="settings-accessibility" class={`${heading} mb-4`}>{t('Accessibility')}</h2>
+    <div class={row} role="radiogroup" aria-labelledby="settings-text">
+      <p id="settings-text" class={rowTitle}>{t('Text size')}</p>
+      <div class={segments}>
+        {textSizes.map(({ value, label }) => (
+          <label class:list={[segment, chosen, focusRing]}>
+            <input type="radio" name="text" value={value} data-setting="text" class="sr-only" />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+    {switches.map(({ setting, value, off, label, text }) => (
+      <label class="flex cursor-pointer items-center justify-between gap-6 border-t border-slate-200 py-5 dark:border-slate-800">
+        <span>
+          <span id={`settings-${setting}`} class={`block ${rowTitle}`}>{label}</span>
+          <span id={`settings-${setting}-text`} class={`block ${rowText}`}>{text}</span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          value={value}
+          data-setting={setting}
+          data-off={off}
+          aria-labelledby={`settings-${setting}`}
+          aria-describedby={`settings-${setting}-text`}
+          class="settings-switch"
+        />
+      </label>
+    ))}
+  </section>
+
+  <section class="mt-10" aria-labelledby="settings-device">
+    <h2 id="settings-device" class={`${heading} mb-4`}>{t('On this device')}</h2>
+    <div class={row}>
+      <div>
+        <p class={rowTitle}>{t('Offline copies')}</p>
+        <p class={rowText}>{t('Albums you opened, kept so you can see them without internet. Clearing them never deletes your albums.')}</p>
+        <p data-copies role="status" class="mt-2 min-h-5 text-sm font-medium text-slate-800 dark:text-slate-200"></p>
+        {/* Written out here so switching the language changes them too */}
+        <div hidden>
+          {notes.map(({ note, text }) => <span data-note={note}>{text}</span>)}
+        </div>
+      </div>
+      <button
+        type="button"
+        data-clear-copies
+        disabled
+        class="h-11 w-fit shrink-0 rounded-md border border-slate-300 px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+      >{t('Clear', 'copies')}</button>
+    </div>
+  </section>
+</div>
+
+<script is:inline>
+  // Before the page is drawn, so nothing jumps to its real choice afterwards
+  window.applyPreferences?.();
+</script>
+
+<style>
+  .settings-switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 3rem;
+    height: 1.75rem;
+    appearance: none;
+    cursor: pointer;
+    border-radius: 999px;
+    background: theme('colors.slate.500');
+    transition: background-color 160ms ease-out;
+  }
+
+  .settings-switch::before {
+    content: '';
+    position: absolute;
+    top: 0.1875rem;
+    left: 0.1875rem;
+    width: 1.375rem;
+    height: 1.375rem;
+    border-radius: 999px;
+    background: theme('colors.white');
+    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .settings-switch:checked { background: theme('colors.sky.500'); }
+  .settings-switch:checked::before { transform: translateX(1.25rem); }
+  .settings-switch:focus { outline: none; }
+  .settings-switch:focus-visible { outline: 2px solid theme('colors.sky.500'); outline-offset: 2px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .settings-switch, .settings-switch::before { transition: none; }
+  }
+
+  :global(html[lang='en']) .settings-language[lang='en'],
+  :global(html[lang='es']) .settings-language[lang='es'] {
+    pointer-events: none;
+    background: theme('colors.sky.600');
+    color: theme('colors.white');
+  }
+</style>
+
+<script>
+  import { clearCopies, getCopiesSize } from '@/lib/savedAlbums';
+  import { SETTING_KEYS, type Setting } from '@/lib/preferences';
+  import { LANGUAGE_EVENT } from '@/scripts/languageSwitch';
+  import { fadeTheme } from '@/scripts/theme';
+
+  type Note = 'empty' | 'size' | 'cleared' | 'offline' | 'failed';
+
+  const formatSize = (bytes: number): string => {
+    const megabytes = bytes / 1_000_000;
+    return megabytes < 1000 ? `${Math.max(1, Math.round(megabytes))} MB` : `${(megabytes / 1000).toFixed(1)} GB`;
+  };
+
+  const showNote = (note: Note, bytes = 0): void => {
+    const line = document.querySelector<HTMLElement>('[data-copies]');
+    if (line) {
+      const text = document.querySelector(`[data-note="${note}"]`)?.textContent ?? '';
+      line.textContent = text.replace('{size}', formatSize(bytes));
+    }
+  };
+
+  const setCanClear = (canClear: boolean): void => {
+    document.querySelector('[data-clear-copies]')?.toggleAttribute('disabled', !canClear);
+  };
+
+  const showCopies = async (): Promise<void> => {
+    if (!document.querySelector('[data-copies]')) {
+      return;
+    }
+    const bytes = await getCopiesSize().catch(() => 0);
+    showNote(bytes > 0 ? 'size' : 'empty', bytes);
+    setCanClear(bytes > 0);
+  };
+
+  const clear = async (): Promise<void> => {
+    if (!navigator.onLine) {
+      showNote('offline');
+      return;
+    }
+    setCanClear(false);
+    try {
+      await clearCopies();
+      showNote('cleared');
+    } catch {
+      showNote('failed');
+      setCanClear(true);
+    }
+  };
+
+  const markLanguage = (): void => {
+    document.querySelectorAll('.settings-language').forEach((link) => {
+      link.setAttribute('aria-current', String(link.getAttribute('lang') === document.documentElement.lang));
+    });
+  };
+
+  const change = (input: HTMLInputElement): void => {
+    const setting = input.dataset.setting as Setting;
+    const value = input.checked ? input.value : input.dataset.off;
+    const apply = (): void => {
+      const { top } = input.getBoundingClientRect();
+      window.applyPreferences?.();
+      // Larger text pushes the page down, but what was just tapped should stay under the finger
+      window.scrollBy({ top: input.getBoundingClientRect().top - top, behavior: 'instant' });
+    };
+    if (value && value !== 'normal') {
+      localStorage.setItem(SETTING_KEYS[setting], value);
+    } else {
+      localStorage.removeItem(SETTING_KEYS[setting]);
+    }
+    if (setting === 'theme') {
+      fadeTheme(apply);
+    } else {
+      apply();
+    }
+  };
+
+  // On the document, so they keep working after moving to another page
+  document.addEventListener('change', ({ target }) => {
+    if (target instanceof HTMLInputElement && target.dataset.setting) {
+      change(target);
+    }
+  });
+  document.addEventListener('click', ({ target }) => {
+    if (target instanceof Element && target.closest('[data-clear-copies]')) {
+      void clear();
+    }
+  });
+  document.addEventListener('astro:page-load', () => {
+    markLanguage();
+    void showCopies();
+  });
+  document.addEventListener(LANGUAGE_EVENT, () => {
+    markLanguage();
+    void showCopies();
+  });
+</script>

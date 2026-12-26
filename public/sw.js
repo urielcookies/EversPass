@@ -12,10 +12,10 @@ const MOST_PHOTOS = 1500;
 const SAVED_AT = 'x-saved-at';
 const OFFLINE_PAGES = { en: '/offline', es: '/es/offline' };
 /** What the whole app needs. Kept only once it's installed. */
-const MAIN_PAGES = ['/albums', '/albums/photos', '/editor', '/video-editor'];
+const MAIN_PAGES = ['/albums', '/albums/photos', '/editor', '/video-editor', '/settings'];
 /** The page of every album of an account is the same, apart from the album's ID. */
 const ANY_ALBUM = 'saved-album';
-const ACCOUNT_PAGES = ['/albums', '/app', `/app/albums/photos/${ANY_ALBUM}`, '/app/albums/invited', '/editor', '/video-editor'];
+const ACCOUNT_PAGES = ['/albums', '/app', `/app/albums/photos/${ANY_ALBUM}`, '/app/albums/invited', '/editor', '/video-editor', '/settings'];
 const ACCOUNT_ALBUM = /^\/app\/albums\/photos\/([\w-]+)\/?$/;
 /** Shown for a moment while an album is being created, so it can't be opened later. */
 const NOT_SAVED = /\/albums\/gone\/?$|\/offline\/?$|^\/app\/albums\/photos\/new\/?$|^\/share-photos\/?$/;

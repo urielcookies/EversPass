@@ -2,8 +2,10 @@
 import '@/styles/global.css'
 import { ClientRouter } from "astro:transitions";
 import Navbar from '@/components/Navbar.astro';
+import Footer from '@/components/Footer.astro';
 import InstallSuggestion from '@/components/InstallSuggestion.astro';
 import UpdateNotice from '@/components/UpdateNotice.astro';
+import { PREFERENCES_SCRIPT } from '@/lib/preferences';
 import { getAccountLang, LANG_COOKIE, useTranslations } from '@/i18n';
 
 /** Stamped on every build by astro.config.mjs */
@@ -23,31 +25,32 @@ const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href={lang === 'es' ? '/manifest.es.webmanifest' : '/manifest.webmanifest'} />
+    <!-- Before anything is drawn, so light mode doesn't start dark -->
+    <script is:inline set:html={PREFERENCES_SCRIPT} />
     <script is:inline>
-      // Before anything is drawn, so light mode doesn't start dark and an update fades in instead of flashing
+      // Also before anything is drawn, so an update fades in instead of flashing
       try {
-        document.documentElement.classList.toggle('dark', localStorage.getItem('theme') !== 'light');
-        document.documentElement.classList.toggle('light', localStorage.getItem('theme') === 'light');
         if (sessionStorage.getItem('everspass-updating')) {
           sessionStorage.removeItem('everspass-updating');
           document.documentElement.setAttribute('data-updated', '');
         }
       } catch {
-        // Without storage, it stays dark
+        // Without storage, it simply appears
       }
     </script>
     <slot name="head" />
     <ClientRouter />
 
-    <!-- Theme application script -->
     <script>
-      import { initThemeSystem } from '@/scripts/theme';
       import { initPageProgress } from '@/scripts/pageProgress';
-      initThemeSystem();
       initPageProgress();
     </script>
   </head>
   <body class="bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 antialiased">
+    <script is:inline>
+      // Again now that the styles are there, which some of the settings change
+      window.applyPreferences?.();
+    </script>
 
     {/* Only shows up for people who use the Tab key */}
     <a
@@ -70,6 +73,8 @@ const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request
           </main>
       )
     }
+
+    <Footer lang={lang} />
 
     <UpdateNotice lang={lang} />
 

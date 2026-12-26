@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { MOVING } from '@/lib/albumTransition';
+import { prefersLessMotion } from '@/lib/preferences';
 
 const EASE = 'cubic-bezier(0.45, 0, 0.35, 1)';
 const SLIDE_MS = 700;
-
-const prefersReducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Slides everything marked with data-slide to its new place whenever the albums change. */
 export const useSliding = (containerRef: RefObject<HTMLElement | null>, albumsKey: string): void => {
@@ -33,7 +32,7 @@ export const useSliding = (containerRef: RefObject<HTMLElement | null>, albumsKe
     heightRef.current = height;
     const hasChanged = lastKeyRef.current !== albumsKey;
     lastKeyRef.current = albumsKey;
-    if (!hasChanged || prefersReducedMotion() || document.documentElement.hasAttribute(MOVING)) {
+    if (!hasChanged || prefersLessMotion() || document.documentElement.hasAttribute(MOVING)) {
       return;
     }
     if (height !== previousHeight) {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { prefersLessMotion } from '@/lib/preferences';
 
 interface LogoLoaderProps {
   /** Read out by screen readers. */
@@ -36,7 +37,7 @@ const LogoLoader = ({ label, isShown = true, className }: LogoLoaderProps) => {
       return;
     }
     const opacity = getComputedStyle(loader).opacity;
-    const isStill = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isStill = prefersLessMotion();
     if (isStill || Number(opacity) < BARELY_VISIBLE) {
       setIsLeaving(false);
       return;

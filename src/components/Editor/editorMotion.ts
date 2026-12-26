@@ -1,9 +1,8 @@
 import { flushSync } from 'react-dom';
+import { prefersLessMotion } from '@/lib/preferences';
 
 const CLOSING = 'data-editor-closing';
 const PHOTO_NAME = 'editor-photo';
-
-const prefersStill = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const getMiddle = ({ left, top, width, height }: DOMRect) => ({ x: left + width / 2, y: top + height / 2 });
 
@@ -38,7 +37,7 @@ const findOpenPhoto = (): HTMLElement | null => {
 /** Shrinks the open photo into its place in the list. Without support for that, it just closes. */
 export const closeIntoList = (photoId: string, close: () => void): void => {
   const root = document.documentElement;
-  if (typeof document.startViewTransition !== 'function' || prefersStill() || root.hasAttribute(CLOSING)) {
+  if (typeof document.startViewTransition !== 'function' || prefersLessMotion() || root.hasAttribute(CLOSING)) {
     close();
     return;
   }

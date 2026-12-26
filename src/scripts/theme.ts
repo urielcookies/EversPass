@@ -1,51 +1,24 @@
-export function applyTheme(): void {
-  const theme = localStorage.getItem('theme') || 'dark';
-  document.documentElement.classList.remove('dark', 'light');
-  document.documentElement.classList.add(theme);
-  
-  // Update theme toggle icons
-  updateThemeIcons(theme === 'dark');
-}
+import { prefersLessMotion } from '@/lib/preferences';
 
-export function toggleTheme(): void {
-  const currentTheme = localStorage.getItem('theme') || 'dark';
-  const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('theme', newTheme);
-  applyTheme();
-}
+let themeFade: ViewTransition | undefined;
 
-function updateThemeIcons(isDark: boolean): void {
-  const lightIcon = document.getElementById('theme-toggle-light-icon');
-  const darkIcon = document.getElementById('theme-toggle-dark-icon');
-  const lightIconMobile = document.getElementById('theme-toggle-light-icon-mobile');
-  const darkIconMobile = document.getElementById('theme-toggle-dark-icon-mobile');
-  
-  if (lightIcon && darkIcon) {
-    if (isDark) {
-      lightIcon.classList.remove('hidden');
-      darkIcon.classList.add('hidden');
-    } else {
-      lightIcon.classList.add('hidden');
-      darkIcon.classList.remove('hidden');
-    }
+/** Fades the whole screen at once, instead of every button changing at its own speed. */
+export const fadeTheme = (apply: () => void): void => {
+  const root = document.documentElement;
+  if (typeof document.startViewTransition !== 'function' || prefersLessMotion()) {
+    apply();
+    return;
   }
-  
-  if (lightIconMobile && darkIconMobile) {
-    if (isDark) {
-      lightIconMobile.classList.remove('hidden');
-      darkIconMobile.classList.add('hidden');
-    } else {
-      lightIconMobile.classList.add('hidden');
-      darkIconMobile.classList.remove('hidden');
+  root.setAttribute('data-theme-changing', '');
+  const transition = document.startViewTransition(apply);
+  const finish = () => {
+    // A second tap starts another fade, which still needs this
+    if (themeFade === transition) {
+      root.removeAttribute('data-theme-changing');
     }
-  }
-}
-
-export function initThemeSystem(): void {
-  applyTheme();
-  
-  // Make toggleTheme globally available for navbar buttons
-  window.toggleTheme = toggleTheme;
-  
-  document.addEventListener('astro:after-swap', applyTheme);
-}
+  };
+  themeFade = transition;
+  transition.finished.then(finish, finish);
+  // Tapping again skips the fade, which isn't a problem
+  transition.ready.catch(() => {});
+};

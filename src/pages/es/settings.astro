@@ -1,0 +1,10 @@
+---
+export const prerender = true;
+import Layout from '@/layouts/Layout.astro';
+import Settings from '@/components/Settings.astro';
+---
+
+<Layout title="Ajustes">
+  <meta slot="head" name="robots" content="noindex" />
+  <Settings />
+</Layout>

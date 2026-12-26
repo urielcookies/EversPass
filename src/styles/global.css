@@ -539,3 +539,29 @@ html:not([data-signed-in]) [data-when='signed-in'] {
     animation-delay: 0ms !important;
   }
 }
+
+/* Settings page: everything is measured in rem, so the whole app grows with the text */
+html[data-text='large'] { font-size: 112.5%; }
+html[data-text='larger'] { font-size: 125%; }
+
+/* Settings page: stronger contrast. Only grays that are already meant for a light or a dark background change. */
+html.light[data-contrast] {
+  --muted-foreground: 108 9% 12%;
+  --border: 90 7% 38%;
+  --input: 90 7% 38%;
+}
+
+html.dark[data-contrast] {
+  --muted-foreground: 72 22% 95%;
+  --border: 88 8% 61%;
+  --input: 88 8% 61%;
+}
+
+html.light[data-contrast] :is(.text-slate-500, .text-slate-600, .text-slate-700) { color: theme('colors.slate.950'); }
+html.dark[data-contrast] :is(.dark\:text-slate-300, .dark\:text-slate-400, .dark\:text-slate-500) { color: theme('colors.slate.50'); }
+html.light[data-contrast] :is(.text-sky-600, .text-sky-700) { color: theme('colors.sky.900'); }
+html.dark[data-contrast] :is(.dark\:text-sky-300, .dark\:text-sky-400) { color: theme('colors.sky.100'); }
+html.light[data-contrast] :is(.border-slate-200, .border-slate-300) { border-color: theme('colors.slate.500'); }
+html.dark[data-contrast] :is(.dark\:border-slate-600, .dark\:border-slate-700, .dark\:border-slate-800) { border-color: theme('colors.slate.400'); }
+html[data-contrast] :is(.tone-soft, .tone-accent) { color: var(--tone-ink); }
+html[data-contrast] .tone-line { border-color: var(--tone-ink); }

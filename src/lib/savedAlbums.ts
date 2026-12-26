@@ -1,6 +1,7 @@
 import { parseISO } from 'date-fns';
-import { compact, orderBy, reject, uniqBy } from 'lodash-es';
+import { compact, orderBy, reject, sum, uniqBy } from 'lodash-es';
 import { isSlowConnection } from '@/lib/connection';
+import { getWaitingAlbumIds } from '@/lib/savedUploads';
 import type { PagedPhotoResponse, PhotoRecord } from '@/services/fetchPhotosForSession';
 import type { SessionRecord } from '@/services/loadSessions';
 
@@ -185,4 +186,31 @@ export const forgetAccount = async (): Promise<void> => {
   await queueChange(() =>
     Promise.all(accounts.map(({ ownerId }) => runTransaction(LISTS, 'readwrite', (store) => store.delete(ownerId)))),
   );
+};
+
+/** Where public/sw.js keeps the photos themselves. */
+const PICTURES = 'everspass-photos';
+
+const getPictureSize = async (cache: Cache, request: Request): Promise<number> => {
+  const response = await cache.match(request);
+  return Number(response?.headers.get('content-length')) || (await response?.blob())?.size || 0;
+};
+
+/** In bytes. Albums without a photo saved don't count. */
+export const getCopiesSize = async (): Promise<number> => {
+  if (!(await caches.has(PICTURES))) {
+    return 0;
+  }
+  const cache = await caches.open(PICTURES);
+  const requests = await cache.keys();
+  return sum(await Promise.all(requests.map((request) => getPictureSize(cache, request))));
+};
+
+/** Photos that are still waiting to upload need the details of their album, so those stay. */
+export const clearCopies = async (): Promise<void> => {
+  const waiting = await getWaitingAlbumIds();
+  const albums = await readAlbums();
+  await Promise.all(reject(albums, ({ id }) => waiting.includes(id)).map(({ id }) => forgetAlbum(id)));
+  await queueChange(() => runTransaction(LISTS, 'readwrite', (store) => store.clear()));
+  await caches.delete(PICTURES);
 };

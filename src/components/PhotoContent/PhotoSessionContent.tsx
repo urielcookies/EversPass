@@ -26,6 +26,7 @@ import { getDataParam, setDataParam, updateLocalSessionData } from '@/lib/encryp
 import { find, isEqual } from 'lodash-es';
 import { usePageText } from '@/i18n/usePageText';
 import type { User } from '@/types/user';
+import { prefersLessMotion } from '@/lib/preferences';
 
 interface PhotoSessionContentProps {
   user?: User | null;
@@ -72,7 +73,7 @@ const replaceAddress = (address: string): void =>
 const Reveal = ({ isSoft, children }: { isSoft: boolean; children: ReactNode }) => {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (isSoft && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (isSoft && !prefersLessMotion()) {
       ref.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
     }
   }, []);

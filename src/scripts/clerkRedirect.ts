@@ -6,7 +6,7 @@ declare global {
   }
 }
 
-const OPEN_PAGES = ['/', '/pricing', '/how-to-use', '/faq', '/privacy', '/terms', '/editor', '/video-editor', '/albums/gone'];
+const OPEN_PAGES = ['/', '/pricing', '/how-to-use', '/faq', '/privacy', '/terms', '/editor', '/video-editor', '/settings', '/albums/gone'];
 
 /** Pages that work the same with or without an account, so logged-in visitors can stay on them. */
 const isOpenPage = (): boolean => {

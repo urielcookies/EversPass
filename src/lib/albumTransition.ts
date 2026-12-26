@@ -1,5 +1,6 @@
 import { flushSync } from 'react-dom';
 import type { TransitionBeforePreparationEvent } from 'astro:transitions/client';
+import { prefersLessMotion } from '@/lib/preferences';
 
 /**
  * An album's cover grows out of its card and shrinks back into it, and a photo does the same with its place in the
@@ -31,7 +32,7 @@ interface LeftPage {
 const leftPages = new Map<'list' | 'album', LeftPage>();
 
 const canAnimate = (): boolean =>
-  typeof document.startViewTransition === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  typeof document.startViewTransition === 'function' && !prefersLessMotion();
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
