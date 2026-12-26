@@ -28,6 +28,32 @@ const switches = [
   { setting: 'contrast', value: 'more', off: '', label: t('Stronger contrast'), text: t('Clearer gray text and lines.') },
   { setting: 'zoom', value: 'on', off: '', label: t('Pinch to zoom'), text: t('Zoom any page with two fingers. The editors always have their own zoom.') },
 ];
+// The same choices the editors remember, so each one can be changed in both places
+const editing = [
+  {
+    choice: 'size',
+    label: t('Photo download size'),
+    options: [
+      { value: 'full', label: t('Full size', 'setting') },
+      { value: 'large', label: t('Large') },
+      { value: 'social', label: t('Social media') },
+    ],
+  },
+  { choice: 'type', label: t('Photo file type'), options: [{ value: 'jpeg', label: 'JPEG' }, { value: 'png', label: 'PNG' }] },
+  { choice: 'mode', label: t('Video editor'), options: [{ value: 'simple', label: t('Simple') }, { value: 'pro', label: t('Pro') }] },
+];
+const saved = [
+  { kind: 'photos', label: t('Photos in the editor'), text: t('Remove them in the photo editor.'), href: '/editor' },
+  { kind: 'videos', label: t('Videos in the editor'), text: t('Remove them in the video editor.'), href: '/video-editor' },
+];
+const help = [
+  { href: localizePath('/how-to-use', lang), label: t('How to Use') },
+  { href: localizePath('/faq', lang), label: t('FAQ') },
+  { href: '/privacy', label: t('Privacy Policy') },
+  { href: '/terms', label: t('Terms of Use') },
+];
+const linkFocus = 'rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500';
+const quietButton = 'flex h-11 w-fit shrink-0 items-center rounded-md border border-slate-300 px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800';
 const notes = [
   { note: 'empty', text: t('Nothing saved right now.') },
   { note: 'size', text: t('Using {size}.') },
@@ -96,8 +122,52 @@ const notes = [
     ))}
   </section>
 
+  <section class="mt-10" aria-labelledby="settings-editing">
+    <h2 id="settings-editing" class={`${heading} mb-4`}>{t('Editing')}</h2>
+    {editing.map(({ choice, label, options }) => (
+      <div class={row} role="radiogroup" aria-labelledby={`settings-${choice}`}>
+        <p id={`settings-${choice}`} class={rowTitle}>{label}</p>
+        <div class={segments}>
+          {options.map((option, index) => (
+            <label class:list={[segment, chosen, focusRing, 'max-[389px]:px-3']}>
+              <input type="radio" name={choice} value={option.value} data-choice={choice} checked={index === 0} class="sr-only" />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    ))}
+  </section>
+
+  <section class="settings-app mt-10" aria-labelledby="settings-app">
+    <h2 id="settings-app" class={`${heading} mb-4`}>{t('App')}</h2>
+    <label class="settings-vibration flex cursor-pointer items-center justify-between gap-6 border-t border-slate-200 py-5 dark:border-slate-800">
+      <span>
+        <span id="settings-vibration" class={`block ${rowTitle}`}>{t('Vibration')}</span>
+        <span id="settings-vibration-text" class={`block ${rowText}`}>{t('A tiny buzz when you hold a photo or snap a clip into place.')}</span>
+      </span>
+      <input type="checkbox" role="switch" value="on" data-setting="vibration" data-off="off" aria-labelledby="settings-vibration" aria-describedby="settings-vibration-text" class="settings-switch" />
+    </label>
+    <div class:list={[row, 'settings-install']}>
+      <div>
+        <p class={rowTitle}>{t('Install EversPass')}</p>
+        <p class={rowText}>{t('Opens from your home screen, like any other app.')}</p>
+      </div>
+      <button type="button" data-install class={quietButton}>{t('Install')}</button>
+    </div>
+  </section>
+
   <section class="mt-10" aria-labelledby="settings-device">
-    <h2 id="settings-device" class={`${heading} mb-4`}>{t('On this device')}</h2>
+    <h2 id="settings-device" class={`${heading} mb-4`}>{t('Storage', 'section')}</h2>
+    {saved.map(({ kind, label, text, href }) => (
+      <div class="flex items-center justify-between gap-6 border-t border-slate-200 py-5 dark:border-slate-800">
+        <div>
+          <p class={rowTitle}>{label}</p>
+          <p class={rowText}><a href={localizePath(href, lang)} data-astro-reload class={`underline underline-offset-4 hover:text-slate-950 dark:hover:text-white ${linkFocus}`}>{text}</a></p>
+        </div>
+        <p data-used={kind} class="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-200"></p>
+      </div>
+    ))}
     <div class={row}>
       <div>
         <p class={rowTitle}>{t('Offline copies')}</p>
@@ -112,18 +182,48 @@ const notes = [
         type="button"
         data-clear-copies
         disabled
-        class="h-11 w-fit shrink-0 rounded-md border border-slate-300 px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+        class={quietButton}
       >{t('Clear', 'copies')}</button>
     </div>
+  </section>
+
+  <section class="mt-10" aria-labelledby="settings-help">
+    <h2 id="settings-help" class={`${heading} mb-4`}>{t('Help and about')}</h2>
+    {help.map(({ href, label }) => (
+      <a href={href} class:list={['flex min-h-14 items-center justify-between gap-6 border-t border-slate-200 py-3 transition-colors hover:text-sky-700 dark:border-slate-800 dark:hover:text-sky-300', rowTitle, linkFocus]}>
+        {label}
+        <svg class="h-5 w-5 shrink-0 text-slate-500 dark:text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+      </a>
+    ))}
+    <p data-version class="min-h-14 border-t border-slate-200 pt-5 text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400"></p>
+    <span hidden data-updated>{t('Updated {date}')}</span>
   </section>
 </div>
 
 <script is:inline>
   // Before the page is drawn, so nothing jumps to its real choice afterwards
   window.applyPreferences?.();
+  (() => {
+    try {
+      const download = JSON.parse(localStorage.getItem('everspass-download') ?? '{}');
+      const choices = { size: download?.size, type: download?.type, mode: localStorage.getItem('everspass-video-editor-mode') };
+      for (const [choice, value] of Object.entries(choices)) {
+        const input = [...document.querySelectorAll(`[data-choice="${choice}"]`)].find((item) => item.value === value);
+        if (input) {
+          input.checked = true;
+        }
+      }
+    } catch {
+      // The first ones stay chosen
+    }
+  })();
 </script>
 
 <style>
+  :global(html:not([data-can-vibrate])) .settings-vibration,
+  :global(html:not([data-can-install])) .settings-install,
+  :global(html:not([data-can-vibrate]):not([data-can-install])) .settings-app { display: none; }
+
   .settings-switch {
     position: relative;
     flex-shrink: 0;
@@ -166,8 +266,14 @@ const notes = [
 </style>
 
 <script>
+  import { sumBy } from 'lodash-es';
+  import { addCommit, getVersionDate } from '@/lib/appVersion';
+  import { changeDownloadSettings, type DownloadSize, type DownloadType } from '@/lib/editor/download';
+  import { listProjects, loadPhoto } from '@/lib/editor/storage';
   import { clearCopies, getCopiesSize } from '@/lib/savedAlbums';
   import { SETTING_KEYS, type Setting } from '@/lib/preferences';
+  import { changeEditorMode, type EditorMode } from '@/lib/videoEditor/editorMode';
+  import { measureProjects } from '@/lib/videoEditor/storage';
   import { LANGUAGE_EVENT } from '@/scripts/languageSwitch';
   import { fadeTheme } from '@/scripts/theme';
 
@@ -199,6 +305,40 @@ const notes = [
     setCanClear(bytes > 0);
   };
 
+  const measurePhotos = async (): Promise<number> => {
+    const photos = await listProjects();
+    const files = await Promise.all(photos.map(({ id }) => loadPhoto(id)));
+    return sumBy(files, (file) => file?.size ?? 0) + sumBy(photos, ({ thumbnail }) => thumbnail?.size ?? 0);
+  };
+
+  const measureVideos = async (): Promise<number> => sumBy(Object.values(await measureProjects()), 'total');
+
+  const showUsed = async (kind: string, measure: () => Promise<number>): Promise<void> => {
+    if (document.querySelector(`[data-used="${kind}"]`)) {
+      const bytes = await measure().catch(() => 0);
+      const line = document.querySelector(`[data-used="${kind}"]`);
+      if (line) {
+        line.textContent = bytes > 0 ? formatSize(bytes) : '0 MB';
+      }
+    }
+  };
+
+  const showSpace = (): void => {
+    void showCopies();
+    void showUsed('photos', measurePhotos);
+    void showUsed('videos', measureVideos);
+  };
+
+  const changeChoice = ({ dataset, value }: HTMLInputElement): void => {
+    if (dataset.choice === 'size') {
+      changeDownloadSettings({ size: value as DownloadSize });
+    } else if (dataset.choice === 'type') {
+      changeDownloadSettings({ type: value as DownloadType });
+    } else {
+      changeEditorMode(value as EditorMode);
+    }
+  };
+
   const clear = async (): Promise<void> => {
     if (!navigator.onLine) {
       showNote('offline');
@@ -211,6 +351,15 @@ const notes = [
     } catch {
       showNote('failed');
       setCanClear(true);
+    }
+  };
+
+  /** Filled in here because the date follows the reader's time zone, not the server's. */
+  const showVersion = (): void => {
+    const line = document.querySelector('[data-version]');
+    const text = document.querySelector('[data-updated]')?.textContent;
+    if (line && text) {
+      line.textContent = addCommit(text.replace('{date}', getVersionDate(document.documentElement.lang === 'es' ? 'es' : 'en')));
     }
   };
 
@@ -245,6 +394,8 @@ const notes = [
   document.addEventListener('change', ({ target }) => {
     if (target instanceof HTMLInputElement && target.dataset.setting) {
       change(target);
+    } else if (target instanceof HTMLInputElement && target.dataset.choice) {
+      changeChoice(target);
     }
   });
   document.addEventListener('click', ({ target }) => {
@@ -254,10 +405,12 @@ const notes = [
   });
   document.addEventListener('astro:page-load', () => {
     markLanguage();
-    void showCopies();
+    showVersion();
+    showSpace();
   });
   document.addEventListener(LANGUAGE_EVENT, () => {
     markLanguage();
+    showVersion();
     void showCopies();
   });
 </script>

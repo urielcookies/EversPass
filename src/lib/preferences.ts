@@ -5,6 +5,7 @@ export const SETTING_KEYS = {
   motion: 'everspass-motion',
   contrast: 'everspass-contrast',
   zoom: 'everspass-zoom',
+  vibration: 'everspass-vibration',
 } as const;
 
 export type Setting = keyof typeof SETTING_KEYS;
@@ -37,7 +38,7 @@ const setUp = (keys: Record<Setting, string>): void => {
   };
 
   const setMark = (name: string, value: string | null): void => {
-    if (value) {
+    if (value !== null) {
       root.setAttribute(name, value);
     } else {
       root.removeAttribute(name);
@@ -80,6 +81,17 @@ const setUp = (keys: Record<Setting, string>): void => {
     }
   };
 
+  const vibrate = typeof navigator.vibrate === 'function' ? navigator.vibrate.bind(navigator) : null;
+  /** Everything that vibrates asks the browser, so turning it off here covers all of it. */
+  const applyVibration = (): void => {
+    // Computers have the function too, but nothing that shakes
+    setMark('data-can-vibrate', vibrate && window.matchMedia('(pointer: coarse)').matches ? '' : null);
+    if (vibrate) {
+      const isOff = read('vibration') === 'off';
+      Object.defineProperty(navigator, 'vibrate', { configurable: true, value: isOff ? () => false : vibrate });
+    }
+  };
+
   /** Fills in the settings page, if that's the one that is open. */
   const showChoices = (): void => {
     const motion = read('motion');
@@ -89,6 +101,7 @@ const setUp = (keys: Record<Setting, string>): void => {
       motion: motion ?? (stillDevice.matches ? 'less' : 'full'),
       contrast: read('contrast') ?? 'normal',
       zoom: read('zoom') ?? 'off',
+      vibration: read('vibration') ?? 'on',
     };
     document.querySelectorAll<HTMLInputElement>('input[data-setting]').forEach((input) => {
       input.checked = choices[input.dataset.setting as Setting] === input.value;
@@ -103,6 +116,7 @@ const setUp = (keys: Record<Setting, string>): void => {
     setMark('data-text', read('text'));
     setMark('data-contrast', read('contrast'));
     applyMotion();
+    applyVibration();
     // The editors zoom the photo with the same gesture
     const isEditor = /^(\/es)?\/(video-)?editor(\/|$)/.test(location.pathname);
     const content = read('zoom') === 'on' && !isEditor ? ZOOM : NO_ZOOM;
