@@ -4,7 +4,7 @@ import StartScreen from '@/components/VideoEditor/StartScreen';
 import { localizePath } from '@/i18n';
 import { getPageLang, usePageText } from '@/i18n/usePageText';
 import { clearExports } from '@/lib/videoEditor/exportVideo';
-import { deleteProject, listProjects, saveProject } from '@/lib/videoEditor/storage';
+import { deleteProject, listProjects, removeCopies, saveProject, updateProject } from '@/lib/videoEditor/storage';
 import { createId, createTimeline } from '@/lib/videoEditor/timeline';
 import type { Shape, VideoProject } from '@/lib/videoEditor/types';
 
@@ -127,6 +127,20 @@ const VideoEditor = () => {
     setOpen(project);
   };
 
+  const rename = async ({ id }: VideoProject, name: string) => {
+    await updateProject(id, { name }).catch(() => undefined);
+    // It can still be the one that was open last
+    if (latestRef.current?.id === id) {
+      latestRef.current = { ...latestRef.current, name };
+    }
+    await refresh();
+  };
+
+  const freeUp = async ({ id }: VideoProject) => {
+    await removeCopies(id);
+    await refresh();
+  };
+
   const remove = async ({ id }: VideoProject) => {
     await deleteProject(id);
     await refresh();
@@ -149,6 +163,8 @@ const VideoEditor = () => {
         projects={projects}
         onCreate={(shape) => void create(shape)}
         onOpen={setOpen}
+        onRename={(project, name) => void rename(project, name)}
+        onFreeUp={(project) => void freeUp(project)}
         onDelete={(project) => void remove(project)}
       />
     </>

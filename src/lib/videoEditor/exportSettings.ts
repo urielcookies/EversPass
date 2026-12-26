@@ -95,3 +95,9 @@ export const readSpeed = (resolution: Resolution): number | null => {
   const speed = readJson(SPEED_KEY)[resolution];
   return typeof speed === 'number' && speed > 0 ? speed : null;
 };
+
+/** As sharp as the clips are, but never below the usual size, unless this device can't make it. */
+export const findBestSettings = (canMake: readonly Resolution[], sharpest: number): ExportSettings => {
+  const useful = canMake.filter((resolution) => resolution <= Math.max(sharpest, DEFAULT_SETTINGS.resolution));
+  return { ...DEFAULT_SETTINGS, resolution: useful.at(-1) ?? canMake[0] ?? DEFAULT_SETTINGS.resolution };
+};

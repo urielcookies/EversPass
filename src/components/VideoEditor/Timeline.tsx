@@ -52,6 +52,8 @@ interface TimelineProps {
   /** The playhead stays in the middle and the timeline moves under it, for phones. */
   isCompact: boolean;
   isSnapping: boolean;
+  /** Shows only the most used controls. */
+  isSimple: boolean;
   onSelect: (id: string | null) => void;
   onChange: ChangeTimeline;
   onStepEnd: () => void;
@@ -98,6 +100,7 @@ const Timeline = ({
   selectedId,
   isCompact,
   isSnapping,
+  isSimple,
   onSelect,
   onChange,
   onStepEnd,
@@ -573,7 +576,7 @@ const Timeline = ({
       className="flex max-h-[42dvh] shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]"
     >
       {!isCompact && (
-        <div className="z-20 w-40 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950">
+        <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', isSimple ? 'w-32' : 'w-40')}>
           <div style={{ height: RULER_HEIGHT }} />
           {timeline.tracks.map((track) => {
             const Icon = track.kind === 'video' ? Film : AudioLines;
@@ -583,16 +586,18 @@ const Timeline = ({
                 <Icon className="mr-2 h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{t(TRACK_NAMES[track.kind])}</span>
                 {muteButton(track, sideButtonClass)}
-                <button
-                  type="button"
-                  aria-pressed={track.isLocked === true}
-                  aria-label={`${t(TRACK_NAMES[track.kind])}: ${lockLabel}`}
-                  title={lockLabel}
-                  onClick={() => toggleTrack(track, 'isLocked')}
-                  className={cn(sideButtonClass, track.isLocked && 'text-red-600 dark:text-red-400')}
-                >
-                  {track.isLocked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
-                </button>
+                {(!isSimple || track.isLocked) && (
+                  <button
+                    type="button"
+                    aria-pressed={track.isLocked === true}
+                    aria-label={`${t(TRACK_NAMES[track.kind])}: ${lockLabel}`}
+                    title={lockLabel}
+                    onClick={() => toggleTrack(track, 'isLocked')}
+                    className={cn(sideButtonClass, track.isLocked && 'text-red-600 dark:text-red-400')}
+                  >
+                    {track.isLocked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
+                  </button>
+                )}
               </div>
             );
           })}

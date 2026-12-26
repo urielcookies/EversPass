@@ -1,0 +1,38 @@
+import { useStore } from '@nanostores/react';
+import { usePageText } from '@/i18n/usePageText';
+import { $editorMode, changeEditorMode, EDITOR_MODES, type EditorMode } from '@/lib/videoEditor/editorMode';
+import { cn } from '@/lib/utils';
+
+const MODE_NAMES: Record<EditorMode, string> = { simple: 'Simple', pro: 'Pro' };
+const MODE_HINTS: Record<EditorMode, string> = {
+  simple: 'Only what most videos need',
+  pro: 'Every control',
+};
+
+const ModeSwitch = () => {
+  const { t } = usePageText();
+  const mode = useStore($editorMode);
+  return (
+    <div role="group" aria-label={t('How much to show')} className="flex shrink-0 rounded-md bg-slate-100 p-[3px] dark:bg-slate-800">
+      {EDITOR_MODES.map((item) => (
+        <button
+          key={item}
+          type="button"
+          aria-pressed={item === mode}
+          title={t(MODE_HINTS[item])}
+          onClick={() => changeEditorMode(item)}
+          className={cn(
+            'h-[34px] rounded px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 sm:px-3.5',
+            item === mode
+              ? 'bg-white text-slate-950 shadow-sm dark:bg-slate-100'
+              : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white',
+          )}
+        >
+          {t(MODE_NAMES[item])}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+export default ModeSwitch;

@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Film, Lock, MoreHorizontal } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { sumBy } from 'lodash-es';
+import { Film, HardDrive, Lock, MoreHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
-import { getFreeSpace } from '@/lib/videoEditor/storage';
+import { getFreeSpace, measureProjects, type SpaceUsed } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
 import type { Shape, VideoProject } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
+import { formatBytes } from './formatBytes';
 import { formatTime } from './formatTime';
 import ShapePicker from './ShapePicker';
 
@@ -15,12 +17,14 @@ interface StartScreenProps {
   projects: VideoProject[];
   onCreate: (shape: Shape) => void;
   onOpen: (project: VideoProject) => void;
+  onRename: (project: VideoProject, name: string) => void;
+  /** Removes the copies of its clips, and keeps the edits. */
+  onFreeUp: (project: VideoProject) => void;
   onDelete: (project: VideoProject) => void;
 }
 
-const GIGABYTE = 1e9;
-/** With more room than this, there is no reason to bring it up. */
-const LOW_SPACE = 5 * GIGABYTE;
+/** Safari deletes what a site keeps when nobody uses it for a week, except from the Home Screen. */
+const isForgetful = () => navigator.vendor.startsWith('Apple') && !window.matchMedia('(display-mode: standalone)').matches;
 const HEADING_CLASS = 'text-xl font-bold text-slate-950 [font-stretch:112%] dark:text-white';
 
 const Thumbnail = ({ thumbnail }: { thumbnail?: Blob }) => {
@@ -42,14 +46,31 @@ const Thumbnail = ({ thumbnail }: { thumbnail?: Blob }) => {
   );
 };
 
-const StartScreen = ({ projects, onCreate, onOpen, onDelete }: StartScreenProps) => {
+const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete }: StartScreenProps) => {
   const { t } = usePageText();
   const [toDelete, setToDelete] = useState<VideoProject | null>(null);
+  const [toFreeUp, setToFreeUp] = useState<VideoProject | null>(null);
+  const [toRename, setToRename] = useState<VideoProject | null>(null);
+  const [used, setUsed] = useState<Record<string, SpaceUsed | undefined>>({});
   const [freeSpace, setFreeSpace] = useState<number | null>(null);
 
   useEffect(() => {
     void getFreeSpace().then(setFreeSpace);
+    void measureProjects()
+      .then(setUsed)
+      .catch(() => undefined);
   }, [projects]);
+
+  const total = sumBy(Object.values(used), (item) => item?.total ?? 0);
+
+  const rename = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
+    if (toRename && name) {
+      onRename(toRename, name);
+    }
+    setToRename(null);
+  };
 
   return (
     // Starts as high as the albums page, unless a warning comes first
@@ -82,7 +103,10 @@ const StartScreen = ({ projects, onCreate, onOpen, onDelete }: StartScreenProps)
                 <div className="mt-1 flex items-center">
                   <div className="min-w-0 flex-1 text-sm">
                     <p className="truncate font-semibold text-slate-950 dark:text-white">{project.name}</p>
-                    <p className="tabular-nums text-slate-600 dark:text-slate-400">{formatTime(getLength(project.timeline))}</p>
+                    <p className="tabular-nums text-slate-600 dark:text-slate-400">
+                      {formatTime(getLength(project.timeline))}
+                      {used[project.id] && `, ${formatBytes(used[project.id]?.total ?? 0)}`}
+                    </p>
                   </div>
                   <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
@@ -96,6 +120,14 @@ const StartScreen = ({ projects, onCreate, onOpen, onDelete }: StartScreenProps)
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => setToRename(project)} className="cursor-pointer">
+                        {t('Rename')}
+                      </DropdownMenuItem>
+                      {(used[project.id]?.copies ?? 0) > 0 && (
+                        <DropdownMenuItem onSelect={() => setToFreeUp(project)} className="cursor-pointer">
+                          {t('Free up space')}
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem
                         onSelect={() => setToDelete(project)}
                         className="cursor-pointer text-red-700 focus:text-red-700 dark:text-red-400 dark:focus:text-red-400"
@@ -111,10 +143,63 @@ const StartScreen = ({ projects, onCreate, onOpen, onDelete }: StartScreenProps)
         </>
       )}
 
-      {freeSpace !== null && freeSpace < LOW_SPACE && (
-        <p className="mt-10 text-sm text-slate-600 dark:text-slate-400">
-          {t('At least {size} GB free for videos in this browser.', { size: Math.round((freeSpace / GIGABYTE) * 10) / 10 })}
+      <section className="mt-10 max-w-xl border-t border-slate-200 pt-5 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-400">
+        <h2 className="flex items-center gap-2 font-semibold text-slate-950 dark:text-white">
+          <HardDrive className="h-4 w-4 shrink-0" aria-hidden />
+          {t('Saved on this device, not in the cloud')}
+        </h2>
+        <p className="mt-1.5">
+          {total > 0 && `${t('Your videos use {size}.', { size: formatBytes(total) })} `}
+          {freeSpace === null
+            ? t("Videos can use up to about 60% of this device's storage, as long as it's free.")
+            : t("There's room for about {size} more.", { size: formatBytes(freeSpace) })}
         </p>
+        <p className="mt-1.5">
+          {t("If you clear this browser's data or switch devices, they won't be there. Export the ones you want to keep.")}
+          {isForgetful() && ` ${t("Safari can also delete them if you don't open EversPass for a week.")}`}
+        </p>
+      </section>
+
+      {toRename && (
+        <EditorDialog title={t('Rename')} description={t('Exported videos get this name too.')} onClose={() => setToRename(null)}>
+          <form onSubmit={rename} className="space-y-4">
+            <input
+              name="name"
+              defaultValue={toRename.name}
+              autoFocus
+              onFocus={(event) => event.currentTarget.select()}
+              aria-label={t('Name of this video')}
+              className="h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-base focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950"
+            />
+            <Button type="submit" variant="primary-cta" className="h-11 w-full">
+              {t('Save')}
+            </Button>
+          </form>
+        </EditorDialog>
+      )}
+
+      {toFreeUp && (
+        <EditorDialog
+          title={t('Free up {size}?', { size: formatBytes(used[toFreeUp.id]?.copies ?? 0) })}
+          description={t('This removes the copies of the clips and keeps your edits. To go on editing, you choose the same clips again, so make sure you still have them.')}
+          onClose={() => setToFreeUp(null)}
+        >
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="ghost" className="h-11 px-4" onClick={() => setToFreeUp(null)}>
+              {t('Cancel')}
+            </Button>
+            <Button
+              variant="primary-cta"
+              className="h-11 px-4"
+              onClick={() => {
+                onFreeUp(toFreeUp);
+                setToFreeUp(null);
+              }}
+            >
+              {t('Free up space')}
+            </Button>
+          </div>
+        </EditorDialog>
       )}
 
       {toDelete && (

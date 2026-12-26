@@ -1,4 +1,4 @@
-import { orderBy } from 'lodash-es';
+import { groupBy, mapValues, orderBy, sumBy } from 'lodash-es';
 import type { Media, VideoProject } from './types';
 
 // Its own database, so it never touches the photo editor's.
@@ -9,9 +9,11 @@ const MEDIA = 'media';
 const FILES = 'files';
 const STORES = [PROJECTS, MEDIA, FILES];
 
+/** A copy of the file, or a link to the original where the browser allows it. */
 interface StoredFile {
   id: string;
-  file: Blob;
+  file?: Blob;
+  link?: FileSystemFileHandle;
 }
 
 const openDatabase = (): Promise<IDBDatabase> =>
@@ -90,11 +92,49 @@ export const saveFile = async (id: string, file: Blob): Promise<void> => {
   });
 };
 
-export const loadFile = async (id: string): Promise<Blob | null> => {
-  const stored = await runTransaction<StoredFile | undefined>([FILES], 'readonly', (transaction) =>
-    transaction.objectStore(FILES).get(id),
-  );
-  return stored?.file ?? null;
+export const saveLink = async (id: string, link: FileSystemFileHandle): Promise<void> => {
+  await runTransaction([FILES], 'readwrite', (transaction) => {
+    transaction.objectStore(FILES).put({ id, link } satisfies StoredFile);
+  });
+};
+
+export const loadFile = (id: string): Promise<StoredFile | undefined> =>
+  runTransaction<StoredFile | undefined>([FILES], 'readonly', (transaction) => transaction.objectStore(FILES).get(id));
+
+export interface SpaceUsed {
+  /** Everything a video keeps in this browser, in bytes. */
+  total: number;
+  /** The part that is copies of its clips. */
+  copies: number;
+}
+
+/** How much room each video takes, by its id. */
+export const measureProjects = async (): Promise<Record<string, SpaceUsed>> => {
+  const [media, files] = await Promise.all([
+    runTransaction<Media[]>([MEDIA], 'readonly', (transaction) => transaction.objectStore(MEDIA).getAll()),
+    runTransaction<StoredFile[]>([FILES], 'readonly', (transaction) => transaction.objectStore(FILES).getAll()),
+  ]);
+  const sizes = new Map((files ?? []).map(({ id, file }) => [id, file?.size ?? 0]));
+  return mapValues(groupBy(media ?? [], 'projectId'), (items) => {
+    const copies = sumBy(items, ({ id }) => sizes.get(id) ?? 0);
+    return { copies, total: copies + sumBy(items, ({ strip, copy, peaks }) => (strip?.size ?? 0) + (copy?.size ?? 0) + (peaks?.length ?? 0)) };
+  });
+};
+
+/** Removes the copies of a video's clips. The edits stay, and wait for the same files. */
+export const removeCopies = async (projectId: string): Promise<void> => {
+  const media = await listMedia(projectId);
+  await runTransaction([FILES], 'readwrite', (transaction) => {
+    const store = transaction.objectStore(FILES);
+    media.forEach(({ id }) => {
+      const request: IDBRequest<StoredFile | undefined> = store.get(id);
+      request.onsuccess = () => {
+        if (request.result?.file) {
+          store.delete(id);
+        }
+      };
+    });
+  });
 };
 
 export const deleteProject = async (id: string): Promise<void> => {
@@ -122,11 +162,14 @@ export const protectStorage = async (): Promise<void> => {
   }
 };
 
+/** Chrome and Edge always say this much is left, whatever the device really has. */
+const MADE_UP_SPACE = 10 * 2 ** 30;
+
 /** Bytes this browser still allows, or null when it won't say. */
 export const getFreeSpace = async (): Promise<number | null> => {
   try {
-    const { quota, usage } = await navigator.storage.estimate();
-    return quota === undefined ? null : Math.max(0, quota - (usage ?? 0));
+    const { quota, usage = 0 } = await navigator.storage.estimate();
+    return quota === undefined || quota - usage === MADE_UP_SPACE ? null : Math.max(0, quota - usage);
   } catch {
     return null;
   }

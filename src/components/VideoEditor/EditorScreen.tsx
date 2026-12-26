@@ -4,6 +4,7 @@ import {
   AudioLines,
   Copy,
   Film,
+  FolderOpen,
   Magnet,
   Pause,
   Play,
@@ -19,10 +20,13 @@ import {
   ZoomOut,
   type LucideIcon,
 } from 'lucide-react';
+import { useStore } from '@nanostores/react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
+import { $editorMode } from '@/lib/videoEditor/editorMode';
+import { canLink, pickLinkedFiles, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
 import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { Player } from '@/lib/videoEditor/player';
@@ -45,6 +49,8 @@ import ExportDialog from './ExportDialog';
 import FailedFiles from './FailedFiles';
 import { formatTime } from './formatTime';
 import MediaPanel from './MediaPanel';
+import MissingClips from './MissingClips';
+import ModeSwitch from './ModeSwitch';
 import ShapePicker from './ShapePicker';
 import Timeline, { type TimelineHandle } from './Timeline';
 import { useMediaQuery } from './useMediaQuery';
@@ -78,11 +84,40 @@ const makeThumbnail = (canvas: HTMLCanvasElement): Promise<Blob | null> => {
   return new Promise((resolve) => small.toBlob(resolve, 'image/jpeg', 0.75));
 };
 
+interface Tool {
+  label: string;
+  icon: LucideIcon;
+  onClick: () => void;
+  isDisabled?: boolean;
+  isRed?: boolean;
+}
+
+/** A button with its name under it. */
+const ToolButton = ({ label, icon: Icon, onClick, isDisabled, isRed, className }: Tool & { className: string }) => {
+  const { t } = usePageText();
+  return (
+    <button
+      type="button"
+      disabled={isDisabled}
+      onClick={onClick}
+      className={cn(
+        'flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-700 transition active:scale-95 disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-300',
+        isRed && !isDisabled && 'text-red-600 dark:text-red-400',
+        className,
+      )}
+    >
+      <Icon className="h-[21px] w-[21px]" strokeWidth={1.75} aria-hidden />
+      {t(label)}
+    </button>
+  );
+};
+
 const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps) => {
   const { t } = usePageText();
   const isCompact = useMediaQuery('(max-width: 899px)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
-  const { media, byId, isLoading, progress, isStorageLow, getOpen, add, setIsPaused } = useProjectMedia(project.id);
+  const { media, byId, isLoading, progress, isStorageLow, missing, getOpen, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
+  const isSimple = useStore($editorMode) === 'simple';
   const [name, setName] = useState(project.name);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [player, setPlayer] = useState<Player | null>(null);
@@ -93,6 +128,8 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [failed, setFailed] = useState<FailedFile[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [isFindingOpen, setIsFindingOpen] = useState(false);
+  const [hasWrongFiles, setHasWrongFiles] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -109,6 +146,9 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
   const length = getLength(timeline);
   const isEmpty = timeline.clips.length === 0;
   const ratio = SHAPE_RATIOS[timeline.shape];
+  /** Files that were added but aren't used don't have to be found. */
+  const waiting = missing.filter(({ id }) => timeline.clips.some(({ mediaId }) => mediaId === id));
+  const needsAccess = waiting.some(({ reason }) => reason === 'access');
 
   const subscribeTime = useCallback((onTime: (time: number) => void) => {
     timeListenersRef.current.add(onTime);
@@ -151,6 +191,19 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       player?.redraw();
     }
   }, [isLoading, player]);
+
+  // Every layout has a clock of its own, which starts at zero
+  useLayoutEffect(() => {
+    if (clockRef.current && player) {
+      clockRef.current.textContent = formatTime(player.getTime(), true);
+    }
+  }, [isCompact, isSimple, player]);
+
+  useEffect(() => {
+    if (!isLoading && needsAccess) {
+      setIsFindingOpen(true);
+    }
+  }, [isLoading, needsAccess]);
 
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -295,7 +348,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     return time === 0 ? getLength(timelineRef.current) : time;
   };
 
-  const addFiles = async (files: File[], allowsRisky = false) => {
+  const addFiles = async (files: AddedFile[], allowsRisky = false) => {
     if (files.length === 0 || progress) {
       return;
     }
@@ -322,23 +375,35 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     }
   };
 
-  const chooseFiles = (accept: string) => {
-    if (fileInputRef.current) {
-      fileInputRef.current.accept = accept;
+  const find = async (files: AddedFile[]) => {
+    if (files.length > 0) {
+      setHasWrongFiles((await findAgain(files)) < files.length);
+    }
+  };
+  const isFindingRef = useRef(false);
+
+  /** For new clips, or for the ones that are missing. */
+  const chooseFiles = async (kinds: FileKind[], isForMissing = false) => {
+    isFindingRef.current = isForMissing;
+    const files = canLink ? await pickLinkedFiles(kinds, t('Videos and audio')) : null;
+    if (files) {
+      await (isForMissing ? find(files) : addFiles(files));
+    } else if (fileInputRef.current) {
+      fileInputRef.current.accept = kinds.length > 1 ? MEDIA_ACCEPT : `${kinds[0]}/*`;
       fileInputRef.current.click();
     }
   };
 
   const handleFiles = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(event.target.files ?? [])];
+    const files = [...(event.target.files ?? [])].map((file) => ({ file }));
     event.target.value = '';
-    void addFiles(files);
+    void (isFindingRef.current ? find(files) : addFiles(files));
   };
 
   const handleDrop = (event: DragEvent) => {
     event.preventDefault();
     setIsDraggingFiles(false);
-    void addFiles([...event.dataTransfer.files]);
+    void readDroppedFiles(event.dataTransfer).then((files) => addFiles(files));
   };
 
   const split = () => {
@@ -380,7 +445,11 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
 
   const openExport = () => {
     player?.pause();
-    if (timeline.clips.some(({ mediaId }) => isFileMissing(mediaId))) {
+    if (waiting.length > 0) {
+      setIsFindingOpen(true);
+      return;
+    }
+    if (timeline.clips.some(({ mediaId }) => !mediaIds.has(mediaId))) {
       setMessage('Remove the clips with missing files first.');
       return;
     }
@@ -437,13 +506,17 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
   }, []);
 
   const mediaIds = useMemo(() => new Set(media.map(({ id }) => id)), [media]);
-  const isFileMissing = useCallback((id: string) => !mediaIds.has(id) || !getOpen(id), [getOpen, mediaIds]);
+  /** Where the browser only has to ask first, the timeline looks the same as always. */
+  const isFileMissing = useCallback(
+    (id: string) => !mediaIds.has(id) || missing.some((item) => item.id === id && item.reason === 'gone'),
+    [mediaIds, missing],
+  );
 
   const iconButton = (label: string, Icon: LucideIcon, onClick: () => void, options: { isDisabled?: boolean; isPressed?: boolean; hint?: string } = {}) => (
     <Button
       variant="ghost"
       size="icon"
-      className={cn('h-10 w-10 shrink-0', options.isPressed && 'text-sky-700 dark:text-sky-300')}
+      className={cn('h-10 w-10 shrink-0 max-[429px]:w-9', options.isPressed && 'text-sky-700 dark:text-sky-300')}
       onClick={onClick}
       disabled={options.isDisabled}
       aria-pressed={options.isPressed}
@@ -454,9 +527,26 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     </Button>
   );
 
-  const tools: { label: string; icon: LucideIcon; onClick: () => void; isDisabled?: boolean; isRed?: boolean }[] = [
-    { label: 'Add clips', icon: Film, onClick: () => chooseFiles('video/*') },
-    { label: 'Add audio', icon: AudioLines, onClick: () => chooseFiles('audio/*') },
+  const zoomButtons = (
+    <>
+      {iconButton('Zoom out', ZoomOut, () => timelineViewRef.current?.zoom(1 / 1.4))}
+      {iconButton('Zoom in', ZoomIn, () => timelineViewRef.current?.zoom(1.4))}
+    </>
+  );
+
+  const clock = (
+    <p className="pl-1.5 text-[13px] tabular-nums text-slate-500 dark:text-slate-400">
+      <span ref={clockRef} className="font-semibold text-slate-950 dark:text-white">
+        0:00.0
+      </span>{' '}
+      / {formatTime(length)}
+    </p>
+  );
+
+  const playTool: Tool = { label: isPlaying ? 'Pause' : 'Play', icon: isPlaying ? Pause : Play, onClick: () => player?.toggle(), isDisabled: length === 0 };
+  const tools: Tool[] = [
+    { label: 'Add clips', icon: Film, onClick: () => void chooseFiles(['video']) },
+    { label: 'Add audio', icon: AudioLines, onClick: () => void chooseFiles(['audio']) },
     { label: 'Split', icon: SquareSplitHorizontal, onClick: split, isDisabled: isEmpty },
     { label: 'Duplicate', icon: Copy, onClick: duplicate, isDisabled: !selected },
     { label: 'Delete', icon: Trash2, onClick: remove, isDisabled: !selected, isRed: true },
@@ -480,15 +570,24 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
 
       <header className="flex h-14 shrink-0 items-center gap-0.5 px-2 lg:px-3">
         {iconButton('All videos', ArrowLeft, () => void close())}
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          onBlur={() => setName((current) => current.trim() || project.name)}
-          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-          aria-label={t('Name of this video')}
-          className="min-w-0 max-w-xs flex-1 truncate rounded bg-transparent px-2 py-1.5 text-base font-semibold hover:bg-slate-100 focus:bg-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:hover:bg-slate-800 dark:focus:bg-slate-800 lg:text-sm"
-        />
+        {isCompact ? (
+          <ModeSwitch />
+        ) : (
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={() => setName((current) => current.trim() || project.name)}
+            onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+            aria-label={t('Name of this video')}
+            className="min-w-0 max-w-xs flex-1 truncate rounded bg-transparent px-2 py-1.5 text-base font-semibold hover:bg-slate-100 focus:bg-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:hover:bg-slate-800 dark:focus:bg-slate-800 lg:text-sm"
+          />
+        )}
         <div className="ml-auto flex items-center">
+          {!isCompact && (
+            <div className="mr-2">
+              <ModeSwitch />
+            </div>
+          )}
           {iconButton('Undo', Undo2, undo, { isDisabled: !canUndo })}
           {iconButton('Redo', Redo2, redo, { isDisabled: !canRedo })}
           <Button variant="ghost" className="h-10 gap-2 px-2.5" onClick={() => setIsPickingShape(true)} aria-label={t('Video shape')} title={t('Video shape')}>
@@ -497,8 +596,8 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
             />
             <span className="hidden sm:inline">{t(timeline.shape === 'landscape' ? 'Landscape' : timeline.shape === 'portrait' ? 'Portrait' : 'Square')}</span>
           </Button>
-          <Button variant="primary-cta" className="ml-1 h-10 px-3.5" disabled={length === 0 || progress !== null} onClick={openExport}>
-            <Upload />
+          <Button variant="primary-cta" className="ml-1 h-10 px-3.5 max-[429px]:px-3" disabled={length === 0 || progress !== null} onClick={openExport}>
+            <Upload className="max-[429px]:hidden" />
             {t('Export')}
           </Button>
         </div>
@@ -508,7 +607,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         {!isCompact && (
           <MediaPanel
             media={media}
-            onAddFiles={() => chooseFiles(MEDIA_ACCEPT)}
+            onAddFiles={() => void chooseFiles(['video', 'audio'])}
             onUse={(item) => place(item, getPlace(item.kind), null)}
           />
         )}
@@ -524,7 +623,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
           {isEmpty && !progress && !isLoading && (
             <button
               type="button"
-              onClick={() => chooseFiles(isCompact ? 'video/*' : MEDIA_ACCEPT)}
+              onClick={() => void chooseFiles(isCompact ? ['video'] : ['video', 'audio'])}
               className="absolute inset-2.5 flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 text-center transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:hover:border-slate-500 sm:inset-4"
             >
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-sky-600 text-white">
@@ -543,6 +642,12 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
                 {t('Adding {done} of {total}', { done: Math.min(progress.done + 1, progress.total), total: progress.total })}
               </p>
             )}
+            {!progress && !message && !isLoading && waiting.length > 0 && (
+              <Button variant="primary-cta" className="pointer-events-auto h-10 px-3.5" onClick={() => setIsFindingOpen(true)}>
+                <FolderOpen />
+                {needsAccess ? t('Open my clips') : t('Find missing clips')}
+              </Button>
+            )}
             {!progress && message && (
               <p role="status" className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md bg-slate-950/85 py-1 pl-3 text-sm font-medium text-white">
                 {t(message)}
@@ -555,38 +660,48 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         </div>
       </div>
 
-      <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
-        <p className="pl-1.5 text-[13px] tabular-nums text-slate-500 dark:text-slate-400">
-          <span ref={clockRef} className="font-semibold text-slate-950 dark:text-white">
-            0:00.0
-          </span>{' '}
-          / {formatTime(length)}
-        </p>
-        <Button
-          variant="ghost"
-          size="icon"
-          rounded="full"
-          className="h-11 w-11"
-          disabled={length === 0}
-          onClick={() => player?.toggle()}
-          aria-label={t(isPlaying ? 'Pause' : 'Play')}
-          title={`${t(isPlaying ? 'Pause' : 'Play')} (${t('Space')})`}
-        >
-          {isPlaying ? <Pause className="!size-6 fill-current" /> : <Play className="!size-6 fill-current" />}
-        </Button>
-        <div className="flex items-center justify-end">
-          {!isCompact && (
-            <>
-              {iconButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: 'S' })}
-              {iconButton('Duplicate', Copy, duplicate, { isDisabled: !selected })}
-              {iconButton('Delete', Trash2, remove, { isDisabled: !selected })}
-            </>
-          )}
-          {iconButton('Snap to edges', Magnet, () => setIsSnapping((current) => !current), { isPressed: isSnapping })}
-          {iconButton('Zoom out', ZoomOut, () => timelineViewRef.current?.zoom(1 / 1.4))}
-          {iconButton('Zoom in', ZoomIn, () => timelineViewRef.current?.zoom(1.4))}
+      {isSimple && !isCompact ? (
+        <div className="flex h-[4.5rem] shrink-0 items-center gap-1 border-y border-slate-200 px-3 dark:border-slate-800">
+          {[playTool, ...tools.slice(2)].map((tool) => (
+            <ToolButton key={tool.label} {...tool} className="h-[3.75rem] w-[5.25rem] rounded-md text-xs hover:bg-slate-100 dark:hover:bg-slate-800" />
+          ))}
+          <div className="ml-auto flex items-center gap-2">
+            {clock}
+            <div className="flex">{zoomButtons}</div>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
+          {clock}
+          <Button
+            variant="ghost"
+            size="icon"
+            rounded="full"
+            className="h-11 w-11"
+            disabled={length === 0}
+            onClick={() => player?.toggle()}
+            aria-label={t(isPlaying ? 'Pause' : 'Play')}
+            title={`${t(isPlaying ? 'Pause' : 'Play')} (${t('Space')})`}
+          >
+            {isPlaying ? <Pause className="!size-6 fill-current" /> : <Play className="!size-6 fill-current" />}
+          </Button>
+          <div className="flex items-center justify-end">
+            {!isCompact && (
+              <>
+                {iconButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: 'S' })}
+                {iconButton('Duplicate', Copy, duplicate, { isDisabled: !selected })}
+                {iconButton('Delete', Trash2, remove, { isDisabled: !selected })}
+              </>
+            )}
+            {!isSimple && (
+              <>
+                {iconButton('Snap to edges', Magnet, () => setIsSnapping((current) => !current), { isPressed: isSnapping })}
+                {zoomButtons}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <Timeline
         ref={timelineViewRef}
@@ -598,7 +713,8 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         subscribeTime={subscribeTime}
         selectedId={selectedId}
         isCompact={isCompact}
-        isSnapping={isSnapping}
+        isSnapping={isSnapping || isSimple}
+        isSimple={isSimple}
         onSelect={setSelectedId}
         onChange={change}
         onStepEnd={endStep}
@@ -607,20 +723,8 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
 
       {isCompact && (
         <nav aria-label={t('Editing tools')} className="flex shrink-0 border-t border-slate-200 dark:border-slate-800">
-          {tools.map(({ label, icon: Icon, onClick, isDisabled, isRed }) => (
-            <button
-              key={label}
-              type="button"
-              disabled={isDisabled}
-              onClick={onClick}
-              className={cn(
-                'flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-700 transition active:scale-95 disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:text-slate-300',
-                isRed && !isDisabled && 'text-red-600 dark:text-red-400',
-              )}
-            >
-              <Icon className="h-[21px] w-[21px]" strokeWidth={1.75} aria-hidden />
-              {t(label)}
-            </button>
+          {tools.map((tool) => (
+            <ToolButton key={tool.label} {...tool} className="h-16 min-w-0 flex-1 focus-visible:ring-inset" />
           ))}
         </nav>
       )}
@@ -644,7 +748,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         </EditorDialog>
       )}
       {isExportOpen && (
-        <ExportDialog name={name} timeline={timeline} byId={byId} getMedia={getOpen} onClose={() => setIsExportOpen(false)} />
+        <ExportDialog name={name} timeline={timeline} byId={byId} getMedia={getOpen} isSimple={isSimple} onClose={() => setIsExportOpen(false)} />
       )}
       {failed.length > 0 && (
         <FailedFiles
@@ -655,6 +759,18 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
             setFailed([]);
             onRisk();
             void addFiles(files, true);
+          }}
+        />
+      )}
+      {isFindingOpen && waiting.length > 0 && (
+        <MissingClips
+          files={waiting}
+          hasWrongFiles={hasWrongFiles}
+          onAllow={allowAccess}
+          onChoose={() => void chooseFiles(['video', 'audio'], true)}
+          onClose={() => {
+            setIsFindingOpen(false);
+            setHasWrongFiles(false);
           }}
         />
       )}

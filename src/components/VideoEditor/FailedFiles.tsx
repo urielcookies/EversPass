@@ -8,7 +8,7 @@ interface FailedFilesProps {
   files: FailedFile[];
   hasOthers: boolean;
   onClose: () => void;
-  onTryAnyway: (files: File[]) => void;
+  onTryAnyway: (files: FailedFile[]) => void;
 }
 
 /** Each says what is really in the way, and what to do instead. */
@@ -45,7 +45,7 @@ const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
 
 const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway }: FailedFilesProps) => {
   const { t } = usePageText();
-  const risky = files.filter(({ problem }) => problem === 'memory').map(({ file }) => file);
+  const risky = files.filter(({ problem }) => problem === 'memory');
   return (
     <EditorDialog
       title={files.length === 1 ? t("1 file wasn't added") : t("{count} files weren't added", { count: files.length })}

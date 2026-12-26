@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
-import { Check, Download, Share2 } from 'lucide-react';
+import { Check, Download, Share2, SlidersHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -9,12 +9,14 @@ import {
   $exportSettings,
   changeExportSettings,
   estimateBytes,
+  findBestSettings,
   findResolutions,
   FRAME_RATES,
   getExportSize,
   QUALITIES,
   readSpeed,
   RESOLUTIONS,
+  type ExportSettings,
   type Quality,
   type Resolution,
 } from '@/lib/videoEditor/exportSettings';
@@ -24,6 +26,7 @@ import { isStorageFull } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
 import { toSeconds, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
+import { formatBytes } from './formatBytes';
 import { formatTime } from './formatTime';
 
 interface ExportDialogProps {
@@ -31,6 +34,8 @@ interface ExportDialogProps {
   timeline: Timeline;
   byId: Record<string, Media | undefined>;
   getMedia: (id: string) => OpenMedia | undefined;
+  /** Picks good settings by itself, unless someone wants to choose. */
+  isSimple: boolean;
   onClose: () => void;
 }
 
@@ -38,9 +43,6 @@ type Step = { is: 'choosing'; problem?: string } | { is: 'exporting' } | { is: '
 
 const RESOLUTION_NAMES: Record<Resolution, string> = { 720: '720p', 1080: '1080p', 1440: '2K', 2160: '4K' };
 const QUALITY_NAMES: Record<Quality, string> = { small: 'Smaller file', balanced: 'Balanced', best: 'Best' };
-
-const formatBytes = (bytes: number): string =>
-  bytes < 1e9 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
 
 const getFileName = (name: string): string => `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'video'}.mp4`;
 
@@ -78,26 +80,37 @@ const Choices = <T extends string | number>({ label, items, value, getName, isDi
   </fieldset>
 );
 
-const ExportDialog = ({ name, timeline, byId, getMedia, onClose }: ExportDialogProps) => {
+const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: ExportDialogProps) => {
   const { t } = usePageText();
-  const settings = useStore($exportSettings);
+  const saved = useStore($exportSettings);
+  /** What someone chose here in the simple mode. It doesn't change what the other one remembers. */
+  const [chosen, setChosen] = useState<ExportSettings | null>(null);
   const [step, setStep] = useState<Step>({ is: 'choosing' });
   const [progress, setProgress] = useState<ExportProgress>({ done: 0, secondsLeft: null });
   const [canMake, setCanMake] = useState<Resolution[] | null>(null);
   const [clipRate, setClipRate] = useState(30);
   const stopRef = useRef<AbortController | null>(null);
 
-  const length = getLength(timeline);
-  const rate = settings.frameRate === 'match' ? clipRate : settings.frameRate;
-  const { width, height } = getExportSize(timeline.shape, settings.resolution);
-  const speed = readSpeed(settings.resolution);
-  const isExporting = step.is === 'exporting';
-
   /** The short side of the sharpest clip. */
   const sharpest = useMemo(
     () => Math.max(0, ...timeline.clips.map(({ mediaId }) => Math.min(byId[mediaId]?.width ?? 0, byId[mediaId]?.height ?? 0))),
     [byId, timeline.clips],
   );
+  const settings = isSimple ? (chosen ?? findBestSettings(canMake ?? RESOLUTIONS, sharpest)) : saved;
+  const hasChoices = !isSimple || chosen !== null || canMake?.length === 0;
+  const changeSettings = (change: Partial<ExportSettings>) => {
+    if (isSimple) {
+      setChosen({ ...settings, ...change });
+    } else {
+      changeExportSettings(change);
+    }
+  };
+
+  const length = getLength(timeline);
+  const rate = settings.frameRate === 'match' ? clipRate : settings.frameRate;
+  const { width, height } = getExportSize(timeline.shape, settings.resolution);
+  const speed = readSpeed(settings.resolution);
+  const isExporting = step.is === 'exporting';
 
   useEffect(() => {
     void findResolutions(timeline.shape).then((found) => {
@@ -162,6 +175,8 @@ const ExportDialog = ({ name, timeline, byId, getMedia, onClose }: ExportDialogP
         setStep({ is: 'choosing' });
         return;
       }
+      // The message says to choose another size
+      changeSettings({});
       const isSmallest = settings.resolution === canMake?.[0];
       setStep({
         is: 'choosing',
@@ -248,40 +263,44 @@ const ExportDialog = ({ name, timeline, byId, getMedia, onClose }: ExportDialogP
           {t(step.problem)}
         </p>
       )}
-      <Choices
-        label={t('Resolution')}
-        items={RESOLUTIONS}
-        value={settings.resolution}
-        getName={(item) => RESOLUTION_NAMES[item]}
-        isDisabled={(item) => canMake !== null && !canMake.includes(item)}
-        onChange={(resolution) => changeExportSettings({ resolution })}
-      />
-      {canMake !== null && canMake.length < RESOLUTIONS.length && (
-        <p className="!mt-2 text-sm text-slate-600 dark:text-slate-400">
-          {canMake.length > 0
-            ? t("This device can't make the larger sizes. You can on a computer.")
-            : t("This browser can't make videos. Update it, or open EversPass in Chrome.")}
-        </p>
+      {hasChoices && (
+        <>
+          <Choices
+            label={t('Resolution')}
+            items={RESOLUTIONS}
+            value={settings.resolution}
+            getName={(item) => RESOLUTION_NAMES[item]}
+            isDisabled={(item) => canMake !== null && !canMake.includes(item)}
+            onChange={(resolution) => changeSettings({ resolution })}
+          />
+          {canMake !== null && canMake.length < RESOLUTIONS.length && (
+            <p className="!mt-2 text-sm text-slate-600 dark:text-slate-400">
+              {canMake.length > 0
+                ? t("This device can't make the larger sizes. You can on a computer.")
+                : t("This browser can't make videos. Update it, or open EversPass in Chrome.")}
+            </p>
+          )}
+          {sharpest > 0 && settings.resolution > sharpest && (
+            <p className="!mt-2 text-sm text-slate-600 dark:text-slate-400">
+              {t("Your clips are smaller than this, so the file gets bigger but it won't look sharper.")}
+            </p>
+          )}
+          <Choices
+            label={t('Frames per second')}
+            items={FRAME_RATES}
+            value={settings.frameRate}
+            getName={(item) => (item === 'match' ? t('Like your clips') : String(item))}
+            onChange={(frameRate) => changeSettings({ frameRate })}
+          />
+          <Choices
+            label={t('Quality')}
+            items={QUALITIES}
+            value={settings.quality}
+            getName={(item) => t(QUALITY_NAMES[item])}
+            onChange={(quality) => changeSettings({ quality })}
+          />
+        </>
       )}
-      {sharpest > 0 && settings.resolution > sharpest && (
-        <p className="!mt-2 text-sm text-slate-600 dark:text-slate-400">
-          {t("Your clips are smaller than this, so the file gets bigger but it won't look sharper.")}
-        </p>
-      )}
-      <Choices
-        label={t('Frames per second')}
-        items={FRAME_RATES}
-        value={settings.frameRate}
-        getName={(item) => (item === 'match' ? t('Like your clips') : String(item))}
-        onChange={(frameRate) => changeExportSettings({ frameRate })}
-      />
-      <Choices
-        label={t('Quality')}
-        items={QUALITIES}
-        value={settings.quality}
-        getName={(item) => t(QUALITY_NAMES[item])}
-        onChange={(quality) => changeExportSettings({ quality })}
-      />
       <div className="flex items-baseline justify-between gap-4 border-t border-slate-200 pt-4 dark:border-slate-700">
         <p className="text-sm tabular-nums text-slate-600 dark:text-slate-400">
           {width} × {height}, {formatTime(length)}
@@ -293,10 +312,16 @@ const ExportDialog = ({ name, timeline, byId, getMedia, onClose }: ExportDialogP
           {t('About {size}', { size: formatBytes(estimateBytes(settings, rate, length)) })}
         </p>
       </div>
-      <Button variant="primary-cta" className="h-12 w-full text-base" disabled={canMake?.length === 0} onClick={() => void start()}>
+      <Button variant="primary-cta" className="h-12 w-full text-base" disabled={canMake?.length === 0 || (isSimple && canMake === null)} onClick={() => void start()}>
         <Check />
         {t('Make video')}
       </Button>
+      {!hasChoices && (
+        <Button variant="ghost" className="h-11 w-full" onClick={() => changeSettings({})}>
+          <SlidersHorizontal />
+          {t('More options')}
+        </Button>
+      )}
     </EditorDialog>
   );
 };
