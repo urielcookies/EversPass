@@ -199,7 +199,16 @@ const notes = [
       {t('Report a problem')}
       <svg class="h-5 w-5 shrink-0 text-slate-500 dark:text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
     </button>
-    <p data-version class="min-h-14 border-t border-slate-200 pt-5 text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400"></p>
+    <div class="min-h-14 border-t border-slate-200 pt-5 dark:border-slate-800">
+      <p data-version class="text-sm text-slate-600 dark:text-slate-400"></p>
+      <div data-newer hidden class="mt-4 flex items-center justify-between gap-6 [&[hidden]]:hidden">
+        <div role="status">
+          <p class={rowTitle}>{t('New version available')}</p>
+          <p data-newer-version class={rowText}></p>
+        </div>
+        <button type="button" data-update-now class="flex h-11 shrink-0 items-center rounded-md bg-sky-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-sky-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950">{t('Update')}</button>
+      </div>
+    </div>
     <span hidden data-updated>{t('Updated {date}')}</span>
   </section>
 </div>
@@ -271,7 +280,7 @@ const notes = [
 
 <script>
   import { sumBy } from 'lodash-es';
-  import { addCommit, getVersionDate } from '@/lib/appVersion';
+  import { addCommit, APP_BUILD, getVersionDate, NEWER_VERSION_EVENT } from '@/lib/appVersion';
   import { changeDownloadSettings, type DownloadSize, type DownloadType } from '@/lib/editor/download';
   import { listProjects, loadPhoto } from '@/lib/editor/storage';
   import { clearCopies, getCopiesSize } from '@/lib/savedAlbums';
@@ -362,8 +371,16 @@ const notes = [
   const showVersion = (): void => {
     const line = document.querySelector('[data-version]');
     const text = document.querySelector('[data-updated]')?.textContent;
+    const lang = document.documentElement.lang === 'es' ? 'es' : 'en';
+    const current = window.everspassBuild ?? APP_BUILD;
     if (line && text) {
-      line.textContent = addCommit(text.replace('{date}', getVersionDate(document.documentElement.lang === 'es' ? 'es' : 'en')));
+      line.textContent = addCommit(text.replace('{date}', getVersionDate(lang, current)), current);
+    }
+    const newer = window.everspassNewerBuild;
+    const newerLine = document.querySelector('[data-newer-version]');
+    document.querySelector('[data-newer]')?.toggleAttribute('hidden', !newer);
+    if (newer && newerLine) {
+      newerLine.textContent = addCommit(getVersionDate(lang, newer), newer);
     }
   };
 
@@ -412,6 +429,7 @@ const notes = [
     showVersion();
     showSpace();
   });
+  document.addEventListener(NEWER_VERSION_EVENT, showVersion);
   document.addEventListener(LANGUAGE_EVENT, () => {
     markLanguage();
     showVersion();
