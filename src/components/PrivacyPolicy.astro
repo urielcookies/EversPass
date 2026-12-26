@@ -50,11 +50,12 @@ const lastUpdated = 'December 26, 2026';
         <div class="space-y-6 text-slate-600 dark:text-slate-400">
           <div>
             <h3 class="text-lg font-semibold text-slate-800 dark:text-slate-200 mb-2">Account Information</h3>
-            <p>When you create an account, we collect your email address and, optionally, your name. Authentication is handled securely via Clerk. We do not store passwords directly.</p>
+            <p>When you create an account, we collect your email address. Clerk handles the login and your password, and we never see your password.</p>
           </div>
           <div>
             <h3 class="text-lg font-semibold text-slate-800 dark:text-slate-200 mb-2">Photos and Media</h3>
-            <p>Photos and videos you upload to albums are stored temporarily on our servers for the duration of your album. They are automatically and permanently deleted when the album expires. We do not retain copies.</p>
+            <p>Photos and videos you add to an album are stored only while the album lasts, which is 24 hours. After that they are deleted for good, usually within minutes.</p>
+            <p class="mt-3">We keep the original file so nobody loses quality. That means details saved inside a photo, like the date or the place it was taken, stay in it, and anyone who can download the photo can see them. Photos saved from our photo editor never include the place.</p>
           </div>
           <div>
             <h3 class="text-lg font-semibold text-slate-800 dark:text-slate-200 mb-2">Usage Data</h3>
@@ -93,13 +94,13 @@ const lastUpdated = 'December 26, 2026';
               <svg class="w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
                 <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
               </svg>
-              <span>Enforce our storage limits and plan features</span>
+              <span>Enforce our storage limits</span>
             </li>
             <li class="flex items-start gap-2">
               <svg class="w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
                 <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
               </svg>
-              <span>Send transactional emails (receipts, account notifications)</span>
+              <span>Send emails about your account, like login codes</span>
             </li>
             <li class="flex items-start gap-2">
               <svg class="w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
@@ -140,13 +141,13 @@ const lastUpdated = 'December 26, 2026';
               <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
               </svg>
-              <span><strong class="text-slate-800 dark:text-slate-200">Stripe</strong>: payment processing (we never see your card details)</span>
+              <span><strong class="text-slate-800 dark:text-slate-200">Cloudflare</strong>: stores album photos and videos until the album expires</span>
             </li>
             <li class="flex items-start gap-2">
               <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
               </svg>
-              <span><strong class="text-slate-800 dark:text-slate-200">Railway</strong>: cloud hosting for our backend and database</span>
+              <span><strong class="text-slate-800 dark:text-slate-200">Railway</strong>: runs our site, server, and database</span>
             </li>
             <li class="flex items-start gap-2">
               <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -172,9 +173,10 @@ const lastUpdated = 'December 26, 2026';
           <div class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/50 rounded-xl p-4">
             <p class="font-semibold text-emerald-800 dark:text-emerald-300">Photos and media are automatically deleted when an album expires. We never retain your photos beyond the album duration.</p>
           </div>
-          <p>Account information (email, name, billing history) is retained for as long as you have an account. If you delete your account, all data is permanently removed within 30 days.</p>
-          <p>To request deletion of your account and all associated data, email <a href="mailto:everspass@everscode.com" class="text-sky-600 dark:text-sky-400 hover:underline">everspass@everscode.com</a> or use the account settings page.</p>
-          <p>Server logs (IP addresses, request timestamps) are retained for up to 90 days for security purposes, then automatically deleted.</p>
+          <p>We keep your email address for as long as you have an account.</p>
+          <p>You can delete your account any time: tap your picture at the top, choose "Manage account," and then "Delete account." Your login is deleted right away. Albums you made are deleted when their 24 hours are up, so if you want them gone sooner, delete them first.</p>
+          <p>You can also ask us to do it by emailing <a href="mailto:everspass@everscode.com" class="text-sky-600 dark:text-sky-400 hover:underline">everspass@everscode.com</a>.</p>
+          <p>Our hosting providers keep server logs (IP addresses and request times) for a limited time, for security.</p>
         </div>
       </div>
 
@@ -188,8 +190,8 @@ const lastUpdated = 'December 26, 2026';
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
-          <p>We take security seriously. All data is transmitted over HTTPS (TLS encryption). Passwords are managed through Clerk and never stored in plain text. Payment data is handled entirely by Stripe. We do not store card numbers.</p>
-          <p>Albums are only accessible via their unique link. They are not publicly listed, indexed, or searchable. Access is scoped to anyone with the link, which you control.</p>
+          <p>We take security seriously. All data is transmitted over HTTPS (TLS encryption). Passwords are managed through Clerk and never stored in plain text. EversPass has no payments today, so we never ask for a card.</p>
+          <p>Albums open only with their link, and we don't list them anywhere. You choose what each link allows: only looking, adding photos, or full access. Anyone who has a link can use it, so share it with people you trust.</p>
           <p>While we implement industry-standard protections, no system is 100% secure. If you discover a security issue, please email us at <a href="mailto:everspass@everscode.com" class="text-sky-600 dark:text-sky-400 hover:underline">everspass@everscode.com</a> and we'll respond promptly.</p>
         </div>
       </div>
@@ -200,26 +202,65 @@ const lastUpdated = 'December 26, 2026';
           <div class="w-8 flex-shrink-0 text-2xl font-semibold text-amber-600 dark:text-amber-400">
             <span>6</span>
           </div>
-          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Cookies</h2>
+          <h2 class="text-2xl font-semibold text-slate-900 dark:text-white">Cookies and What Stays on Your Device</h2>
         </div>
 
         <div class="space-y-4 text-slate-600 dark:text-slate-400">
-          <p>We use minimal cookies necessary to operate the service. These include:</p>
+          <p>We only use cookies that EversPass needs to work, so there's no cookie banner to click away. We don't use ads, analytics, or anything that follows you to other sites.</p>
           <ul class="space-y-2 ml-4">
             <li class="flex items-start gap-2">
               <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
               </svg>
-              <span><strong class="text-slate-800 dark:text-slate-200">Authentication cookies</strong>: to keep you logged into your account (set by Clerk)</span>
+              <span><strong class="text-slate-800 dark:text-slate-200">Login</strong>: keeps you logged in (set by Clerk)</span>
             </li>
             <li class="flex items-start gap-2">
               <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
               </svg>
-              <span><strong class="text-slate-800 dark:text-slate-200">Session storage</strong>: local browser storage for temporary session data</span>
+              <span><strong class="text-slate-800 dark:text-slate-200">Bot protection</strong>: keeps bots away from the login (set by Cloudflare, through Clerk)</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
+              </svg>
+              <span><strong class="text-slate-800 dark:text-slate-200">Language</strong>: remembers if you chose English or Spanish</span>
             </li>
           </ul>
-          <p>We do not use tracking cookies, advertising cookies, or any third-party analytics that collect personal information.</p>
+          <p>Some things are kept only on your own device, and we never see them:</p>
+          <ul class="space-y-2 ml-4">
+            <li class="flex items-start gap-2">
+              <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
+              </svg>
+              <span><strong class="text-slate-800 dark:text-slate-200">Editor photos and videos</strong>: what you open in the photo and video editors stays on your device, unless you add it to an album</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
+              </svg>
+              <span><strong class="text-slate-800 dark:text-slate-200">Albums you opened</strong>: a copy, so you can see them without internet. It goes away after the album expires, or when you clear it in Settings</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
+              </svg>
+              <span><strong class="text-slate-800 dark:text-slate-200">Uploads</strong>: photos that are still waiting to be sent</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
+              </svg>
+              <span><strong class="text-slate-800 dark:text-slate-200">Your choices</strong>: settings like the theme and text size, and how many days you have used the app, so we only suggest installing it when it makes sense</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
+              </svg>
+              <span><strong class="text-slate-800 dark:text-slate-200">A private key</strong>: proves that the albums you made without an account are yours</span>
+            </li>
+          </ul>
+          <p>Clearing your browser's data removes all of this. That includes your editor photos and videos, and your access to albums you made without an account.</p>
         </div>
       </div>
 

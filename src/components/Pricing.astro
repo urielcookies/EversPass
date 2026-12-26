@@ -111,8 +111,8 @@ const t = useTranslations(lang);
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg tone-ink">{t("Photos Only")}</span>
-              <p class="text-sm tone-soft">{t("High-quality photo sharing (no videos)")}</p>
+              <span class="font-bold text-lg tone-ink">{t("Photos and Videos")}</span>
+              <p class="text-sm tone-soft">{t("Original quality, never compressed")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -121,7 +121,7 @@ const t = useTranslations(lang);
             </svg>
             <div>
               <span class="font-bold text-lg tone-ink">{t("1GB Storage")}</span>
-              <p class="text-sm tone-soft">{t("~300 high-res photos across your albums")}</p>
+              <p class="text-sm tone-soft">{t("~300 high-res photos across your albums, fewer with videos")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -131,6 +131,15 @@ const t = useTranslations(lang);
             <div>
               <span class="font-bold text-lg tone-ink">{t("Unlimited Albums With a Free Account")}</span>
               <p class="text-sm tone-soft">{t("3 active albums without one")}</p>
+            </div>
+          </li>
+          <li class="flex items-start">
+            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+              <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
+            </svg>
+            <div>
+              <span class="font-bold text-lg tone-ink">{t("Photo and Video Editors")}</span>
+              <p class="text-sm tone-soft">{t("They work right in your browser")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -171,8 +180,8 @@ const t = useTranslations(lang);
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg tone-ink">{t("Photos + Videos")}</span>
-              <p class="text-sm tone-soft">{t("Full media support with HD quality")}</p>
+              <span class="font-bold text-lg tone-ink">{t("Everything in Free")}</span>
+              <p class="text-sm tone-soft">{t("Photos, videos, and both editors")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -220,9 +229,9 @@ const t = useTranslations(lang);
       <div class="grid items-end gap-x-10 tone tone-red overflow-hidden lg:grid-cols-[1fr_1.15fr]">
         <div class="p-8 sm:p-12">
           <h3 class="display text-4xl sm:text-5xl tone-ink mb-5">{t("Need Something Bigger?")}</h3>
-          <p class="max-w-md text-lg tone-soft mb-8">{t("Hosting a mega-event? Wedding with 500+ guests? We've got enterprise solutions.")}</p>
+          <p class="max-w-md text-lg tone-soft mb-8">{t("Hosting a mega-event? Wedding with 500+ guests? Tell us about it and we'll see how we can help.")}</p>
           <a href="mailto:everspass@everscode.com" class="group inline-flex items-center justify-center tone-button font-semibold py-4 px-7 rounded-md transition-colors gap-2">
-            {t("Contact Enterprise Sales")}
+            {t("Write to Us")}
             <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
               <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"></path>
               <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"></path>
@@ -295,7 +304,7 @@ const t = useTranslations(lang);
     <div class="lg:pb-24">
     <div>
       <p class="max-w-md text-xl tone-soft mb-8 leading-relaxed">
-        {t("Join thousands of event hosts who've ditched the hassle of zip files and complicated galleries.")} 
+        {t("Skip the email threads and the complicated galleries.")} 
         <span class="font-semibold tone-ink">{t("Create your first album today!")}</span>
       </p>
     </div>

@@ -61,7 +61,7 @@ import PhotoFeed, { TOP_BARS_HEIGHT } from './PhotoFeed';
 import PhotoGrid from './PhotoGrid';
 import PhotoViewModal from './PhotoViewModal';
 import PhotoViewTabs from './PhotoViewTabs';
-import SelectionBar, { savePhotos, type SaveProgress } from './SelectionBar';
+import SelectionBar, { SaveMessage, savePhotos, type ReadyPhotos, type SaveProgress } from './SelectionBar';
 import SharePageModal from './SharePageModal';
 import UploadPhotosMessage from './UploadPhotosMessage';
 import UploadPhotosModal from './UploadPhotosModal';
@@ -202,7 +202,9 @@ const PhotoSession = ({
   const [saving, setSaving] = useState<SaveProgress | null>(null);
   /** One photo is usually saved before there is anything to say about it. */
   const [isSaveSlow, setIsSaveSlow] = useState(false);
-  const isSaveShown = saving !== null && (saving.total > 1 || isSaveSlow);
+  const [readyPhotos, setReadyPhotos] = useState<ReadyPhotos | null>(null);
+  const [savedCount, setSavedCount] = useState(0);
+  const isSaveShown = readyPhotos !== null || (saving ? saving.total > 1 || isSaveSlow : savedCount > 0);
   const [isCoverGone, setIsCoverGone] = useState(false);
   const coverRef = useRef<HTMLElement>(null);
   const photosRef = useRef<HTMLElement>(null);
@@ -578,10 +580,21 @@ const PhotoSession = ({
     }
     const controller = new AbortController();
     saveControllerRef.current = controller;
+    setSavedCount(0);
     setSaving({ done: 0, total: items.length });
     noteStep('saved photos');
     const slowTimer = setTimeout(() => setIsSaveSlow(true), SLOW_SAVE_MS);
-    const failed = await savePhotos(items, { albumName, isPhone, signal: controller.signal, onProgress: setSaving });
+    const failed = await savePhotos(items, {
+      signal: controller.signal,
+      onProgress: setSaving,
+      onReady: async (ready) => {
+        await new Promise<void>((resolve) => {
+          controller.signal.addEventListener('abort', () => resolve(), { once: true });
+          setReadyPhotos({ ...ready, onSaved: resolve });
+        });
+        setReadyPhotos(null);
+      },
+    });
     clearTimeout(slowTimer);
     setIsSaveSlow(false);
     setSaving(null);
@@ -589,8 +602,12 @@ const PhotoSession = ({
       showError(t("{failed} of {total} photos couldn't be saved.", { failed, total: items.length }), 'save');
     } else if (!controller.signal.aborted) {
       stopSelecting();
+      if (items.length > 1) {
+        setSavedCount(items.length);
+      }
     }
   };
+  const hideSaved = useCallback(() => setSavedCount(0), []);
 
   const askToDelete = (ids: string[]) => {
     if (!mustStopOffline(t('Deleting needs internet.'))) {
@@ -898,6 +915,7 @@ const PhotoSession = ({
         <SelectionBar
           count={selectedPhotos.length}
           canDelete={canEdit}
+          isSaving={saving !== null}
           onCancel={stopSelecting}
           onSelectAll={() => void handleSelectAll()}
           onSave={() => void handleSave(selectedPhotos)}
@@ -907,22 +925,15 @@ const PhotoSession = ({
         <BottomActions onAdd={handleAdd} onShare={handleOpenShare} isFeed={isFeed} />
       )}
 
-      {saving && isSaveShown && (
-        <div role="status" className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
-          <p className="flex items-center gap-3 rounded-full bg-slate-950 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.35)] dark:bg-white dark:text-slate-950">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            {saving.total > 1
-              ? t('Saving {done} of {total}', { done: saving.done + 1, total: saving.total })
-              : t('Saving, {percent}%', { percent: Math.round((saving.share ?? 0) * 100) })}
-            <button
-              type="button"
-              onClick={() => saveControllerRef.current?.abort()}
-              className="rounded-full px-3 py-1.5 underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-            >
-              {t('Cancel')}
-            </button>
-          </p>
-        </div>
+      {isSaveShown && (
+        <SaveMessage
+          saving={saving}
+          ready={readyPhotos}
+          savedCount={savedCount}
+          isPhone={isPhone}
+          onCancel={() => saveControllerRef.current?.abort()}
+          onHide={hideSaved}
+        />
       )}
 
       {waitingFiles.length > 0 && (

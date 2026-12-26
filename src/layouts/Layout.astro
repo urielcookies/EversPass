@@ -18,6 +18,8 @@ const { pathname } = Astro.url;
 const lang = getLang(pathname);
 const basePath = getBasePath(pathname);
 const translated = isTranslated(pathname);
+/** Albums and the editors should feel like an app, not like a web page. */
+const isAppPage = /^\/(albums|editor|video-editor)(\/|$)/.test(basePath);
 const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
 ---
 <!DOCTYPE html>
@@ -90,7 +92,7 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
       )
     }
 
-  <Footer lang={lang} />
+  {!isAppPage && <Footer lang={lang} />}
 
   <UpdateNotice lang={lang} />
 

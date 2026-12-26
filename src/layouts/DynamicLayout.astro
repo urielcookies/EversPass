@@ -2,7 +2,6 @@
 import '@/styles/global.css'
 import { ClientRouter } from "astro:transitions";
 import Navbar from '@/components/Navbar.astro';
-import Footer from '@/components/Footer.astro';
 import InstallSuggestion from '@/components/InstallSuggestion.astro';
 import UpdateNotice from '@/components/UpdateNotice.astro';
 import { PREFERENCES_SCRIPT } from '@/lib/preferences';
@@ -75,8 +74,6 @@ const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request
           </main>
       )
     }
-
-    <Footer lang={lang} />
 
     <UpdateNotice lang={lang} />
 
