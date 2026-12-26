@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Film, Lock, Trash2 } from 'lucide-react';
+import { Film, Lock, MoreHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
 import { getFreeSpace } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
 import type { Shape, VideoProject } from '@/lib/videoEditor/types';
+import { cn } from '@/lib/utils';
 import { formatTime } from './formatTime';
 import ShapePicker from './ShapePicker';
 
@@ -17,6 +19,9 @@ interface StartScreenProps {
 }
 
 const GIGABYTE = 1e9;
+/** With more room than this, there is no reason to bring it up. */
+const LOW_SPACE = 5 * GIGABYTE;
+const HEADING_CLASS = 'text-xl font-bold text-slate-950 [font-stretch:112%] dark:text-white';
 
 const Thumbnail = ({ thumbnail }: { thumbnail?: Blob }) => {
   const [address, setAddress] = useState<string | null>(null);
@@ -31,7 +36,7 @@ const Thumbnail = ({ thumbnail }: { thumbnail?: Blob }) => {
   }, [thumbnail]);
 
   return (
-    <span className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-slate-200 text-slate-400 dark:bg-slate-900 dark:text-slate-500">
+    <span className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-md bg-slate-200 text-slate-400 dark:bg-slate-900 dark:text-slate-500">
       {address ? <img src={address} alt="" className="h-full w-full object-contain" /> : <Film className="h-7 w-7" aria-hidden />}
     </span>
   );
@@ -47,26 +52,29 @@ const StartScreen = ({ projects, onCreate, onOpen, onDelete }: StartScreenProps)
   }, [projects]);
 
   return (
-    <div className="mx-auto max-w-4xl py-4 sm:py-8">
-      <h1 className="display text-4xl text-slate-950 dark:text-white sm:text-6xl">{t('Turn your clips into a video')}</h1>
+    // Starts as high as the albums page, unless a warning comes first
+    <div className="pb-10 first:-mt-[72px] lg:first:-mt-12">
+      <h1 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
+        {t('Video Editor')}
+      </h1>
       <p className="mt-4 flex items-start gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
         <Lock className="mt-0.5 h-4 w-4 shrink-0 text-sky-700 dark:text-sky-300" aria-hidden />
         {t('Your clips stay on this device.')}
       </p>
 
-      <h2 className="mt-10 text-xl font-bold text-slate-950 dark:text-white">{t('Start a new video')}</h2>
-      <ShapePicker className="mt-3" onChange={onCreate} />
+      <h2 className={cn(HEADING_CLASS, 'mt-8 lg:mt-9')}>{t('New video')}</h2>
+      <ShapePicker className="mt-5 max-w-xl" onChange={onCreate} />
 
       {projects.length > 0 && (
         <>
-          <h2 className="mt-10 text-xl font-bold text-slate-950 dark:text-white">{t('Your videos')}</h2>
-          <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 md:grid-cols-3">
+          <h2 className={cn(HEADING_CLASS, 'mt-10')}>{t('Your videos')}</h2>
+          <ul className="mt-5 grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
             {projects.map((project) => (
               <li key={project.id} className="min-w-0">
                 <button
                   type="button"
                   onClick={() => onOpen(project)}
-                  className="block w-full rounded-lg transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                  className="block w-full rounded-md transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                 >
                   <Thumbnail thumbnail={project.thumbnail} />
                   <span className="sr-only">{t('Open {name}', { name: project.name })}</span>
@@ -76,15 +84,26 @@ const StartScreen = ({ projects, onCreate, onOpen, onDelete }: StartScreenProps)
                     <p className="truncate font-semibold text-slate-950 dark:text-white">{project.name}</p>
                     <p className="tabular-nums text-slate-600 dark:text-slate-400">{formatTime(getLength(project.timeline))}</p>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-11 w-11 shrink-0 text-slate-500 dark:text-slate-400"
-                    onClick={() => setToDelete(project)}
-                    aria-label={t('Delete {name}', { name: project.name })}
-                  >
-                    <Trash2 />
-                  </Button>
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-11 w-11 shrink-0"
+                        aria-label={t('More options for {name}', { name: project.name })}
+                      >
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        onSelect={() => setToDelete(project)}
+                        className="cursor-pointer text-red-700 focus:text-red-700 dark:text-red-400 dark:focus:text-red-400"
+                      >
+                        {t('Delete')}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
               </li>
             ))}
@@ -92,7 +111,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onDelete }: StartScreenProps)
         </>
       )}
 
-      {freeSpace !== null && (
+      {freeSpace !== null && freeSpace < LOW_SPACE && (
         <p className="mt-10 text-sm text-slate-600 dark:text-slate-400">
           {t('At least {size} GB free for videos in this browser.', { size: Math.round((freeSpace / GIGABYTE) * 10) / 10 })}
         </p>

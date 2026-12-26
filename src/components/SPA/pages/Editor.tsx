@@ -1602,7 +1602,7 @@ const Editor = () => {
         className="hidden"
         aria-label={t('Choose photos')}
       />
-      <h1 className="sr-only">{t('Photo Editor')}</h1>
+      {photo && <h1 className="sr-only">{t('Photo Editor')}</h1>}
       <div className="relative min-h-0 flex-1">
         {photo && image ? (
           <div
@@ -1855,9 +1855,7 @@ const Editor = () => {
               )}
             </>
           ) : (
-            <div className="mx-auto h-full max-w-7xl px-4 py-4 sm:px-6 lg:px-8 lg:py-8">
-              <StartScreen isDragging={isDragging} isOpening={isOpening} onChoose={choosePhoto} />
-            </div>
+            <StartScreen isDragging={isDragging} isOpening={isOpening} onChoose={choosePhoto} />
           ))
         )}
 

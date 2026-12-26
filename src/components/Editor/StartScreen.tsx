@@ -1,6 +1,46 @@
+import { ImagePlus, Lock } from 'lucide-react';
 import PrivateNote from '@/components/Editor/PrivateNote';
+import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
+
+interface PhotosHeaderProps {
+  isDisabled: boolean;
+  /** Dimmed while photos are being picked, instead of removed, so nothing below moves. */
+  isResting?: boolean;
+  onChoose: () => void;
+}
+
+/** The top of the photo editor, laid out like the top of the albums page. */
+export const PhotosHeader = ({ isDisabled, isResting = false, onChoose }: PhotosHeaderProps) => {
+  const { t } = usePageText('editor');
+  return (
+    <header
+      inert={isResting}
+      className={cn('mb-6 flex flex-wrap items-end gap-x-4 gap-y-5 transition-opacity lg:mb-7', isResting && 'opacity-40')}
+    >
+      <div className="mr-auto max-sm:w-full">
+        <h1 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
+          {t('Photo Editor')}
+        </h1>
+        <PrivateNote className="mt-4 max-sm:hidden" />
+        <p className="mt-4 flex items-start gap-2 text-sm font-medium text-slate-700 dark:text-slate-300 sm:hidden">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-sky-700 dark:text-sky-300" aria-hidden />
+          {t('Only you can see these photos.')}
+        </p>
+      </div>
+      <Button
+        variant="primary-cta"
+        className="h-11 shrink-0 text-[15px] shadow-none"
+        onClick={onChoose}
+        disabled={isDisabled}
+      >
+        <ImagePlus />
+        {t('Choose photos')}
+      </Button>
+    </header>
+  );
+};
 
 interface StartScreenProps {
   isDragging: boolean;
@@ -9,56 +49,63 @@ interface StartScreenProps {
 }
 
 const PRINT_CLASS =
-  'absolute inset-0 rounded-sm border-[5px] border-b-[16px] border-white shadow-md transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none dark:border-slate-200';
+  'absolute inset-0 rounded-sm border-4 border-b-[12px] border-white shadow-md transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none dark:border-slate-200';
 
 /** Shown only while there are no saved photos. */
 const StartScreen = ({ isDragging, isOpening, onChoose }: StartScreenProps) => {
   const { t } = usePageText('editor');
   return (
-  <button
-    type="button"
-    onClick={onChoose}
-    disabled={isOpening}
-    className={cn(
-      'group flex h-full w-full flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 text-center transition-colors',
-      isDragging
-        ? 'border-sky-500 bg-sky-500/10'
-        : 'border-slate-300 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:hover:border-slate-500 dark:hover:bg-slate-900',
-    )}
-  >
-    <span aria-hidden className="relative block h-28 w-24">
-      <span
-        className={cn(
-          PRINT_CLASS,
-          'bg-[#e3b04b]',
-          isDragging ? '-translate-x-12 -rotate-[16deg]' : '-translate-x-5 -rotate-[9deg] group-hover:-translate-x-9 group-hover:-rotate-[13deg]',
-        )}
-      />
-      <span
-        className={cn(
-          PRINT_CLASS,
-          'bg-[#b5533c]',
-          isDragging ? 'translate-x-12 rotate-[16deg]' : 'translate-x-5 rotate-[9deg] group-hover:translate-x-9 group-hover:rotate-[13deg]',
-        )}
-      />
-      <span className={cn(PRINT_CLASS, 'bg-sky-600', isDragging && '-translate-y-2')} />
-    </span>
-    <span className="mt-9 text-2xl font-bold text-slate-950 [font-stretch:115%] dark:text-white lg:text-3xl">
-      {isDragging ? (
-        t('Let go to add them')
-      ) : (
-        <>
-          <span className="[@media(hover:none)]:hidden">{t('Drop your photos here')}</span>
-          <span className="hidden [@media(hover:none)]:inline">{t('Choose your photos')}</span>
-        </>
-      )}
-    </span>
-    <span className="mt-2.5 max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-      <span className="[@media(hover:none)]:hidden">{t('Or click to choose them.')} </span>
-      {t('JPEG, PNG, WebP or camera RAW.')}
-    </span>
-    <PrivateNote className="mt-5 max-w-sm" />
-  </button>
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto mt-px max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-12">
+        <PhotosHeader isDisabled={isOpening} onChoose={onChoose} />
+        <h2 className="mb-5 text-xl font-bold text-slate-950 [font-stretch:112%] dark:text-white">{t('Your photos')}</h2>
+        <button
+          type="button"
+          onClick={onChoose}
+          disabled={isOpening}
+          className={cn(
+            'group flex h-60 w-full flex-col items-center justify-center rounded-md border-2 border-dashed px-6 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 lg:h-72',
+            // Nothing can be dropped here without a mouse, so it looks like an empty album instead.
+            '[@media(hover:none)]:border-0 [@media(hover:none)]:bg-slate-100 [@media(hover:none)]:dark:bg-slate-900',
+            isDragging
+              ? 'border-sky-500 bg-sky-500/10'
+              : 'border-slate-300 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:hover:border-slate-500 dark:hover:bg-slate-900',
+          )}
+        >
+          <span aria-hidden className="relative block h-20 w-[4.25rem]">
+            <span
+              className={cn(
+                PRINT_CLASS,
+                'bg-[#e3b04b]',
+                isDragging ? '-translate-x-9 -rotate-[16deg]' : '-translate-x-4 -rotate-[9deg] group-hover:-translate-x-7 group-hover:-rotate-[13deg]',
+              )}
+            />
+            <span
+              className={cn(
+                PRINT_CLASS,
+                'bg-[#b5533c]',
+                isDragging ? 'translate-x-9 rotate-[16deg]' : 'translate-x-4 rotate-[9deg] group-hover:translate-x-7 group-hover:rotate-[13deg]',
+              )}
+            />
+            <span className={cn(PRINT_CLASS, 'bg-sky-600', isDragging && '-translate-y-2')} />
+          </span>
+          <span className="mt-6 font-semibold text-slate-900 dark:text-slate-100">
+            {isDragging ? (
+              t('Let go to add them')
+            ) : (
+              <>
+                <span className="[@media(hover:none)]:hidden">{t('Drop your photos here')}</span>
+                <span className="hidden [@media(hover:none)]:inline">{t('No photos yet')}</span>
+              </>
+            )}
+          </span>
+          <span className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            <span className="[@media(hover:none)]:hidden">{t('Or click to choose them.')} </span>
+            {t('JPEG, PNG, WebP or camera RAW.')}
+          </span>
+        </button>
+      </div>
+    </div>
   );
 };
 

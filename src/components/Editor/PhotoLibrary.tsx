@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import { Check, Heart, ImagePlus, X } from 'lucide-react';
+import { Check, Heart, X } from 'lucide-react';
 import LibraryBar, { type LibraryBarProps } from '@/components/Editor/LibraryBar';
 import PhotoActions, { type PhotoActionsProps } from '@/components/Editor/PhotoActions';
 import { RatingBadge } from '@/components/Editor/PhotoRating';
-import PrivateNote from '@/components/Editor/PrivateNote';
+import { PhotosHeader } from '@/components/Editor/StartScreen';
 import Thumbnail from '@/components/Editor/Thumbnail';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -120,15 +120,12 @@ const PhotoLibrary = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasTiles]);
 
-  const getTitle = (): string => {
-    if (isSelecting) {
-      return t(selectedIds.size === 1 ? '1 selected' : '{count} selected', { count: selectedIds.size });
-    }
-    if (projects.length < allProjects.length) {
-      return t('{count} of {total} photos', { count: projects.length, total: allProjects.length });
-    }
-    return t(projects.length === 1 ? '1 photo' : '{count} photos', { count: projects.length });
-  };
+  const selectedCount = selectedIds?.size ?? 0;
+  const selectedTitle = t(selectedCount === 1 ? '1 selected' : '{count} selected', { count: selectedCount });
+  const countText =
+    projects.length < allProjects.length
+      ? t('{count} of {total} photos', { count: projects.length, total: allProjects.length })
+      : t(projects.length === 1 ? '1 photo' : '{count} photos', { count: projects.length });
 
   // The bar at the bottom of a phone could cover the photo that was just held
   useLayoutEffect(() => {
@@ -188,19 +185,30 @@ const PhotoLibrary = ({
         aria-label={t('Saved photos')}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-12">
+        <div className="mx-auto mt-px max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-12">
+          <PhotosHeader isDisabled={isDisabled} isResting={isSelecting} onChoose={onChoose} />
+
           <div
             className={cn(
-              'mb-5 flex flex-wrap items-end gap-x-2 gap-y-4 lg:mb-7',
-              isSelecting && 'lg:sticky lg:top-0 lg:z-20 lg:-mt-4 lg:mb-3 lg:bg-white lg:py-4 lg:dark:bg-slate-950',
+              'relative mb-5 flex flex-wrap items-end gap-x-2 gap-y-4',
+              isSelecting && 'lg:sticky lg:top-0 lg:z-20 lg:-mt-4 lg:mb-1 lg:bg-white lg:py-4 lg:dark:bg-slate-950',
             )}
           >
-            <div className="mr-auto w-full max-lg:-order-2 lg:w-auto">
-              <h2 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
-                {getTitle()}
+            <div className="mr-auto w-full lg:w-auto">
+              <h2 className="text-xl font-bold text-slate-950 [font-stretch:112%] dark:text-white">
+                {isSelecting ? (
+                  selectedTitle
+                ) : (
+                  <>
+                    {t('Your photos')}{' '}
+                    <span className="ml-1 text-sm font-normal text-slate-600 [font-stretch:100%] dark:text-slate-400">
+                      {countText}
+                    </span>
+                  </>
+                )}
               </h2>
               {/* Both take up room, so nothing below moves when picking starts. */}
-              <p className="mt-2.5 grid text-sm text-slate-600 *:[grid-area:1/1] dark:text-slate-400">
+              <p className="mt-1 grid text-sm text-slate-600 *:[grid-area:1/1] dark:text-slate-400">
                 <span className={cn(!isSelecting && 'invisible')}>
                   <span className="max-lg:hidden">{t('Pick photos to rate, move, download, send or remove.')}</span>
                   <span className="lg:hidden">{t('Tap the photos you want to pick.')}</span>
@@ -214,7 +222,6 @@ const PhotoLibrary = ({
                   </span>
                 </span>
               </p>
-              <PrivateNote className="mt-2" />
             </div>
             {isSelecting && (
               <div className="hidden flex-wrap gap-2 lg:flex">
@@ -222,21 +229,19 @@ const PhotoLibrary = ({
               </div>
             )}
             {/* Phones only dim these, so the photo being held stays under the finger. */}
-            <div
-              inert={isSelecting}
-              className={cn(
-                'flex flex-wrap gap-x-2 gap-y-4 transition-opacity max-lg:w-full',
-                isSelecting && 'opacity-40 lg:hidden',
-              )}
-            >
-              {projects.length > 0 && (
+            {projects.length > 0 && (
+              <div
+                inert={isSelecting}
+                className={cn(
+                  'flex flex-wrap gap-2 transition-opacity max-lg:w-full',
+                  // Phones don't have room for all three in a row, so Select goes beside the title
+                  'max-sm:[&>:last-child]:absolute max-sm:[&>:last-child]:-top-1.5 max-sm:[&>:last-child]:right-0',
+                  isSelecting && 'opacity-40 lg:hidden',
+                )}
+              >
                 <PhotoActions {...actions} selectedIds={null} openId={null} layout="list" />
-              )}
-              <Button variant="primary-cta" onClick={onChoose} disabled={isDisabled} className="max-md:-order-1 max-md:w-full md:max-lg:ml-auto">
-                <ImagePlus />
-                {t('Open photos')}
-              </Button>
-            </div>
+              </div>
+            )}
           </div>
 
           <LibraryBar
@@ -363,7 +368,7 @@ const PhotoLibrary = ({
           <div className="mx-auto max-w-lg px-1.5 pb-1.5">
             <div className="flex h-11 items-center justify-between pl-2.5">
               <span className="text-sm font-semibold" aria-live="polite">
-                {getTitle()}
+                {selectedTitle}
               </span>
               <button
                 type="button"
