@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { useStore } from '@nanostores/react';
 import { ChevronLeft, Download, ImagePlus, Loader2 } from 'lucide-react';
-import { find, last, maxBy, orderBy, partition, sumBy, uniqBy } from 'lodash-es';
+import { find, last, maxBy, orderBy, partition, sumBy, times, uniqBy } from 'lodash-es';
 import { navigate } from 'astro:transitions/client';
 import {
   AlertDialog,
@@ -42,6 +42,7 @@ import {
 } from '@/stores/photoSessionStore';
 import type { SessionRecord } from '@/stores/sessionsStore';
 import { $uploads, addUploads, isActive, markInAlbum, resumeUploads } from '@/stores/uploadsStore';
+import { movePhoto } from '@/lib/albumTransition';
 import type { User } from '@/types/user';
 import { AlbumMenu, BottomActions, CoverActions, SORT_LABELS, type SortOption } from './AlbumActions';
 import AlbumCover from './AlbumCover';
@@ -64,6 +65,8 @@ interface PhotoSessionProps {
   isLoadingMore: boolean;
   hasMore: boolean;
   totalPhotos: number;
+  /** Known before the photos themselves, or missing when nothing is known yet. */
+  expectedPhotos?: number;
   allSessionsSize: number;
   roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
   user: User | null;
@@ -106,6 +109,34 @@ const saveLikes = ({ id, expires_at }: SessionRecord, likes: string[]) => {
   updateLocalSessionData({ likedPhotos: { ...likedPhotos, [id]: { expire_at: expires_at, likes } } });
 };
 
+const MAX_PLACEHOLDERS = 13;
+
+/** The shape of the photos that are on their way, so the page doesn't jump when they get here. */
+const PhotoPlaceholders = ({ count = MAX_PLACEHOLDERS }: { count?: number }) => {
+  const { t } = usePageText();
+  return (
+    <div role="status">
+      <span className="sr-only">{t('Loading photos...')}</span>
+      <div aria-hidden="true" className="motion-safe:animate-pulse">
+        <div className="px-3.5 pb-2 pt-3.5 md:px-0">
+          <div className="h-6 w-20 rounded bg-slate-200 dark:bg-slate-800 md:h-7" />
+        </div>
+        <div className="grid grid-cols-3 gap-0.5 md:grid-cols-4 md:gap-1.5">
+          {times(Math.min(count, MAX_PLACEHOLDERS), (index) => (
+            <div
+              key={index}
+              className={cn(
+                'aspect-square bg-slate-200 dark:bg-slate-800 md:aspect-[3/2] md:rounded-[3px]',
+                index === 0 && count >= 3 && 'max-md:col-span-2 max-md:row-span-2',
+              )}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const PhotoSession = ({
   session,
   photoSession,
@@ -114,6 +145,7 @@ const PhotoSession = ({
   isLoadingMore,
   hasMore,
   totalPhotos,
+  expectedPhotos,
   allSessionsSize,
   roleId,
   user,
@@ -174,6 +206,8 @@ const PhotoSession = ({
   }, [photoSession, heldPhotos, uploads]);
 
   const isEmpty = ownPhotos.length === 0 && pendingPhotos.length === 0 && !uploads.some(({ isInAlbum }) => !isInAlbum);
+
+  const isWaiting = isEmpty && isLoading && expectedPhotos !== 0;
 
   const photos = useMemo(() => {
     if (sort === 'most-liked') {
@@ -278,7 +312,7 @@ const PhotoSession = ({
     );
     observer.observe(endRef.current);
     return () => observer.disconnect();
-  }, [hasMore, photoSession.length]);
+  }, [hasMore, photoSession.length, isLoading]);
 
   useEffect(() => () => saveControllerRef.current?.abort(), []);
 
@@ -361,17 +395,40 @@ const PhotoSession = ({
     }
   };
 
+  const findPhoto = (photoId: string | null) => {
+    const place = photoId && photosRef.current?.querySelector(`[data-photo-id="${photoId}"]`);
+    // In the grid the whole square moves, and in the feed only the picture on the card
+    return place ? place.querySelector('article > div img, article > div video') ?? place : null;
+  };
+
   const openFeed = useCallback((photoId: string | null) => {
     gridScrollRef.current = window.scrollY;
     openedPhotoIdRef.current = photoId;
     viewedPhotoIdRef.current = photoId;
-    setSelectedPhotoId(photoId);
-    setOneView(true);
+    movePhoto(
+      () => findPhoto(photoId),
+      () => {
+        setSelectedPhotoId(photoId);
+        setOneView(true);
+      },
+      () => findPhoto(photoId),
+    );
   }, []);
 
   const closeFeed = () => {
-    setSelectedPhotoId(null);
-    setOneView(false);
+    if (!isFeed) {
+      setSelectedPhotoId(null);
+      setOneView(false);
+      return;
+    }
+    movePhoto(
+      () => findPhoto(viewedPhotoIdRef.current),
+      () => {
+        setSelectedPhotoId(null);
+        setOneView(false);
+      },
+      () => findPhoto(viewedPhotoIdRef.current),
+    );
   };
 
   const handleView = (isOpening: boolean) => {
@@ -584,12 +641,13 @@ const PhotoSession = ({
     'rounded-md px-2 py-2 font-semibold text-slate-700 hover:text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-200 dark:hover:text-white';
 
   return (
-    <div ref={albumRef} data-album-view>
+    <div ref={albumRef} data-album-view={session.id}>
       <AlbumCover
         ref={coverRef}
         name={albumName}
         photos={ownPhotos}
-        totalPhotos={totalPhotos}
+        totalPhotos={isWaiting ? expectedPhotos : totalPhotos}
+        isWaiting={isWaiting}
         expiresAt={session.expires_at}
         onBack={handleBackArrow}
         backLabel={backLabel}
@@ -641,7 +699,7 @@ const PhotoSession = ({
         </div>
       )}
 
-      {isPhone && !isEmpty && !isSelecting && <PhotoViewTabs oneView={oneView} setOneView={handleView} />}
+      {isPhone && (!isEmpty || isWaiting) && !isSelecting && <PhotoViewTabs oneView={oneView} setOneView={handleView} />}
 
       <section
         ref={photosRef}
@@ -651,8 +709,10 @@ const PhotoSession = ({
           uploads.length > 0 && 'max-md:pb-20',
         )}
       >
-        {isEmpty ? (
-          (!isLoading || isPicking) && <UploadPhotosMessage handleOpenUploadModal={handleAdd} />
+        {isWaiting && !isPicking ? (
+          <PhotoPlaceholders count={expectedPhotos} />
+        ) : isEmpty ? (
+          <UploadPhotosMessage handleOpenUploadModal={handleAdd} />
         ) : (
           <div className="relative">
             {!isPhone && !isSelecting && (
@@ -798,7 +858,8 @@ const PhotoSession = ({
         isOpen={showShareModal}
         onClose={() => setShowShareModal(false)}
         sessionId={session.id}
-        roleId={roleId}
+        // Its other keys aren't here yet, and a link without one only lets people look
+        roleId={isLoading && !session.editor_key ? 'VIEWER' : roleId}
         sessionName={session.name}
         expireAt={session.expires_at}
       />

@@ -70,6 +70,9 @@ const GhostMeter = ({ share, hasProblem }: { share: number; hasProblem: boolean 
   );
 };
 
+/** When each message about added photos goes away, so leaving the album and coming back doesn't show it again. */
+const hideTimes = new Map<string, number>();
+
 const PREVIEW_COUNT = 3;
 
 const NewPhotoPreviews = ({ photos }: { photos: PhotoRecord[] }) => {
@@ -120,7 +123,7 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
   const deletedCount = useStore($deletedCount);
   const { items, isWaiting } = useStore($uploads);
   const sentShare = useStore($sentShare);
-  const [seenBatch, setSeenBatch] = useState('');
+  const [, setHiddenCount] = useState(0);
 
   const uploads = albumId ? getLastBatch(items, albumId) : [];
   const active = uploads.filter(isActive);
@@ -133,7 +136,9 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
     if (!isFinished) {
       return;
     }
-    const timer = setTimeout(() => setSeenBatch(batchKey), failed.length > 0 ? PROBLEM_MS : SHOWN_MS);
+    const hideAt = hideTimes.get(batchKey) ?? Date.now() + (failed.length > 0 ? PROBLEM_MS : SHOWN_MS);
+    hideTimes.set(batchKey, hideAt);
+    const timer = setTimeout(() => setHiddenCount((count) => count + 1), Math.max(hideAt - Date.now(), 0));
     return () => clearTimeout(timer);
   }, [isFinished, batchKey, failed.length]);
 
@@ -141,7 +146,7 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
 
   const handleStop = () => {
     stopUploads(albumId ?? '');
-    setSeenBatch(`${uploads[0]?.batch}-0`);
+    hideTimes.set(`${uploads[0]?.batch}-0`, 0);
     showMessage({
       icon: 'ghost',
       title: t('Stopped'),
@@ -179,7 +184,7 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
         action: { label: t('Stop'), onClick: handleStop },
       };
     }
-    if (!isFinished || seenBatch === batchKey) {
+    if (!isFinished || (hideTimes.get(batchKey) ?? Infinity) <= Date.now()) {
       if (newPhotos.length === 0) {
         return null;
       }

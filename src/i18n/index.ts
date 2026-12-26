@@ -2,7 +2,7 @@ import { es } from './es';
 
 export type Lang = 'en' | 'es';
 
-const TRANSLATED_PATHS = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos', '/editor', '/video-editor'];
+const TRANSLATED_PATHS = ['/', '/pricing', '/how-to-use', '/faq', '/albums', '/albums/photos', '/albums/gone', '/editor', '/video-editor'];
 
 /** Remembers the language for pages that keep one address in both languages. */
 export const LANG_COOKIE = 'everspass-lang';

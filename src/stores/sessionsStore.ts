@@ -1,4 +1,5 @@
 import { atom } from 'nanostores';
+import { some } from 'lodash-es';
 import { loadSessionsByDeviceId, type SessionRecord } from '@/services/loadSessions';
 
 interface SessionsStore {
@@ -32,7 +33,23 @@ const rememberCreatedSession = (session: SessionRecord): void => {
 const takeCreatedSession = (sessionId: string): SessionRecord | null => {
   const session = createdSession?.id === sessionId ? createdSession : null;
   createdSession = null;
+  const store = $sessions.get();
+  if (session && store.deviceId && !store.hasMore && !some(store.sessions, { id: session.id })) {
+    // Already in the list when going back to it
+    $sessions.set({ ...store, sessions: [...store.sessions, session] });
+  }
   return session;
+};
+
+/** Keeps the list right after photos were added or deleted, until it loads again. */
+const setPhotoCount = (sessionId: string, count: number): void => {
+  const store = $sessions.get();
+  if (some(store.sessions, ({ id, total_photos }) => id === sessionId && total_photos !== count)) {
+    $sessions.set({
+      ...store,
+      sessions: store.sessions.map((session) => (session.id === sessionId ? { ...session, total_photos: count } : session)),
+    });
+  }
 };
 
 const fetchSessions = async (
@@ -68,5 +85,5 @@ const fetchSessions = async (
   }
 };
 
-export { $sessions, fetchSessions, rememberCreatedSession, takeCreatedSession };
+export { $sessions, fetchSessions, rememberCreatedSession, takeCreatedSession, setPhotoCount };
 export type { SessionRecord, SessionsStore };

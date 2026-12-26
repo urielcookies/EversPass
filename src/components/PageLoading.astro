@@ -18,7 +18,7 @@ const { lang = getLang(Astro.url.pathname) } = Astro.props;
     /* A full screen, so the footer isn't seen until the page is ready */
     min-height: 100svh;
     /* The middle of the screen, counting the nav bar and the space above */
-    padding-top: max(3rem, calc(50svh - 13rem));
+    padding-top: max(3rem, calc(50svh - 11rem));
   }
 
   /*
@@ -27,11 +27,16 @@ const { lang = getLang(Astro.url.pathname) } = Astro.props;
    */
   .page-loading:not(:has(astro-island > *)) > .page-loading-ghost,
   .page-loading:has(astro-island .text-center > .logo-loader) > .page-loading-ghost,
+  .page-loading:has([data-page-waiting]) > .page-loading-ghost,
   .page-loading:has(astro-island > [role='status']:only-child:empty) > .page-loading-ghost {
     display: flex;
   }
 
   .page-loading:has(astro-island .text-center > .logo-loader) > astro-island {
     display: none !important;
+  }
+
+  .page-loading [data-page-waiting] {
+    visibility: hidden;
   }
 </style>

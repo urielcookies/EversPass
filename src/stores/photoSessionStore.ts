@@ -1,7 +1,8 @@
 // src/stores/activePhotoSessionStore.ts
 
 import { atom } from 'nanostores';
-import { clamp, differenceBy, last, maxBy, some, reject, uniqBy } from 'lodash-es';
+import { clamp, compact, differenceBy, last, maxBy, some, reject, uniqBy } from 'lodash-es';
+import { setPhotoCount } from '@/stores/sessionsStore';
 import fetchPhotosForSession, { type PagedPhotoResponse, type PhotoRecord } from '@/services/fetchPhotosForSession';
 
 interface ActivePhotoSessionStore {
@@ -34,6 +35,65 @@ const $activePhotoSession = atom<ActivePhotoSessionStore>({
   sessionSize: 0,
   totalDeviceSessionsSize: 0,
 });
+
+interface KnownPhotos {
+  photos: PhotoRecord[];
+  totalItems: number;
+  totalDeviceSessionsSize: number;
+}
+
+/** What was last seen of each album, to show it right away while it loads again. */
+const knownPhotos = new Map<string, KnownPhotos>();
+
+/** Keeps only the first page, since the rest loads while scrolling. */
+const rememberPhotos = (sessionId: string, { photos, ...totals }: KnownPhotos): void => {
+  knownPhotos.set(sessionId, { ...totals, photos: photos.slice(0, $activePhotoSession.get().perPage) });
+};
+
+/** Puts what is known of an album on screen, and says how many photos it has if that is known. */
+const showKnownPhotos = (sessionId: string): number | undefined => {
+  const known = knownPhotos.get(sessionId);
+  const store = $activePhotoSession.get();
+  if (known && known.photos.length > 0 && store.sessionId !== sessionId) {
+    const totalPages = Math.ceil(known.totalItems / store.perPage);
+    $activePhotoSession.set({ ...store, ...known, pendingPhotos: [], sessionId, page: 1, totalPages, error: null });
+  }
+  return known?.totalItems;
+};
+
+/** Everything last seen of an album, or nothing when only part of it was. */
+const getKnownPhotos = (sessionId: string): PhotoRecord[] | null => {
+  const known = knownPhotos.get(sessionId);
+  return known && known.photos.length === known.totalItems ? known.photos : null;
+};
+
+const forgetPhotos = (sessionId: string): void => {
+  knownPhotos.delete(sessionId);
+};
+
+const FIRST_SCREEN_COUNT = 8;
+
+const loadImage = (source: string): Promise<void> => {
+  const image = new Image();
+  image.src = source;
+  return image.decode().catch(() => undefined);
+};
+
+/** Gets the cover and the photos on the first screen ready, so they all show together. */
+const loadFirstImages = async (photos: PhotoRecord[]): Promise<void> => {
+  const isVideo = ({ media_type }: PhotoRecord) => media_type === 'video';
+  const cover = maxBy(photos.filter((photo) => !isVideo(photo) || photo.video_thumbnail_url), 'likes');
+  const sources = photos
+    .slice(0, FIRST_SCREEN_COUNT)
+    .map((photo) => (isVideo(photo) ? photo.video_thumbnail_url : photo.thumbnail_800_url))
+    .concat(cover && !isVideo(cover) ? cover.thumbnail_1200_url : []);
+  await Promise.all(compact(sources).map(loadImage));
+};
+
+/** Starts loading an album's first photos when someone is about to open it. */
+const warmUpPhotos = (sessionId: string): void => {
+  void loadFirstImages(knownPhotos.get(sessionId)?.photos ?? []);
+};
 
 /** The most photos the backend sends at once. */
 const MAX_PER_REQUEST = 500;
@@ -120,6 +180,10 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1, opt
     });
 
   } catch (e: any) {
+    // The album was closed or changed while this was loading
+    if ($activePhotoSession.get().sessionId !== sessionId) {
+      return;
+    }
     $activePhotoSession.set({ ...$activePhotoSession.get(), isLoading: false, isLoadingMore: false, error: e.message });
   }
 
@@ -197,6 +261,11 @@ const removePhoto = (photoId: string) => {
  */
 const clearPhotos = () => {
   queued = null;
+  const { sessionId, photos, page, totalItems, totalDeviceSessionsSize } = $activePhotoSession.get();
+  if (sessionId && page > 0) {
+    rememberPhotos(sessionId, { photos, totalItems, totalDeviceSessionsSize });
+    setPhotoCount(sessionId, totalItems);
+  }
   $activePhotoSession.set({
     ...$activePhotoSession.get(),
     photos: [],
@@ -214,5 +283,5 @@ const clearPhotos = () => {
 };
 
 
-export { $activePhotoSession, fetchPhotoSession, fetchNextPageForActiveSession, fetchAllPhotos, showPendingPhotos, changePhotoLikes, removePhoto, clearPhotos }; // Export the new method
+export { $activePhotoSession, fetchPhotoSession, fetchNextPageForActiveSession, fetchAllPhotos, showPendingPhotos, changePhotoLikes, removePhoto, clearPhotos, rememberPhotos, forgetPhotos, getKnownPhotos, showKnownPhotos, loadFirstImages, warmUpPhotos }; // Export the new method
 export type { PhotoRecord, ActivePhotoSessionStore };

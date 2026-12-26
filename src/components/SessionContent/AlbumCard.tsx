@@ -4,8 +4,10 @@ import { compact, maxBy, without } from 'lodash-es';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
+import '@/lib/albumTransition';
 import { cn } from '@/lib/utils';
 import fetchPhotosForSession, { type PhotoRecord } from '@/services/fetchPhotosForSession';
+import { getKnownPhotos, rememberPhotos, warmUpPhotos } from '@/stores/photoSessionStore';
 
 interface AlbumCardProps {
   sessionId: string;
@@ -51,6 +53,14 @@ const pickCoverImages = (photos: PhotoRecord[]): string[] => {
   return compact([main, middle, last].map((photo) => photo && getImage(photo)));
 };
 
+/** The covers already seen, so coming back to the albums doesn't load them in front of people again. */
+const knownCovers = new Map<string, Cover>();
+
+const getKnownCover = (sessionId: string): Cover | null => {
+  const photos = getKnownPhotos(sessionId);
+  return photos ? { images: pickCoverImages(photos), count: photos.length } : knownCovers.get(sessionId) ?? null;
+};
+
 /** True from the first time the card gets near the screen, so long lists don't load every album at once. */
 const useIsNear = (cardRef: RefObject<HTMLElement | null>): boolean => {
   const [isNear, setIsNear] = useState(false);
@@ -76,7 +86,7 @@ const useIsNear = (cardRef: RefObject<HTMLElement | null>): boolean => {
 };
 
 const useCover = (sessionId: string, isEmpty: boolean, isNear: boolean, version?: string) => {
-  const [cover, setCover] = useState<Cover | null>(null);
+  const [cover, setCover] = useState(() => getKnownCover(sessionId));
   const [hasFailed, setHasFailed] = useState(false);
 
   useEffect(() => {
@@ -89,9 +99,12 @@ const useCover = (sessionId: string, isEmpty: boolean, isNear: boolean, version?
     }
     let isCurrent = true;
     fetchPhotosForSession(sessionId, 1, PHOTOS_TO_CHECK).then(
-      ({ items, totalItems }) => {
+      ({ items, totalItems, totalDeviceSessionsSize }) => {
+        rememberPhotos(sessionId, { photos: items, totalItems, totalDeviceSessionsSize });
         if (isCurrent) {
-          setCover({ images: pickCoverImages(items), count: totalItems });
+          const loaded = { images: pickCoverImages(items), count: totalItems };
+          knownCovers.set(sessionId, loaded);
+          setCover(loaded);
           setHasFailed(false);
         }
       },
@@ -174,8 +187,9 @@ const AlbumCard = ({
   };
 
   return (
-    <li ref={cardRef} data-slide={sessionId} className="group relative min-w-0">
+    <li ref={cardRef} data-slide={sessionId} onPointerEnter={() => warmUpPhotos(sessionId)} className="group relative min-w-0">
       <div
+        data-album-pictures
         className={cn(
           'relative grid h-56 grid-rows-2 gap-[3px] overflow-hidden rounded-md bg-slate-100 outline outline-2 outline-offset-2 outline-transparent transition-[outline-color] group-focus-within:outline-sky-500 group-hover:outline-slate-400 dark:bg-slate-900 lg:h-72',
           images.length > 1 ? 'grid-cols-[2fr_1fr]' : 'grid-cols-1',

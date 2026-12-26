@@ -849,4 +849,8 @@ export const es: Record<string, string> = {
   "This device couldn't finish the video. Close other apps and try again, or make it on a computer.": 'Este dispositivo no pudo terminar el video. Cierra otras apps e inténtalo otra vez, o créalo en una computadora.',
   "This device couldn't finish at this size. Choose a smaller one, or make it on a computer.": 'Este dispositivo no pudo terminar en este tamaño. Elige uno más pequeño o créalo en una computadora.',
   'Remove the clips with missing files first.': 'Primero quita los clips a los que les falta el archivo.',
+  "The album couldn't be opened": 'No se pudo abrir el álbum',
+  'Something went wrong on our side. Try again in a moment.': 'Algo falló de nuestro lado. Inténtalo otra vez en un momento.',
+  'Albums delete themselves after 24 hours, along with every photo in them. Yours can start right now, no account needed.': 'Los álbumes se borran solos después de 24 horas, con todas sus fotos. Puedes empezar el tuyo ahora mismo, sin cuenta.',
+  'Make your own album': 'Haz tu propio álbum',
 };

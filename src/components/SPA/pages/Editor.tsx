@@ -1465,6 +1465,8 @@ const Editor = () => {
     [selectedIds, shownProjects],
   );
   const isBusy = isOpening || progress !== null;
+  // The page keeps its ghost until it's known what to show, or until the photo from before a reload is back
+  const isWaiting = !photo && (!hasLoadedSaved || isReturning);
 
   /** Returns whether the key did something. */
   const pressPhotoKey = (key: string): boolean => {
@@ -1587,6 +1589,7 @@ const Editor = () => {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
+      data-page-waiting={isWaiting || undefined}
       className={cn(
         'fixed inset-x-0 bottom-0 z-40 flex flex-col bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100',
         // The nav bar stays visible above, and is shorter while a photo is open.

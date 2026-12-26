@@ -10,7 +10,10 @@ interface AlbumCoverProps {
   ref?: Ref<HTMLElement>;
   name: string;
   photos: PhotoRecord[];
-  totalPhotos: number;
+  /** Missing until it is known. */
+  totalPhotos?: number;
+  /** The photos are still on their way, so there will be a cover. */
+  isWaiting: boolean;
   expiresAt: string;
   onBack: () => void;
   backLabel: string;
@@ -24,27 +27,30 @@ const getImage = ({ media_type, thumbnail_1200_url, video_thumbnail_url }: Photo
   media_type === 'video' ? video_thumbnail_url : thumbnail_1200_url;
 
 /** The most liked photo, or the newest one when nothing has likes. */
-const getCoverImage = (photos: PhotoRecord[]): string | null => {
+const getCoverPhoto = (photos: PhotoRecord[]): PhotoRecord | undefined =>
   // Photos arrive newest first, and maxBy keeps the first of a tie.
-  const cover = maxBy(photos.filter(getImage), 'likes');
-  return (cover && getImage(cover)) ?? null;
-};
+  maxBy(photos.filter(getImage), 'likes');
 
-const AlbumCover = ({ ref, name, photos, totalPhotos, expiresAt, onBack, backLabel, menu, actions }: AlbumCoverProps) => {
+const AlbumCover = ({ ref, name, photos, totalPhotos, isWaiting, expiresAt, onBack, backLabel, menu, actions }: AlbumCoverProps) => {
   const { t } = usePageText();
-  const image = getCoverImage(photos);
+  const cover = getCoverPhoto(photos);
+  const image = cover && getImage(cover);
 
   return (
     <header
       ref={ref}
       className={cn(
         'relative isolate flex flex-col justify-end overflow-hidden bg-slate-950 text-white',
-        image ? 'min-h-[318px] md:min-h-[372px]' : 'min-h-[230px] bg-sky-900 md:min-h-[260px]',
+        image || isWaiting ? 'min-h-[318px] md:min-h-[372px]' : 'min-h-[230px] bg-sky-900 md:min-h-[260px]',
       )}
     >
       {image && (
         <>
-          <div className="cover-photo absolute inset-0 -z-10">
+          <div
+            // The smaller copy is already here when coming from the albums page
+            style={{ backgroundImage: `url("${cover.media_type === 'video' ? image : cover.thumbnail_800_url}")` }}
+            className="cover-photo absolute inset-0 -z-10 bg-cover bg-[position:50%_42%]"
+          >
             <img
               key={image}
               src={image}
@@ -78,9 +84,11 @@ const AlbumCover = ({ ref, name, photos, totalPhotos, expiresAt, onBack, backLab
           </h1>
           <p className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.95rem] font-semibold md:mt-4 md:text-lg">
             <GhostCountdown expiresAt={expiresAt} className="text-amber-300" />
-            <span className="font-medium text-white/80">
-              {totalPhotos === 1 ? t('1 photo') : t('{count} photos', { count: totalPhotos })}
-            </span>
+            {totalPhotos !== undefined && (
+              <span className="font-medium text-white/80">
+                {totalPhotos === 1 ? t('1 photo') : t('{count} photos', { count: totalPhotos })}
+              </span>
+            )}
           </p>
         </div>
         <div className="hidden shrink-0 items-center gap-2.5 md:flex">{actions}</div>

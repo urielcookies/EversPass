@@ -215,7 +215,7 @@
 
 // export default PhotoGrid;
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
 import { Check, Download, Heart, Play, RotateCw, X } from 'lucide-react';
 import { clamp, groupBy, orderBy, sumBy } from 'lodash-es';
@@ -355,10 +355,12 @@ const useShapes = (photos: PhotoRecord[], isActive: boolean): Record<string, num
 const useWidth = () => {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  useEffect(() => {
+  // Before the first paint, so the photos show together with the rest of the page
+  useLayoutEffect(() => {
     if (!ref.current) {
       return;
     }
+    setWidth(ref.current.getBoundingClientRect().width);
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(ref.current);
     return () => observer.disconnect();
