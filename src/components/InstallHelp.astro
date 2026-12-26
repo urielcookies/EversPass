@@ -1,0 +1,53 @@
+---
+import { useTranslations, type Lang } from '@/i18n';
+
+interface Props {
+  lang: Lang;
+  buttonClasses: string;
+}
+
+const t = useTranslations(Astro.props.lang);
+
+const ICONS = {
+  lines: 'M4 6h16M4 12h16M4 18h10',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  menu: 'M12 5v.01M12 12v.01M12 19v.01',
+  share: 'M12 15V3M8 7l4-4 4 4M8 10H6v11h12V10h-2',
+  down: 'M5 9l7 7 7-7',
+  add: 'M12 8v8M8 12h8M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z',
+};
+
+/** Browsers keep installing in different places. findInstallGuide says which of these someone has. */
+const steps: { guides: string; text: string; icon?: keyof typeof ICONS }[] = [
+  { guides: 'iphone', text: 'Tap {icon} on the left of the address bar.', icon: 'lines' },
+  { guides: 'iphone-26', text: 'Tap {icon} next to the address bar.', icon: 'dots' },
+  { guides: 'iphone iphone-26', text: 'Tap {icon} Share.', icon: 'share' },
+  { guides: 'apple', text: 'Tap {icon} Share in your browser.', icon: 'share' },
+  { guides: 'iphone', text: 'Tap {icon} View More, at the bottom right.', icon: 'down' },
+  { guides: 'iphone-26', text: 'Tap {icon} More, at the bottom right.', icon: 'dots' },
+  { guides: 'apple', text: 'Scroll down. If you see View More or More in the bottom row, tap it.' },
+  { guides: 'iphone iphone-26 apple', text: 'Tap {icon} Add to Home Screen.', icon: 'add' },
+  { guides: 'iphone iphone-26 apple', text: 'Tap Add, at the top right.' },
+  { guides: 'android', text: "Open your browser's menu, usually {icon} at the top.", icon: 'menu' },
+  { guides: 'android', text: 'Tap Add to Home screen.' },
+  { guides: 'android', text: 'Tap Install.' },
+];
+---
+{/* For when the browser can't install by itself, like on iPhones and iPads */}
+<dialog id="install-help" aria-labelledby="install-help-title" class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-lg border border-slate-200 bg-white p-6 text-slate-800 backdrop:bg-black/70 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
+  <h2 id="install-help-title" class="text-xl font-bold text-slate-950 dark:text-white" style="font-stretch: 112%">{t('Install EversPass')}</h2>
+  <ol class="mt-4 list-decimal space-y-3 pl-5 leading-relaxed marker:font-bold marker:text-sky-700 dark:marker:text-sky-300">
+    {steps.map(({ guides, text, icon }) => {
+      const [before, after = ''] = t(text).split('{icon}');
+      return (
+        <li data-guides={guides} hidden class="pl-1.5">{before}{icon && (
+          <span class="mx-0.5 inline-flex h-7 w-7 items-center justify-center rounded-md bg-slate-200 align-middle text-slate-950 dark:bg-slate-700 dark:text-white"><svg class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width={icon === 'dots' || icon === 'menu' ? 3.5 : 2} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={ICONS[icon]} /></svg></span>
+        )}{after}</li>
+      );
+    })}
+  </ol>
+  <p class="mt-4 text-sm text-slate-600 dark:text-slate-400">{t('Then open EversPass from your home screen, like any other app.')}</p>
+  <form method="dialog" class="mt-6">
+    <button class:list={["w-full justify-center", Astro.props.buttonClasses]}>{t('Got it')}</button>
+  </form>
+</dialog>

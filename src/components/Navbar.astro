@@ -1,4 +1,5 @@
 ---
+import InstallHelp from '@/components/InstallHelp.astro';
 import { SignInButton, SignUpButton, UserButton } from "@clerk/astro/components";
 import Logo from '@/components/Logo.astro';
 import SettingsIcon from '@/components/SettingsIcon.astro';
@@ -238,8 +239,11 @@ const userButtonAppearanceConfig = {
     const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     const showInstall = () => {
-      const canInstall = !isInstalled() && (isApple || Boolean(window.installPrompt));
+      const canOffer = isApple || Boolean(window.installPrompt);
+      const canInstall = !isInstalled() && !window.hasInstalled && (canOffer || /Android/.test(navigator.userAgent));
       document.documentElement.toggleAttribute('data-can-install', canInstall);
+      // Without an offer it could be installed already, so it isn't suggested then.
+      document.documentElement.toggleAttribute('data-can-suggest-install', canInstall && canOffer);
     };
     window.addEventListener('beforeinstallprompt', (event) => {
       event.preventDefault();
@@ -247,6 +251,7 @@ const userButtonAppearanceConfig = {
       showInstall();
     });
     window.addEventListener('appinstalled', () => {
+      window.hasInstalled = true;
       window.installPrompt = undefined;
       showInstall();
     });
@@ -346,21 +351,13 @@ const userButtonAppearanceConfig = {
 </nav>
 
 <!-- iPhones and iPads only let people install from the Share menu -->
-<dialog id="install-help" aria-labelledby="install-help-title" class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-lg border border-slate-200 bg-white p-6 text-slate-800 backdrop:bg-black/70 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
-  <h2 id="install-help-title" class="text-xl font-bold text-slate-950 dark:text-white" style="font-stretch: 112%">{t('Install EversPass')}</h2>
-  <ol class="mt-4 list-decimal space-y-2 pl-5 leading-relaxed">
-    <li>{t("Open your browser's Share menu.")}</li>
-    <li>{t('Choose "Add to Home Screen".')}</li>
-  </ol>
-  <form method="dialog" class="mt-6">
-    <button class:list={["w-full justify-center", mainButtonClasses]}>{t('Got it')}</button>
-  </form>
-</dialog>
+<InstallHelp lang={lang} buttonClasses={mainButtonClasses} />
 
 <script>
   import { $isLoadedStore, updateClerkOptions } from '@clerk/astro/client';
   import { runInjectionScript } from '@clerk/astro/internal';
   import { initLanguageSwitch, LANGUAGE_EVENT } from '@/scripts/languageSwitch';
+  import { showInstallHelp } from '@/scripts/installHelp';
   import { fadeTheme } from '@/scripts/theme';
 
   initLanguageSwitch();
@@ -382,7 +379,7 @@ const userButtonAppearanceConfig = {
   const install = async () => {
     const prompt = window.installPrompt;
     if (!prompt) {
-      document.querySelector<HTMLDialogElement>('#install-help')?.showModal();
+      showInstallHelp();
       return;
     }
     // Each prompt works once. The browser sends a new one if it can be offered again.
