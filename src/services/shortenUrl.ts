@@ -22,6 +22,9 @@ interface ShareLink {
   qrImage: string | null;
 }
 
+/** On a very slow connection the long link is better than waiting for a short one. */
+const MAX_WAIT_MS = 5000;
+
 const shortenUrl = async ({ fullUrl, sessionId, roleId }: ShortenUrlParams): Promise<string> => {
   const response = await axios.post(
     `${BACKEND_API}/get-or-create-short-code`,
@@ -30,7 +33,7 @@ const shortenUrl = async ({ fullUrl, sessionId, roleId }: ShortenUrlParams): Pro
       session_id: sessionId,
       role_id: roleId,
     },
-    { headers: getAlbumHeaders(sessionId) },
+    { headers: getAlbumHeaders(sessionId), timeout: MAX_WAIT_MS },
   );
   return `${SITE_URL}/s/${response.data.shortCode}`;
 };
