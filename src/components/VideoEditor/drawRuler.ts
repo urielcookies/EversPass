@@ -1,12 +1,15 @@
-import { toTicks } from '@/lib/videoEditor/types';
+import { startsBar, type BeatMark } from '@/lib/videoEditor/beatCuts';
+import { toSeconds, toTicks } from '@/lib/videoEditor/types';
 import { formatTime } from './formatTime';
 
 export const RULER_HEIGHT = 26;
 const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 const MIN_LABEL_GAP = 64;
+/** Beats closer together than this would only be a gray line, so then just the bars show. In pixels. */
+const MIN_BEAT_GAP = 5;
 
 /** Draws the times along the top. Left is where the timeline's start is, in pixels. */
-export const drawRuler = (canvas: HTMLCanvasElement, width: number, left: number, pixelsPerSecond: number): void => {
+export const drawRuler = (canvas: HTMLCanvasElement, width: number, left: number, pixelsPerSecond: number, beatMarks: BeatMark[]): void => {
   const context = canvas.getContext('2d');
   if (!context || width === 0) {
     return;
@@ -36,4 +39,15 @@ export const drawRuler = (canvas: HTMLCanvasElement, width: number, left: number
       context.fill();
     });
   }
+
+  const [one, two] = beatMarks;
+  const gap = one && two ? toSeconds(two.time - one.time) * pixelsPerSecond : 0;
+  beatMarks.forEach((mark) => {
+    const x = left + toSeconds(mark.time) * pixelsPerSecond;
+    const isBar = startsBar(mark);
+    if (x > -1 && x < width && (isBar || gap >= MIN_BEAT_GAP) && gap * 4 >= MIN_BEAT_GAP) {
+      const height = isBar ? 6 : 3;
+      context.fillRect(Math.round(x), RULER_HEIGHT - height, 1, height);
+    }
+  });
 };

@@ -44,6 +44,38 @@ const layOut = (timeline: Timeline, videoClips: Clip[]): Timeline => {
   return { ...timeline, clips: [...placed, ...timeline.clips.filter(({ trackId }) => trackId !== VIDEO_TRACK_ID)] };
 };
 
+/** A piece of a video, before it has a place. One that was on the timeline already keeps its id. */
+export type VideoPart = Pick<Clip, 'mediaId' | 'offset' | 'duration' | 'fit'> & { id?: string };
+
+/** Puts these pieces on the video track, one after another, instead of what was there. */
+export const setVideos = (timeline: Timeline, parts: VideoPart[]): Timeline =>
+  layOut(
+    timeline,
+    parts.map(({ id = createId(), mediaId, offset, duration, fit }) => ({ id, trackId: VIDEO_TRACK_ID, mediaId, start: -1, offset, duration: Math.round(duration), fit })),
+  );
+
+const toWholeParts = (media: NewClip[]): VideoPart[] =>
+  media.filter(({ kind }) => kind === 'video').map(({ id, duration }) => ({ mediaId: id, offset: 0, duration, fit: 'fill' }));
+
+/** Every clip from start to end, to watch and pick from. */
+export const createReel = (shape: Shape, media: NewClip[]): Timeline => setVideos(createTimeline(shape), toWholeParts(media));
+
+/** Only the song and other sounds, to tap along with. */
+export const removeVideos = (timeline: Timeline): Timeline => setVideos(timeline, []);
+
+/** Whether the clips are still as long as they were filmed, so picking parts can replace them. */
+export const hasOnlyWholeClips = (timeline: Timeline, media: NewClip[]): boolean =>
+  getVideoClips(timeline).every(({ mediaId, offset, duration }) => offset === 0 && duration === media.find(({ id }) => id === mediaId)?.duration);
+
+/** What's on the timeline in order, and then the clips that aren't. */
+export const getSources = (timeline: Timeline, media: NewClip[]): VideoPart[] => {
+  const used = getVideoClips(timeline);
+  return [
+    ...used.map(({ mediaId, offset, duration, fit }) => ({ mediaId, offset, duration, fit })),
+    ...toWholeParts(media.filter(({ id }) => !used.some(({ mediaId }) => mediaId === id))),
+  ];
+};
+
 const replaceClip = (timeline: Timeline, clip: Clip): Timeline => {
   const clips = timeline.clips.map((current) => (current.id === clip.id ? clip : current));
   const next = { ...timeline, clips };

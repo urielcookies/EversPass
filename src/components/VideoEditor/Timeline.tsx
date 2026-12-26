@@ -11,6 +11,7 @@ import {
 import { clamp } from 'lodash-es';
 import { AudioLines, Film, Lock, LockOpen, Volume2, VolumeX } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
+import type { BeatMark } from '@/lib/videoEditor/beatCuts';
 import type { Player } from '@/lib/videoEditor/player';
 import {
   findSnap,
@@ -53,6 +54,8 @@ interface TimelineProps {
   /** The playhead stays in the middle and the timeline moves under it, for phones. */
   isCompact: boolean;
   isSnapping: boolean;
+  /** Where the song's beats are. Edges stick to them too. */
+  beatMarks: BeatMark[];
   /** Shows only the most used controls. */
   isSimple: boolean;
   onSelect: (id: string | null) => void;
@@ -82,6 +85,8 @@ interface Gesture {
 const MIN_ZOOM = 2;
 const MAX_ZOOM = 240;
 const LEFT_SPACE = 16;
+/** In pixels. */
+const CLOSEST_BEATS = 24;
 const TRACK_GAP = 5;
 const EDGE = 44;
 const MOVE_START = 4;
@@ -102,6 +107,7 @@ const Timeline = ({
   selectedId,
   isCompact,
   isSnapping,
+  beatMarks,
   isSimple,
   onSelect,
   onChange,
@@ -130,8 +136,8 @@ const Timeline = ({
 
   const heights: Record<Track['kind'], number> = isCompact ? { video: 58, music: 44 } : { video: 66, music: 48 };
   const length = getLength(timeline);
-  const latestRef = useRef({ timeline, isCompact, isSnapping, player, selectedId, length });
-  latestRef.current = { timeline, isCompact, isSnapping, player, selectedId, length };
+  const latestRef = useRef({ timeline, isCompact, isSnapping, beatMarks, player, selectedId, length });
+  latestRef.current = { timeline, isCompact, isSnapping, beatMarks, player, selectedId, length };
 
   const getLeft = useCallback((): number => {
     const { time, scroll, width: areaWidth, zoom: scale } = viewRef.current;
@@ -153,7 +159,7 @@ const Timeline = ({
       guideRef.current.style.transform = `translate3d(${toX(view.guide ?? 0)}px, 0, 0)`;
     }
     if (rulerRef.current) {
-      drawRuler(rulerRef.current, view.width, left, view.zoom);
+      drawRuler(rulerRef.current, view.width, left, view.zoom, latestRef.current.beatMarks);
     }
     setVisibleFrom(Math.floor(-left / PIECE_WIDTH) * PIECE_WIDTH);
   }, [getLeft]);
@@ -234,7 +240,7 @@ const Timeline = ({
     }
   }, [fit, length, width]);
 
-  useLayoutEffect(place, [isCompact, place, timeline, zoom]);
+  useLayoutEffect(place, [beatMarks, isCompact, place, timeline, zoom]);
 
   // The page must not scroll or zoom instead, which only a listener of its own can stop
   useEffect(() => {
@@ -272,7 +278,11 @@ const Timeline = ({
       return null;
     }
     const reach = toTicks(9 / viewRef.current.zoom);
-    return findSnap(time, getSnapPoints(origin, clipId, viewRef.current.time), reach);
+    const points = getSnapPoints(origin, clipId, viewRef.current.time);
+    const [first, second] = latestRef.current.beatMarks;
+    // Beats that are too close together on the screen would hold on to every move
+    const canStick = second !== undefined && toSeconds(second.time - first.time) * viewRef.current.zoom >= CLOSEST_BEATS;
+    return findSnap(time, canStick ? points.concat(latestRef.current.beatMarks.map((mark) => mark.time)) : points, reach);
   };
 
   const showGuide = (time: number | null) => {

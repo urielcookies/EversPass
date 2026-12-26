@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compact, keyBy } from 'lodash-es';
 import { createId } from '@/lib/videoEditor/timeline';
+import { findBeats, NO_BEATS } from '@/lib/videoEditor/beats';
 import { askForAccess, holdLink, readLink, type AddedFile, type MissingReason } from '@/lib/videoEditor/linkedFiles';
 import { inspectMedia, makeCopy, makePeaks, makeStrip, MediaError, openMedia, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
@@ -201,6 +202,9 @@ export const useProjectMedia = (projectId: string) => {
           }
           if (open.audio && !item.peaks) {
             await change(id, { peaks: await makePeaks(open.audio, seconds, turns) });
+          }
+          if (open.audio && item.kind === 'music' && !item.beats) {
+            await change(id, { beats: await findBeats(open.audio, seconds, turns.wait).catch(() => NO_BEATS) });
           }
         } catch {
           // The clip still works, just without its picture on the timeline
