@@ -319,6 +319,7 @@ const Editor = () => {
   const editorRef = useRef<HTMLDivElement>(null);
   const sizeTimerRef = useRef<number | undefined>(undefined);
   const isCancelledRef = useRef(false);
+  const sendStopRef = useRef<AbortController | null>(null);
   const pictureRef = useRef<{ id: string; image: EditorImage } | null>(null);
   const failedThumbnailsRef = useRef(new Set<string>());
   const unmeasuredRef = useRef(new Set<string>());
@@ -1049,7 +1050,10 @@ const Editor = () => {
         }
         await handle(project, blob);
       } catch {
-        failed += 1;
+        // Pressing Stop also ends what was being sent
+        if (!isCancelledRef.current) {
+          failed += 1;
+        }
       }
     }
     setProgress(null);
@@ -1102,13 +1106,15 @@ const Editor = () => {
     setReplacedLooks(null);
     await flushSave();
 
+    const stop = new AbortController();
+    sendStopRef.current = stop;
     let sent = 0;
     let alreadyThere = 0;
     const arrived = new Map<string, string>();
     let stopReason: string | null = null;
     const failed = await exportEach(targets, 'Sending photos', async (project, blob) => {
       const name = getSessionFileName(project.id, project.name, getEdits(project));
-      const result = await sendToSession(session.id, blob, name);
+      const result = await sendToSession(session.id, blob, name, stop.signal);
       if (result === 'sent') {
         sent += 1;
         arrived.set(project.id, name);
@@ -2185,6 +2191,7 @@ const Editor = () => {
                 className="font-medium underline underline-offset-2"
                 onClick={() => {
                   isCancelledRef.current = true;
+                  sendStopRef.current?.abort();
                 }}
               >
                 {t('Stop')}

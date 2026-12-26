@@ -1,3 +1,4 @@
+import { hideProgress, showProgress } from '@/scripts/pageProgress';
 /** Sent on the document after the page's words changed to the other language. */
 export const LANGUAGE_EVENT = 'everspass:language';
 
@@ -58,6 +59,7 @@ const showPage = (next: Document, address: URL): void => {
   document.dispatchEvent(new Event(LANGUAGE_EVENT));
 };
 
+const MAX_WAIT_MS = 15_000;
 let isSwitching = false;
 
 /** Changes the words in place, so nothing that is open or half done is lost. */
@@ -66,10 +68,11 @@ const switchLanguage = async (link: HTMLAnchorElement): Promise<void> => {
     return;
   }
   isSwitching = true;
+  showProgress();
   const address = new URL(link.href);
   const wanted = link.dataset.langSwitch;
   try {
-    const response = await fetch(address, { cache: 'no-store' });
+    const response = await fetch(address, { cache: 'no-store', signal: AbortSignal.timeout(MAX_WAIT_MS) });
     const next = new DOMParser().parseFromString(await response.text(), 'text/html');
     if (!response.ok || next.documentElement.lang !== wanted) {
       throw new Error('The page did not come back in the other language.');
@@ -80,6 +83,7 @@ const switchLanguage = async (link: HTMLAnchorElement): Promise<void> => {
     const page: Window & { saveLanguage?: (lang: string) => void } = window;
     page.saveLanguage?.(document.documentElement.lang);
   } finally {
+    hideProgress();
     isSwitching = false;
   }
 };

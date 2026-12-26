@@ -2,6 +2,7 @@ import axios from 'axios';
 import { compact } from 'lodash-es';
 import { getAlbumHeaders, type RoleId } from '@/lib/access';
 import { BACKEND_API, sessionsPerRequest } from '@/lib/constants';
+import { READ_LIMIT_MS } from '@/lib/request';
 import { localizePath } from '@/i18n';
 import { getPageLang } from '@/i18n/usePageText';
 import { decryptString, getDataParam, setDataParam, updateLocalSessionData } from '@/lib/encryptRole';
@@ -112,6 +113,7 @@ const resolveShortLink = async (url: URL): Promise<URL> => {
   }
   const { data } = await axios.get<{ fullUrl: string }>(
     `${BACKEND_API}/resolve-short-code/${encodeURIComponent(code)}`,
+    { timeout: READ_LIMIT_MS },
   );
   return new URL(data.fullUrl);
 };
@@ -157,15 +159,34 @@ const hash = (text: string): string => {
 export const getSessionFileName = (id: string, name: string, edits: Edits): string =>
   getEditedName(name).replace(/\.jpg$/, `-${hash(id + JSON.stringify(edits))}.jpg`);
 
-export const sendToSession = async (sessionId: string, blob: Blob, name: string): Promise<SendResult> => {
+/** Without any progress for this long, the connection is dead even if the phone hasn't noticed. */
+const STALLED_MS = 45_000;
+/** Once it's all sent, it still has to be saved. */
+const SAVING_MS = 90_000;
+const SEND_RETRY_MS = [2000, 5000];
+
+const sendOnce = async (sessionId: string, blob: Blob, name: string, signal: AbortSignal): Promise<SendResult> => {
+  const stop = new AbortController();
+  const handleAbort = () => stop.abort();
+  signal.addEventListener('abort', handleAbort, { once: true });
+  let timer = setTimeout(handleAbort, STALLED_MS);
   const body = new FormData();
   body.append('image', new File([blob], name, { type: 'image/jpeg' }));
   // A full storage arrives as a server error, so every status is read instead of thrown.
-  const { data, status } = await axios.post<Partial<UploadResponse> & { error?: string }>(
-    `${BACKEND_API}/upload-photos/${encodeURIComponent(sessionId)}`,
-    body,
-    { headers: getAlbumHeaders(sessionId), validateStatus: () => true },
-  );
+  const { data, status } = await axios
+    .post<Partial<UploadResponse> & { error?: string }>(`${BACKEND_API}/upload-photos/${encodeURIComponent(sessionId)}`, body, {
+      headers: getAlbumHeaders(sessionId),
+      validateStatus: () => true,
+      signal: stop.signal,
+      onUploadProgress: ({ loaded }) => {
+        clearTimeout(timer);
+        timer = setTimeout(handleAbort, loaded >= blob.size ? SAVING_MS : STALLED_MS);
+      },
+    })
+    .finally(() => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', handleAbort);
+    });
   const has = (list?: FileUploadResult[]) => (list?.length ?? 0) > 0;
   if (has(data.successful_uploads)) {
     return 'sent';
@@ -177,4 +198,21 @@ export const sendToSession = async (sessionId: string, blob: Blob, name: string)
     return 'storage-full';
   }
   return status >= 400 && data.error?.includes('session not found') ? 'session-gone' : 'failed';
+};
+
+/** Tried again when the connection drops. A photo that did arrive is skipped the second time, not doubled. */
+export const sendToSession = async (sessionId: string, blob: Blob, name: string, signal: AbortSignal): Promise<SendResult> => {
+  let tries = 0;
+  while (true) {
+    try {
+      return await sendOnce(sessionId, blob, name, signal);
+    } catch (error) {
+      if (signal.aborted || tries >= SEND_RETRY_MS.length) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, SEND_RETRY_MS[tries]));
+      signal.throwIfAborted();
+      tries += 1;
+    }
+  }
 };

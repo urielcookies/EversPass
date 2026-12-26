@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { getOwnerHeaders, rememberAlbumKeys, type RoleId } from '@/lib/access';
 import { BACKEND_API } from '@/lib/constants';
+import { READ_LIMIT_MS, withRetries } from '@/lib/request';
 
 interface SessionRecord {
   id: string;
@@ -33,10 +34,13 @@ const loadSessionsByDeviceId = async (
   perPage = 10
 ): Promise<PaginatedSessions> => {
   try {
-    const response = await axios.get<PaginatedSessions>(`${BACKEND_API}/load-session`, {
-      params: { deviceId, page, per_page: perPage },
-      headers: await getOwnerHeaders(deviceId),
-    });
+    const response = await withRetries(async () =>
+      axios.get<PaginatedSessions>(`${BACKEND_API}/load-session`, {
+        params: { deviceId, page, per_page: perPage },
+        headers: await getOwnerHeaders(deviceId),
+        timeout: READ_LIMIT_MS,
+      }),
+    );
     response.data.items.forEach(rememberAlbumKeys);
     return response.data;
   } catch (error) {

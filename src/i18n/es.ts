@@ -973,4 +973,7 @@ export const es: Record<string, string> = {
   'Make your own album': 'Haz tu propio álbum',
   "Your like couldn't be saved. Check your connection.": 'Tu me gusta no se pudo guardar. Revisa tu conexión.',
   "More photos couldn't be loaded. Check your connection.": 'No se pudieron cargar más fotos. Revisa tu conexión.',
+  "This album couldn't be loaded. Check your connection and try again.": 'No se pudo cargar este álbum. Revisa tu conexión e inténtalo otra vez.',
+  "This page couldn't be loaded. Check your connection and try again.": 'No se pudo cargar esta página. Revisa tu conexión e inténtalo otra vez.',
+  'Saving, {percent}%': 'Guardando, {percent}%',
 };

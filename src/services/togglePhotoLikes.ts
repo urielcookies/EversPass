@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { BACKEND_API } from '@/lib/constants';
+import { READ_LIMIT_MS } from '@/lib/request';
 
 /**
  * Toggles the like status of a photo on the backend.
@@ -14,7 +15,7 @@ const togglePhotoLikes = async (
   action: 'like' | 'unlike'
 ): Promise<{ photo_id: string; new_likes_count: number; message: string; action: 'like' | 'unlike' }> => {
   try {
-    const response = await axios.post(`${BACKEND_API}/toggle-like/${photoId}`, { action });
+    const response = await axios.post(`${BACKEND_API}/toggle-like/${photoId}`, { action }, { timeout: READ_LIMIT_MS });
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response) {

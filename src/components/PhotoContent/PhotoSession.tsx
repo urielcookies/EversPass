@@ -110,6 +110,7 @@ const hasFiles = ({ dataTransfer }: DragEvent): boolean =>
   Boolean(dataTransfer?.types.includes('Files') && !dataTransfer.types.includes('text/html'));
 
 /** How many photos are deleted at the same time. */
+const SLOW_SAVE_MS = 1200;
 const DELETES_AT_ONCE = 4;
 const MAX_PLACEHOLDERS = 13;
 /** How far below the screen the end can be before more is loaded, counting the squares there. */
@@ -194,6 +195,9 @@ const PhotoSession = ({
   }
   const [held, setHeld] = useState<{ photoId: string; element: Element } | null>(null);
   const [saving, setSaving] = useState<SaveProgress | null>(null);
+  /** One photo is usually saved before there is anything to say about it. */
+  const [isSaveSlow, setIsSaveSlow] = useState(false);
+  const isSaveShown = saving !== null && (saving.total > 1 || isSaveSlow);
   const [isCoverGone, setIsCoverGone] = useState(false);
   const coverRef = useRef<HTMLElement>(null);
   const photosRef = useRef<HTMLElement>(null);
@@ -564,7 +568,10 @@ const PhotoSession = ({
     const controller = new AbortController();
     saveControllerRef.current = controller;
     setSaving({ done: 0, total: items.length });
+    const slowTimer = setTimeout(() => setIsSaveSlow(true), SLOW_SAVE_MS);
     const failed = await savePhotos(items, { albumName, isPhone, signal: controller.signal, onProgress: setSaving });
+    clearTimeout(slowTimer);
+    setIsSaveSlow(false);
     setSaving(null);
     if (failed > 0) {
       showError(t("{failed} of {total} photos couldn't be saved.", { failed, total: items.length }));
@@ -862,11 +869,13 @@ const PhotoSession = ({
         <BottomActions onAdd={handleAdd} onShare={handleOpenShare} isFeed={isFeed} />
       )}
 
-      {saving && saving.total > 1 && (
+      {saving && isSaveShown && (
         <div role="status" className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
           <p className="flex items-center gap-3 rounded-full bg-slate-950 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.35)] dark:bg-white dark:text-slate-950">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            {t('Saving {done} of {total}', { done: saving.done + 1, total: saving.total })}
+            {saving.total > 1
+              ? t('Saving {done} of {total}', { done: saving.done + 1, total: saving.total })
+              : t('Saving, {percent}%', { percent: Math.round((saving.share ?? 0) * 100) })}
             <button
               type="button"
               onClick={() => saveControllerRef.current?.abort()}
@@ -892,7 +901,7 @@ const PhotoSession = ({
         onShare={handleOpenShare}
         newPhotos={activePhotoId ? [] : pendingPhotos.length > 0 ? pendingPhotos : justAdded}
         onShowNew={pendingPhotos.length > 0 ? handleShowPending : undefined}
-        isRaised={saving !== null && saving.total > 1}
+        isRaised={isSaveShown}
       />
 
       <input ref={pickerRef} type="file" accept="image/*,video/*" multiple onChange={handlePick} className="hidden" />

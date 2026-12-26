@@ -51,7 +51,10 @@ const getLoginToken = async (): Promise<string> => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   // Clerk renews the token by itself, so it is asked for every time instead of kept.
-  const token = await window.Clerk?.session?.getToken();
+  const token = await Promise.race([
+    window.Clerk?.session?.getToken(),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), CLERK_TIMEOUT)),
+  ]);
   if (!token) {
     throw new Error('The login could not be confirmed.');
   }

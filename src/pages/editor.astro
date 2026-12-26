@@ -10,6 +10,14 @@ if (Astro.url.hostname.startsWith('app.')) {
 }
 ---
 <Layout title="Free Photo Editor for RAW and JPEG | EversPass" description="Edit RAW and JPEG photos free in your browser. Fix light and color, use masks, remove spots and edit many photos at once. No account and nothing to install.">
+  <Fragment slot="head">
+    <script>
+      // Starts loading now instead of after the login code, which matters on a slow connection
+      void import('react-dom/client');
+      void import('@/components/SPA');
+      void import('@/components/SPA/pages/Editor');
+    </script>
+  </Fragment>
   <PageLoading>
     <App client:only="react" />
   </PageLoading>

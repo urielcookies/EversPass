@@ -10,6 +10,14 @@ if (Astro.url.hostname.startsWith('app.')) {
 }
 ---
 <Layout title="Editor de video | EversPass" description="Muy pronto en EversPass: un editor de video gratis que funciona en tu navegador. Sin cuenta, y tus clips se quedan en tu dispositivo.">
+  <Fragment slot="head">
+    <script>
+      // Starts loading now instead of after the login code, which matters on a slow connection
+      void import('react-dom/client');
+      void import('@/components/SPA');
+      void import('@/components/SPA/pages/VideoEditor');
+    </script>
+  </Fragment>
   <PageLoading>
     <App client:only="react" />
   </PageLoading>

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState, useRef, type ReactNode } from 'react';
 import { navigate } from 'astro:transitions/client';
 import { useStore } from '@nanostores/react';
+import LoadFailed from '@/components/LoadFailed';
 import AlbumMessage, { showMessage } from '@/components/PhotoContent/AlbumMessage';
 import PhotoSession from '@/components/PhotoContent/PhotoSession';
 import { $activePhotoSession, clearPhotos, fetchPhotoSession, fetchNextPageForActiveSession, forgetPhotos, loadFirstImages, showKnownPhotos } from '@/stores/photoSessionStore';
@@ -94,6 +95,15 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   /** Nothing is known about the photos yet, so the ghost stays until the whole album can show at once. */
   const [isHeld, setIsHeld] = useState(false);
   const [wasHeld, setWasHeld] = useState(false);
+
+  /** Nothing could be loaded, which says nothing about whether the album still exists. */
+  const [hasLoadFailed, setHasLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  const retryLoading = () => {
+    setHasLoadFailed(false);
+    setAttempt((current) => current + 1);
+  };
 
   usePurgeExpiredLocalSessionData();
 
@@ -255,14 +265,17 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
               console.log('URL processor already saved session data');
             }
           }
-        } else if (_session || !knownSession) {
+        } else if (!_session && !knownSession) {
+          setHasLoadFailed(true);
+          return;
+        } else if (_session) {
           // Session doesn't exist
           setSession(null);
           clearPhotos();
           forgetPhotos(effectiveSessionId);
-          const isGoneForGuest = Boolean(_session) && !user;
+          const isGoneForGuest = !user;
           if (!isGoneForGuest) {
-            showMessage({ icon: 'warning', title: t(_session ? 'Album does not exist' : "Photos couldn't be loaded") });
+            showMessage({ icon: 'warning', title: t('Album does not exist') });
           }
 
           // Clean up invited sessions only for anonymous users
@@ -303,7 +316,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
       isLeftRef.current = true;
       clearPhotos();
     };
-  }, [sessionId, user]); // Include both sessionId and user in dependencies
+  }, [sessionId, user, attempt]); // Include both sessionId and user in dependencies
 
   const isReady = !isLoading && !photosLoading;
   useEffect(() => {
@@ -336,13 +349,13 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
     }
   });
 
+  if (hasLoadFailed) {
+    return <LoadFailed message="This album couldn't be loaded. Check your connection and try again." onRetry={retryLoading} />;
+  }
+
   // Losing the internet for a moment shouldn't take away an album that's already on screen
   if (error && page === 0 && !isNew && !isLoading && session) {
-    return (
-      <div className="text-center py-20 bg-red-100 dark:bg-red-900/50 p-8 rounded-xl">
-        <p className="text-red-700 dark:text-red-300 font-semibold">{error}</p>
-      </div>
-    );
+    return <LoadFailed message="This album couldn't be loaded. Check your connection and try again." onRetry={retryLoading} />;
   }
 
   // Determine effective role based on access type

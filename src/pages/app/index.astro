@@ -20,6 +20,13 @@ const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request
 ---
 
 <DynamicLayout>
+  <Fragment slot="head">
+    <script>
+      // Starts loading now instead of after the login code, which matters on a slow connection
+      void import('react-dom/client');
+      void import('@/components/SessionContent/SessionContent');
+    </script>
+  </Fragment>
   <PageLoading lang={lang}>
     <AlbumPlaceholders slot="known" lang={lang} />
     <SessionContent client:only="react" user={user} />

@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { forgetGuestKey, getOwnerHeaders, isAccountId } from '@/lib/access';
 import { BACKEND_API } from '@/lib/constants';
+import { WRITE_LIMIT_MS } from '@/lib/request';
 import { getDataParam, updateLocalSessionData } from '@/lib/encryptRole';
 
 let moving: Promise<boolean> | null = null;
@@ -18,6 +19,7 @@ const move = async (userId: string): Promise<boolean> => {
       to_device_id: userId,
     }, {
       headers: { ...(await getOwnerHeaders(userId)), ...(await getOwnerHeaders()) },
+      timeout: WRITE_LIMIT_MS,
     });
     // Forgetting the guest ID gives this browser a fresh start after logging out.
     updateLocalSessionData({ deviceId: undefined, hasCreatedSessionBefore: undefined });

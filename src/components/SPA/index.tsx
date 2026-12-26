@@ -1,5 +1,6 @@
 import { ClerkProvider, useUser } from '@clerk/clerk-react'
 import { createRoute, createRootRoute, createRouter, RouterProvider, Outlet, useLocation, lazyRouteComponent } from '@tanstack/react-router';
+import LoadFailed from '@/components/LoadFailed';
 import NotFoundPage from '@/components/NotFound';
 import { useEffect, useState, type ComponentProps } from 'react';
 import { usePageText } from '@/i18n/usePageText';
@@ -117,7 +118,11 @@ const routeTree = rootRoute.addChildren([
   spanishVideoEditorRoute,
 ]);
 
-const router = createRouter({ routeTree });
+const PageFailed = () => (
+  <LoadFailed message="This page couldn't be loaded. Check your connection and try again." onRetry={() => window.location.reload()} />
+);
+
+const router = createRouter({ routeTree, defaultErrorComponent: PageFailed });
 const PUBLISHABLE_KEY = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY
 
 if (!PUBLISHABLE_KEY) {

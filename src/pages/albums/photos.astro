@@ -4,6 +4,13 @@ import PhotoSessionContent from '@/components/PhotoContent/PhotoSessionContent';
 import PageLoading from '@/components/PageLoading.astro';
 ---
 <Layout title="Photo Album" currentPage="/photos">
+  <Fragment slot="head">
+    <script>
+      // Starts loading now instead of after the login code, which matters on a slow connection
+      void import('react-dom/client');
+      void import('@/components/PhotoContent/PhotoSessionContent');
+    </script>
+  </Fragment>
   <PageLoading>
     <PhotoSessionContent client:only="react" />
   </PageLoading>

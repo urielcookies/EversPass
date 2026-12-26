@@ -8,6 +8,10 @@ const { lang = getLang(Astro.url.pathname) } = Astro.props;
   <div class="page-loading-ghost">
     <LogoLoader label={lang === 'es' ? 'Cargando...' : 'Loading...'} />
     <slot name="known" />
+    <div class="page-loading-slow">
+      <p>{lang === 'es' ? 'Tu conexión está lenta. Sigue cargando.' : 'Your connection is slow. Still loading.'}</p>
+      <button type="button" onclick="window.location.reload()">{lang === 'es' ? 'Intentar de nuevo' : 'Try again'}</button>
+    </div>
   </div>
   <slot />
 </div>
@@ -49,6 +53,42 @@ const { lang = getLang(Astro.url.pathname) } = Astro.props;
 
   .page-loading[data-known] > .page-loading-ghost > .page-loading-known {
     display: block;
+  }
+
+  /* Says it isn't stuck. The button comes later, since what already loaded is kept */
+  .page-loading-slow {
+    position: fixed;
+    inset-inline: 0.875rem;
+    bottom: calc(1.5rem + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    color: theme('colors.slate.600');
+    animation: page-loading-slow 300ms 8s ease-out both;
+  }
+
+  .dark .page-loading-slow {
+    color: theme('colors.slate.400');
+  }
+
+  .page-loading-slow > button {
+    min-height: 2.75rem;
+    padding-inline: 1rem;
+    font-weight: 700;
+    color: theme('colors.sky.700');
+    animation: page-loading-slow 300ms 25s ease-out both;
+  }
+
+  .dark .page-loading-slow > button {
+    color: theme('colors.sky.300');
+  }
+
+  @keyframes page-loading-slow {
+    from {
+      opacity: 0;
+      visibility: hidden;
+    }
   }
 
   .page-loading [data-page-waiting] {

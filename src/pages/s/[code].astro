@@ -7,11 +7,14 @@ const BACKEND_API = import.meta.env.DEV
   ? import.meta.env.PUBLIC_DEV_API
   : import.meta.env.PUBLIC_EVERSCODE_API;
 
+/** Then the page that says to try again is better than a blank one. */
+const MAX_WAIT_MS = 10_000;
+
 let fullUrl: string | null = null;
 let isGone = false;
 
 try {
-  const res = await fetch(`${BACKEND_API}/resolve-short-code/${code}`);
+  const res = await fetch(`${BACKEND_API}/resolve-short-code/${code}`, { signal: AbortSignal.timeout(MAX_WAIT_MS) });
   if (res.ok) {
     const data = await res.json();
     fullUrl = data.fullUrl ?? null;

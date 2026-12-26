@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { getKeyHeaders, getOwnerHeaders, rememberAlbumKeys } from '@/lib/access';
 import { BACKEND_API } from '@/lib/constants';
+import { READ_LIMIT_MS, withRetries } from '@/lib/request';
 import type { SessionRecord } from '@/stores/sessionsStore';
 
 interface SessionCheckResponse {
@@ -18,9 +19,12 @@ const findSession = async (sessionId: string, { userId, albumKey }: Finder = {})
   if (!sessionId) return null;
 
   try {
-    const response = await axios.get<SessionCheckResponse>(`${BACKEND_API}/find-session/${sessionId}`, {
-      headers: { ...(await getOwnerHeaders(userId)), ...getKeyHeaders(albumKey) },
-    });
+    const response = await withRetries(async () =>
+      axios.get<SessionCheckResponse>(`${BACKEND_API}/find-session/${sessionId}`, {
+        headers: { ...(await getOwnerHeaders(userId)), ...getKeyHeaders(albumKey) },
+        timeout: READ_LIMIT_MS,
+      }),
+    );
     if (response.data.exists) {
       rememberAlbumKeys(response.data.record);
     }

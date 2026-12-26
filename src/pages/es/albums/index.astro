@@ -6,6 +6,13 @@ import PageLoading from '@/components/PageLoading.astro';
 import AlbumPlaceholders from '@/components/SessionContent/AlbumPlaceholders.astro';
 ---
 <Layout title="Álbumes" currentPage="/albums">
+  <Fragment slot="head">
+    <script>
+      // Starts loading now instead of after the login code, which matters on a slow connection
+      void import('react-dom/client');
+      void import('@/components/SessionContent/SessionContent');
+    </script>
+  </Fragment>
   <PageLoading>
     <AlbumPlaceholders slot="known" />
     <SessionContent client:only="react" />

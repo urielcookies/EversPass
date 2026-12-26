@@ -143,7 +143,7 @@ const mixPart = async (timeline: Timeline, getMedia: GetMedia, from: number, to:
 };
 
 /** Nearly every app plays AAC. Browsers that can't make it get an encoder, only when they need it. */
-const canSaveAac = async (): Promise<boolean> => {
+export const canSaveAac = async (): Promise<boolean> => {
   if (await canEncodeAudio('aac')) {
     return true;
   }
@@ -187,7 +187,10 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
   output.addVideoTrack(planes?.source ?? pictures, { frameRate: rate, maximumPacketCount: frameCount + 10 });
 
   const hasSound = timeline.clips.some((clip) => getMedia(clip.mediaId)?.audio && !getTrack(timeline, clip.trackId)?.isMuted);
-  const codec = hasSound && !(await canSaveAac()) ? 'opus' : 'aac';
+  // Stop has to work while the encoder is still downloading
+  const stopped = new Promise<false>((resolve) => signal.addEventListener('abort', () => resolve(false), { once: true }));
+  const codec = hasSound && !(await Promise.race([canSaveAac(), stopped])) ? 'opus' : 'aac';
+  signal.throwIfAborted();
   const sounds = hasSound ? new AudioBufferSource({ codec, bitrate: AUDIO_BITRATE }) : null;
   if (sounds) {
     // The smallest packets hold 480 samples

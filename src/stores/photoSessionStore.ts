@@ -2,6 +2,7 @@
 
 import { atom } from 'nanostores';
 import { clamp, compact, differenceBy, last, maxBy, some, reject, uniqBy } from 'lodash-es';
+import { canUseSmallPictures } from '@/lib/connection';
 import { setPhotoCount } from '@/stores/sessionsStore';
 import fetchPhotosForSession, { type PagedPhotoResponse, type PhotoRecord } from '@/services/fetchPhotosForSession';
 
@@ -115,7 +116,7 @@ const loadFirstImages = async (photos: PhotoRecord[]): Promise<void> => {
   const cover = maxBy(photos.filter((photo) => !isVideo(photo) || photo.video_thumbnail_url), 'likes');
   const sources = photos
     .slice(0, FIRST_SCREEN_COUNT)
-    .map((photo) => (isVideo(photo) ? photo.video_thumbnail_url : photo.thumbnail_800_url))
+    .map((photo) => (isVideo(photo) ? photo.video_thumbnail_url : (canUseSmallPictures && photo.thumbnail_420_url) || photo.thumbnail_800_url))
     .concat(cover && !isVideo(cover) ? cover.thumbnail_1200_url : []);
   await Promise.all(compact(sources).map(loadImage));
 };

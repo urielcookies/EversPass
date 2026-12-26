@@ -20,7 +20,7 @@ import {
   type Quality,
   type Resolution,
 } from '@/lib/videoEditor/exportSettings';
-import { exportVideo, findFrameRate, type ExportProgress } from '@/lib/videoEditor/exportVideo';
+import { canSaveAac, exportVideo, findFrameRate, type ExportProgress } from '@/lib/videoEditor/exportVideo';
 import type { OpenMedia } from '@/lib/videoEditor/media';
 import { isStorageFull } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
@@ -124,6 +124,14 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
   }, [getMedia, timeline]);
 
   useEffect(() => () => stopRef.current?.abort(), []);
+
+  // Some browsers have to download a sound encoder, so it starts while the size is still being chosen
+  const hasSound = timeline.clips.some(({ mediaId }) => getMedia(mediaId)?.audio);
+  useEffect(() => {
+    if (hasSound) {
+      void canSaveAac();
+    }
+  }, [hasSound]);
 
   const address = step.is === 'done' ? step.address : null;
   useEffect(() => () => void (address && URL.revokeObjectURL(address)), [address]);

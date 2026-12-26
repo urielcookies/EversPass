@@ -222,6 +222,7 @@ import { clamp, groupBy, orderBy, sumBy, times } from 'lodash-es';
 import { differenceInCalendarDays, differenceInMinutes, parseISO, startOfHour } from 'date-fns';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import type { Lang } from '@/i18n';
+import { canUseSmallPictures } from '@/lib/connection';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 import { $sentShare, removeUpload, retryUploads, type PhotoUpload } from '@/stores/uploadsStore';
@@ -262,7 +263,9 @@ const ROW_GAP = 6;
 const LOCALES: Record<Lang, string> = { en: 'en-US', es: 'es-MX' };
 
 export const getThumbnail = (photo: PhotoRecord): string | null | undefined =>
-  photo.media_type === 'video' ? photo.video_thumbnail_url : photo.thumbnail_800_url;
+  photo.media_type === 'video'
+    ? photo.video_thumbnail_url
+    : (canUseSmallPictures && photo.thumbnail_420_url) || photo.thumbnail_800_url;
 
 /** Shapes read from pictures that already loaded, for photos the backend has no size for. */
 const loadedShapes = new Map<string, number>();

@@ -1,5 +1,6 @@
 import axios from "axios";
 import { BACKEND_API } from "@/lib/constants";
+import { READ_LIMIT_MS, withRetries } from "@/lib/request";
 
 interface PhotoRecord {
   id: string;
@@ -36,8 +37,10 @@ const fetchPhotosForSession = async (
     throw new Error('fetchPhotosForSession: sessionId is required');
   }
   try {
-    const response = await axios.get(
-      `${BACKEND_API}/photosession/${sessionId}/photos?page=${page}&perPage=${perPage}`
+    const response = await withRetries(() =>
+      axios.get<PagedPhotoResponse>(`${BACKEND_API}/photosession/${sessionId}/photos?page=${page}&perPage=${perPage}`, {
+        timeout: READ_LIMIT_MS,
+      }),
     );
     return response.data;
   } catch (error) {

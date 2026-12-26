@@ -1,5 +1,6 @@
 import { Download, Trash2, X } from 'lucide-react';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
+import { downloadFile } from '@/lib/downloadFile';
 import { downloadBlob } from '@/lib/editor/download';
 import { createZip } from '@/lib/editor/zip';
 import { usePageText } from '@/i18n/usePageText';
@@ -8,6 +9,8 @@ import { cn } from '@/lib/utils';
 export interface SaveProgress {
   done: number;
   total: number;
+  /** How much of the current file is here, from 0 to 1. */
+  share?: number;
 }
 
 const MB = 1024 ** 2;
@@ -16,15 +19,6 @@ const MAX_ZIP_SIZE = { phone: 150 * MB, computer: 500 * MB };
 /** Phones can put a few photos straight in the gallery, but not from a zip file. */
 const MAX_SEPARATE_FILES = 10;
 const DOWNLOAD_GAP_MS = 400;
-
-const getFile = async ({ image_url }: PhotoRecord, signal: AbortSignal): Promise<Blob> => {
-  // A copy the page already showed can't be read again from the browser's cache
-  const response = await fetch(image_url, { cache: 'no-store', signal });
-  if (!response.ok) {
-    throw new Error(`Download failed: ${response.status}`);
-  }
-  return response.blob();
-};
 
 const getName = ({ originalFilename, id }: PhotoRecord): string => originalFilename || `${id}.jpg`;
 
@@ -53,7 +47,7 @@ export const savePhotos = async (photos: PhotoRecord[], { albumName, isPhone, si
   for (const [index, photo] of photos.entries()) {
     onProgress({ done: index, total: photos.length });
     try {
-      const file = await getFile(photo, signal);
+      const file = await downloadFile(photo.image_url, signal, (share) => onProgress({ done: index, total: photos.length, share }));
       if (isSeparate) {
         downloadBlob(file, getName(photo));
         await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));

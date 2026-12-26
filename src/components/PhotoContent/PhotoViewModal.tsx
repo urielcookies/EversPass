@@ -3,6 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, Download, Heart, Play, X } from 'lucide-react';
 import { findIndex } from 'lodash-es';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
+import { isSlowConnection } from '@/lib/connection';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 import { PhotoMenu } from './PhotoFeed';
@@ -68,6 +69,10 @@ const PhotoViewModal = ({
 
   useEffect(() => {
     // Ready before they're opened, in the size that shows first
+    // On a slow connection, they would only hold up the photo being looked at
+    if (isSlowConnection) {
+      return;
+    }
     NEARBY_STEPS.forEach((step) => {
       const nearby = photos[index + step];
       const source = nearby && (nearby.media_type === 'video' ? nearby.video_thumbnail_url : nearby.thumbnail_1200_url);
