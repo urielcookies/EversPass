@@ -1,18 +1,20 @@
 import type { ReactNode } from 'react';
-import { ChevronLeft, Palette, Scissors, Sparkles, Type, Volume2, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, Palette, Scissors, SlidersHorizontal, Sparkles, Type, Volume2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 import { ToolButton, type Tool } from './controls';
 
-export const TABS = ['cut', 'text', 'look', 'sound'] as const;
-export type ToolTab = (typeof TABS)[number];
+const TABS = ['cut', 'text', 'look', 'sound'] as const;
+/** Adjust is only for phones in the pro mode. Computers have room to show it all the time. */
+export type ToolTab = (typeof TABS)[number] | 'adjust';
 
 const TAB_NAMES: Record<ToolTab, { name: string; icon: LucideIcon }> = {
   cut: { name: 'Cut', icon: Scissors },
   text: { name: 'Text', icon: Type },
   look: { name: 'Look', icon: Palette },
   sound: { name: 'Sound', icon: Volume2 },
+  adjust: { name: 'Adjust', icon: SlidersHorizontal },
 };
 
 /** The choices of one tool, instead of the row of tools. */
@@ -28,6 +30,7 @@ interface ToolTabsProps {
   tools: Tool[];
   tray: ToolTray | null;
   isCompact: boolean;
+  hasAdjust?: boolean;
   onTab: (tab: ToolTab) => void;
   onStyles: () => void;
   /** More to put next to the tabs on a computer. */
@@ -36,7 +39,7 @@ interface ToolTabsProps {
 }
 
 /** Everything in the simple mode, sorted by what people want to do. */
-const ToolTabs = ({ tab, tools, tray, isCompact, onTab, onStyles, before, after }: ToolTabsProps) => {
+const ToolTabs = ({ tab, tools, tray, isCompact, hasAdjust = false, onTab, onStyles, before, after }: ToolTabsProps) => {
   const { t } = usePageText();
 
   const row = (
@@ -61,10 +64,10 @@ const ToolTabs = ({ tab, tools, tray, isCompact, onTab, onStyles, before, after 
   if (isCompact) {
     return (
       <>
-        <div className="border-t border-slate-200 dark:border-slate-800">{row}</div>
+        {tab !== 'adjust' && <div className="border-t border-slate-200 dark:border-slate-800">{row}</div>}
         <nav aria-label={t('Editing tools')} className="flex shrink-0 border-t border-slate-200 dark:border-slate-800">
           <ToolButton label="Styles" icon={Sparkles} onClick={onStyles} className="h-14 flex-1" />
-          {TABS.map((item) => (
+          {[...TABS, ...(hasAdjust ? (['adjust'] as const) : [])].map((item) => (
             <button
               key={item}
               type="button"

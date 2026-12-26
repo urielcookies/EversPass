@@ -1,9 +1,11 @@
 import { usePageText } from '@/i18n/usePageText';
 import { Button } from '@/components/ui/button';
 import { LOOKS } from '@/lib/videoEditor/looks';
-import { getSpeed, setSpeed, SPEEDS, updateClip } from '@/lib/videoEditor/timeline';
+import { getSpeed, getVideoClips, setSpeed, SPEEDS, updateClip } from '@/lib/videoEditor/timeline';
 import { toSeconds, toTicks, type Clip, type Look, type Media, type Place, type Timeline } from '@/lib/videoEditor/types';
+import ColorPanel from './ColorPanel';
 import { Chips, Section, Slider, toPercent } from './controls';
+import type { ColorTools } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 interface InspectorProps {
@@ -15,14 +17,17 @@ interface InspectorProps {
   onChange: ChangeTimeline;
   onDone: () => void;
   onEditTitle: () => void;
+  color: ColorTools;
+  /** Where the video shows, to draw a graph of its light. */
+  getCanvas: () => HTMLCanvasElement | null;
 }
 
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, getCanvas }: InspectorProps) => {
   const { t } = usePageText();
-  const lookItems = [{ value: null, name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) }))];
+  const lookItems = [{ value: null, name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...color.lutItems];
 
   const lookFields = (look: Look | undefined, group: string, save: (look: Look | undefined) => void) => (
     <>
@@ -75,6 +80,19 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           {slide('Opacity', place.opacity, [0, 1, 0.01], 1, toPercent, (opacity) => setPlace({ opacity }))}
         </Section>
       )}
+      {hasPicture && media && (
+        <ColorPanel
+          timeline={timeline}
+          clip={clip}
+          media={media}
+          tools={color}
+          onChange={update}
+          onChangeAll={(change) => onChange((current) => getVideoClips(current).reduce((result, item) => updateClip(result, item.id, change), current))}
+          onDone={onDone}
+          getCanvas={getCanvas}
+        />
+      )}
+      {hasPicture && <Section title={t('Look')}>{lookFields(clip.look, `look-${id}`, (look) => update({ look }, 'look'))}</Section>}
       {isMoving && (
         <Section title={t('Speed')}>
           <Chips<number> label={t('Speed')} items={SPEEDS.map((value) => ({ value, name: `${value}x` }))} value={speed} onChange={(value) => onChange((current) => setSpeed(current, id, value))} />
@@ -92,7 +110,6 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           )}
         </Section>
       )}
-      {hasPicture && <Section title={t('Look')}>{lookFields(clip.look, `look-${id}`, (look) => update({ look }, 'look'))}</Section>}
       {!text && media?.hasSound && speed === 1 && (
         <Section title={t('Sound')}>
           {slide('Volume', clip.volume ?? 1, [0, 2, 0.01], 1, toPercent, (volume) => update({ volume: volume === 1 ? undefined : volume }, 'volume'))}

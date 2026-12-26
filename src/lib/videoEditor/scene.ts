@@ -1,12 +1,12 @@
 import { clamp } from 'lodash-es';
 import type { SceneItem } from './compositor';
 import { getLight } from './levels';
-import { getLookValues } from './looks';
+import { getItemColor, getLookValues } from './looks';
 import type { OpenMedia } from './media';
 import type { Painter, PictureCopy } from './painter';
 import { getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
 import { drawTitle, getTitleDesign, getTitleMotion, hasTitleFonts, loadTitleFonts } from './titles';
-import { toSeconds, type Clip, type Timeline } from './types';
+import { toSeconds, type Clip, type LogKind, type Timeline } from './types';
 
 const MOST_TITLES = 24;
 
@@ -33,12 +33,12 @@ export const getLayersAt = (timeline: Timeline, time: number, ahead = 0): Clip[]
     .flatMap(({ id }) => getTrackClips(timeline, id).filter(({ start, duration }) => time + ahead >= start && time < start + duration));
 
 /** Whether a frame is more than the video's own picture. Everything else is drawn the quick way. */
-export const needsScene = (timeline: Timeline, main: Clip | undefined, time: number, isPhoto: boolean): boolean =>
-  isPhoto ||
+export const needsScene = (timeline: Timeline, main: Clip | undefined, time: number, media: OpenMedia | undefined): boolean =>
+  media?.picture !== undefined ||
   getLayersAt(timeline, time).length > 0 ||
   getLight(timeline, time) < 1 ||
   (main !== undefined &&
-    (main.zoom !== undefined || getLookValues(timeline, main) !== null || time - main.start < (getDissolve(timeline, main)?.duration ?? 0)));
+    (main.zoom !== undefined || getLookValues(timeline, main) !== null || getItemColor(timeline, main, media?.log) !== null || time - main.start < (getDissolve(timeline, main)?.duration ?? 0)));
 
 /** How close a clip is at a time. */
 export const getZoom = ({ zoom, start, duration }: Clip, time: number): number => {
@@ -55,6 +55,7 @@ export interface SceneSources {
   /** The clip before, where it goes on under a dissolve. */
   tail: ScenePicture | null;
   getLayer: (clip: Clip) => ScenePicture | null;
+  getLog: (clip: Clip) => LogKind | undefined;
   /** Nothing plays, so titles show as they are and not on their way in. */
   isStill?: boolean;
 }
@@ -67,13 +68,14 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
     const passed = time - main.start;
     const isBlending = dissolve !== null && sources.tail !== null && passed < dissolve.duration;
     if (isBlending && sources.tail) {
-      items.push({ ...sources.tail, fit: dissolve.before.fit, zoom: getZoom(dissolve.before, time), look: getLookValues(timeline, dissolve.before) });
+      items.push({ ...sources.tail, fit: dissolve.before.fit, zoom: getZoom(dissolve.before, time), look: getLookValues(timeline, dissolve.before), color: getItemColor(timeline, dissolve.before, sources.getLog(dissolve.before)) });
     }
     items.push({
       ...sources.main,
       fit: main.fit,
       zoom: getZoom(main, time),
       look: getLookValues(timeline, main),
+      color: getItemColor(timeline, main, sources.getLog(main)),
       opacity: isBlending ? clamp(passed / dissolve.duration, 0, 1) : 1,
     });
   }
@@ -96,7 +98,9 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
     if (picture) {
       const comes = fadeIn > 0 ? clamp((time - start) / fadeIn, 0, 1) : 1;
       const goes = fadeOut > 0 ? clamp((start + duration - time) / fadeOut, 0, 1) : 1;
-      items.push({ ...picture, place, zoom: getZoom(clip, time), opacity: comes * goes, look: clip.look ? getLookValues(timeline, clip) : null });
+      // The look of the whole video isn't for what is on top of it
+      const own = { ...timeline, look: undefined };
+      items.push({ ...picture, place, zoom: getZoom(clip, time), opacity: comes * goes, look: getLookValues(own, clip), color: getItemColor(own, clip, sources.getLog(clip)) });
     }
   });
   return items;

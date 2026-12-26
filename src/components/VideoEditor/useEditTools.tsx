@@ -3,18 +3,18 @@ import { AudioLines, Copy, Drum, Ear, Film, Gauge, Layers, Moon, Pencil, Scissor
 import { usePageText } from '@/i18n/usePageText';
 import type { Player } from '@/lib/videoEditor/player';
 import { getTitlePlace } from '@/lib/videoEditor/layerBox';
-import { LOOKS } from '@/lib/videoEditor/looks';
 import { loadTitleFonts } from '@/lib/videoEditor/titles';
 import { getSongPieces } from '@/lib/videoEditor/songCuts';
 import type { StyledVideo } from '@/lib/videoEditor/styles';
 import { addTitle, getLength, getSpeed, getTrack, getVideoClipAt, getVideoClips, setSpeed, SPEEDS, updateClip, updateTrack, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
-import { toSeconds, toTicks, type Clip, type Look, type Media, type Timeline, type TitleText } from '@/lib/videoEditor/types';
+import { toSeconds, toTicks, type Clip, type Media, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, type Tool } from './controls';
 import ShortenDialog from './ShortenDialog';
 import StyleDialog from './StyleDialog';
 import TitleDialog from './TitleDialog';
 import type { ToolTab, ToolTray } from './ToolTabs';
+import { useColorTools } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 interface EditToolsOptions {
@@ -38,6 +38,10 @@ interface EditToolsOptions {
   onQuickPick: () => void;
   onBeat: () => void;
   hasVideos: boolean;
+  /** Files are still being read or added. */
+  isBusy: boolean;
+  isComparing: boolean;
+  onCompare: (isComparing: boolean) => void;
 }
 
 type Tray = 'speed' | 'zoom' | 'blend' | 'fades' | 'volume';
@@ -70,6 +74,18 @@ export const useEditTools = (options: EditToolsOptions) => {
   const songClip = selected && kindOf(selected) === 'music' ? selected : timeline.clips.find((clip) => kindOf(clip) === 'music');
   const song = songClip && byId[songClip.mediaId];
   const videoTrack = getTrack(timeline, VIDEO_TRACK_ID);
+  const color = useColorTools({
+    timeline,
+    byId,
+    target,
+    getShown: () => getVideoClipAt(timeline, player?.getTime() ?? 0),
+    change,
+    endStep,
+    onMessage,
+    isBusy: options.isBusy,
+    isComparing: options.isComparing,
+    onCompare: options.onCompare,
+  });
 
   const openTray = (next: Tray) => {
     const clip = next === 'volume' ? (selected && !selected.text ? selected : (songClip ?? getTarget())) : getTarget();
@@ -131,7 +147,8 @@ export const useEditTools = (options: EditToolsOptions) => {
       { label: 'Duplicate', icon: Copy, onClick: options.onDuplicate, isDisabled: !selected?.text },
       { label: 'Delete', icon: Trash2, onClick: options.onDelete, isDisabled: !selected?.text, isRed: true },
     ],
-    look: [],
+    look: color.tools,
+    adjust: [],
     sound: [
       { label: 'Add audio', icon: AudioLines, onClick: options.onAddAudio },
       { label: 'Volume', icon: Volume2, onClick: () => openTray('volume'), isDisabled: timeline.clips.length === 0 },
@@ -162,39 +179,6 @@ export const useEditTools = (options: EditToolsOptions) => {
       { label: 'Delete', icon: Trash2, onClick: options.onDelete, isDisabled: kindOf(selected) !== 'music', isRed: true },
     ],
   };
-
-  const look = target?.look ?? timeline.look;
-  const saveLook = (next: Look | undefined, group: string | null) =>
-    // A selected clip gets a look of its own, and without one it's for everything
-    target ? update(target, { look: next ?? (timeline.look ? { id: '', strength: 0 } : undefined) }, group) : change((current) => ({ ...current, look: next }), group);
-
-  const lookTray = (
-    <div className="flex items-center gap-3">
-      <div className="min-w-0 flex-1">
-        <Chips<string | null>
-          isRow
-          label={target ? t('Look of this clip') : t('Look of the whole video')}
-          items={[{ value: null, name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) }))]}
-          value={look?.id || null}
-          onChange={(id) => saveLook(id ? { id, strength: look?.id ? look.strength : 0.8 } : undefined, null)}
-        />
-      </div>
-      {look?.id && (
-        <input
-          type="range"
-          aria-label={t('Strength')}
-          min={0}
-          max={1}
-          step={0.01}
-          value={look.strength}
-          onChange={(event) => saveLook({ ...look, strength: Number(event.target.value) }, 'look-strength')}
-          onPointerUp={endStep}
-          onKeyUp={endStep}
-          className="h-9 w-24 shrink-0 cursor-pointer accent-sky-600 dark:accent-sky-300 sm:w-40"
-        />
-      )}
-    </div>
-  );
 
   const trays: Record<Tray, () => { title: string; content: ReactNode } | null | undefined> = {
     speed: () =>
@@ -278,10 +262,11 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
 
   const opened = tray && trays[tray]();
-  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : tab === 'look' ? { title: t('Look'), content: lookTray } : null;
+  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : tab === 'look' ? color.tray : null;
 
   const dialogs = (
     <>
+      {color.dialogs}
       {isWriting && <TitleDialog text={isWriting === 'edit' ? (selected?.text ?? null) : null} onSave={(text) => void writeTitle(text)} onClose={() => setIsWriting(null)} />}
       {isStyling && (
         <StyleDialog
@@ -327,6 +312,11 @@ export const useEditTools = (options: EditToolsOptions) => {
     tab,
     setTab: (next: ToolTab) => {
       setTray(null);
+      color.closeTray();
+      options.onCompare(false);
+      if (next === 'adjust' && !selected) {
+        onSelect(getTarget()?.id ?? null);
+      }
       setTab(next);
     },
     tools: tools[tab],
@@ -340,5 +330,6 @@ export const useEditTools = (options: EditToolsOptions) => {
     editTitle: () => setIsWriting('edit'),
     openShorten: () => setIsShortening(true),
     hasSong: song !== undefined,
+    color,
   };
 };

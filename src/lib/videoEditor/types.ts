@@ -43,11 +43,37 @@ export interface TitleText {
   color: string;
 }
 
-/** How a video's colors change. The id is one of the ready-made looks. */
+/** How a video's colors change. The id is one of the ready-made looks, or a table someone added. */
 export interface Look {
   id: string;
   /** From 0 to 1. */
   strength: number;
+}
+
+/** How much of a color is added to the dark, middle or bright parts, as red, green and blue from -1 to 1. */
+export type Wheel = readonly [number, number, number];
+
+export const CURVES = ['all', 'red', 'green', 'blue'] as const;
+/** Points from dark to bright, as what goes in and what comes out, from 0 to 1. */
+export type Curves = Partial<Record<(typeof CURVES)[number], (readonly [number, number])[]>>;
+
+/** Color work on one clip. What isn't there stays as it is. */
+export interface Grade {
+  /** Steps of light, like on a camera. */
+  exposure?: number;
+  /** The rest go from -1 to 1. */
+  contrast?: number;
+  highlights?: number;
+  shadows?: number;
+  warmth?: number;
+  tint?: number;
+  saturation?: number;
+  dark?: Wheel;
+  middle?: Wheel;
+  bright?: Wheel;
+  curves?: Curves;
+  /** Takes away grain, from 0 to 1. */
+  clean?: number;
 }
 
 export interface Clip {
@@ -80,6 +106,9 @@ export interface Clip {
   place?: Place;
   text?: TitleText;
   look?: Look;
+  /** Turns what the camera filmed into normal colors. It comes before everything else. */
+  camera?: Look;
+  grade?: Grade;
   /** Another style can replace it. */
   isFromStyle?: boolean;
 }
@@ -91,6 +120,8 @@ export interface Timeline {
   clips: Clip[];
   /** For every clip that has none of its own. */
   look?: Look;
+  /** For every clip that was filmed in log. */
+  camera?: Look;
   /** How long the video takes to come in from black and to go away, in ticks. */
   fadeIn?: number;
   fadeOut?: number;
@@ -124,6 +155,9 @@ export interface Beats {
 
 export type MediaKind = 'video' | 'music' | 'picture';
 
+/** Ways of filming that keep more light, and look gray until they're developed. */
+export type LogKind = 'slog3-cine' | 'slog3';
+
 /** What is known about a file someone added. The file itself is stored apart. */
 export interface Media {
   id: string;
@@ -142,6 +176,8 @@ export interface Media {
   peaks?: Uint8Array;
   /** Only songs have these. */
   beats?: Beats;
+  /** How it was filmed, when the camera says it was in log. Null means someone looked and it wasn't. */
+  log?: LogKind | null;
   /** The same video, small and quick to read, to follow a finger. */
   copy?: Blob;
 }

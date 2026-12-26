@@ -1,6 +1,7 @@
 import type { VideoSample } from 'mediabunny';
 import { hasMixedColors, MIXED_COLOR_FIX } from './colorCheck';
 import { createCompositor, type Compositor, type SceneItem } from './compositor';
+import { createDeepContext, getRange, type Range } from './preciseColor';
 import type { StripCell } from './strips';
 import type { Clip } from './types';
 
@@ -29,13 +30,35 @@ uniform sampler2D picture;
 uniform bool isNarrow;
 uniform bool isMixed;
 uniform mat3 mixedFix;
+uniform int range;
 out vec4 color;
+const vec3 LIGHT = vec3(0.2126, 0.7152, 0.0722);
+const mat3 TO_WIDE = mat3(0.6274039, 0.0690973, 0.0163914, 0.3292830, 0.9195404, 0.0880133, 0.0433131, 0.0113623, 0.8955953);
+vec3 toLight(vec3 rgb) {
+  vec3 size = abs(rgb);
+  return sign(rgb) * mix(pow((size + 0.055) / 1.055, vec3(2.4)), size / 12.92, lessThanEqual(size, vec3(0.04045)));
+}
+vec3 fromLight(vec3 rgb) {
+  vec3 size = abs(rgb);
+  return sign(rgb) * mix(1.055 * pow(size, vec3(1.0 / 2.4)) - 0.055, size * 12.92, lessThanEqual(size, vec3(0.0031308)));
+}
+/** Takes back what the browser did, so these are the numbers the camera wrote. */
+vec3 undo(vec3 rgb) {
+  vec3 wide = TO_WIDE * toLight(rgb);
+  if (range == 1) { wide = fromLight(wide); }
+  float bright = dot(wide, LIGHT);
+  // Browsers divide by 256 where it should be 255
+  vec3 codes = vec3(64.0 + 876.0 * bright, 512.0 + 896.0 * (wide.b - bright) / 1.8556, 512.0 + 896.0 * (wide.r - bright) / 1.5748) * (256.0 / 255.0);
+  vec3 parts = range == 1 ? (codes - vec3(0.0, 512.0, 512.0)) / 1023.0 : (codes - vec3(64.0, 512.0, 512.0)) / vec3(876.0, 896.0, 896.0);
+  return clamp(vec3(parts.x + 1.5748 * parts.z, parts.x - 0.1873243 * parts.y - 0.4681243 * parts.z, parts.x + 1.8556 * parts.y), 0.0, 1.0);
+}
 void main() {
   vec3 rgb = texture(picture, place).rgb;
+  if (range > 0) { rgb = undo(rgb); }
   if (isMixed) { rgb = clamp(mixedFix * rgb, 0.0, 1.0); }
   if (isNarrow) {
     // From 0 to 255 into 16 to 235, where color itself has a little more room than brightness
-    float light = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    float light = dot(rgb, LIGHT);
     rgb = (16.0 + 219.0 * light + 224.0 * (rgb - light)) / 255.0;
   }
   color = vec4(rgb, 1.0);
@@ -71,6 +94,8 @@ export interface PictureCopy {
   height: number;
   /** Seconds into the file. */
   timestamp: number;
+  /** Keeps ten bits, for log. */
+  isDeep?: boolean;
 }
 
 export interface Painter {
@@ -113,6 +138,9 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
   let isCopy: WebGLUniformLocation | null = null;
   let part: WebGLUniformLocation | null = null;
   let isMixed: WebGLUniformLocation | null = null;
+  let range: WebGLUniformLocation | null = null;
+  /** Where log pictures go first, because it's the only place that keeps all of their detail. */
+  let deep: OffscreenCanvasRenderingContext2D | null = null;
   let strip: { bitmap: ImageBitmap; texture: WebGLTexture } | null = null;
   let source: WebGLTexture | null = null;
   let framebuffer: WebGLFramebuffer | null = null;
@@ -139,6 +167,7 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.uniform4f(part, 0, 0, 1, 1);
     gl.uniform1i(gl.getUniformLocation(program, 'isNarrow'), isNarrow ? 1 : 0);
     isMixed = gl.getUniformLocation(program, 'isMixed');
+    range = gl.getUniformLocation(program, 'range');
     gl.uniformMatrix3fv(gl.getUniformLocation(program, 'mixedFix'), false, MIXED_COLOR_FIX);
     strip = null;
     compositor = null;
@@ -165,10 +194,21 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.clear(gl.COLOR_BUFFER_BIT);
   };
 
-  const upload = (sample: VideoSample, isMixedUp: boolean) => {
+  /** The scale is for pictures that will be drawn smaller, so there's less to move around. */
+  const upload = (sample: VideoSample, isMixedUp: boolean, filmed: Range | null, scale = 1) => {
     const frame = sample.toVideoFrame();
     gl.bindTexture(gl.TEXTURE_2D, source);
-    if (isMixedUp) {
+    gl.uniform1i(range, filmed === null ? 0 : filmed === 'full' ? 1 : 2);
+    const width = Math.max(1, Math.round(frame.displayWidth * scale));
+    const height = Math.max(1, Math.round(frame.displayHeight * scale));
+    if (filmed && (deep?.canvas.width !== width || deep.canvas.height !== height)) {
+      deep = createDeepContext(width, height);
+    }
+    if (filmed && deep) {
+      deep.drawImage(frame, 0, 0, width, height);
+      gl.getExtension('EXT_color_buffer_float');
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, deep.canvas);
+    } else if (isMixedUp) {
       // Mixed up colors go below zero, and usual textures would cut that off before it's put right
       gl.getExtension('EXT_color_buffer_float');
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, frame);
@@ -192,7 +232,7 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
   const paint: Painter['paint'] = (sample, fit) => {
     clear();
     const isMixedUp = hasMixedColors(sample.colorSpace.matrix);
-    upload(sample, isMixedUp);
+    upload(sample, isMixedUp, getRange(sample));
     const shrink = Math.min(sample.displayWidth / canvas.width, sample.displayHeight / canvas.height);
     const isShrunk = isFine && shrink > MAX_SHRINK;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isShrunk ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
@@ -204,6 +244,7 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.uniform1i(isMixed, isMixedUp ? 1 : 0);
     drawIn(sample.displayWidth, sample.displayHeight, fit);
     gl.uniform1i(isMixed, 0);
+    gl.uniform1i(range, 0);
   };
 
   const copy: Painter['copy'] = (sample, longestSide = Infinity, hasRightColors = false, zoom = 1) => {
@@ -215,14 +256,18 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     );
     const width = Math.max(1, Math.round(sample.displayWidth * scale));
     const height = Math.max(1, Math.round(sample.displayHeight * scale));
-    const spareIndex = spares.findIndex((spare) => spare.width === width && spare.height === height);
+    const filmed = getRange(sample);
+    const isDeep = filmed !== null;
+    const spareIndex = spares.findIndex((spare) => spare.width === width && spare.height === height && (spare.isDeep ?? false) === isDeep);
     const [spare] = spareIndex < 0 ? [] : spares.splice(spareIndex, 1);
     const texture = spare?.texture ?? createTexture();
-    if (!spare) {
+    if (!spare && isDeep) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB10_A2, width, height, 0, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV, null);
+    } else if (!spare) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     }
     const isMixedUp = !hasRightColors && hasMixedColors(sample.colorSpace.matrix);
-    upload(sample, isMixedUp);
+    upload(sample, isMixedUp, filmed, isFine ? 1 : scale);
     const isShrunk = isFine && 1 / scale > MAX_SHRINK;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isShrunk ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     if (isShrunk) {
@@ -237,8 +282,9 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.uniform1i(isMixed, isMixedUp ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.uniform1i(isMixed, 0);
+    gl.uniform1i(range, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return { texture, width, height, timestamp: sample.timestamp };
+    return { texture, width, height, timestamp: sample.timestamp, isDeep };
   };
 
   const paintCopy: Painter['paintCopy'] = (picture, fit) => {

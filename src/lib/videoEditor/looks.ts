@@ -1,4 +1,7 @@
-import type { Clip, Look, Timeline } from './types';
+import type { ItemColor } from './compositor';
+import { getStandardLut } from './log';
+import { findLut, STANDARD } from './luts';
+import type { Clip, Look, LogKind, Timeline } from './types';
 
 /** Everything a look can change. Zero leaves the colors as they are. */
 export interface LookValues {
@@ -70,3 +73,31 @@ export const getLookValues = (timeline: Timeline, clip: Clip): LookValues | null
   const look = clip.look ?? timeline.look;
   return look ? toValues(look) : null;
 };
+
+/** What develops a clip: its own choice, or the one for every log clip. */
+export const getCamera = (timeline: Timeline, clip: Clip, log: LogKind | undefined): Look | undefined => clip.camera ?? (log ? timeline.camera : undefined);
+
+/** Everything that happens to a clip's colors before its look, or null when that's nothing. */
+export const getItemColor = (timeline: Timeline, clip: Clip, log: LogKind | undefined): ItemColor | null => {
+  const camera = getCamera(timeline, clip, log);
+  const look = clip.look ?? timeline.look;
+  const cameraLut = camera && (camera.id === STANDARD ? getStandardLut(log ?? 'slog3-cine') : findLut(camera.id));
+  const table = look && findLut(look.id);
+  if (!cameraLut && !table && !clip.grade) {
+    return null;
+  }
+  return {
+    isLog: log !== undefined,
+    grade: clip.grade,
+    ...(camera && cameraLut && { camera: { lut: cameraLut, strength: camera.strength } }),
+    ...(look && table && { table: { lut: table, strength: look.strength } }),
+  };
+};
+
+/** The same video as the camera filmed it, to see what the colors do. */
+export const withoutColors = (timeline: Timeline): Timeline => ({
+  ...timeline,
+  look: undefined,
+  camera: undefined,
+  clips: timeline.clips.map((clip) => (clip.look || clip.camera || clip.grade ? { ...clip, look: undefined, camera: undefined, grade: undefined } : clip)),
+});

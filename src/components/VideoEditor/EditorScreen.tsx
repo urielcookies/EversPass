@@ -12,7 +12,6 @@ import {
   RectangleHorizontal,
   Redo2,
   Scissors,
-  SlidersHorizontal,
   Sparkles,
   SquareSplitHorizontal,
   Trash2,
@@ -25,6 +24,7 @@ import {
   ZoomOut,
   type LucideIcon,
 } from 'lucide-react';
+import { partition } from 'lodash-es';
 import { useStore } from '@nanostores/react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
@@ -38,6 +38,9 @@ import { getLayerSize, isOnLayer } from '@/lib/videoEditor/layerBox';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { Player } from '@/lib/videoEditor/player';
 import { getLayersAt } from '@/lib/videoEditor/scene';
+import { closeMeter } from '@/lib/videoEditor/autoColor';
+import { withoutColors } from '@/lib/videoEditor/looks';
+import { $luts } from '@/lib/videoEditor/luts';
 import { findStripCell } from '@/lib/videoEditor/strips';
 import { deleteProject, updateProject } from '@/lib/videoEditor/storage';
 import {
@@ -141,7 +144,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
   const [isFindingOpen, setIsFindingOpen] = useState(false);
   const [hasWrongFiles, setHasWrongFiles] = useState(false);
   const [isBeatOpen, setIsBeatOpen] = useState(false);
-  const [isInspecting, setIsInspecting] = useState(false);
+  const [isComparing, setIsComparing] = useState(false);
   const [tool, setTool] = useState<OpenTool | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -163,6 +166,7 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
   const waiting = missing.filter(({ id }) => timeline.clips.some(({ mediaId }) => mediaId === id));
   const needsAccess = waiting.some(({ reason }) => reason === 'access');
 
+  const getCanvas = useCallback(() => canvasRef.current, []);
   const subscribeTime = useCallback((onTime: (time: number) => void) => {
     timeListenersRef.current.add(onTime);
     return () => {
@@ -199,7 +203,11 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
 
   useEffect(() => setIsPaused('busy', isPlaying || isExportOpen), [isExportOpen, isPlaying, setIsPaused]);
   const beatMarks = useMemo(() => getBeatMarks(timeline, byId), [byId, timeline]);
-  useEffect(() => player?.setTimeline(tool?.timeline ?? timeline), [player, timeline, tool]);
+  const shown = useMemo(() => tool?.timeline ?? (isComparing ? withoutColors(timeline) : timeline), [isComparing, timeline, tool]);
+  useEffect(() => player?.setTimeline(shown), [player, shown]);
+  // Tables are read from storage, which can be after the first picture
+  useEffect(() => $luts.listen(() => player?.redraw()), [player]);
+  useEffect(() => closeMeter, []);
   const lastToolRef = useRef(tool);
   useEffect(() => {
     if (lastToolRef.current !== tool) {
@@ -369,7 +377,14 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     return time === 0 ? getLength(timelineRef.current) : time;
   };
 
-  const addFiles = async (files: AddedFile[], { allowsRisky = false, isLayer = false } = {}) => {
+  const addFiles = async (all: AddedFile[], { allowsRisky = false, isLayer = false } = {}) => {
+    const [tables, files] = partition(all, ({ file }) => /\.cube$/i.test(file.name));
+    if (tables.length > 0) {
+      const added = await editTools.color.addLutFiles(tables.map(({ file }) => file));
+      if (added.length > 0) {
+        setMessage('Your LUTs are in Look now.');
+      }
+    }
     if (files.length === 0 || progress) {
       return;
     }
@@ -657,6 +672,9 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
     onQuickPick: () => openTool('pick'),
     onBeat: () => setIsBeatOpen(true),
     hasVideos: media.some(({ kind }) => kind === 'video'),
+    isBusy: isLoading || progress !== null || waiting.length > 0,
+    isComparing,
+    onCompare: setIsComparing,
   });
 
   /** A tap on something on top of the video selects it, and anywhere else it plays. */
@@ -700,8 +718,11 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
       onChange={change}
       onDone={endStep}
       onEditTitle={editTools.editTitle}
+      color={editTools.color}
+      getCanvas={getCanvas}
     />
   );
+  const isAdjusting = isCompact && !isSimple && editTools.tab === 'adjust';
 
   return (
     <div
@@ -884,7 +905,6 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
                 )}
                 {!isSimple && (
                   <>
-                    {isCompact && iconButton('Every value', SlidersHorizontal, () => setIsInspecting(true))}
                     {iconButton('Snap to edges', Magnet, () => setIsSnapping((current) => !current), { isPressed: isSnapping })}
                     {zoomButtons}
                   </>
@@ -893,27 +913,34 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
             </div>
           )}
 
-          <TimelineView
-            ref={timelineViewRef}
-            timeline={timeline}
-            byId={byId}
-            isLoading={isLoading}
-            drawingIds={drawingIds}
-            isFileMissing={isFileMissing}
-            player={player}
-            subscribeTime={subscribeTime}
-            selectedId={selectedId}
-            isCompact={isCompact}
-            isSnapping={isSnapping || isSimple}
-            beatMarks={isSimple ? NO_MARKS : beatMarks}
-            isSimple={isSimple}
-            onSelect={select}
-            onChange={change}
-            onStepEnd={endStep}
-            onCancel={undo}
-          />
+          {isAdjusting && (
+            <section aria-label={t('Every value')} className="h-[44dvh] shrink-0 overflow-y-auto [scrollbar-width:thin]">
+              {inspector}
+            </section>
+          )}
+          <div className={cn(isAdjusting && 'hidden')}>
+            <TimelineView
+              ref={timelineViewRef}
+              timeline={timeline}
+              byId={byId}
+              isLoading={isLoading}
+              drawingIds={drawingIds}
+              isFileMissing={isFileMissing}
+              player={player}
+              subscribeTime={subscribeTime}
+              selectedId={selectedId}
+              isCompact={isCompact}
+              isSnapping={isSnapping || isSimple}
+              beatMarks={isSimple ? NO_MARKS : beatMarks}
+              isSimple={isSimple}
+              onSelect={select}
+              onChange={change}
+              onStepEnd={endStep}
+              onCancel={undo}
+            />
+          </div>
 
-          {isCompact && <ToolTabs {...editTools} isCompact onTab={editTools.setTab} onStyles={editTools.openStyles} />}
+          {isCompact && <ToolTabs {...editTools} isCompact hasAdjust={!isSimple} onTab={editTools.setTab} onStyles={editTools.openStyles} />}
         </>
       )}
 
@@ -951,11 +978,6 @@ const EditorScreen = ({ project, onChange, onRisk, onClose }: EditorScreenProps)
         />
       )}
       {editTools.dialogs}
-      {isInspecting && (
-        <EditorDialog title={t('Every value')} description={selected ? t('These are for what you selected.') : t('These are for the whole video.')} onClose={() => setIsInspecting(false)}>
-          <div className="-mx-4">{inspector}</div>
-        </EditorDialog>
-      )}
       {isBeatOpen && (
         <BeatDialog
           song={song}

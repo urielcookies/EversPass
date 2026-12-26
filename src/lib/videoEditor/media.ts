@@ -19,6 +19,8 @@ import {
 import { addPicture } from './addPicture';
 import { checkColors, savesMixedColors } from './colorCheck';
 import { describeConfig, getDecoderSize } from './decoders';
+import { findLog } from './log';
+import { keepAllDetail } from './preciseColor';
 import { readGently, readKeyFrames } from './gentleReader';
 import { isAppleTouch, isComputer, isTooSmallFor8K, LARGEST_4K } from './limits';
 import { borrowDecoder, isDecoderWanted, readPictures, waitUntilWanted } from './opening';
@@ -26,7 +28,7 @@ import { createPainter } from './painter';
 import { createPlaneWriter, PLANE_STEP } from './planeWriter';
 import { STRIP_COLUMNS } from './strips';
 import { PICTURE_DURATION } from './timeline';
-import { PEAKS_PER_SECOND, toTicks, type Media, type MediaProblem } from './types';
+import { PEAKS_PER_SECOND, toTicks, type LogKind, type Media, type MediaProblem } from './types';
 
 /** A file that is ready to be read. */
 export interface OpenMedia {
@@ -39,9 +41,11 @@ export interface OpenMedia {
   copy?: OpenMedia;
   /** Photos have this instead of a video. */
   picture?: ImageBitmap;
+  /** Its pictures are log, with all the detail this browser can keep. */
+  log?: LogKind;
 }
 
-export type MediaInfo = Pick<Media, 'kind' | 'duration' | 'width' | 'height' | 'hasSound'>;
+export type MediaInfo = Pick<Media, 'kind' | 'duration' | 'width' | 'height' | 'hasSound' | 'log'>;
 
 export class MediaError extends Error {
   constructor(readonly problem: MediaProblem) {
@@ -96,6 +100,16 @@ export const openMedia = async (file: Blob): Promise<OpenMedia> => {
     throw new MediaError(canUseVideo() ? 'format' : 'browser');
   }
 };
+
+/** Log has to be read in its own way from the first picture on. */
+export const prepareLog = async (open: OpenMedia, log: LogKind | null | undefined): Promise<void> => {
+  if (open.video && log) {
+    await keepAllDetail(open.video);
+    open.log = log;
+  }
+};
+
+export const readLog = async ({ video }: OpenMedia, file: Blob): Promise<LogKind | null> => (video ? findLog(file).catch(() => null) : null);
 
 export const getTrackSize = async (track: InputVideoTrack): Promise<number> => {
   const config = await track.getDecoderConfig();
@@ -217,7 +231,7 @@ export const inspectMedia = async ({ input, video, audio, picture }: OpenMedia, 
 };
 
 /** Small pictures for the timeline, in rows on one image. */
-export const makeStrip = async (track: InputVideoTrack, seconds: number, turns: Turns): Promise<{ strip: Blob; stripCount: number } | null> => {
+export const makeStrip = async (track: InputVideoTrack, seconds: number, turns: Turns, isLog = false): Promise<{ strip: Blob; stripCount: number } | null> => {
   const count = clamp(Math.ceil(seconds), 1, MAX_STRIP_PICTURES);
   const width = Math.max(2, Math.round((STRIP_HEIGHT * (await track.getDisplayWidth())) / (await track.getDisplayHeight())));
   const packets = new EncodedPacketSink(track);
@@ -242,7 +256,21 @@ export const makeStrip = async (track: InputVideoTrack, seconds: number, turns: 
     return null;
   }
   const sink = new CanvasSink(track, { width, height: STRIP_HEIGHT, fit: 'cover', poolSize: 2 });
+  // Only the painter knows how to read log
+  const own = document.createElement('canvas');
+  Object.assign(own, { width, height: STRIP_HEIGHT });
+  const painter = isLog ? createPainter(own, true) : null;
   const getPictures = async function* (from: number) {
+    if (painter) {
+      for await (const sample of new VideoSampleSink(track).samplesAtTimestamps(getTimes(from))) {
+        if (sample) {
+          painter.paint(sample, 'fill');
+          sample.close();
+        }
+        yield sample && { canvas: own };
+      }
+      return;
+    }
     if (!isAppleTouch) {
       yield* sink.canvasesAtTimestamps(getTimes(from));
       return;
@@ -267,9 +295,11 @@ export const makeStrip = async (track: InputVideoTrack, seconds: number, turns: 
       index += 1;
     }
     if (index === from) {
+      painter?.dispose();
       return null;
     }
   }
+  painter?.dispose();
   const strip = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
   return strip && { strip, stripCount: count };
 };

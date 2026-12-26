@@ -9,6 +9,7 @@ import {
   Output,
   StreamTarget,
   VideoSampleSink,
+  type InputVideoTrack,
   type VideoEncodingConfig,
   type VideoSample,
 } from 'mediabunny';
@@ -20,7 +21,7 @@ import { getTrackSize, type OpenMedia } from './media';
 import { lendToEncoder, readPictures } from './opening';
 import { createPainter } from './painter';
 import { createPlaneWriter } from './planeWriter';
-import { FrameComposer } from './frameComposer';
+import { FrameComposer, ForwardReader } from './frameComposer';
 import { followLevels, getLevelPoints, isAudible, isPlainLevel } from './levels';
 import { needsScene } from './scene';
 import { createClipVolume, createMix } from './sound';
@@ -226,18 +227,29 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     const drawClip = async (clip: Clip, isLast: boolean) => {
       const { video, firstPicture = 0 } = getMedia(clip.mediaId) ?? {};
       const end = isLast ? frameCount : Math.min(frameCount, Math.round((clip.start + clip.duration) / frameLength));
+      // The middle of each frame, so rounding never picks the one before
+      const getTime = (frame: number) => toSeconds(getMediaTime(clip, clip.start + clamp((frame + 0.5) * frameLength - clip.start, 0, clip.duration - 1)));
       const getTimes = function* () {
         for (let frame = drawn; frame < end; frame += 1) {
-          // The middle of each frame, so rounding never picks the one before
-          const time = clamp((frame + 0.5) * frameLength - clip.start, 0, clip.duration - 1);
-          yield Math.max(firstPicture, toSeconds(getMediaTime(clip, clip.start + time)));
+          yield Math.max(firstPicture, getTime(frame));
         }
       };
-      const isPhoto = getMedia(clip.mediaId)?.picture !== undefined;
+      /** Some cameras store a later picture before the first ones, and those can only be read from the beginning. */
+      const readEarly = async function* (track: InputVideoTrack) {
+        const reader = new ForwardReader(track, 0);
+        try {
+          for (let frame = drawn; frame < end && getTime(frame) < firstPicture; frame += 1) {
+            const sample = await reader.read(getTime(frame));
+            yield sample && sample.clone();
+          }
+        } finally {
+          reader.close();
+        }
+      };
       const add = async (sample: VideoSample | null) => {
         signal.throwIfAborted();
         const time = Math.min(length - 1, (drawn + 0.5) * frameLength);
-        if (needsScene(timeline, clip, time, isPhoto)) {
+        if (needsScene(timeline, clip, time, getMedia(clip.mediaId))) {
           await composer.draw(clip, time, sample);
         } else if (sample) {
           painter.paint(sample, clip.fit);
@@ -248,6 +260,11 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
         report();
       };
       if (video) {
+        if (drawn < end && getTime(drawn) < firstPicture) {
+          for await (const sample of readPictures(await getTrackSize(video), () => readEarly(video))) {
+            await add(sample);
+          }
+        }
         for await (const sample of readPictures(await getTrackSize(video), () => new VideoSampleSink(video).samplesAtTimestamps(getTimes()))) {
           await add(sample);
         }
@@ -264,7 +281,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     while (drawn < frameCount) {
       signal.throwIfAborted();
       const time = Math.min(length - 1, (drawn + 0.5) * frameLength);
-      if (needsScene(timeline, undefined, time, false)) {
+      if (needsScene(timeline, undefined, time, undefined)) {
         await composer.draw(undefined, time, null);
       }
       await send();

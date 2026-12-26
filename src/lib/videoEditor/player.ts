@@ -363,7 +363,7 @@ export class Player {
     const mediaTime = toSeconds(getMediaTime(clip, this.time));
     const picture = this.reel?.take(mediaTime, now);
     const photo = this.art.getPhoto(this.getMedia(clip.mediaId));
-    if (needsScene(this.timeline, clip, this.time, photo !== null)) {
+    if (needsScene(this.timeline, clip, this.time, this.getMedia(clip.mediaId))) {
       const { current = null } = this.reel ?? {};
       this.showScene(clip, photo ?? (current && fromCopy(current)), now);
     } else if (picture) {
@@ -405,8 +405,8 @@ export class Player {
     }
   }
 
-  private compose(timeline: Timeline, main: Clip | undefined, time: number, sources: SceneSources): void {
-    const items = buildScene(timeline, main, time, sources, this.art);
+  private compose(timeline: Timeline, main: Clip | undefined, time: number, sources: Omit<SceneSources, 'getLog'>): void {
+    const items = buildScene(timeline, main, time, { ...sources, getLog: ({ mediaId }) => this.getMedia(mediaId)?.log }, this.art);
     if (items.length > 0) {
       // A video that comes in from black would only be black at the start, where everyone begins
       const isOpening = sources.isStill && time < (timeline.fadeIn ?? 0) / 2;
@@ -599,7 +599,7 @@ export class Player {
     const { clip, mediaTime } = still;
     const sharp = this.scrubber?.mediaId === clip.mediaId ? this.scrubber.pictures.find() : null;
     const cell = this.handlers.findCell(clip.mediaId, mediaTime);
-    if (needsScene(this.timeline, clip, this.shownTime, false)) {
+    if (needsScene(this.timeline, clip, this.shownTime, this.getMedia(clip.mediaId))) {
       const isSharp = sharp && (!cell || sharp.distance <= cell.distance + SHARP_LEAD);
       this.composeMoving(isSharp ? fromCopy(sharp.picture) : cell && this.getCell(cell));
       this.scrubbed = null;
@@ -689,7 +689,7 @@ export class Player {
       this.still = { key, sample };
     }
     if (!this.isPlaying && !this.isScrubbing) {
-      if (needsScene(this.timeline, clip, this.shownTime, false)) {
+      if (needsScene(this.timeline, clip, this.shownTime, this.getMedia(clip.mediaId))) {
         await this.drawScene(this.still.sample);
       } else {
         this.painter.paint(this.still.sample, clip.fit);

@@ -1,6 +1,7 @@
 import { uniq } from 'lodash-es';
 import { VideoSampleSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import { getLight } from './levels';
+import { loadLuts } from './luts';
 import type { OpenMedia } from './media';
 import type { Painter, PictureCopy } from './painter';
 import { buildScene, fromCopy, getDissolve, getLayersAt, getZoom, SceneArt } from './scene';
@@ -12,7 +13,7 @@ import { toSeconds, type Clip, type Timeline } from './types';
 const TAIL = 'tail';
 
 /** Reads one video forward, picture by picture, and only as far as it's needed. */
-class ForwardReader {
+export class ForwardReader {
   private readonly samples: AsyncGenerator<VideoSample, void, unknown>;
   private current: VideoSample | null = null;
   private next: VideoSample | null = null;
@@ -65,6 +66,7 @@ export class FrameComposer {
 
   /** The letters have to be there before the first title is drawn. */
   async prepare(): Promise<void> {
+    await loadLuts();
     await Promise.all(uniq(this.timeline.clips.flatMap(({ text }) => (text ? [text.design] : []))).map(loadTitleFonts));
   }
 
@@ -107,6 +109,7 @@ export class FrameComposer {
       {
         main: photo ?? (this.main && fromCopy(this.main)),
         tail: isBlending ? (this.art.getPhoto(this.getMedia(dissolve.before.mediaId)) ?? getCopy(TAIL)) : null,
+        getLog: ({ mediaId }) => this.getMedia(mediaId)?.log,
         getLayer: ({ id, mediaId }) => this.art.getPhoto(this.getMedia(mediaId)) ?? getCopy(id),
       },
       this.art,

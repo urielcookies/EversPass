@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compact, keyBy } from 'lodash-es';
+import { findLog } from '@/lib/videoEditor/log';
 import { createId } from '@/lib/videoEditor/timeline';
 import { findBeats, NO_BEATS } from '@/lib/videoEditor/beats';
 import { askForAccess, holdLink, readLink, type AddedFile, type MissingReason } from '@/lib/videoEditor/linkedFiles';
-import { inspectMedia, isPhoto, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
+import { inspectMedia, isPhoto, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, prepareLog, readLog, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
 import { toSeconds, toTicks, type Media, type MediaProblem } from '@/lib/videoEditor/types';
 
@@ -46,9 +47,10 @@ const readSaved = async ({ id, size }: Media): Promise<Blob | MissingReason> => 
 
 const openFile = (file: Blob): Promise<OpenMedia> => (isPhoto(file) ? openPhoto(file) : openMedia(file));
 
-const openSaved = async ({ copy: small }: Media, file: Blob): Promise<OpenMedia | null> => {
+const openSaved = async ({ copy: small, log }: Media, file: Blob): Promise<OpenMedia | null> => {
   const open = await openFile(file).catch(() => null);
   if (open) {
+    await prepareLog(open, log);
     open.copy = small && (await openMedia(small).catch(() => undefined));
   }
   return open;
@@ -200,7 +202,7 @@ export const useProjectMedia = (projectId: string) => {
         const seconds = toSeconds(item.duration);
         try {
           if (open.video && !item.strip) {
-            await change(id, (await makeStrip(open.video, seconds, turns)) ?? {});
+            await change(id, (await makeStrip(open.video, seconds, turns, open.log !== undefined)) ?? {});
           }
           if (open.picture && !item.strip) {
             await change(id, (await makePhotoStrip(open.picture)) ?? {});
@@ -230,9 +232,15 @@ export const useProjectMedia = (projectId: string) => {
       try {
         const saved = await listMedia(projectId);
         await Promise.all(
-          saved.map(async (item) => {
+          saved.map(async (item, index) => {
             const file = await readSaved(item);
-            const open = file instanceof Blob ? await openSaved(item, file) : null;
+            // Added before the editor knew about log, and then its small pictures have other colors
+            if (file instanceof Blob && item.kind === 'video' && item.log === undefined) {
+              const log = await findLog(file).catch(() => null);
+              saved[index] = log ? { ...item, log, strip: undefined, stripCount: undefined, copy: undefined } : { ...item, log };
+              void saveMedia(saved[index]).catch(() => undefined);
+            }
+            const open = file instanceof Blob ? await openSaved(saved[index], file) : null;
             if (open) {
               opened.set(item.id, open);
             } else {
@@ -367,7 +375,9 @@ export const useProjectMedia = (projectId: string) => {
               open.input.dispose();
               throw error;
             });
-            const item: Media = { id: createId(), projectId, name: file.name, size: file.size, ...info };
+            const log = await readLog(open, file);
+            await prepareLog(open, log);
+            const item: Media = { id: createId(), projectId, name: file.name, size: file.size, ...info, log };
             openRef.current.set(item.id, open);
             update(item);
             onAdded(item);

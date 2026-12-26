@@ -1,13 +1,15 @@
 import { groupBy, mapValues, orderBy, sumBy } from 'lodash-es';
+import type { Lut } from './cube';
 import type { Media, VideoProject } from './types';
 
 // Its own database, so it never touches the photo editor's.
 const DATABASE_NAME = 'everspass-video-editor';
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const PROJECTS = 'projects';
 const MEDIA = 'media';
 const FILES = 'files';
-const STORES = [PROJECTS, MEDIA, FILES];
+const LUTS = 'luts';
+const STORES = [PROJECTS, MEDIA, FILES, LUTS];
 
 /** A copy of the file, or a link to the original where the browser allows it. */
 interface StoredFile {
@@ -101,6 +103,22 @@ export const saveLink = async (id: string, link: FileSystemFileHandle): Promise<
 export const loadFile = (id: string): Promise<StoredFile | undefined> =>
   runTransaction<StoredFile | undefined>([FILES], 'readonly', (transaction) => transaction.objectStore(FILES).get(id));
 
+/** Color tables belong to the person, and not to one video. */
+export const listLuts = async (): Promise<Lut[]> =>
+  orderBy((await runTransaction<Lut[]>([LUTS], 'readonly', (transaction) => transaction.objectStore(LUTS).getAll())) ?? [], ({ name }) => name.toLowerCase());
+
+export const saveLut = async (lut: Lut): Promise<void> => {
+  await runTransaction([LUTS], 'readwrite', (transaction) => {
+    transaction.objectStore(LUTS).put(lut);
+  });
+};
+
+export const deleteLut = async (id: string): Promise<void> => {
+  await runTransaction([LUTS], 'readwrite', (transaction) => {
+    transaction.objectStore(LUTS).delete(id);
+  });
+};
+
 export interface SpaceUsed {
   /** Everything a video keeps in this browser, in bytes. */
   total: number;
@@ -139,7 +157,7 @@ export const removeCopies = async (projectId: string): Promise<void> => {
 
 export const deleteProject = async (id: string): Promise<void> => {
   const media = await listMedia(id);
-  await runTransaction(STORES, 'readwrite', (transaction) => {
+  await runTransaction([PROJECTS, MEDIA, FILES], 'readwrite', (transaction) => {
     transaction.objectStore(PROJECTS).delete(id);
     media.forEach((item) => {
       transaction.objectStore(MEDIA).delete(item.id);
