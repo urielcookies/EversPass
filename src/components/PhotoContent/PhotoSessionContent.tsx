@@ -3,7 +3,6 @@ import { navigate } from 'astro:transitions/client';
 import { useStore } from '@nanostores/react';
 import AlbumMessage, { showMessage } from '@/components/PhotoContent/AlbumMessage';
 import PhotoSession from '@/components/PhotoContent/PhotoSession';
-import checkPhotoSessionExists from '@/services/checkPhotoSessionExists';
 import { $activePhotoSession, clearPhotos, fetchPhotoSession, fetchNextPageForActiveSession } from '@/stores/photoSessionStore';
 import { $sessions, fetchSessions, takeCreatedSession, type SessionRecord } from '@/stores/sessionsStore'; 
 import useInfiniteScroll from '@/hooks/useInfiniteScroll';
@@ -23,6 +22,8 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   const { t, localize } = usePageText();
   const [isLoading, setIsLoading] = useState(false);
   const [session, setSession] = useState<SessionRecord | null>(null);
+  /** Just made here, so it is known to be empty without waiting for the backend. */
+  const [isNew, setIsNew] = useState(false);
 
   usePurgeExpiredLocalSessionData();
 
@@ -64,16 +65,19 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
       const createdSession = takeCreatedSession(effectiveSessionId);
       if (createdSession) {
         setSession(createdSession);
+        setIsNew(true);
+        // Only this knows how much storage the other albums already use
+        void fetchPhotoSession(effectiveSessionId, 1);
         return;
       }
 
+      setIsNew(false);
       setIsLoading(true);
 
       try {
         const invitedKey = getDataParam('useLocalStorage')?.invitedSessions?.[effectiveSessionId]?.albumKey;
         const albumKey = urlData?.albumKey ?? invitedKey;
         const _session = await findSession(effectiveSessionId, { userId: user?.id, albumKey });
-        const photoSessionExists = await checkPhotoSessionExists(effectiveSessionId);
 
         if (_session?.exists) {
           setSession(_session.record);
@@ -134,9 +138,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
           return;
         }
 
-        if (photoSessionExists?.exists) {
-          await fetchPhotoSession(photoSessionExists.session_id, 1);
-        }
+        await fetchPhotoSession(effectiveSessionId, 1);
       } catch (error) {
         console.error('Error loading session:', error);
       } finally {
@@ -154,7 +156,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   });
 
   // Losing the internet for a moment shouldn't take away an album that's already on screen
-  if (error && page === 0) {
+  if (error && page === 0 && !isNew) {
     return (
       <div className="text-center py-20 bg-red-100 dark:bg-red-900/50 p-8 rounded-xl">
         <p className="text-red-700 dark:text-red-300 font-semibold">{error}</p>
@@ -188,7 +190,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
       session={session}
       photoSession={photos}
       pendingPhotos={pendingPhotos}
-      isLoading={isLoading || photosLoading}
+      isLoading={isLoading || (photosLoading && !isNew)}
       isLoadingMore={isLoadingMore}
       hasMore={page < totalPages}
       totalPhotos={totalItems}
