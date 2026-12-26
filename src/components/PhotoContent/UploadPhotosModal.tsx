@@ -20,6 +20,7 @@ interface UploadPhotosModalProps {
 
 const DEFAULT_SHAPE = 1;
 const MEGABYTE = 1024 ** 2;
+const LIMIT_BYTES = storageLimitGB * 1024 * MEGABYTE;
 
 const formatSize = (bytes: number): string =>
   bytes >= 1024 * MEGABYTE ? `${round(bytes / (1024 * MEGABYTE), 1)} GB` : `${Math.max(Math.round(bytes / MEGABYTE), 1)} MB`;
@@ -85,6 +86,30 @@ const PickedPhoto = ({ file, isFitting, onRemove }: PickedPhotoProps) => {
   );
 };
 
+interface StorageBarProps {
+  usedBytes: number;
+  addedBytes: number;
+  hasTooBig: boolean;
+}
+
+/** What is used already, and how much of the rest the picked photos would take. */
+const StorageBar = ({ usedBytes, addedBytes, hasTooBig }: StorageBarProps) => {
+  // A few photos should still show up as a sliver
+  const getWidth = (bytes: number) => (bytes > 0 ? `max(${clamp((bytes / LIMIT_BYTES) * 100, 0, 100)}%, 6px)` : 0);
+  return (
+    <div aria-hidden className="mt-2 flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+      {usedBytes > 0 && <div className="shrink-0 bg-sky-700 dark:bg-sky-500" style={{ width: getWidth(usedBytes) }} />}
+      <div
+        className={cn(
+          'min-w-0 transition-[width] duration-300 motion-reduce:transition-none',
+          hasTooBig ? 'bg-amber-500 dark:bg-amber-300' : 'bg-sky-400 dark:bg-sky-300',
+        )}
+        style={{ width: getWidth(addedBytes) }}
+      />
+    </div>
+  );
+};
+
 /** A last look at the picked photos. Uploading them happens on the album's page, not in here. */
 const UploadPhotosModal = ({ files, albumName, usedBytes, onChange, onAddMore, onAdd }: UploadPhotosModalProps) => {
   const { t } = usePageText();
@@ -103,7 +128,7 @@ const UploadPhotosModal = ({ files, albumName, usedBytes, onChange, onAddMore, o
     return key;
   };
 
-  const leftBytes = Math.max(storageLimitGB * 1024 ** 3 - usedBytes, 0);
+  const leftBytes = Math.max(LIMIT_BYTES - usedBytes, 0);
   // Checked first, so nobody waits for a big video to upload only to have it refused
   let freeBytes = leftBytes;
   const [fitting, tooBig] = partition(shown, ({ size }) => {
@@ -164,11 +189,14 @@ const UploadPhotosModal = ({ files, albumName, usedBytes, onChange, onAddMore, o
           </ul>
 
           <div className="px-3.5 pt-3.5 md:flex md:items-center md:justify-between md:gap-6">
-            <p className={cn('px-0.5 pb-2.5 text-sm md:pb-0', tooBig.length > 0 ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-slate-600 dark:text-slate-400')}>
-              {tooBig.length > 0
-                ? t("You have {left} left. What doesn't fit won't be added.", { left: formatSize(leftBytes) })
-                : t('{size}, and you have {left} left', { size: formatSize(totalBytes), left: formatSize(leftBytes) })}
-            </p>
+            <div className="min-w-0 px-0.5 pb-3.5 md:max-w-sm md:flex-1 md:pb-0">
+              <p className={cn('text-sm', tooBig.length > 0 ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-slate-600 dark:text-slate-400')}>
+                {tooBig.length > 0
+                  ? t("You have {left} left. What doesn't fit won't be added.", { left: formatSize(leftBytes) })
+                  : t('{size}, and you have {left} left', { size: formatSize(totalBytes), left: formatSize(leftBytes) })}
+              </p>
+              <StorageBar usedBytes={usedBytes} addedBytes={sumBy(fitting, 'size')} hasTooBig={tooBig.length > 0} />
+            </div>
             <button
               type="button"
               onClick={() => onAdd(fitting)}
