@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { getAlbumUrl } from '@/components/SessionContent/CreateAlbumForm';
+import useIsFindingAccount from '@/hooks/useIsFindingAccount';
 import usePurgeExpiredLocalSessionData from '@/hooks/usePurgeExpiredLocalSessionData';
 import findSession from '@/services/findSession';
 import { getShareKey, rememberAlbumKeys } from '@/lib/access';
@@ -88,6 +89,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   const [hasCreateFailed, setHasCreateFailed] = useState(false);
   const newAlbumRef = useRef<NewAlbum | null>(null);
   const isLeftRef = useRef(false);
+  const isFindingAccount = useIsFindingAccount(user);
   const [expectedPhotos, setExpectedPhotos] = useState<number>();
   /** Nothing is known about the photos yet, so the ghost stays until the whole album can show at once. */
   const [isHeld, setIsHeld] = useState(false);
@@ -359,7 +361,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
     effectiveRoleId = undefined;
   }
   
-  if (!session || !effectiveRoleId || isHeld) {
+  if (!session || !effectiveRoleId || isHeld || isFindingAccount) {
     return <AlbumMessage />;
   }
 

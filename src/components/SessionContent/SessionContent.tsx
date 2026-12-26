@@ -2,6 +2,7 @@ import CreateSession from '@/components/SessionContent/CreateSession';
 import LoadSession from '@/components/SessionContent/LoadSession';
 import { useStore } from '@nanostores/react';
 import { $sessions } from '@/stores/sessionsStore';
+import useIsFindingAccount from '@/hooks/useIsFindingAccount';
 import useRealtimeSessions from '@/hooks/useRealtimeSessions';
 import usePurgeExpiredLocalSessionData from '@/hooks/usePurgeExpiredLocalSessionData';
 import { usePageText } from '@/i18n/usePageText';
@@ -24,9 +25,10 @@ const SessionContent = ({ user = null }: SessionContentProps) => {
   } = useRealtimeSessions(user);
 
   usePurgeExpiredLocalSessionData(!!user);
+  const isFindingAccount = useIsFindingAccount(user);
 
   // Once loaded, the albums stay up while they are checked again, so deleting the last one doesn't flash.
-  if (isLoading && loadedDeviceId !== deviceId) {
+  if (isFindingAccount || (isLoading && loadedDeviceId !== deviceId)) {
     return (
       <div className="text-center py-20">
         <LogoLoader label={t('Loading Albums...')} />
