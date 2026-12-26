@@ -1,10 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Check, Heart, X } from 'lucide-react';
-import ReportLink from '@/components/Report/ReportLink';
 import LibraryBar, { type LibraryBarProps } from '@/components/Editor/LibraryBar';
 import PhotoActions, { type PhotoActionsProps } from '@/components/Editor/PhotoActions';
 import { RatingBadge } from '@/components/Editor/PhotoRating';
-import { PhotosHeader } from '@/components/Editor/StartScreen';
+import { PhotosHeader, PhotosNote } from '@/components/Editor/StartScreen';
 import Thumbnail from '@/components/Editor/Thumbnail';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -363,7 +362,7 @@ const PhotoLibrary = ({
               );
             })}
           </ul>
-          <ReportLink area="photo" className="mt-8 h-11 text-sm text-sky-700 dark:text-sky-300" />
+          <PhotosNote photoCount={allProjects.length} />
         </div>
       </section>
 

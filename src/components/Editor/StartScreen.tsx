@@ -1,9 +1,14 @@
+import { useEffect, useState } from 'react';
+import { sumBy } from 'lodash-es';
 import { ImagePlus, Lock } from 'lucide-react';
+import DeviceNote from '@/components/Editor/DeviceNote';
 import PrivateNote from '@/components/Editor/PrivateNote';
-import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
+import { formatBytes } from '@/components/VideoEditor/formatBytes';
 import { usePageText } from '@/i18n/usePageText';
+import { listProjects, loadPhoto } from '@/lib/editor/storage';
 import { cn } from '@/lib/utils';
+import { getFreeSpace } from '@/lib/videoEditor/storage';
 
 interface PhotosHeaderProps {
   isDisabled: boolean;
@@ -40,6 +45,38 @@ export const PhotosHeader = ({ isDisabled, isResting = false, onChoose }: Photos
         {t('Choose photos')}
       </Button>
     </header>
+  );
+};
+
+const measurePhotos = async (): Promise<number> => {
+  const photos = await listProjects();
+  const files = await Promise.all(photos.map(({ id }) => loadPhoto(id)));
+  return sumBy(files, (file) => file?.size ?? 0) + sumBy(photos, ({ thumbnail }) => thumbnail?.size ?? 0);
+};
+
+/** Says where the photos are kept, below them. */
+export const PhotosNote = ({ photoCount }: { photoCount: number }) => {
+  const { t } = usePageText('editor');
+  const [used, setUsed] = useState(0);
+  const [freeSpace, setFreeSpace] = useState<number | null>(null);
+
+  useEffect(() => {
+    void getFreeSpace().then(setFreeSpace);
+    void measurePhotos()
+      .then(setUsed)
+      .catch(() => undefined);
+  }, [photoCount]);
+
+  const usage = [
+    used > 0 && t('Your photos use {size}.', { size: formatBytes(used) }),
+    freeSpace !== null && t("There's room for about {size} more.", { size: formatBytes(freeSpace) }),
+  ];
+  return (
+    <DeviceNote
+      area="photo"
+      usage={usage.filter(Boolean).join(' ')}
+      advice={t("If you clear this browser's data or switch devices, they won't be there. Download the ones you want to keep.")}
+    />
   );
 };
 
@@ -105,7 +142,7 @@ const StartScreen = ({ isDragging, isOpening, onChoose }: StartScreenProps) => {
             {t('JPEG, PNG, WebP or camera RAW.')}
           </span>
         </button>
-        <ReportLink area="photo" className="mt-4 h-11 text-sm text-sky-700 dark:text-sky-300" />
+        <PhotosNote photoCount={0} />
       </div>
     </div>
   );

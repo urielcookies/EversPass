@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { sumBy } from 'lodash-es';
-import { Film, HardDrive, Lock, MoreHorizontal } from 'lucide-react';
+import { Film, Lock, MoreHorizontal } from 'lucide-react';
+import DeviceNote from '@/components/Editor/DeviceNote';
 import EditorDialog from '@/components/Editor/EditorDialog';
-import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -26,8 +26,6 @@ interface StartScreenProps {
   onDelete: (project: VideoProject) => void;
 }
 
-/** Safari deletes what a site keeps when nobody uses it for a week, except from the Home Screen. */
-const isForgetful = () => navigator.vendor.startsWith('Apple') && !window.matchMedia('(display-mode: standalone)').matches;
 const NAME_CLASS =
   'h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-base focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950';
 const HEADING_CLASS = 'text-xl font-bold text-slate-950 [font-stretch:112%] dark:text-white';
@@ -167,23 +165,15 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
         </>
       )}
 
-      <section className="mt-10 max-w-xl border-t border-slate-200 pt-5 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-400">
-        <h2 className="flex items-center gap-2 font-semibold text-slate-950 dark:text-white">
-          <HardDrive className="h-4 w-4 shrink-0" aria-hidden />
-          {t('Saved on this device, not in the cloud')}
-        </h2>
-        <p className="mt-1.5">
-          {total > 0 && `${t('Your videos use {size}.', { size: formatBytes(total) })} `}
-          {freeSpace === null
+      <DeviceNote
+        area="video"
+        usage={`${total > 0 ? `${t('Your videos use {size}.', { size: formatBytes(total) })} ` : ''}${
+          freeSpace === null
             ? t("Videos can use up to about 60% of this device's storage, as long as it's free.")
-            : t("There's room for about {size} more.", { size: formatBytes(freeSpace) })}
-        </p>
-        <p className="mt-1.5">
-          {t("If you clear this browser's data or switch devices, they won't be there. Export the ones you want to keep.")}
-          {isForgetful() && ` ${t("Safari can also delete them if you don't open EversPass for a week.")}`}
-        </p>
-        <ReportLink area="video" className="mt-3 h-11 text-sky-700 dark:text-sky-300" />
-      </section>
+            : t("There's room for about {size} more.", { size: formatBytes(freeSpace) })
+        }`}
+        advice={t("If you clear this browser's data or switch devices, they won't be there. Export the ones you want to keep.")}
+      />
 
       {newShape && (
         <EditorDialog title={t('Name your video')} description={t('You can change it any time.')} onClose={() => setNewShape(null)}>
