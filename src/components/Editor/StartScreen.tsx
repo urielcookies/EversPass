@@ -1,5 +1,6 @@
 import { ImagePlus, Lock } from 'lucide-react';
 import PrivateNote from '@/components/Editor/PrivateNote';
+import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
@@ -104,6 +105,7 @@ const StartScreen = ({ isDragging, isOpening, onChoose }: StartScreenProps) => {
             {t('JPEG, PNG, WebP or camera RAW.')}
           </span>
         </button>
+        <ReportLink area="photo" className="mt-4 h-11 text-sm text-sky-700 dark:text-sky-300" />
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Camera, Eye, FolderOpen, Palette, Sparkle, Equal, Wand2 } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { applyGrades, fixAll, matchAll } from '@/lib/videoEditor/autoColor';
+import { noteStep } from '@/lib/report/lastSteps';
 import type { Lut } from '@/lib/videoEditor/cube';
 import { cleanGrade } from '@/lib/videoEditor/grade';
 import { getCamera, LOOKS } from '@/lib/videoEditor/looks';
@@ -73,6 +74,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
       if (timelineRef.current !== before) {
         return;
       }
+      noteStep('changed the colors');
       change((current) => applyGrades(current, grades));
       onMessage(grades.size > 0 ? done : 'These clips are still getting ready. Try again in a moment.');
     } catch {

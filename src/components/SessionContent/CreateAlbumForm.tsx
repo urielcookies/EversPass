@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from 'react';
 import { navigate, type TransitionBeforePreparationEvent } from 'astro:transitions/client';
+import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePageText } from '@/i18n/usePageText';
@@ -172,7 +173,7 @@ const CreateAlbumForm = ({
       </div>
       {hasFailed && (
         <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">
-          {t("The album couldn't be created. Check your connection and try again.")}
+          {t("The album couldn't be created. Check your connection and try again.")} <ReportLink area="albums" className="underline" />
         </p>
       )}
     </form>

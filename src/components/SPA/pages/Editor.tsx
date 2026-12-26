@@ -12,6 +12,9 @@ import { FolderNameDialog } from '@/components/Editor/FolderMenu';
 import Histogram from '@/components/Editor/Histogram';
 import MaskPanel, { type BrushSettings } from '@/components/Editor/MaskPanel';
 import PhotoLibrary from '@/components/Editor/PhotoLibrary';
+import ReportLink from '@/components/Report/ReportLink';
+import { noteError, noteStep } from '@/lib/report/lastSteps';
+import type { ProblemKind } from '@/services/reportProblem';
 import PhotoStrip from '@/components/Editor/PhotoStrip';
 import PresetStrip from '@/components/Editor/PresetStrip';
 import RetouchPanel from '@/components/Editor/RetouchPanel';
@@ -299,6 +302,13 @@ const Editor = () => {
   const [sentPhotos, setSentPhotos] = useState<SentPhotos | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** The message that says something failed, which people can report. */
+  const [problem, setProblem] = useState<{ message: string; kind: ProblemKind } | null>(null);
+  const showProblem = useCallback((text: string, kind: ProblemKind) => {
+    noteStep('something failed');
+    setProblem({ message: text, kind });
+    setMessage(text);
+  }, []);
   const [hasLoadedSaved, setHasLoadedSaved] = useState(false);
   const [lastOpen] = useState(takeLastOpen);
   /** Until the photo from before a reload is open again. */
@@ -345,7 +355,7 @@ const Editor = () => {
         ),
       );
     } catch {
-      setMessage("Your latest edits couldn't be saved in this browser.");
+      showProblem("Your latest edits couldn't be saved in this browser.", 'save');
     }
   }, []);
 
@@ -569,7 +579,8 @@ const Editor = () => {
       await flushSave();
       await open();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'The photo could not be opened.');
+      noteError(error);
+      showProblem(error instanceof Error ? error.message : 'The photo could not be opened.', 'open');
     } finally {
       setIsOpening(false);
     }
@@ -612,13 +623,14 @@ const Editor = () => {
           file,
         );
       } catch {
-        setMessage("This photo couldn't be saved in this browser. You can still edit and download it.");
+        showProblem("This photo couldn't be saved in this browser. You can still edit and download it.", 'save');
         return;
       }
       await showNewPhotos();
     });
 
   const openFiles = (files: File[]) => {
+    noteStep('added photos');
     if (files.length === 1) {
       return openFile(files[0]);
     }
@@ -655,18 +667,20 @@ const Editor = () => {
             updatedAt: Date.now(),
           };
           await createProject(project, file);
-        } catch {
+        } catch (error) {
+          noteError(error);
           failed += 1;
         }
       }
       setProgress(null);
       await showNewPhotos();
       if (failed > 0) {
-        setMessage(
+        showProblem(
           t(
             "{failed} of {total} photos couldn't be added. They may not be supported, or this browser may be out of space.",
             { failed, total: files.length },
           ),
+          'open',
         );
       }
     });
@@ -674,6 +688,7 @@ const Editor = () => {
 
   const openProject = (id: string) =>
     openWith(async () => {
+      noteStep('opened a photo');
       const [file, project] = await Promise.all([loadPhoto(id), loadProject(id)]);
       if (!file || !project) {
         throw new Error('That photo is no longer saved in this browser.');
@@ -809,7 +824,7 @@ const Editor = () => {
     try {
       await saveDetails([...ids].map((id) => ({ id, details })));
     } catch {
-      setMessage("That change couldn't be saved in this browser.");
+      showProblem("That change couldn't be saved in this browser.", 'save');
       await refreshSaved();
     }
   };
@@ -1070,9 +1085,10 @@ const Editor = () => {
           break;
         }
         await handle(project, blob);
-      } catch {
+      } catch (error) {
         // Pressing Stop also ends what was being sent
         if (!isCancelledRef.current) {
+          noteError(error);
           failed += 1;
         }
       }
@@ -1082,6 +1098,7 @@ const Editor = () => {
   };
 
   const downloadMany = async (targets: EditorProject[]) => {
+    noteStep('downloaded photos');
     isCancelledRef.current = false;
     setMessage(null);
     setReplacedLooks(null);
@@ -1116,11 +1133,12 @@ const Editor = () => {
     saveZip();
     setSelectedIds(null);
     if (failed > 0) {
-      setMessage(t("{failed} of {total} photos couldn't be exported.", { failed, total: targets.length }));
+      showProblem(t("{failed} of {total} photos couldn't be exported.", { failed, total: targets.length }), 'export');
     }
   };
 
   const sendMany = async (targets: EditorProject[], { session, url }: SessionChoice) => {
+    noteStep('sent photos to an album');
     setSendTargets(null);
     isCancelledRef.current = false;
     setMessage(null);
@@ -1169,11 +1187,12 @@ const Editor = () => {
         `${t(stopReason)} ${t("{missing} of {total} photos weren't sent.", { missing, total: targets.length })}`,
       );
     } else if (failed > 0) {
-      setMessage(
+      showProblem(
         t("{failed} of {total} photos couldn't be sent. You can try again; nothing is sent twice.", {
           failed,
           total: targets.length,
         }),
+        'other',
       );
     }
   };
@@ -2297,7 +2316,15 @@ const Editor = () => {
           {message && (
             <DropIn>
               <div className="pointer-events-auto flex max-w-xl items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900 shadow-lg">
-                <p role="status">{t(message)}</p>
+                <p role="status">
+                  {t(message)}
+                  {problem?.message === message && (
+                    <>
+                      {' '}
+                      <ReportLink area="photo" kind={problem.kind} className="underline" />
+                    </>
+                  )}
+                </p>
                 <button type="button" onClick={() => setMessage(null)} aria-label={t('Dismiss')}>
                   <X className="h-4 w-4" />
                 </button>

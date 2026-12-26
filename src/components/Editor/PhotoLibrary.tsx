@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Check, Heart, X } from 'lucide-react';
+import ReportLink from '@/components/Report/ReportLink';
 import LibraryBar, { type LibraryBarProps } from '@/components/Editor/LibraryBar';
 import PhotoActions, { type PhotoActionsProps } from '@/components/Editor/PhotoActions';
 import { RatingBadge } from '@/components/Editor/PhotoRating';
@@ -362,6 +363,7 @@ const PhotoLibrary = ({
               );
             })}
           </ul>
+          <ReportLink area="photo" className="mt-8 h-11 text-sm text-sky-700 dark:text-sky-300" />
         </div>
       </section>
 

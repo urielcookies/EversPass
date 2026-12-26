@@ -197,7 +197,7 @@ export const es: Record<string, string> = {
   'Does EversPass use my photos for anything?': '¿EversPass usa mis fotos para algo?',
   'Never. Your photos are stored solely for the purpose of sharing them within your album. We do not analyze, train AI models on, or use your photos in any way. They\'re deleted at expiry.': 'Nunca. Tus fotos se guardan únicamente para compartirlas dentro de tu álbum. No las analizamos, no entrenamos modelos de IA con ellas ni las usamos de ninguna forma. Se borran al expirar.',
   'Can I request deletion of my account data?': '¿Puedo pedir que borren los datos de mi cuenta?',
-  'Yes. You can delete your account at any time from settings, which will permanently remove all your albums, photos, and account information. You can also email us at everspass@everscode.com for data requests.': 'Sí. Puedes borrar tu cuenta en cualquier momento desde los ajustes, lo que elimina para siempre todos tus álbumes, fotos y datos de la cuenta. También puedes escribirnos a everspass@everscode.com para solicitudes sobre tus datos.',
+  'Yes. You can delete your account at any time from settings, which will permanently remove all your albums, photos, and account information. You can also email us at privacy@everspass.com for data requests.': 'Sí. Puedes borrar tu cuenta en cualquier momento desde los ajustes, lo que elimina para siempre todos tus álbumes, fotos y datos de la cuenta. También puedes escribirnos a privacy@everspass.com para solicitudes sobre tus datos.',
   'Account': 'cuenta',
   'Still Have Questions?': '¿Todavía tienes preguntas?',
   'Our support team is here to help. Reach out and we\'ll get back to you quickly.': 'Nuestro equipo de soporte está para ayudarte. Escríbenos y te responderemos pronto.',
@@ -1127,10 +1127,7 @@ export const es: Record<string, string> = {
   'Check that the track is not muted. Clips at another speed play without sound.':
     'Revisa que la pista no esté silenciada. Los clips a otra velocidad se reproducen sin sonido.',
   'The page closed or froze': 'La página se cerró o se congeló',
-  'Update your browser, and use fewer or smaller clips.': 'Actualiza tu navegador y usa menos clips o más pequeños.',
   'Something else': 'Otra cosa',
-  'Reloading the page fixes many things. Your video is saved.':
-    'Recargar la página arregla muchas cosas. Tu video está guardado.',
   'Only once': 'Solo una vez',
   'Sometimes': 'A veces',
   'Every time': 'Siempre',
@@ -1143,7 +1140,6 @@ export const es: Record<string, string> = {
   'Thank you': 'Gracias',
   'Your report was sent. It really helps to make this better.': 'Tu reporte se envió. De verdad ayuda a mejorar esto.',
   'Report a problem': 'Reportar un problema',
-  'Three questions, and it takes about a minute.': 'Tres preguntas, y toma como un minuto.',
   'What went wrong?': '¿Qué salió mal?',
   'Try this first:': 'Prueba esto primero:',
   'How often does it happen?': '¿Qué tan seguido pasa?',
@@ -1151,9 +1147,7 @@ export const es: Record<string, string> = {
   'What were you doing, and what happened?': '¿Qué estabas haciendo y qué pasó?',
   'A little more, please ({count} letters)': 'Un poco más, por favor ({count} letras)',
   'Your email, if you want an answer': 'Tu correo, si quieres una respuesta',
-  'Include what device this is': 'Incluir qué dispositivo es',
   'See what gets sent': 'Ver qué se envía',
-  'Your clips and their names are never sent.': 'Tus clips y sus nombres nunca se envían.',
   'Sending': 'Enviando',
   'Send report': 'Enviar reporte',
   "These clips don't fit on this device": 'Estos clips no caben en este dispositivo',
@@ -1168,7 +1162,6 @@ export const es: Record<string, string> = {
   'Play lighter copies from now on': 'Usar copias más ligeras de ahora en adelante',
   'The preview looks a little softer. Your finished video stays as sharp as always.':
     'La vista previa se ve un poco más suave. Tu video final queda igual de nítido que siempre.',
-  'Go on as before': 'Seguir como antes',
   'This device has room for about {free}, so this video may not fit. Free some up, or choose a smaller size.':
     'Este dispositivo tiene espacio para unos {free}, así que puede que este video no quepa. Libera espacio o elige un tamaño más pequeño.',
   'This one takes a while. Plug your device in and keep this page open.':
@@ -1183,6 +1176,47 @@ export const es: Record<string, string> = {
     'Este clip es pesado para este dispositivo, así que aquí se reproduce una copia más ligera. Tu video final queda nítido.',
   'This clip is heavy for this device. It plays better in a moment, when its lighter copy is ready.':
     'Este clip es pesado para este dispositivo. En un momento se verá mejor, cuando su copia ligera esté lista.',
+  'Update your browser, and close other tabs and apps.': 'Actualiza tu navegador y cierra otras pestañas y apps.',
+  'Reloading the page fixes many things. What you saved stays.':
+    'Recargar la página arregla muchas cosas. Lo que guardaste sigue ahí.',
+  "An album won't open": 'Un álbum no abre',
+  'Check your internet. Albums also end after 24 hours.':
+    'Revisa tu internet. Los álbumes también terminan después de 24 horas.',
+  "Photos won't upload": 'Las fotos no se suben',
+  'Keep the page open, and check your internet and how much space is left.':
+    'Deja la página abierta y revisa tu internet y cuánto espacio queda.',
+  "A shared link doesn't work": 'Un enlace compartido no funciona',
+  'Ask for the link again. Albums end after 24 hours, and then their links stop.':
+    'Pide el enlace otra vez. Los álbumes terminan después de 24 horas, y sus enlaces también.',
+  "Saving photos didn't work": 'No se pudieron guardar las fotos',
+  'Check that your device has free space, and try with fewer photos.':
+    'Revisa que tu dispositivo tenga espacio libre e intenta con menos fotos.',
+  "A photo can't be opened": 'No se puede abrir una foto',
+  'JPEG, PNG and WebP work everywhere. Some RAW files are not supported yet.':
+    'JPEG, PNG y WebP funcionan en todas partes. Algunos archivos RAW todavía no son compatibles.',
+  "My edits weren't saved": 'Mis ediciones no se guardaron',
+  'Edits stay in the browser where you made them. Private windows forget them.':
+    'Las ediciones se quedan en el navegador donde las hiciste. Las ventanas privadas las olvidan.',
+  "Downloading didn't work": 'La descarga no funcionó',
+  'Try a smaller size, and check that your browser allows downloads.':
+    'Prueba un tamaño más pequeño y revisa que tu navegador permita descargas.',
+  'Compare on another screen, since every screen shows colors a little differently.':
+    'Compara en otra pantalla, porque cada una muestra los colores un poco diferente.',
+  "It's slow": 'Va lento',
+  'Plug your device in, and close other tabs and apps.': 'Conecta tu dispositivo a la corriente y cierra otras pestañas y apps.',
+  "I can't log in": 'No puedo entrar a mi cuenta',
+  'Check the email address, and look for the code in your spam folder.':
+    'Revisa la dirección de correo y busca el código en tu carpeta de spam.',
+  'Something looks wrong': 'Algo se ve mal',
+  'Reload the page. In Settings you can change the text size and the theme.':
+    'Recarga la página. En Ajustes puedes cambiar el tamaño del texto y el tema.',
+  'Somewhere else': 'En otra parte',
+  'Where did it happen?': '¿Dónde pasó?',
+  'A few questions, and it takes about a minute.': 'Unas preguntas, y toma como un minuto.',
+  'Include details that help to find it': 'Incluir detalles que ayudan a encontrarlo',
+  'Your photos, videos, names and links are never sent.': 'Tus fotos, videos, nombres y enlaces nunca se envían.',
+  'Sorry about that. What you saved is still here.': 'Lo sentimos. Lo que guardaste sigue aquí.',
+  'Tell us what happened': 'Cuéntanos qué pasó',
   'Slowly closer': 'Acercar despacio',
   'Slowly away': 'Alejar despacio',
   'Quick': 'Rápido',

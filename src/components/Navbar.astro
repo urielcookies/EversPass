@@ -340,6 +340,9 @@ const userButtonAppearanceConfig = {
         {t('Install app')}
       </button>
     </div>
+    {isApp && (
+      <button type="button" data-report-problem class:list={quietButtonClasses.replace('text-slate-700 dark:text-slate-200', 'text-slate-600 dark:text-slate-400')}>{t('Report a problem')}</button>
+    )}
   </div>
   <!-- Dims the page behind the open menu. Tapping it closes the menu -->
   <div aria-hidden="true" class:list={["fixed inset-x-0 bottom-0 top-16 bg-black/60 peer-[[hidden]]:hidden lg:hidden", isEditor && "[[data-photo-open]_&]:top-12"]}></div>

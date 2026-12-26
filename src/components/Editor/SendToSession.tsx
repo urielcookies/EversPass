@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useClerk, useUser } from '@clerk/clerk-react';
 import { clamp, reject, sumBy, times } from 'lodash-es';
 import EditorDialog from '@/components/Editor/EditorDialog';
+import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePageText, type Translate } from '@/i18n/usePageText';
@@ -205,6 +206,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
           <Button variant="secondary-cta" className="w-full" onClick={() => void load()}>
             {t('Try again')}
           </Button>
+          <ReportLink area="photo" className="text-sm" />
         </>
       );
     }

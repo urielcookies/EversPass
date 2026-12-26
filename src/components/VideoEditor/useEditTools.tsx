@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { AudioLines, Copy, Drum, Ear, Film, Gauge, Layers, Moon, Pencil, Scissors, SquareSplitHorizontal, Trash2, Type, Volume2, VolumeX, Blend, ZoomIn, Zap } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
+import { noteStep } from '@/lib/report/lastSteps';
 import type { Player } from '@/lib/videoEditor/player';
 import { getTitlePlace } from '@/lib/videoEditor/layerBox';
 import { loadTitleFonts } from '@/lib/videoEditor/titles';
@@ -120,6 +121,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
 
   const applyStyled = ({ timeline: styled, unused }: StyledVideo) => {
+    noteStep('used a style');
     setIsStyling(false);
     change(() => styled);
     player?.seek(0);

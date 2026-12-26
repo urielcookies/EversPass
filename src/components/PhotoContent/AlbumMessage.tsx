@@ -2,15 +2,19 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { atom } from 'nanostores';
 import { useStore } from '@nanostores/react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
+import ReportLink from '@/components/Report/ReportLink';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
+import type { ProblemKind } from '@/services/reportProblem';
 import { $sentShare, $uploads, getLastBatch, isActive, retryUploads, stopUploads, type FailReason } from '@/stores/uploadsStore';
 
 interface ShortMessage {
   title: string;
   detail?: string;
   icon: 'warning' | 'deleted' | 'ghost';
+  /** Something failed, and people can report it as this. */
+  problem?: ProblemKind;
 }
 
 const $message = atom<ShortMessage | null>(null);
@@ -112,6 +116,7 @@ interface MessageContent {
   spokenTitle?: string;
   detail?: string;
   action?: { label: string; onClick: () => void };
+  problem?: ProblemKind;
 }
 
 interface AlbumMessageProps {
@@ -182,6 +187,7 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
           ),
         title: message.title,
         detail: message.detail,
+        problem: message.problem,
       };
     }
     if (active.length > 0) {
@@ -217,6 +223,7 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
             ? t("1 photo wasn't added")
             : t("{count} photos weren't added", { count: failed.length }),
         detail: t(FAIL_DETAILS[reason]),
+        problem: reason === 'broken' || reason === 'unreadable' ? 'upload' : undefined,
         action:
           canRetry.length > 0
             ? { label: t('Try again'), onClick: () => retryUploads(canRetry.map(({ id }) => id)) }
@@ -253,6 +260,7 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
             {content.detail && (
               <p className="mt-0.5 text-sm leading-snug text-slate-300 dark:text-slate-600">{content.detail}</p>
             )}
+            {content.problem && <ReportLink area="albums" kind={content.problem} className="mt-0.5 min-h-8 text-sm text-slate-300 underline dark:text-slate-600" />}
           </div>
           {content.action && (
             <button

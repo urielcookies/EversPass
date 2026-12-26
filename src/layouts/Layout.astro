@@ -57,7 +57,9 @@ const absoluteUrl = (path: string): string => new URL(path, Astro.site).href;
 
     <script>
       import { initPageProgress } from '@/scripts/pageProgress';
+      import { initReports } from '@/scripts/reports';
       initPageProgress();
+      initReports();
     </script>
   </head>
   <body class="bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 antialiased">

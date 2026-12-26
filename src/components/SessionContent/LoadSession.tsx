@@ -21,6 +21,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { maxSessions, sessionsPerRequest } from '@/lib/constants';
@@ -115,6 +116,9 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
             >
               {t('Try again')}
             </Button>
+            <p className="mt-4 text-sm">
+              <ReportLink area="albums" kind="load" />
+            </p>
           </>
         ) : (
           <LogoLoader label={t('Loading Albums...')} />
@@ -172,7 +176,7 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
 
         {hasDeleteFailed && (
           <p role="alert" className="mb-5 text-sm text-red-700 dark:text-red-400">
-            {t("The album couldn't be deleted. Check your connection and try again.")}
+            {t("The album couldn't be deleted. Check your connection and try again.")} <ReportLink area="albums" className="underline" />
           </p>
         )}
 

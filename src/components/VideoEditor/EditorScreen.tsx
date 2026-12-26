@@ -43,8 +43,9 @@ import { prefersLessMotion } from '@/lib/preferences';
 import { Player } from '@/lib/videoEditor/player';
 import { getLayersAt } from '@/lib/videoEditor/scene';
 import { closeMeter } from '@/lib/videoEditor/autoColor';
-import { watchForClosing } from '@/lib/videoEditor/closedEarly';
-import { describeClips } from '@/lib/videoEditor/deviceReport';
+import { addReportDetails } from '@/lib/report/describeDevice';
+import { noteStep } from '@/lib/report/lastSteps';
+import { describeClips } from '@/lib/videoEditor/describeClips';
 import { $preview } from '@/lib/videoEditor/lightPreview';
 import { withoutColors } from '@/lib/videoEditor/looks';
 import { $luts } from '@/lib/videoEditor/luts';
@@ -71,7 +72,6 @@ import {
   VIDEO_TRACK_ID,
   type VideoPart,
 } from '@/lib/videoEditor/timeline';
-import type { ProblemKind } from '@/services/reportProblem';
 import { SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, type Media, type Timeline, type VideoProject } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
@@ -84,7 +84,6 @@ import MediaPanel from './MediaPanel';
 import MissingClips from './MissingClips';
 import ModeSwitch from './ModeSwitch';
 import QuickPick from './QuickPick';
-import ReportDialog from './ReportDialog';
 import ShapePicker from './ShapePicker';
 import SpaceDialog from './SpaceDialog';
 import TapCuts from './TapCuts';
@@ -166,7 +165,6 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const [isBeatOpen, setIsBeatOpen] = useState(false);
   const [isComparing, setIsComparing] = useState(false);
   const [tool, setTool] = useState<OpenTool | null>(null);
-  const [reported, setReported] = useState<ProblemKind | null>(null);
   /** Clips that need more room than there is. */
   const [tooLarge, setTooLarge] = useState<{ files: AddedFile[]; isLayer: boolean; needed: number; free: number } | null>(null);
 
@@ -231,12 +229,14 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           const item = byIdRef.current[mediaId];
           return item ? findStripCell(item, seconds, toSeconds(item.duration)) : null;
         },
-        onHeavy: (hasCopy) =>
+        onHeavy: (hasCopy) => {
+          noteStep('switched to a lighter copy');
           setMessage(
             hasCopy
               ? 'This clip is heavy for this device, so a lighter copy plays here. Your finished video stays sharp.'
               : 'This clip is heavy for this device. It plays better in a moment, when its lighter copy is ready.',
-          ),
+          );
+        },
       });
       setPlayer(created);
       return () => created.dispose();
@@ -262,6 +262,11 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     return () => window.clearTimeout(timer);
   }, [isEmpty, isLoading, isPlaying, progress]);
 
+  useEffect(() => {
+    if (isPlaying) {
+      noteStep('played');
+    }
+  }, [isPlaying]);
   useEffect(() => setIsPaused('busy', isPlaying || isExportOpen), [isExportOpen, isPlaying, setIsPaused]);
   const beatMarks = useMemo(() => getBeatMarks(timeline, byId), [byId, timeline]);
   const shown = useMemo(() => tool?.timeline ?? (isComparing ? withoutColors(timeline) : timeline), [isComparing, timeline, tool]);
@@ -269,7 +274,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   // Tables are read from storage, which can be after the first picture
   useEffect(() => $luts.listen(() => player?.redraw()), [player]);
   useEffect(() => closeMeter, []);
-  useEffect(watchForClosing, []);
+  useEffect(() => addReportDetails(() => describeClips(compact(byIdRef.current ? Object.keys(byIdRef.current).map(getOpen) : []))), [getOpen]);
   // What waits at the red line was made the other way
   useEffect(() => $preview.listen(() => player?.refresh()), [player]);
   const lastToolRef = useRef(tool);
@@ -524,6 +529,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     let videoTime = getPlace('video');
     const musicTime = getPlace('music');
     const wasEmpty = timelineRef.current.clips.length === 0;
+    noteStep('added clips');
     const problems = await add({
       files,
       allowsRisky,
@@ -597,6 +603,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       return;
     }
     change(() => result.timeline);
+    noteStep('split a clip');
     setSelectedId(result.newId);
     navigator.vibrate?.(8);
   };
@@ -678,6 +685,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       setMessage('Remove the clips with missing files first.');
       return;
     }
+    noteStep('opened Export');
     setIsExportOpen(true);
   };
 
@@ -1111,7 +1119,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
         </EditorDialog>
       )}
       {isExportOpen && (
-        <ExportDialog name={name} timeline={timeline} byId={byId} getMedia={getOpen} isSimple={isSimple} onReport={() => setReported('export')} onClose={() => setIsExportOpen(false)} />
+        <ExportDialog name={name} timeline={timeline} byId={byId} getMedia={getOpen} isSimple={isSimple} onClose={() => setIsExportOpen(false)} />
       )}
       {failed.length > 0 && (
         <FailedFiles
@@ -1122,10 +1130,6 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
             setFailed([]);
             onRisk();
             void addFiles(files, { allowsRisky: true });
-          }}
-          onReport={() => {
-            setFailed([]);
-            setReported('add');
           }}
         />
       )}
@@ -1140,7 +1144,6 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           }}
         />
       )}
-      {reported && <ReportDialog kind={reported} getDetails={() => describeClips(compact(media.map(({ id }) => getOpen(id))))} onClose={() => setReported(null)} />}
       {editTools.dialogs}
       {isBeatOpen && (
         <BeatDialog

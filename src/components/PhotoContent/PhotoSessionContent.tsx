@@ -351,12 +351,12 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
   });
 
   if (hasLoadFailed) {
-    return <LoadFailed message="This album couldn't be loaded. Check your connection and try again." onRetry={retryLoading} />;
+    return <LoadFailed area="albums" message="This album couldn't be loaded. Check your connection and try again." onRetry={retryLoading} />;
   }
 
   // Losing the internet for a moment shouldn't take away an album that's already on screen
   if (error && page === 0 && !isNew && !isLoading && session) {
-    return <LoadFailed message="This album couldn't be loaded. Check your connection and try again." onRetry={retryLoading} />;
+    return <LoadFailed area="albums" message="This album couldn't be loaded. Check your connection and try again." onRetry={retryLoading} />;
   }
 
   // Determine effective role based on access type

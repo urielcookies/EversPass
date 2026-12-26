@@ -1,14 +1,30 @@
 import axios from 'axios';
 import { getGuestKey } from '@/lib/access';
 import { BACKEND_API } from '@/lib/constants';
+import type { Area } from '@/lib/report/places';
 
-export const PROBLEM_KINDS = ['add', 'play', 'export', 'color', 'sound', 'closed', 'other'] as const;
-export type ProblemKind = (typeof PROBLEM_KINDS)[number];
+export type ProblemKind =
+  | 'add'
+  | 'play'
+  | 'export'
+  | 'color'
+  | 'sound'
+  | 'closed'
+  | 'load'
+  | 'upload'
+  | 'link'
+  | 'save'
+  | 'open'
+  | 'slow'
+  | 'login'
+  | 'look'
+  | 'other';
 
 export const FREQUENCIES = ['once', 'sometimes', 'always'] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 
 export interface ProblemReport {
+  area: Area;
   kind: ProblemKind;
   often: Frequency;
   message: string;

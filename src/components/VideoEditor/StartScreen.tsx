@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import { sumBy } from 'lodash-es';
 import { Film, HardDrive, Lock, MoreHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
+import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -23,7 +24,6 @@ interface StartScreenProps {
   /** Removes the copies of its clips, and keeps the edits. */
   onFreeUp: (project: VideoProject) => void;
   onDelete: (project: VideoProject) => void;
-  onReport: () => void;
 }
 
 /** Safari deletes what a site keeps when nobody uses it for a week, except from the Home Screen. */
@@ -52,7 +52,7 @@ const Thumbnail = ({ id, thumbnail }: { id: string; thumbnail?: Blob }) => {
   );
 };
 
-const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete, onReport }: StartScreenProps) => {
+const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete }: StartScreenProps) => {
   const { t } = usePageText();
   const [toDelete, setToDelete] = useState<VideoProject | null>(null);
   const [toFreeUp, setToFreeUp] = useState<VideoProject | null>(null);
@@ -182,9 +182,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete,
           {t("If you clear this browser's data or switch devices, they won't be there. Export the ones you want to keep.")}
           {isForgetful() && ` ${t("Safari can also delete them if you don't open EversPass for a week.")}`}
         </p>
-        <button type="button" onClick={onReport} className="mt-3 h-11 font-semibold text-sky-700 dark:text-sky-300">
-          {t('Report a problem')}
-        </button>
+        <ReportLink area="video" className="mt-3 h-11 text-sky-700 dark:text-sky-300" />
       </section>
 
       {newShape && (

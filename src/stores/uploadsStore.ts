@@ -5,6 +5,7 @@ import { markFinished } from '@/lib/installSuggestion';
 import { readSavedSession } from '@/lib/savedAlbums';
 import { forgetUpload, getSavedUpload, getSavedUploads, getWaitingAlbumIds, saveUpload } from '@/lib/savedUploads';
 import { loadPhotosFromBackend } from '@/services/fetchPhotosForSession';
+import { noteStep } from '@/lib/report/lastSteps';
 import { sendPhoto, type SendResult } from '@/services/upload-photos';
 
 /**
@@ -279,6 +280,7 @@ const send = async (item: PhotoUpload, file: Blob, tries: number): Promise<SendR
 };
 
 const fail = (id: string, reason: FailReason): void => {
+  noteStep('a photo failed to upload');
   change(id, { status: 'failed', reason });
   // These can't work later either, so they shouldn't come back with the next visit
   if (reason !== 'broken') {
@@ -382,6 +384,7 @@ const startBatch = (): number => {
 };
 
 export const addUploads = (albumId: string, expiresAt: string, picked: File[]): void => {
+  noteStep('added photos');
   const currentBatch = startBatch();
   const added = picked.map((file): PhotoUpload => {
     order += 1;
@@ -475,6 +478,7 @@ export const resumeAllUploads = async (): Promise<void> => {
 };
 
 export const retryUploads = (ids: string[]): void => {
+  noteStep('tried the upload again');
   const nextBatch = startBatch();
   ids.forEach((id) => change(id, { status: 'waiting', reason: undefined, batch: nextBatch }));
   void run();

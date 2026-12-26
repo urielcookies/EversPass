@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { closeIntoList } from '@/components/Editor/editorMotion';
-import ClosedDialog from '@/components/VideoEditor/ClosedDialog';
 import EditorScreen from '@/components/VideoEditor/EditorScreen';
-import ReportDialog from '@/components/VideoEditor/ReportDialog';
 import StartScreen from '@/components/VideoEditor/StartScreen';
 import { localizePath } from '@/i18n';
 import { getPageLang, usePageText } from '@/i18n/usePageText';
-import { hasClosedEarly } from '@/lib/videoEditor/closedEarly';
+import { findClosed } from '@/lib/report/closedEarly';
+import { noteStep } from '@/lib/report/lastSteps';
 import { clearExports } from '@/lib/videoEditor/exportVideo';
 import { deleteProject, listProjects, removeCopies, saveProject, updateProject } from '@/lib/videoEditor/storage';
 import { createId, createTimeline } from '@/lib/videoEditor/timeline';
 import type { Shape, VideoProject } from '@/lib/videoEditor/types';
-import type { ProblemKind } from '@/services/reportProblem';
 
 const OPEN_VIDEO_KEY = 'everspass-open-video';
 
@@ -49,8 +47,6 @@ const VideoEditor = () => {
   const [open, setOpen] = useState<VideoProject | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isBlocked, setIsBlocked] = useState(false);
-  const [hasClosed, setHasClosed] = useState(false);
-  const [report, setReport] = useState<{ kind?: ProblemKind } | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
   /** The video as it was left, which can be newer than what is saved. */
@@ -67,13 +63,11 @@ const VideoEditor = () => {
   }, []);
 
   useEffect(() => {
-    // Asked before a video opens, which counts as being on the screen again
-    hasClosedEarly()
+    findClosed()
       .then(async (closed) => {
-        setHasClosed(closed);
         const saved = await refresh();
         // The same video could close the page again
-        setOpen((!closed && saved.find(({ id }) => id === readOpen())) || null);
+        setOpen((closed !== 'video' && saved.find(({ id }) => id === readOpen())) || null);
       })
       .catch(() => setIsBlocked(true))
       .finally(() => setHasLoaded(true));
@@ -191,23 +185,13 @@ const VideoEditor = () => {
         onCreate={(shape, name) => void create(shape, name)}
         onOpen={(project, place) => {
           placeRef.current = place;
+          noteStep('opened a video');
           setOpen(project);
         }}
         onRename={(project, name) => void rename(project, name)}
         onFreeUp={(project) => void freeUp(project)}
         onDelete={(project) => void remove(project)}
-        onReport={() => setReport({})}
       />
-      {hasClosed && (
-        <ClosedDialog
-          onClose={() => setHasClosed(false)}
-          onReport={() => {
-            setHasClosed(false);
-            setReport({ kind: 'closed' });
-          }}
-        />
-      )}
-      {report && <ReportDialog kind={report.kind} onClose={() => setReport(null)} />}
     </>
   );
 };

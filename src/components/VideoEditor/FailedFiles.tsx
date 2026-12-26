@@ -1,4 +1,5 @@
 import EditorDialog from '@/components/Editor/EditorDialog';
+import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import type { MediaProblem } from '@/lib/videoEditor/types';
@@ -9,7 +10,6 @@ interface FailedFilesProps {
   hasOthers: boolean;
   onClose: () => void;
   onTryAnyway: (files: FailedFile[]) => void;
-  onReport: () => void;
 }
 
 /** Each says what is really in the way, and what to do instead. */
@@ -48,7 +48,7 @@ const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
   },
 };
 
-const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway, onReport }: FailedFilesProps) => {
+const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway }: FailedFilesProps) => {
   const { t } = usePageText();
   const risky = files.filter(({ problem }) => problem === 'memory');
   return (
@@ -74,9 +74,9 @@ const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway, onReport }: Faile
           {t('Try it anyway')}
         </Button>
       )}
-      <Button variant="ghost" className="h-11 w-full" onClick={onReport}>
-        {t('Report a problem')}
-      </Button>
+      <div className="text-center">
+        <ReportLink area="video" kind="add" className="h-9 text-sm text-slate-600 dark:text-slate-400" />
+      </div>
     </EditorDialog>
   );
 };

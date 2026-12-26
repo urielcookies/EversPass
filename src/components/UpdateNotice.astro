@@ -121,7 +121,6 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
 </style>
 
 <script>
-  import { APP_BUILD, NEWER_VERSION_EVENT, type AppBuild } from '@/lib/appVersion';
   import { initOffline } from '@/scripts/offline';
 
   /** Stamped on every build by astro.config.mjs */
@@ -156,12 +155,10 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
       if (!response.ok) {
         return;
       }
-      const { version, build }: { version?: string; build?: AppBuild } = await response.json();
+      const { version }: { version?: string } = await response.json();
       if (version) {
         liveVersion = version;
         isOutdated = version !== __APP_VERSION__;
-        window.everspassNewerBuild = isOutdated ? build : undefined;
-        document.dispatchEvent(new Event(NEWER_VERSION_EVENT));
         showNotice();
       }
     } catch {
@@ -189,7 +186,7 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
 
   // The photo editor follows the link itself after saving, so it has to lead back to this page
   const updateLink = (): void => {
-    const link = document.querySelector<HTMLAnchorElement>('a[data-update-now]');
+    const link = document.querySelector<HTMLAnchorElement>('[data-update-now]');
     if (link) {
       link.href = window.location.pathname + window.location.search;
     }
@@ -199,7 +196,6 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
   // Only the first copy knows how old the page really is
   if (import.meta.env.PROD && !page.hasUpdateNotice) {
     page.hasUpdateNotice = true;
-    window.everspassBuild = APP_BUILD;
     document.addEventListener('click', handleClick);
     document.addEventListener('pointerdown', updateLink, true);
     document.addEventListener('keydown', updateLink, true);
@@ -208,13 +204,7 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
     window.addEventListener('online', () => void checkVersion());
     window.setInterval(() => void checkVersion(), CHECK_EVERY_MS);
     // Moving between pages replaces the bar with a hidden one
-    document.addEventListener('astro:page-load', () => {
-      showNotice();
-      // The settings page says which version this is
-      if (document.querySelector('[data-newer]')) {
-        void checkVersion();
-      }
-    });
+    document.addEventListener('astro:page-load', showNotice);
     // An old page asked for a file the update removed, so don't wait for the next check
     window.addEventListener('vite:preloadError', () => {
       lastCheckedAt = 0;

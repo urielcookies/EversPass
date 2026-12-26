@@ -53,6 +53,9 @@ import type { User } from '@/types/user';
 import { AlbumMenu, BottomActions, CoverActions, SORT_LABELS, type SortOption } from './AlbumActions';
 import AlbumCover from './AlbumCover';
 import AlbumMessage, { showMessage } from './AlbumMessage';
+import ReportLink from '@/components/Report/ReportLink';
+import { noteStep } from '@/lib/report/lastSteps';
+import type { ProblemKind } from '@/services/reportProblem';
 import GhostCountdown from './GhostCountdown';
 import PhotoFeed, { TOP_BARS_HEIGHT } from './PhotoFeed';
 import PhotoGrid from './PhotoGrid';
@@ -428,14 +431,19 @@ const PhotoSession = ({
     wasFeedRef.current = isFeed;
   }, [isFeed]);
 
-  const showError = (message: string) => showMessage({ icon: 'warning', title: message });
+  const showError = (message: string, problem?: ProblemKind) => {
+    if (problem) {
+      noteStep('something failed');
+    }
+    showMessage({ icon: 'warning', title: message, problem });
+  };
 
   /** Loads the whole album first, for actions that need every photo. */
   const loadAll = async (): Promise<PhotoRecord[]> => {
     try {
       return await fetchAllPhotos();
     } catch {
-      showError(t("Photos couldn't be loaded"));
+      showError(t("Photos couldn't be loaded"), 'load');
       return [];
     }
   };
@@ -571,13 +579,14 @@ const PhotoSession = ({
     const controller = new AbortController();
     saveControllerRef.current = controller;
     setSaving({ done: 0, total: items.length });
+    noteStep('saved photos');
     const slowTimer = setTimeout(() => setIsSaveSlow(true), SLOW_SAVE_MS);
     const failed = await savePhotos(items, { albumName, isPhone, signal: controller.signal, onProgress: setSaving });
     clearTimeout(slowTimer);
     setIsSaveSlow(false);
     setSaving(null);
     if (failed > 0) {
-      showError(t("{failed} of {total} photos couldn't be saved.", { failed, total: items.length }));
+      showError(t("{failed} of {total} photos couldn't be saved.", { failed, total: items.length }), 'save');
     } else if (!controller.signal.aborted) {
       stopSelecting();
     }
@@ -593,6 +602,7 @@ const PhotoSession = ({
     const items = photoSession.filter(({ id }) => idsToDelete.includes(id));
     const ids = items.map(({ id }) => id);
     setIdsToDelete([]);
+    noteStep('deleted photos');
     // First, so the message that they're deleted doesn't show while they're still there
     await movePhotos(ids, () => {
       hidePhotos(ids);
@@ -607,7 +617,7 @@ const PhotoSession = ({
     ids.filter((id) => !failed.includes(id)).forEach(removePhoto);
     if (failed.length > 0) {
       await movePhotos([], () => unhidePhotos(failed));
-      showError(t("{failed} of {total} photos couldn't be deleted.", { failed: failed.length, total: ids.length }));
+      showError(t("{failed} of {total} photos couldn't be deleted.", { failed: failed.length, total: ids.length }), 'other');
     }
   };
 
@@ -624,6 +634,7 @@ const PhotoSession = ({
   const backLabel = isFeed ? t('Grid View') : t('Albums');
   const handleOpenShare = () => {
     if (getReadyLink(session.id, 'VIEWER') || !mustStopOffline(t('Sharing a new link needs internet.'))) {
+      noteStep('opened Share');
       setShowShareModal(true);
     }
   };
@@ -870,6 +881,7 @@ const PhotoSession = ({
                 <Button variant="secondary-cta" onClick={() => void fetchNextPageForActiveSession()}>
                   {t('Try again')}
                 </Button>
+                <ReportLink area="albums" kind="load" className="text-sm" />
               </div>
             )}
             {isLoadingMore && comingCount === 0 && (

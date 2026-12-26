@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
 import { Check, Download, Share2, SlidersHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
+import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { downloadBlob } from '@/lib/editor/download';
@@ -22,7 +23,7 @@ import {
 } from '@/lib/videoEditor/exportSettings';
 import { canSaveAac, exportVideo, findFrameRate, type ExportProgress } from '@/lib/videoEditor/exportVideo';
 import type { OpenMedia } from '@/lib/videoEditor/media';
-import { rememberError } from '@/lib/videoEditor/deviceReport';
+import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { isComputer } from '@/lib/videoEditor/limits';
 import { getFreeSpace, isStorageFull } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
@@ -39,7 +40,6 @@ interface ExportDialogProps {
   getMedia: (id: string) => OpenMedia | undefined;
   /** Picks good settings by itself, unless someone wants to choose. */
   isSimple: boolean;
-  onReport: () => void;
   onClose: () => void;
 }
 
@@ -87,7 +87,7 @@ const Choices = <T extends string | number>({ label, items, value, getName, isDi
   </fieldset>
 );
 
-const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onReport, onClose }: ExportDialogProps) => {
+const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: ExportDialogProps) => {
   const { t } = usePageText();
   const saved = useStore($exportSettings);
   /** What someone chose here in the simple mode. It doesn't change what the other one remembers. */
@@ -188,6 +188,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onReport, onCl
     stopRef.current = stop;
     setProgress({ done: 0, secondsLeft: null });
     setStep({ is: 'exporting' });
+    noteStep('started an export');
     try {
       const file = await exportVideo({
         timeline,
@@ -197,13 +198,16 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onReport, onCl
         signal: stop.signal,
         onProgress: setProgress,
       });
+      noteStep('finished an export');
       setStep({ is: 'done', file, address: URL.createObjectURL(file) });
     } catch (error) {
       if (stop.signal.aborted) {
+        noteStep('stopped an export');
         setStep({ is: 'choosing' });
         return;
       }
-      rememberError(error);
+      noteError(error);
+      noteStep('something failed');
       // The message says to choose another size
       changeSettings({});
       const isSmallest = settings.resolution === canMake?.[0];
@@ -290,9 +294,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onReport, onCl
       {step.problem && (
         <p role="alert" className="rounded-md bg-amber-100 px-3 py-2.5 text-sm text-amber-900">
           {t(step.problem)}{' '}
-          <button type="button" onClick={onReport} className="font-semibold underline underline-offset-2">
-            {t('Report a problem')}
-          </button>
+          <ReportLink area="video" kind="export" className="underline" />
         </p>
       )}
       {hasChoices && (
