@@ -1,6 +1,6 @@
 import { isEqual } from 'lodash-es';
 import type { CameraLook } from './cameraMatch';
-import type { Dimensions, SplitLine } from './crop';
+import { getCropSize, getRotation, type Dimensions, type SplitLine } from './crop';
 import { createBrushRaster, hasMaskEffect, isPainted, MAX_MASKS, type BrushRaster } from './masks';
 import { isRawImage, type EditorImage } from './rawDecoder';
 import {
@@ -13,17 +13,24 @@ import {
 } from './shaders';
 import type { Patch } from './spots';
 import { bakeCurves, isStraight } from './curve';
+import type { Surroundings } from './surroundings';
 import {
   DEFAULT_ADJUSTMENTS,
   DETAIL_KEYS,
+  EFFECT_KEYS,
+  FULL_CROP,
+  GRADE_ZONES,
   getMixerKeys,
   MASK_KEYS,
   MIXER_COLORS,
   type AdjustmentKey,
   type Adjustments,
   type BrushMask,
+  type Crop,
   type Curves,
   type DetailKey,
+  type EffectKey,
+  type GradeKey,
   type GrainKey,
   type Mask,
   type MaskAdjustments,
@@ -31,7 +38,9 @@ import {
   type MixerKey,
 } from './types';
 
-const UNIFORMS: Record<Exclude<AdjustmentKey, MixerKey | DetailKey | GrainKey>, { name: string; scale: number }> = {
+type UniformKey = Exclude<AdjustmentKey, MixerKey | GradeKey | DetailKey | EffectKey | GrainKey>;
+
+const UNIFORMS: Record<UniformKey, { name: string; scale: number }> = {
   exposure: { name: 'uExposure', scale: 1 },
   contrast: { name: 'uContrast', scale: 0.01 },
   highlights: { name: 'uHighlights', scale: 0.01 },
@@ -42,6 +51,7 @@ const UNIFORMS: Record<Exclude<AdjustmentKey, MixerKey | DetailKey | GrainKey>, 
   tint: { name: 'uTint', scale: 0.01 },
   vibrance: { name: 'uVibrance', scale: 0.01 },
   saturation: { name: 'uSaturation', scale: 0.01 },
+  vignette: { name: 'uVignette', scale: 0.01 },
 };
 
 const UNIFORM_KEYS = Object.keys(UNIFORMS) as (keyof typeof UNIFORMS)[];
@@ -51,7 +61,13 @@ const DETAIL_UNIT = 2;
 const SMOOTH_UNIT = 3;
 const KEPT_UNIT = 4;
 const BRUSH_UNIT = 5;
-const MASK_KIND_IDS: Record<MaskKind, number> = { linear: 0, radial: 1, brush: 2, object: 2 };
+const AROUND_UNIT = 6;
+const MASK_KIND_IDS: Record<MaskKind, number> = { linear: 0, radial: 1, brush: 2, object: 2, color: 3, brightness: 4 };
+/** How different a color can be from the picked one, at each end of the slider. */
+const MIN_COLOR_REACH = 0.015;
+const MAX_COLOR_REACH = 0.2;
+/** How far a tint goes at full strength. */
+const MAX_TINT = 0.13;
 
 /** At full strength, how far grain moves a middle tone. */
 const MAX_GRAIN = 0.16;
@@ -101,6 +117,12 @@ interface ImageProgram {
   hasLook: WebGLUniformLocation | null;
   lookColor: WebGLUniformLocation | null;
   lookTone: WebGLUniformLocation | null;
+  hasEffects: WebGLUniformLocation | null;
+  effects: WebGLUniformLocation | null;
+  cropPlace: WebGLUniformLocation | null;
+  cropHalf: WebGLUniformLocation | null;
+  hasGrade: WebGLUniformLocation | null;
+  grade: WebGLUniformLocation | null;
   hasMixer: WebGLUniformLocation | null;
   mixer: WebGLUniformLocation | null;
   hasCurve: WebGLUniformLocation | null;
@@ -115,6 +137,10 @@ export interface RenderOptions {
   isMarkingLost?: boolean;
   /** Tints the area this mask covers. */
   shownMaskId?: string | null;
+  /** Needed whenever hasEffects says so. */
+  around?: Surroundings | null;
+  /** What a vignette frames. The whole photo when left out. */
+  crop?: Crop;
 }
 
 export interface EditorRenderer {
@@ -149,6 +175,9 @@ const compileShader = (gl: WebGL2RenderingContext, type: GLenum, source: string)
 };
 
 export const hasDetail = (adjustments: Adjustments): boolean => DETAIL_KEYS.some((key) => adjustments[key] > 0);
+
+/** Whether a photo can only be drawn right with its surroundings. */
+export const hasEffects = (adjustments: Adjustments): boolean => EFFECT_KEYS.some((key) => adjustments[key] !== 0);
 
 const createProgram = (gl: WebGL2RenderingContext, source: string): WebGLProgram => {
   const program = gl.createProgram();
@@ -399,6 +428,23 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   const texture = createTexture(gl, 0);
   const curveTexture = createTexture(gl, CURVE_UNIT);
   let loadedCurves: Curves | null = null;
+  let aroundTexture: WebGLTexture | null = null;
+  let loadedAround: Surroundings | null = null;
+
+  const loadAround = (around: Surroundings): void => {
+    if (around === loadedAround) {
+      return;
+    }
+    aroundTexture ??= createTexture(gl, AROUND_UNIT);
+    gl.activeTexture(gl.TEXTURE0 + AROUND_UNIT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(
+      gl.TEXTURE_2D, 0, gl.RGBA16F, around.width, around.height, 0, gl.RGBA, gl.FLOAT, around.data,
+    );
+    gl.activeTexture(gl.TEXTURE0);
+    loadedAround = around;
+  };
 
   const loadCurves = (curves: Curves): void => {
     if (curves === loadedCurves) {
@@ -435,6 +481,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     gl.uniform1i(gl.getUniformLocation(program, 'uImage'), source.startsWith('detail') ? DETAIL_UNIT : 0);
     gl.uniform1i(gl.getUniformLocation(program, 'uCurve'), CURVE_UNIT);
     gl.uniform1i(gl.getUniformLocation(program, 'uBrushes'), BRUSH_UNIT);
+    gl.uniform1i(gl.getUniformLocation(program, 'uAround'), AROUND_UNIT);
     const created: ImageProgram = {
       program,
       masks: hasMasks ? findMaskUniforms(gl, program) : null,
@@ -444,6 +491,12 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       hasLook: gl.getUniformLocation(program, 'uHasLook'),
       lookColor: gl.getUniformLocation(program, 'uLookColor'),
       lookTone: gl.getUniformLocation(program, 'uLookTone'),
+      hasEffects: gl.getUniformLocation(program, 'uHasEffects'),
+      effects: gl.getUniformLocation(program, 'uEffects'),
+      cropPlace: gl.getUniformLocation(program, 'uCropPlace'),
+      cropHalf: gl.getUniformLocation(program, 'uCropHalf'),
+      hasGrade: gl.getUniformLocation(program, 'uHasGrade'),
+      grade: gl.getUniformLocation(program, 'uGrade'),
       hasMixer: gl.getUniformLocation(program, 'uHasMixer'),
       mixer: gl.getUniformLocation(program, 'uMixer'),
       hasCurve: gl.getUniformLocation(program, 'uHasCurve'),
@@ -517,6 +570,45 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     gl.uniform3f(grain, strength, grains, grains / longEdge);
   };
 
+  const sendEffects = (
+    { hasEffects: isOn, effects, cropPlace, cropHalf, hasGrade, grade }: ImageProgram,
+    adjustments: Adjustments,
+    around: Surroundings | null,
+    crop: Crop,
+  ): void => {
+    const canUse = around !== null && hasEffects(adjustments);
+    gl.uniform1i(isOn, canUse ? 1 : 0);
+    if (canUse) {
+      loadAround(around);
+      gl.uniform4fv(effects, [...EFFECT_KEYS.map((key) => adjustments[key] / 100), around.haze]);
+    }
+    if (adjustments.vignette !== 0) {
+      const longEdge = Math.max(photoSize.width, photoSize.height);
+      const size = getCropSize(crop, photoSize);
+      const rotation = getRotation(crop);
+      gl.uniform4f(
+        cropPlace,
+        (crop.centerX * photoSize.width) / longEdge,
+        (crop.centerY * photoSize.height) / longEdge,
+        Math.cos(rotation),
+        Math.sin(rotation),
+      );
+      gl.uniform2f(cropHalf, size.width / longEdge / 2, size.height / longEdge / 2);
+    }
+    const isGraded = GRADE_ZONES.some((zone) => adjustments[`${zone}TintStrength`] !== 0);
+    gl.uniform1i(hasGrade, isGraded ? 1 : 0);
+    if (isGraded) {
+      gl.uniform2fv(
+        grade,
+        GRADE_ZONES.flatMap((zone) => {
+          const hue = (adjustments[`${zone}TintHue`] * Math.PI) / 180;
+          const strength = (adjustments[`${zone}TintStrength`] / 100) * MAX_TINT;
+          return [Math.cos(hue) * strength, Math.sin(hue) * strength];
+        }),
+      );
+    }
+  };
+
   const sendMasks = (
     uniforms: ReturnType<typeof findMaskUniforms>,
     adjustments: Adjustments,
@@ -541,11 +633,17 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
         case 'brush':
         case 'object':
           return [0, 0, 0, 0];
+        case 'color':
+          return mask.color
+            ? [...mask.color, MIN_COLOR_REACH + (MAX_COLOR_REACH - MIN_COLOR_REACH) * (mask.range / 100) ** 1.5]
+            : [0, 0, 0, 0];
+        case 'brightness':
+          return [mask.darkest / 100, mask.brightest / 100, 0, 0];
       }
     });
     const info = masks.flatMap((mask) => [
       MASK_KIND_IDS[mask.kind],
-      mask.kind === 'radial' ? mask.softness / 100 : 0,
+      'softness' in mask ? mask.softness / 100 : 0,
       mask.isInverted ? 1 : 0,
       isPainted(mask) ? brushes.indexOf(mask) : 0,
     ]);
@@ -561,7 +659,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   const draw = (
     adjustments: Adjustments,
     masks: Mask[],
-    { split, isMarkingLost = false, shownMaskId = null }: RenderOptions,
+    { split, isMarkingLost = false, shownMaskId = null, around = null, crop = FULL_CROP }: RenderOptions,
   ): void => {
     const { x, y, limit } = split ?? NO_SPLIT;
     // Masks that change nothing are left out, which also keeps photos without any exactly as they were.
@@ -583,6 +681,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     gl.uniform1i(active.markLost, isMarkingLost ? 1 : 0);
     gl.uniform3f(active.split, x, y, limit);
     sendGrain(active, adjustments);
+    sendEffects(active, adjustments, around, crop);
     if (active.masks) {
       sendMasks(active.masks, adjustments, activeMasks, shownMaskId);
     }
@@ -658,6 +757,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     dispose: () => {
       gl.deleteTexture(texture);
       gl.deleteTexture(curveTexture);
+      gl.deleteTexture(aroundTexture);
       gl.deleteBuffer(vertices);
       programs.forEach(({ program }) => gl.deleteProgram(program));
       detailSteps.forEach((step) => step.dispose());

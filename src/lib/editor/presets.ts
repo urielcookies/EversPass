@@ -1,8 +1,19 @@
 import { mapValues } from 'lodash-es';
 import { blendCurves, findCurveStrength, isSameCurves } from './curve';
-import { ADJUSTMENT_KEYS, DEFAULT_ADJUSTMENTS, DEFAULT_CURVES, type Adjustments, type Curves } from './types';
+import {
+  ADJUSTMENT_KEYS,
+  DEFAULT_ADJUSTMENTS,
+  DEFAULT_CURVES,
+  GRADE_ZONES,
+  type AdjustmentKey,
+  type Adjustments,
+  type Curves,
+} from './types';
 
 const STRENGTH_TOLERANCE = 1e-6;
+
+/** These say what kind, and not how much. Weaker grain is fainter, not finer, and a weaker tint keeps its color. */
+const KIND_KEYS = new Set<AdjustmentKey>(['grainSize', ...GRADE_ZONES.map((zone) => `${zone}TintHue` as const)]);
 
 export interface Preset {
   id: string;
@@ -361,8 +372,7 @@ export const FILM_PRESETS: Preset[] = [
 export const applyStrength = (preset: Adjustments, strength: number): Adjustments => {
   const result = { ...DEFAULT_ADJUSTMENTS, curves: blendCurves(preset.curves, strength / 100) };
   ADJUSTMENT_KEYS.forEach((key) => {
-    // Weaker grain is fainter, not finer.
-    const share = key === 'grainSize' && strength > 0 ? 1 : strength / 100;
+    const share = KIND_KEYS.has(key) && strength > 0 ? 1 : strength / 100;
     result[key] = preset[key] * share;
   });
   return result;
@@ -370,7 +380,7 @@ export const applyStrength = (preset: Adjustments, strength: number): Adjustment
 
 /** Works out the strength (1 to 100) from the sliders, so it stays right after undo or a reload. */
 export const findStrength = (preset: Adjustments, adjustments: Adjustments): number | null => {
-  const key = ADJUSTMENT_KEYS.find((item) => item !== 'grainSize' && preset[item] !== 0);
+  const key = ADJUSTMENT_KEYS.find((item) => !KIND_KEYS.has(item) && preset[item] !== 0);
   const share = key ? adjustments[key] / preset[key] : findCurveStrength(preset.curves, adjustments.curves);
   const strength = Math.round(share * 100);
   if (strength < 1 || strength > 100) {

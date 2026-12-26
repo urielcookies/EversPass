@@ -37,6 +37,17 @@ export interface Folder {
   name: string;
 }
 
+/** One way of editing a photo. The photo itself is shared by all of its versions. */
+export interface PhotoVersion {
+  id: string;
+  /** Counts up and is never reused, so a version keeps its name when others are deleted. */
+  number: number;
+  /** Out of date for the version being edited, whose edits are the project's own. */
+  edits: Edits;
+  /** How it looked when it was last left. */
+  picture?: Blob;
+}
+
 export interface EditorProject extends PhotoDetails {
   id: string;
   name: string;
@@ -52,6 +63,10 @@ export interface EditorProject extends PhotoDetails {
   masks?: Mask[];
   /** Missing on photos saved before retouching existed. */
   spots?: Spot[];
+  /** Missing until a second version is made. */
+  versions?: PhotoVersion[];
+  /** The version being edited. */
+  versionId?: string;
   updatedAt: number;
 }
 
@@ -111,7 +126,7 @@ export const listProjects = async (): Promise<EditorProject[]> => {
 export const getEdits = (project: EditorProject): Edits => ({
   adjustments: { ...DEFAULT_ADJUSTMENTS, ...project.adjustments },
   camera: project.camera ?? PLAIN_CAMERA,
-  crop: project.crop ?? FULL_CROP,
+  crop: { ...FULL_CROP, ...project.crop },
   masks: project.masks ?? [],
   spots: project.spots ?? [],
 });
@@ -141,6 +156,21 @@ export const saveEdits = async (id: string, edits: Edits): Promise<void> => {
       // A late save must not bring back a photo that was just removed.
       if (request.result) {
         store.put({ ...request.result, ...edits, updatedAt: Date.now() });
+      }
+    };
+  });
+};
+
+export const saveVersions = async (
+  id: string,
+  changes: Required<Pick<EditorProject, 'versions' | 'versionId'>> & Edits,
+): Promise<void> => {
+  await runTransaction('readwrite', (transaction) => {
+    const store = transaction.objectStore(PROJECTS);
+    const request: IDBRequest<EditorProject | undefined> = store.get(id);
+    request.onsuccess = () => {
+      if (request.result) {
+        store.put({ ...request.result, ...changes, updatedAt: Date.now() });
       }
     };
   });

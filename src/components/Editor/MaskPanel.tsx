@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Lasso, Sunset, Trash2, type LucideIcon } from 'lucide-react';
+import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Lasso, Pipette, SunMedium, Sunset, Trash2, type LucideIcon } from 'lucide-react';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { hasMaskEffect, isPainted, MAX_MASKS } from '@/lib/editor/masks';
 import {
@@ -43,6 +43,7 @@ interface MaskPanelProps {
 
 interface ShapeSliderProps {
   label: string;
+  className?: string;
   value: number;
   min?: number;
   onChange: (value: number) => void;
@@ -53,8 +54,10 @@ const KINDS: Record<MaskKind, { label: string; icon: LucideIcon }> = {
   brush: { label: 'Brush', icon: Brush },
   linear: { label: 'Gradient', icon: Sunset },
   radial: { label: 'Circle', icon: Circle },
+  color: { label: 'Color', icon: Pipette },
+  brightness: { label: 'Brightness', icon: SunMedium },
 };
-const KIND_ORDER: MaskKind[] = ['object', 'brush', 'linear', 'radial'];
+const KIND_ORDER: MaskKind[] = ['object', 'brush', 'linear', 'radial', 'color', 'brightness'];
 
 const ALT_KEY = /Mac/.test(navigator.userAgent) ? 'Option' : 'Alt';
 const MAX_BRUSH_SIZE = 0.2;
@@ -77,12 +80,14 @@ const getName = (masks: Mask[], mask: Mask, t: Translate): string => {
 const toggleClass =
   'flex h-9 items-center justify-center gap-1 rounded-md px-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 aria-pressed:bg-slate-200 aria-pressed:text-slate-950 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white dark:aria-pressed:bg-slate-700 dark:aria-pressed:text-white';
 
-const ShapeSlider = ({ label, value, min = 0, onChange }: ShapeSliderProps) => (
-  <AdjustmentSlider
-    config={{ key: `mask-${label.toLowerCase()}`, label, min, max: 100, step: 1 }}
-    value={value}
-    onChange={onChange}
-  />
+const ShapeSlider = ({ label, className, value, min = 0, onChange }: ShapeSliderProps) => (
+  <div className={className}>
+    <AdjustmentSlider
+      config={{ key: `mask-${label.toLowerCase()}`, label, min, max: 100, step: 1 }}
+      value={value}
+      onChange={onChange}
+    />
+  </div>
 );
 
 const MaskPanel = ({
@@ -106,7 +111,7 @@ const MaskPanel = ({
   const isFull = masks.length >= MAX_MASKS;
 
   const add = (kind: MaskKind) => {
-    setIsPhoneAreaOpen(kind === 'brush' || kind === 'object');
+    setIsPhoneAreaOpen(kind !== 'linear' && kind !== 'radial');
     onAdd(kind);
   };
 
@@ -117,7 +122,7 @@ const MaskPanel = ({
   };
 
   const addButtons = (
-    <div className="grid grid-cols-4 gap-2">
+    <div className="flex gap-2 overflow-x-auto max-lg:-mx-4 max-lg:px-4 [scrollbar-width:none] lg:grid lg:grid-cols-3">
       {KIND_ORDER.map((kind) => {
         const { label, icon: Icon } = KINDS[kind];
         return (
@@ -126,7 +131,7 @@ const MaskPanel = ({
             type="button"
             disabled={isFull}
             onClick={() => add(kind)}
-            className="flex h-14 flex-col items-center justify-center gap-1 rounded-md bg-slate-100 text-xs font-medium text-slate-800 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-40 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="flex h-14 w-[4.4rem] shrink-0 grow flex-col items-center justify-center gap-1 rounded-md bg-slate-100 lg:w-auto text-xs font-medium text-slate-800 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-40 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
             {t(label)}
@@ -205,8 +210,44 @@ const MaskPanel = ({
     </>
   );
 
+  const rangeSliders = selected?.kind === 'color' ? (
+    <>
+      <p className="flex items-center gap-2 px-2 pt-2 text-sm text-slate-600 dark:text-slate-400 lg:px-0 lg:pb-1">
+        {selected.color && (
+          <span
+            aria-hidden
+            className="h-4 w-4 shrink-0 rounded-full ring-1 ring-inset ring-black/20"
+            style={{ background: `oklab(${selected.color.join(' ')})` }}
+          />
+        )}
+        {t(selected.color ? 'Pick another spot to change the color.' : 'Pick a color in the photo.')}
+      </p>
+      {selected.color && (
+        <ShapeSlider label="Range" value={selected.range} onChange={(range) => onChange({ ...selected, range }, 'mask-range')} />
+      )}
+    </>
+  ) : selected?.kind === 'brightness' ? (
+    <>
+      <ShapeSlider
+        label="Darkest"
+        value={selected.darkest}
+        onChange={(darkest) =>
+          onChange({ ...selected, darkest, brightest: Math.max(darkest, selected.brightest) }, 'mask-darkest')
+        }
+      />
+      <ShapeSlider
+        label="Brightest"
+        value={selected.brightest}
+        onChange={(brightest) =>
+          onChange({ ...selected, brightest, darkest: Math.min(brightest, selected.darkest) }, 'mask-brightest')
+        }
+      />
+    </>
+  ) : null;
+
   const shapeSliders = (
     <>
+      {rangeSliders}
       {isSelecting && (
         <div aria-live="polite" className="px-2 pt-2 text-sm text-slate-600 dark:text-slate-400 lg:px-0">
           <p className={cn(isFinding && 'animate-pulse motion-reduce:animate-none')}>{t(objectHint)}</p>
@@ -229,9 +270,11 @@ const MaskPanel = ({
           />
         </>
       )}
-      {selected?.kind === 'radial' && (
+      {/* Three rows don't fit on phones, where the fade matters least. */}
+      {selected && 'softness' in selected && (selected.kind !== 'color' || selected.color) && (
         <ShapeSlider
           label="Softness"
+          className={cn(selected.kind !== 'radial' && 'max-lg:hidden')}
           value={selected.softness}
           onChange={(softness) => onChange({ ...selected, softness }, 'mask-softness')}
         />
@@ -320,7 +363,7 @@ const MaskPanel = ({
         {masks.length === 0 && (
           <p className="mt-4 text-sm text-slate-600 dark:text-slate-400">
             {t(
-              'Edit only one part of the photo. Draw around an object, paint with the brush, use a gradient for skies, or a circle for faces.',
+              'Edit only one part of the photo. Draw around an object, paint with the brush, use a gradient for skies or a circle for faces, or pick a color or a brightness.',
             )}
           </p>
         )}

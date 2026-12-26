@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { RectangleVertical, RotateCwSquare } from 'lucide-react';
 import { isEqual } from 'lodash-es';
 import { Button } from '@/components/ui/button';
@@ -15,7 +16,7 @@ import {
 } from '@/lib/editor/crop';
 import { FULL_CROP } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
-import AdjustmentSlider from './AdjustmentSlider';
+import AdjustmentSlider, { formatValue } from './AdjustmentSlider';
 
 interface CropPanelProps {
   draft: CropDraft;
@@ -34,10 +35,26 @@ const ASPECTS: { key: AspectKey; label: string }[] = [
   { key: '16:9', label: '16:9' },
 ];
 
-const STRAIGHTEN = { key: 'straighten', label: 'Straighten', min: -MAX_ANGLE, max: MAX_ANGLE, step: 0.1 };
+const TILTS = [
+  { key: 'angle', label: 'Straighten', min: -MAX_ANGLE, max: MAX_ANGLE, step: 0.1 },
+  { key: 'vertical', label: 'Vertical', min: -100, max: 100, step: 1 },
+  { key: 'horizontal', label: 'Horizontal', min: -100, max: 100, step: 1 },
+] as const;
+
+type Tilt = (typeof TILTS)[number]['key'];
 
 const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps) => {
   const { t } = usePageText('editor');
+  const [phoneTilt, setPhoneTilt] = useState<Tilt>('angle');
+
+  const changeTilt = (key: Tilt, value: number) =>
+    onChange(
+      key === 'angle'
+        ? setDraftAngle(draft, photo, value)
+        : { ...draft, crop: { ...draft.crop, [key]: value }, anchor: { ...draft.anchor, [key]: value } },
+    );
+
+  const selectedTilt = TILTS.find(({ key }) => key === phoneTilt) ?? TILTS[0];
   return (
   <section aria-label={t('Crop')} className="space-y-2 px-4 py-3 lg:space-y-5 lg:p-0">
     <div className="flex gap-1.5 overflow-x-auto lg:grid lg:grid-cols-3">
@@ -58,11 +75,56 @@ const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps)
         </button>
       ))}
     </div>
-    <AdjustmentSlider
-      config={STRAIGHTEN}
-      value={draft.crop.angle}
-      onChange={(angle) => onChange(setDraftAngle(draft, photo, angle))}
-    />
+    {/* Phones show one at a time, which leaves more room for the photo. */}
+    <div className="lg:hidden">
+      <div role="group" aria-label={t('What to straighten')} className="flex justify-around">
+        {TILTS.map((tilt) => {
+          const value = draft.crop[tilt.key];
+          return (
+            <button
+              key={tilt.key}
+              type="button"
+              aria-pressed={tilt.key === phoneTilt}
+              onClick={() => setPhoneTilt(tilt.key)}
+              className={cn(
+                'flex h-11 flex-col items-center justify-center px-2 text-sm font-medium',
+                tilt.key === phoneTilt ? 'text-slate-950 dark:text-white' : 'text-slate-600 dark:text-slate-400',
+              )}
+            >
+              {t(tilt.label)}
+              <span
+                className={cn(
+                  'text-xs font-normal tabular-nums',
+                  value === 0 ? 'text-slate-500 dark:text-slate-400' : 'text-amber-700 dark:text-amber-300',
+                )}
+              >
+                {formatValue(value, tilt)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <AdjustmentSlider
+        key={phoneTilt}
+        config={selectedTilt}
+        value={draft.crop[phoneTilt]}
+        onChange={(value) => changeTilt(phoneTilt, value)}
+        isBare
+      />
+    </div>
+    <div className="hidden lg:block">
+      {TILTS.map((tilt) => (
+        <AdjustmentSlider
+          key={tilt.key}
+          config={tilt}
+          value={draft.crop[tilt.key]}
+          onChange={(value) => changeTilt(tilt.key, value)}
+        />
+      ))}
+      <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+        {t('Vertical fixes buildings that lean back. Horizontal fixes walls seen from the side.')}
+      </p>
+    </div>
     <div className="flex gap-2">
       <Button variant="secondary-cta" className="flex-1 px-2" onClick={() => onChange(turnDraft(draft))}>
         <RotateCwSquare />

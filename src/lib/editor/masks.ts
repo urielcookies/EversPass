@@ -49,6 +49,12 @@ export const createMask = (kind: MaskKind, id: string, crop: Crop, photo: Dimens
       end: toPhotoPoint(crop, photo, { x: 0.5, y: 0.55 }),
     };
   }
+  if (kind === 'color') {
+    return { ...base, kind, color: null, range: 40, softness: DEFAULT_SOFTNESS };
+  }
+  if (kind === 'brightness') {
+    return { ...base, kind, darkest: 70, brightest: 100, softness: 40 };
+  }
   const size = getCropSize(crop, photo);
   const radius = (Math.min(size.width, size.height) * 0.28) / Math.max(photo.width, photo.height);
   return {

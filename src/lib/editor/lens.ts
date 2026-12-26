@@ -1,5 +1,6 @@
 import { clamp } from 'lodash-es';
 import type { Dimensions, Point } from './crop';
+import type { Warp } from './perspective';
 import type { Edits, Mask } from './types';
 
 /** What a photo's own data says about how it was taken. */
@@ -490,7 +491,7 @@ export const createLensReader = (fix: LensFix, { width, height }: Dimensions) =>
   };
 };
 
-const getMaxLight = ({ light }: LensFix): number => (light ? Math.max(1, readTable(light, 1)) : 1);
+const getMaxLight = ({ light }: Pick<LensFix, 'light'>): number => (light ? Math.max(1, readTable(light, 1)) : 1);
 
 interface Pixels<T extends Uint16Array | Uint8ClampedArray> extends Dimensions {
   data: T;
@@ -503,7 +504,9 @@ interface Pixels<T extends Uint16Array | Uint8ClampedArray> extends Dimensions {
  */
 export const fixPixels = <T extends Uint16Array | Uint8ClampedArray>(
   { data, width, height, channels }: Pixels<T>,
-  fix: LensFix,
+  fix: Pick<LensFix, 'bend' | 'light'>,
+  /** Also straightens the photo in the same pass, so it is only resampled once. */
+  warp: Warp | null = null,
 ): { data: T; scale: number } => {
   const output = new (data.constructor as new (length: number) => T)(data.length);
   const centerX = (width - 1) / 2;
@@ -532,15 +535,22 @@ export const fixPixels = <T extends Uint16Array | Uint8ClampedArray>(
 
   // Written out in full, because this runs for every pixel of the photo.
   for (let y = 0; y < height; y += 1) {
-    const fromY = y - centerY;
     for (let x = 0; x < width; x += 1) {
-      const fromX = x - centerX;
+      let fromX = x - centerX;
+      let fromY = y - centerY;
+      if (warp) {
+        const across = fromX / centerX;
+        const along = fromY / centerY;
+        const depth = warp[6] * across + warp[7] * along + warp[8];
+        fromX = ((warp[0] * across + warp[1] * along + warp[2]) / depth) * centerX;
+        fromY = ((warp[3] * across + warp[4] * along + warp[5]) / depth) * centerY;
+      }
       const position = (fromX * fromX + fromY * fromY) * toPosition;
       const index = position | 0;
       const share = position - index;
       const amount = amounts[index] + (amounts[index + 1] - amounts[index]) * share;
       const target = (y * width + x) * channels;
-      if (!bend) {
+      if (!bend && !warp) {
         for (let channel = 0; channel < channels; channel += 1) {
           const value = channel === 3 ? data[target + 3] : data[target + channel] * amount;
           output[target + channel] = value >= top ? top : value + rounding;
@@ -548,7 +558,7 @@ export const fixPixels = <T extends Uint16Array | Uint8ClampedArray>(
         continue;
       }
 
-      const factor = bend[index] + (bend[index + 1] - bend[index]) * share;
+      const factor = bend ? bend[index] + (bend[index + 1] - bend[index]) * share : 1;
       const sourceX = Math.min(width - 1, Math.max(0, centerX + fromX * factor));
       const sourceY = Math.min(height - 1, Math.max(0, centerY + fromY * factor));
       const left = sourceX | 0;
@@ -592,30 +602,14 @@ export const fixPixels = <T extends Uint16Array | Uint8ClampedArray>(
   return { data: output, scale };
 };
 
-/** Keeps masks and removed spots on the same part of the picture when the lens fix is switched. */
-export const moveWithLens = (
-  edits: Pick<Edits, 'masks' | 'spots'>,
-  fix: LensFix,
-  photo: Dimensions,
-  isTurningOn: boolean,
+/** Moves everything that was placed on the photo by hand. */
+export const movePoints = (
+  { masks, spots }: Pick<Edits, 'masks' | 'spots'>,
+  getMoved: (point: Point) => Point,
 ): Pick<Edits, 'masks' | 'spots'> => {
-  const reader = createLensReader(fix, photo);
-  const move = ({ x, y }: Point): Point => {
-    const fromX = x * photo.width - reader.centerX;
-    const fromY = y * photo.height - reader.centerY;
-    let factor = reader.getBend(fromX + reader.centerX, fromY + reader.centerY);
-    if (isTurningOn) {
-      // Looks for the point that reads from this one.
-      let guess = 1 / factor;
-      for (let step = 0; step < 8; step += 1) {
-        guess = 1 / reader.getBend(reader.centerX + fromX * guess, reader.centerY + fromY * guess);
-      }
-      factor = guess;
-    }
-    return {
-      x: Number(((reader.centerX + fromX * factor) / photo.width).toFixed(5)),
-      y: Number(((reader.centerY + fromY * factor) / photo.height).toFixed(5)),
-    };
+  const move = (point: Point): Point => {
+    const { x, y } = getMoved(point);
+    return { x: Number(x.toFixed(5)), y: Number(y.toFixed(5)) };
   };
   const moveMask = (mask: Mask): Mask => {
     switch (mask.kind) {
@@ -633,10 +627,40 @@ export const moveWithLens = (
         return { ...mask, start: move(mask.start), end: move(mask.end) };
       case 'radial':
         return { ...mask, center: move(mask.center) };
+      case 'color':
+      case 'brightness':
+        return mask;
     }
   };
   return {
-    masks: edits.masks.map(moveMask),
-    spots: edits.spots.map((spot) => ({ ...spot, points: spot.points.map(move) })),
+    masks: masks.map(moveMask),
+    spots: spots.map((spot) => ({ ...spot, points: spot.points.map(move) })),
   };
+};
+
+/** Keeps masks and removed spots on the same part of the picture when the lens fix is switched. */
+export const moveWithLens = (
+  edits: Pick<Edits, 'masks' | 'spots'>,
+  fix: LensFix,
+  photo: Dimensions,
+  isTurningOn: boolean,
+): Pick<Edits, 'masks' | 'spots'> => {
+  const reader = createLensReader(fix, photo);
+  return movePoints(edits, ({ x, y }) => {
+    const fromX = x * photo.width - reader.centerX;
+    const fromY = y * photo.height - reader.centerY;
+    let factor = reader.getBend(fromX + reader.centerX, fromY + reader.centerY);
+    if (isTurningOn) {
+      // Looks for the point that reads from this one.
+      let guess = 1 / factor;
+      for (let step = 0; step < 8; step += 1) {
+        guess = 1 / reader.getBend(reader.centerX + fromX * guess, reader.centerY + fromY * guess);
+      }
+      factor = guess;
+    }
+    return {
+      x: (reader.centerX + fromX * factor) / photo.width,
+      y: (reader.centerY + fromY * factor) / photo.height,
+    };
+  });
 };

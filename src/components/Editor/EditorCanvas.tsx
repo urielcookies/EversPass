@@ -21,9 +21,11 @@ import {
   type Point,
 } from '@/lib/editor/crop';
 import { decodeFull } from '@/lib/editor/exportImage';
+import { getPerspectiveStyle } from '@/lib/editor/perspective';
+import { createSurroundings } from '@/lib/editor/surroundings';
 import { $histogram, measureHistogram } from '@/lib/editor/histogram';
 import { isRawImage, type EditorImage } from '@/lib/editor/rawDecoder';
-import { createRenderer, type EditorRenderer, type Region } from '@/lib/editor/renderer';
+import { createRenderer, hasEffects, type EditorRenderer, type Region } from '@/lib/editor/renderer';
 import { isPainted, toPhotoPoint } from '@/lib/editor/masks';
 import { createHealer } from '@/lib/editor/spots';
 import type { Adjustments, CameraSettings, Crop, Mask, Spot } from '@/lib/editor/types';
@@ -63,6 +65,8 @@ interface EditorCanvasProps {
   brush: BrushHandlers | null;
   /** The line being drawn around an object, and whether the object is being looked for. */
   objectLine: { points: Point[]; isFinding: boolean } | null;
+  /** Set while a color is being picked. Gets the spot on the photo that was tapped. */
+  onPick: ((point: Point) => void) | null;
   onMaskChange: (mask: Mask) => void;
   onStepEnd: () => void;
   crop: Crop;
@@ -85,6 +89,9 @@ const CROP_PADDING = 28;
 /** Slower than this, retouching in full detail waits for a pause instead of holding up every move. */
 const SLOW_HEAL_MS = 40;
 const SLOW_HEAL_DELAY_MS = 200;
+
+/** Moving further than this, in pixels, drags the photo instead of picking a color. */
+const TAP_REACH = 8;
 
 const ignoreDrag = () => undefined;
 
@@ -147,6 +154,7 @@ const EditorCanvas = ({
   shownMaskId,
   brush,
   objectLine,
+  onPick,
   onMaskChange,
   onStepEnd,
   crop,
@@ -167,9 +175,20 @@ const EditorCanvas = ({
   const renderDetailRef = useRef<() => void>(() => undefined);
 
   const { hasCameraColors, hasLensFix } = camera;
+  const { vertical, horizontal } = crop;
 
   const healMsRef = useRef(0);
   const healer = useMemo(() => createHealer(image), [image]);
+  const surroundings = useMemo(() => createSurroundings(image), [image]);
+  // The same map for the preview and the full detail, so zooming in never changes the look.
+  const around = useMemo(
+    () => (hasEffects(adjustments) ? surroundings.read(healer.update(spots)) : null),
+    // Only these three can change it, and the photo is redrawn whenever it does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [surroundings, spots, hasEffects(adjustments)],
+  );
+  // Without a vignette the crop changes nothing, so moving it doesn't draw the photo again.
+  const framedCrop = adjustments.vignette === 0 ? undefined : (cropDraft?.crop ?? crop);
 
   const brushCursorRef = useRef<HTMLDivElement>(null);
   const pointersRef = useRef(new Set<number>());
@@ -288,17 +307,19 @@ const EditorCanvas = ({
     }
     // Drawn on its own first, so the compare line and the marks below don't get counted.
     rendererRef.current.setPatches(healer.update(spots));
-    rendererRef.current.render(adjustments, masks);
+    rendererRef.current.render(adjustments, masks, { around, crop });
     $histogram.set(measureHistogram(canvas, crop));
-  }, [image, adjustments, masks, spots, healer, crop, contextVersion]);
+  }, [image, adjustments, masks, spots, healer, around, crop, contextVersion]);
 
   useEffect(() => {
     rendererRef.current?.render(adjustments, masks, {
       split: originalShare > 0 ? getSplitLine(crop, photoSize, originalShare) : null,
       isMarkingLost,
       shownMaskId,
+      around,
+      crop: framedCrop,
     });
-  }, [image, adjustments, masks, spots, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
+  }, [image, adjustments, masks, spots, around, framedCrop, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
 
   useEffect(() => {
     if (needsDetail) {
@@ -318,7 +339,7 @@ const EditorCanvas = ({
     let isCurrent = true;
     let loaded: EditorImage | null = null;
     setIsLoadingDetail(true);
-    decodeFull(file, { hasCameraColors, hasLensFix })
+    decodeFull(file, { hasCameraColors, hasLensFix }, { vertical, horizontal })
       .then((result) => {
         if (!isCurrent) {
           result.close();
@@ -344,7 +365,7 @@ const EditorCanvas = ({
       setFull(null);
       setIsLoadingDetail(false);
     };
-  }, [file, detailFile, hasCameraColors, hasLensFix, onMessage, photoSize]);
+  }, [file, detailFile, hasCameraColors, hasLensFix, vertical, horizontal, onMessage, photoSize]);
 
   const renderDetail = useCallback(() => {
     const region = detailRegionRef.current;
@@ -359,9 +380,11 @@ const EditorCanvas = ({
         },
         isMarkingLost,
         shownMaskId,
+        around,
+        crop,
       });
     }
-  }, [adjustments, masks, shownMaskId, crop, full, isMarkingLost, originalShare, photoSize]);
+  }, [adjustments, masks, around, shownMaskId, crop, full, isMarkingLost, originalShare, photoSize]);
 
   const drawDetail = useCallback(() => {
     if (fullHealer && detailRegionRef.current) {
@@ -574,6 +597,28 @@ const EditorCanvas = ({
     }
   };
 
+  const tapRef = useRef<Point | null>(null);
+  const startTap = (event: PointerEvent<HTMLDivElement>) => {
+    // A second finger means zooming.
+    const isFirst = event.isPrimary && event.button === 0 && !isSpaceHeldRef.current;
+    tapRef.current = onPick && isFirst ? { x: event.clientX, y: event.clientY } : null;
+  };
+  const endTap = (event: PointerEvent<HTMLDivElement>) => {
+    const start = tapRef.current;
+    tapRef.current = null;
+    if (!onPick || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > TAP_REACH) {
+      return;
+    }
+    const point = toPoint(event.clientX, event.clientY);
+    if (point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1) {
+      onPick(point);
+    }
+  };
+
+  const perspectiveStyle = cropDraft
+    ? getPerspectiveStyle(cropDraft.crop, { width: photoSize.width * cropScale, height: photoSize.height * cropScale })
+    : undefined;
+
   const brushDiameter = brush
     ? (brush.size * 2 * Math.max(photoSize.width, photoSize.height) * layout.width) / cropSize.width
     : 0;
@@ -589,6 +634,7 @@ const EditorCanvas = ({
         {...surfaceHandlers}
         onPointerDown={(event) => {
           paintDown(event);
+          startTap(event);
           surfaceHandlers.onPointerDown(event);
         }}
         onPointerMove={(event) => {
@@ -597,10 +643,12 @@ const EditorCanvas = ({
         }}
         onPointerUp={(event) => {
           paintUp(event);
+          endTap(event);
           surfaceHandlers.onPointerUp(event);
         }}
         onPointerCancel={(event) => {
           paintUp(event);
+          tapRef.current = null;
           surfaceHandlers.onPointerCancel(event);
         }}
         onPointerLeave={() => {
@@ -612,8 +660,8 @@ const EditorCanvas = ({
         className={cn(
           'absolute inset-0 touch-none select-none',
           isComparing && 'cursor-ew-resize',
-          brush && 'cursor-crosshair',
-          !isComparing && !brush && !isFit && 'cursor-grab active:cursor-grabbing',
+          (brush || onPick) && 'cursor-crosshair',
+          !isComparing && !brush && !onPick && !isFit && 'cursor-grab active:cursor-grabbing',
         )}
       >
         <div
@@ -631,9 +679,10 @@ const EditorCanvas = ({
               role="img"
               aria-label={t('Photo preview')}
               className="absolute inset-0 h-full w-full"
+              style={perspectiveStyle}
             />
             <canvas ref={detailCanvasRef} aria-hidden className="absolute" style={{ display: 'none' }} />
-            {openMask && !isPainted(openMask) && (
+            {(openMask?.kind === 'linear' || openMask?.kind === 'radial') && (
               <MaskOverlay
                 mask={openMask}
                 photo={photoSize}

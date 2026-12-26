@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, Columns2, Ellipsis, Eye, ImagePlus, Redo2, RotateCcw, Send, Undo2 } from 'lucide-react';
+import { ArrowLeft, Columns2, Ellipsis, Eye, ImagePlus, Layers2, Redo2, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -26,6 +26,9 @@ interface EditorToolbarProps {
   onRedo: () => void;
   onReset: () => void;
   onSend: () => void;
+  onShowVersions: () => void;
+  /** Set once the photo has more than one. */
+  versionNumber: number | null;
   onToggleCompare: () => void;
   onShowOriginal: (isShowing: boolean) => void;
   exportButton: ReactNode;
@@ -47,11 +50,14 @@ const EditorToolbar = ({
   onRedo,
   onReset,
   onSend,
+  onShowVersions,
+  versionNumber,
   onToggleCompare,
   onShowOriginal,
   exportButton,
 }: EditorToolbarProps) => {
   const { t } = usePageText('editor');
+  const versionName = versionNumber === null ? t('Versions') : t('Version {number}', { number: versionNumber });
   const hideOriginal = () => onShowOriginal(false);
 
   return (
@@ -145,6 +151,16 @@ const EditorToolbar = ({
           variant="ghost"
           className="hidden px-3 lg:inline-flex"
           disabled={!canSend}
+          title={t('Try different edits on the same photo')}
+          onClick={onShowVersions}
+        >
+          <Layers2 />
+          {versionName}
+        </Button>
+        <Button
+          variant="ghost"
+          className="hidden px-3 lg:inline-flex"
+          disabled={!canSend}
           title={t('Add this photo to one of your albums')}
           onClick={onSend}
         >
@@ -165,6 +181,10 @@ const EditorToolbar = ({
             <DropdownMenuItem onSelect={onOpen} disabled={isOpening}>
               <ImagePlus />
               {t('Open photos')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onShowVersions} disabled={!canSend}>
+              <Layers2 />
+              {versionName}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onSend} disabled={!canSend}>
               <Send />

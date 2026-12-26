@@ -23,7 +23,7 @@ vec3 toLinear(vec3 c) {
 }
 `;
 
-// Every step reads only its own pixel, which is what lets export run in tiles without seams.
+// Every step reads only its own pixel and a map of the whole photo, which is what lets export run in tiles without seams.
 export const createFragmentShader = (source: PhotoSource, hasMasks: boolean): string => `#version 300 es
 ${getSourceDefines(source)}
 ${hasMasks ? '#define MASKS' : ''}
@@ -42,9 +42,9 @@ uniform vec4 uBase[3];
 uniform int uMaskCount;
 /** Three for each mask, holding its sliders in the same order as uBase. */
 uniform vec4 uMaskAmounts[24];
-/** Linear: start and end. Radial: center and radius. */
+/** Linear: start and end. Radial: center and radius. Color: the color and its reach. Brightness: from and to. */
 uniform vec4 uMaskShapes[8];
-/** Kind (0 linear, 1 radial, 2 brush), softness, 1 when inverted, and the layer of a brush. */
+/** Kind (0 linear, 1 radial, 2 brush, 3 color, 4 brightness), softness, 1 when inverted, and the layer of a brush. */
 uniform vec4 uMaskInfo[8];
 uniform mediump sampler2DArray uBrushes;
 uniform int uShownMask;
@@ -65,6 +65,18 @@ uniform bool uHasLook;
 uniform mat3 uLookColor;
 uniform float uLookTone[33];
 #endif
+/** Clarity, texture and dehaze, and the brightness that haze fades to. */
+uniform bool uHasEffects;
+uniform vec4 uEffects;
+/** Brightness nearby, brightness further around, and how much is haze, for the whole photo. */
+uniform highp sampler2D uAround;
+uniform float uVignette;
+/** The middle of the crop and which way it is turned, then half its size. */
+uniform vec4 uCropPlace;
+uniform vec2 uCropHalf;
+uniform bool uHasGrade;
+/** How far shadows, midtones and highlights move toward a color. */
+uniform vec2 uGrade[3];
 uniform bool uHasMixer;
 uniform vec3 uMixer[8];
 uniform bool uHasCurve;
@@ -258,6 +270,55 @@ vec3 applyMixer(vec3 c) {
   return clamp(mixed, 0.0, 1.0);
 }
 
+/** Tints dark, middle and bright tones separately. Pure black and white stay clean. */
+vec3 applyGrade(vec3 c) {
+  vec3 lab = toOklab(c);
+  float shadows = 1.0 - smoothstep(0.15, 0.6, lab.x);
+  float highlights = smoothstep(0.55, 0.95, lab.x);
+  vec2 tint = uGrade[0] * shadows + uGrade[1] * (1.0 - shadows) * (1.0 - highlights) + uGrade[2] * highlights;
+  tint *= smoothstep(0.0, 0.2, lab.x) * (1.0 - smoothstep(0.93, 1.0, lab.x));
+  vec3 tinted = fromOklab(vec3(lab.x, lab.yz + tint));
+  // Too vivid for the screen, so it loses color until it fits, and keeps its brightness.
+  vec3 gray = vec3(lab.x * lab.x * lab.x);
+  vec3 offset = tinted - gray;
+  vec3 room = mix(gray, 1.0 - gray, step(0.0, offset)) / max(abs(offset), 1e-6);
+  return clamp(gray + offset * min(1.0, min(room.r, min(room.g, room.b))), 0.0, 1.0);
+}
+
+/** Follows the crop, so it always frames what is left of the photo. */
+vec3 applyVignette(vec3 c) {
+  vec2 away = (uPiece.xy + vUv * uPiece.zw) * uAspect - uCropPlace.xy;
+  away = vec2(away.x * uCropPlace.z - away.y * uCropPlace.w, away.x * uCropPlace.w + away.y * uCropPlace.z) / uCropHalf;
+  float amount = uVignette * smoothstep(0.35, 1.45, length(away));
+  return amount < 0.0 ? c * (1.0 + amount * 0.9) : mix(c, vec3(1.0), amount * 0.8);
+}
+
+float soften(float difference) {
+  return difference / (1.0 + abs(difference) * 4.0);
+}
+
+vec3 applyEffects(vec3 c) {
+  vec3 around = texture(uAround, uPiece.xy + vUv * uPiece.zw).rgb;
+  float level = pow(max(dot(c, LUMA), 0.0), 1.0 / 2.2);
+  float fine = soften(level - around.x);
+  float wide = soften(around.x - around.y);
+  // Going down stops short of turning detail inside out.
+  float change =
+    uEffects.x * (uEffects.x > 0.0 ? 1.1 : 0.7) * (wide + 0.35 * fine) +
+    uEffects.y * (uEffects.y > 0.0 ? 1.4 : 0.75) * fine;
+  // Deep shadows hold noise, and the brightest parts have no room left.
+  change *= mix(0.2, 1.0, smoothstep(0.02, 0.25, level) * (1.0 - smoothstep(0.75, 1.1, level)));
+  c *= pow(clamp((level + change) / max(level, 1e-3), 0.0, 3.0), 2.2);
+
+  if (uEffects.z > 0.0) {
+    float veil = uEffects.z * 0.75 * around.z;
+    c = max(c - veil * uEffects.w, 0.0) / (1.0 - veil);
+  } else if (uEffects.z < 0.0) {
+    c = mix(c, vec3(uEffects.w), -uEffects.z * 0.45);
+  }
+  return c;
+}
+
 float readCurve(float value, int channel) {
   float position = value * float(textureSize(uCurve, 0).x - 1);
   int index = int(position);
@@ -330,6 +391,19 @@ vec3 readLinear() {
 }
 
 #ifdef MASKS
+/** Before any edits, so moving a slider never changes what a mask covers. */
+vec3 photoColor;
+
+/** Differences in hue count the most, then being paler, and least of all being darker or brighter. */
+float colorDistance(vec3 lab, vec3 target) {
+  float chroma = length(lab.yz) - length(target.yz);
+  vec2 offset = lab.yz - target.yz;
+  float hue = max(dot(offset, offset) - chroma * chroma, 0.0);
+  float paler = chroma * (chroma < 0.0 ? 0.8 : 0.35);
+  float lighter = (lab.x - target.x) * 0.2;
+  return sqrt(hue + paler * paler + lighter * lighter);
+}
+
 /** How much a mask covers this pixel, from 0 to 1. */
 float maskAt(int index) {
   vec4 info = uMaskInfo[index];
@@ -342,6 +416,18 @@ float maskAt(int index) {
   } else if (info.x < 1.5) {
     float distance = length((position * uAspect - shape.xy) / max(shape.zw, 1e-4));
     share = 1.0 - smoothstep(1.0 - max(info.y, 0.02), 1.0, distance);
+  } else if (info.x > 3.5) {
+    float level = pow(clamp(dot(photoColor, LUMA), 0.0, 1.0), 1.0 / 2.2);
+    float fade = info.y * 0.3 + 0.004;
+    // The ends of the scale have nothing past them to fade into.
+    float above = shape.x <= 0.0 ? 1.0 : smoothstep(shape.x - fade, shape.x, level);
+    float below = shape.y >= 1.0 ? 1.0 : 1.0 - smoothstep(shape.y, shape.y + fade, level);
+    share = above * below;
+  } else if (info.x > 2.5) {
+    // Nothing is covered until a color is picked.
+    share = shape.w <= 0.0
+      ? 0.0
+      : 1.0 - smoothstep(shape.w, shape.w * (1.0 + 1.5 * info.y) + 0.004, colorDistance(toOklab(photoColor), shape.xyz));
   } else {
     share = texture(uBrushes, vec3(position, info.w)).r;
   }
@@ -380,15 +466,20 @@ void main() {
     discard;
   }
 
-#ifdef MASKS
-  applyMasks();
-#endif
   vec3 c = readLinear();
 #ifdef RAW
   if (uHasLook) {
     c = max(uLookColor * c, 0.0);
   }
 #endif
+
+#ifdef MASKS
+  photoColor = c;
+  applyMasks();
+#endif
+  if (uHasEffects) {
+    c = applyEffects(c);
+  }
 
   c = whiteBalance(c) * exp2(uExposure);
   c = fitHighlights(applyTone(c));
@@ -398,6 +489,13 @@ void main() {
   c = applySaturation(toSrgb(c));
 
   c = clamp(c, 0.0, 1.0);
+  // After saturation, so black and white photos can be tinted too.
+  if (uHasGrade) {
+    c = clamp(toSrgb(applyGrade(toLinear(c))), 0.0, 1.0);
+  }
+  if (uVignette != 0.0) {
+    c = applyVignette(c);
+  }
   if (uHasCurve) {
     c = vec3(readCurve(c.r, 0), readCurve(c.g, 1), readCurve(c.b, 2));
   }

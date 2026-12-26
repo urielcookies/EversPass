@@ -15,6 +15,7 @@ import PhotoLibrary from '@/components/Editor/PhotoLibrary';
 import PhotoStrip from '@/components/Editor/PhotoStrip';
 import PresetStrip from '@/components/Editor/PresetStrip';
 import RetouchPanel from '@/components/Editor/RetouchPanel';
+import VersionsDialog from '@/components/Editor/VersionsDialog';
 import SendToSession from '@/components/Editor/SendToSession';
 import type { RetouchHandlers } from '@/components/Editor/SpotOverlay';
 import StartScreen from '@/components/Editor/StartScreen';
@@ -29,7 +30,9 @@ import { getPageLang, usePageText, type Translate } from '@/i18n/usePageText';
 import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/lib/editor/crop';
 import { $downloadSettings, downloadBlob, getEditedName, type DownloadSettings } from '@/lib/editor/download';
 import { getAutoAdjustments } from '@/lib/editor/autoAdjust';
-import { createThumbnail, decodePhoto, exportDownload, exportPhoto } from '@/lib/editor/exportImage';
+import { createThumbnail, decodePhoto, exportDownload, exportPhoto, renderThumbnail } from '@/lib/editor/exportImage';
+import { hasPerspective, isSamePerspective, moveWithPerspective, NO_PERSPECTIVE } from '@/lib/editor/perspective';
+import { findWhiteBalance, pickMaskColor } from '@/lib/editor/pickColor';
 import { moveWithLens, type LensFix } from '@/lib/editor/lens';
 import {
   ALL_FOLDERS,
@@ -65,10 +68,12 @@ import {
   saveLargeThumbnail,
   saveLooks,
   savePreset,
+  saveVersions,
   type EditorProject,
   type Folder,
   type Look,
   type PhotoDetails,
+  type PhotoVersion,
   type SavedPreset,
 } from '@/lib/editor/storage';
 import {
@@ -85,6 +90,7 @@ import {
   type CurveChannel,
   type Curves,
   type Edits,
+  type GradeKey,
   type Mask,
   type MaskKind,
   type Spot,
@@ -265,6 +271,9 @@ const Editor = () => {
   const [isComparing, setIsComparing] = useState(false);
   const [isShowingOriginal, setIsShowingOriginal] = useState(false);
   const [isMarkingLost, setIsMarkingLost] = useState(false);
+  const [isPickingGray, setIsPickingGray] = useState(false);
+  const [areVersionsShown, setAreVersionsShown] = useState(false);
+  const [isChangingVersion, setIsChangingVersion] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
   /** The new photo is on screen, though it may still be getting saved. */
   const [isPhotoReady, setIsPhotoReady] = useState(false);
@@ -430,10 +439,14 @@ const Editor = () => {
   useEffect(() => () => photo?.preview.close(), [photo]);
 
   const { hasCameraColors, hasLensFix } = camera;
-  /** What every tool works on. Only made again when the photo or its camera settings change. */
+  // While cropping the photo is shown as it was, and the canvas is tilted to follow the sliders.
+  const isCropping = cropDraft !== null;
+  const vertical = isCropping ? 0 : edits.crop.vertical;
+  const horizontal = isCropping ? 0 : edits.crop.horizontal;
+  /** What every tool works on. Only made again when the photo, its camera settings or its perspective change. */
   const image = useMemo(
-    () => photo && developPhoto(photo.preview, photo.lensFix, { hasCameraColors, hasLensFix }),
-    [photo, hasCameraColors, hasLensFix],
+    () => photo && developPhoto(photo.preview, photo.lensFix, { hasCameraColors, hasLensFix }, { vertical, horizontal }),
+    [photo, hasCameraColors, hasLensFix, vertical, horizontal],
   );
   useEffect(
     () => () => {
@@ -444,9 +457,9 @@ const Editor = () => {
     [image, photo],
   );
 
-  // Saved pictures already show the camera settings, so switching those needs a new one.
+  // Saved pictures already show the camera settings and the perspective, so changing those needs a new one.
   useEffect(() => {
-    if (!photo || !image) {
+    if (!photo || !image || isCropping) {
       return;
     }
     const { id } = photo;
@@ -475,7 +488,7 @@ const Editor = () => {
     return () => {
       isCurrent = false;
     };
-  }, [image, photo]);
+  }, [image, isCropping, photo]);
 
   const openPhotoId = photo?.id;
   const isPhotoOpen = photo !== null;
@@ -528,6 +541,8 @@ const Editor = () => {
     setCropDraft(null);
     setOpenMaskId(null);
     setSelectedSpotId(null);
+    setIsPickingGray(false);
+    setAreVersionsShown(false);
     setReplacedLooks(null);
     setSentNotice(null);
     setNotice(null);
@@ -652,7 +667,11 @@ const Editor = () => {
         throw new Error('That photo is no longer saved in this browser.');
       }
       const savedEdits = getEdits(project);
-      const { preview, lensFix, width, height, notice } = await decodePhoto(file, savedEdits.camera);
+      const { preview, lensFix, width, height, notice } = await decodePhoto(
+        file,
+        savedEdits.camera,
+        savedEdits.crop,
+      );
       showPhoto({ id, name: project.name, file, preview, lensFix, size: { width, height } }, savedEdits);
       setMessage(notice);
     });
@@ -1128,7 +1147,11 @@ const Editor = () => {
 
   const finishCropping = useCallback(
     (draft: CropDraft) => {
-      changeEdits((current) => ({ ...current, crop: draft.crop }));
+      changeEdits((current) => ({
+        ...current,
+        ...(!isSamePerspective(current.crop, draft.crop) && moveWithPerspective(current, current.crop, draft.crop)),
+        crop: draft.crop,
+      }));
       setCropDraft(null);
     },
     [changeEdits],
@@ -1152,6 +1175,8 @@ const Editor = () => {
 
   const chooseTool = (next: Tool) => {
     setIsPhoneCurveOpen(false);
+    setIsPickingGray(false);
+    setNotice(null);
     if (next === 'Crop') {
       if (!cropDraft && photo) {
         setCropDraft(startCropDraft(edits.crop, photo.size));
@@ -1235,6 +1260,9 @@ const Editor = () => {
   const handleSliderChange = (key: AdjustmentKey, value: number) =>
     changeAdjustments((current) => ({ ...current, [key]: value }), key);
 
+  const changeGrade = (values: Partial<Record<GradeKey, number>>) =>
+    changeAdjustments((current) => ({ ...current, ...values }), 'grade');
+
   const changeCurves = (curves: Curves) =>
     changeAdjustments((current) => ({ ...current, curves }), 'curves');
 
@@ -1264,9 +1292,15 @@ const Editor = () => {
     changeEdits((current) => {
       const lensFix = photo?.lensFix;
       const isSwitchingLens = next.hasLensFix !== current.camera.hasLensFix;
+      if (!lensFix || !isSwitchingLens) {
+        return { ...current, camera: next };
+      }
+      // The lens is fixed before the photo is straightened, so its points move there and back.
+      const flat = moveWithPerspective(current, current.crop, NO_PERSPECTIVE);
+      const moved = moveWithLens(hasPerspective(current.crop) ? flat : current, lensFix, photo.size, next.hasLensFix);
       return {
         ...current,
-        ...(lensFix && isSwitchingLens && moveWithLens(current, lensFix, photo.size, next.hasLensFix)),
+        ...(hasPerspective(current.crop) ? moveWithPerspective(moved, NO_PERSPECTIVE, current.crop) : moved),
         camera: next,
       };
     });
@@ -1445,6 +1479,54 @@ const Editor = () => {
   const isMaskEditable = openMask !== undefined && !isComparing;
   const shownMaskId = isMaskEditable && (isMaskAreaShown || !hasMaskEffect(openMask)) ? openMask.id : null;
 
+  const isGrayPickable = isPickingGray && activeTool === 'Color' && !isComparing && !isShowingOriginal;
+  useEffect(() => {
+    if (!isPickingGray) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsPickingGray(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPickingGray]);
+
+  const changePickingGray = (isPicking: boolean) => {
+    setIsPickingGray(isPicking);
+    setIsComparing(false);
+    setMessage(null);
+    setNotice(null);
+  };
+
+  const pickGray = (point: Point) => {
+    const found = image && findWhiteBalance(image, point);
+    if (!found) {
+      setMessage("That spot can't be made gray. Pick something gray or white that isn't too dark or too bright.");
+      return;
+    }
+    setMessage(null);
+    setIsPickingGray(false);
+    history.endStep();
+    changeAdjustments((current) => ({ ...current, ...found.balance }));
+    setNotice(found.isExact ? null : t("That's as far as the colors go. Another spot may look better."));
+  };
+
+  const getPickHandler = (): ((point: Point) => void) | null => {
+    if (isGrayPickable) {
+      return pickGray;
+    }
+    if (image && isMaskEditable && openMask.kind === 'color') {
+      return (point) => {
+        history.endStep();
+        changeMask({ ...openMask, color: pickMaskColor(image, point) });
+      };
+    }
+    return null;
+  };
+
   const isSelectingObject = isMaskEditable && openMask.kind === 'object' && brush.isSelecting;
 
   // Leaving in the middle of a line, or while the object is being looked for, drops it.
@@ -1466,16 +1548,23 @@ const Editor = () => {
   }, [cancelObject, isSelectingObject, openMaskId, openId]);
 
   // Kept the same between renders, because a new list redraws the photo.
+  const flatEdits = useMemo(
+    () => (isCropping && hasPerspective(edits.crop) ? moveWithPerspective(edits, edits.crop, NO_PERSPECTIVE) : null),
+    [edits, isCropping],
+  );
   const drawnMasks = useMemo(() => {
     if (isShowingOriginal) {
       return NO_MASKS;
+    }
+    if (flatEdits) {
+      return flatEdits.masks;
     }
     return stroke && !isSelectingObject
       ? masks.map((mask) =>
           isPainted(mask) && mask.id === openMaskId ? { ...mask, strokes: [...mask.strokes, stroke] } : mask,
         )
       : masks;
-  }, [isSelectingObject, isShowingOriginal, masks, openMaskId, stroke]);
+  }, [flatEdits, isSelectingObject, isShowingOriginal, masks, openMaskId, stroke]);
 
   const getBrushHandlers = (): BrushHandlers | null => {
     const shared = {
@@ -1566,6 +1655,74 @@ const Editor = () => {
   };
 
   const openedProject = projects.find(({ id }) => id === photo?.id);
+
+  /** Saves how the open version looks now, and then runs the change on the whole list. */
+  const changeVersions = async (
+    getNext: (versions: PhotoVersion[], current: EditorProject) => { versions: PhotoVersion[]; versionId: string; edits: Edits },
+  ) => {
+    if (!photo || isChangingVersion) {
+      return;
+    }
+    const { id } = photo;
+    setIsChangingVersion(true);
+    try {
+      await flushSave();
+      const current = await loadProject(id);
+      if (!current) {
+        throw new Error('That photo is no longer saved in this browser.');
+      }
+      const saved = getEdits(current);
+      const picture = await renderThumbnail(current.thumbnail, saved);
+      const versions = current.versions ?? [{ id: createId(), number: 1, edits: saved }];
+      const versionId = current.versionId ?? versions[0].id;
+      const next = getNext(
+        versions.map((version) => (version.id === versionId ? { ...version, edits: saved, picture } : version)),
+        { ...current, versionId },
+      );
+      const changes = { versions: next.versions, versionId: next.versionId, ...next.edits };
+      await saveVersions(id, changes);
+      setProjects((list) => list.map((project) => (project.id === id ? { ...project, ...changes } : project)));
+      // Another photo may have been opened in the meantime.
+      if (openRef.current?.id === id && next.versionId !== versionId) {
+        lastQueuedRef.current = next.edits;
+        setOpenMaskId(null);
+        setSelectedSpotId(null);
+        history.reset(next.edits);
+        setAreVersionsShown(false);
+      }
+    } catch {
+      setMessage("That version couldn't be saved in this browser.");
+    } finally {
+      setIsChangingVersion(false);
+    }
+  };
+
+  const addVersion = () =>
+    changeVersions((versions, current) => {
+      const added = { id: createId(), number: Math.max(...versions.map(({ number }) => number)) + 1, edits: getEdits(current) };
+      return { versions: [...versions, added], versionId: added.id, edits: added.edits };
+    });
+
+  const openVersion = ({ id }: PhotoVersion) =>
+    changeVersions((versions, current) => {
+      const target = versions.find((version) => version.id === id);
+      return target
+        ? {
+            versions,
+            versionId: id,
+            // Versions made before a tool existed have no value for it.
+            edits: getEdits({ ...current, ...target.edits }),
+          }
+        : { versions, versionId: current.versionId ?? id, edits: getEdits(current) };
+    });
+
+  const removeVersion = ({ id }: PhotoVersion) =>
+    changeVersions((versions, current) => ({
+      versions: versions.filter((version) => version.id !== id),
+      versionId: current.versionId ?? id,
+      edits: getEdits(current),
+    }));
+
   const shownProjects = useMemo(() => organizePhotos(projects, view, openId), [openId, projects, view]);
   // Photos can stop matching while picked, for example after losing their stars.
   const shownSelectedIds = useMemo(
@@ -1602,7 +1759,7 @@ const Editor = () => {
   const pressPhotoKeyRef = useRef(pressPhotoKey);
   pressPhotoKeyRef.current = pressPhotoKey;
   const arePhotoKeysOn =
-    photo !== null && !cropDraft && !confirmation && !sendTargets && !sentPhotos && !folderDraft && selectedIds === null;
+    photo !== null && !cropDraft && !confirmation && !sendTargets && !sentPhotos && !folderDraft && !areVersionsShown && selectedIds === null;
 
   useEffect(() => {
     if (!arePhotoKeysOn) {
@@ -1637,7 +1794,10 @@ const Editor = () => {
     if (!photo) {
       return;
     }
-    if (leave || confirmation || folderDraft || sendTargets || sentPhotos) {
+    if (isPickingGray) {
+      setIsPickingGray(false);
+    } else if (leave || confirmation || folderDraft || sendTargets || sentPhotos || areVersionsShown) {
+      setAreVersionsShown(false);
       setLeave(null);
       setConfirmation(null);
       setFolderDraft(null);
@@ -1738,6 +1898,8 @@ const Editor = () => {
               onUndo={history.undo}
               onRedo={history.redo}
               onReset={resetAll}
+              onShowVersions={() => void flushSave().then(() => setAreVersionsShown(true))}
+              versionNumber={openedProject?.versions?.find(({ id }) => id === openedProject.versionId)?.number ?? null}
               onSend={() => openedProject && startSending([openedProject])}
               onToggleCompare={() => setIsComparing((current) => !current)}
               onShowOriginal={setIsShowingOriginal}
@@ -1770,10 +1932,11 @@ const Editor = () => {
                 masks={drawnMasks}
                 openMask={isMaskEditable ? openMask : undefined}
                 shownMaskId={shownMaskId}
-                spots={isShowingOriginal ? NO_SPOTS : spots}
+                spots={isShowingOriginal ? NO_SPOTS : (flatEdits?.spots ?? spots)}
                 retouch={retouchHandlers}
                 brush={getBrushHandlers()}
                 objectLine={isSelectingObject && stroke ? { points: stroke.points, isFinding: isFindingObject } : null}
+                onPick={getPickHandler()}
                 onMaskChange={(mask) => changeMask(mask, 'mask-shape')}
                 onStepEnd={history.endStep}
                 crop={edits.crop}
@@ -1866,7 +2029,10 @@ const Editor = () => {
                   isPhoneCurveOpen={isPhoneCurveOpen}
                   onPhoneCurveOpenChange={setIsPhoneCurveOpen}
                   onChange={handleSliderChange}
+                  onGradeChange={changeGrade}
                   onCurvesChange={changeCurves}
+                  isPickingGray={isPickingGray}
+                  onPickingGrayChange={changePickingGray}
                   onStepEnd={history.endStep}
                   onAuto={() => void autoAdjustOpen()}
                   isAutoDisabled={!image || progress !== null}
@@ -2020,6 +2186,18 @@ const Editor = () => {
               </button>
             </div>
           )}
+          {isGrayPickable && (
+            <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+              <p role="status">{t('Pick something that should be gray or white.')}</p>
+              <button
+                type="button"
+                className="font-medium underline underline-offset-2"
+                onClick={() => changePickingGray(false)}
+              >
+                {t('Cancel')}
+              </button>
+            </div>
+          )}
           {notice && (
             <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
               <p role="status">{notice}</p>
@@ -2102,6 +2280,23 @@ const Editor = () => {
             </Button>
           </div>
         </EditorDialog>
+      )}
+      {areVersionsShown && openedProject && !confirmation && !leave && (
+        <VersionsDialog
+          project={openedProject}
+          isBusy={isChangingVersion}
+          onAdd={() => void addVersion()}
+          onOpen={(version) => void openVersion(version)}
+          onRemove={(version) =>
+            setConfirmation({
+              title: t('Delete "{name}"?', { name: t('Version {number}', { number: version.number }) }),
+              description: t('Its edits will be gone. The photo and its other versions stay.'),
+              action: t('Delete'),
+              onConfirm: () => void removeVersion(version),
+            })
+          }
+          onClose={() => setAreVersionsShown(false)}
+        />
       )}
       {leave && (
         <EditorDialog

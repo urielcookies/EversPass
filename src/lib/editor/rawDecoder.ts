@@ -1,6 +1,7 @@
 import type LibRaw from 'libraw-wasm-nothread';
 import type { LibRawSettings } from 'libraw-wasm-nothread';
 import { matchCamera, type CameraLook } from './cameraMatch';
+import { getWarp, hasPerspective, type Perspective, type Warp } from './perspective';
 import { findLensFix, fixPixels, readLensInfo, type LensFix, type LensInfo } from './lens';
 import type { CameraSettings } from './types';
 
@@ -305,16 +306,18 @@ export const reduceRaw = (image: RawImage, factor: number): RawImage => {
   return createRawImage(width, height, data, image.gain, image.look);
 };
 
-const fixBitmap = (image: ImageBitmap, lensFix: LensFix): ImageBitmap => {
+const NO_FIX: Pick<LensFix, 'bend' | 'light'> = { bend: null, light: null };
+
+const fixBitmap = (image: ImageBitmap, fix: Pick<LensFix, 'bend' | 'light'>, warp: Warp | null): ImageBitmap => {
   const { width, height } = image;
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) {
-    throw new Error("The lens fix couldn't be applied on this device.");
+    throw new Error("The photo couldn't be straightened on this device.");
   }
   context.drawImage(image, 0, 0);
   const { data } = context.getImageData(0, 0, width, height);
-  const fixed = fixPixels({ data, width, height, channels: 4 }, lensFix);
+  const fixed = fixPixels({ data, width, height, channels: 4 }, fix, warp);
   context.putImageData(new ImageData(fixed.data, width, height), 0, 0);
   return canvas.transferToImageBitmap();
 };
@@ -324,16 +327,18 @@ export const developPhoto = (
   image: EditorImage,
   lensFix: LensFix | null,
   { hasCameraColors, hasLensFix }: CameraSettings,
+  perspective: Perspective,
 ): EditorImage => {
-  const fix = hasLensFix ? lensFix : null;
+  const warp = hasPerspective(perspective) ? getWarp(perspective) : null;
+  const fix = (hasLensFix && lensFix) || (warp && NO_FIX);
   if (!isRawImage(image)) {
-    return fix ? fixBitmap(image, fix) : image;
+    return fix ? fixBitmap(image, fix, warp) : image;
   }
   const { width, height, gain } = image;
   const look = hasCameraColors ? image.look : null;
   if (!fix) {
     return look === image.look ? image : createRawImage(width, height, image.data, gain, look);
   }
-  const { data, scale } = fixPixels({ data: image.data, width, height, channels: 3 }, fix);
+  const { data, scale } = fixPixels({ data: image.data, width, height, channels: 3 }, fix, warp);
   return createRawImage(width, height, data, gain * scale, look);
 };

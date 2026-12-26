@@ -1,11 +1,12 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { isEqual } from 'lodash-es';
-import { WandSparkles, type LucideIcon } from 'lucide-react';
+import { Pipette, WandSparkles, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { isStraight } from '@/lib/editor/curve';
 import type { LensFix } from '@/lib/editor/lens';
 import {
   DEFAULT_CURVES,
+  DETAIL_KEYS,
   MIXER_COLORS,
   SLIDER_GROUPS,
   type AdjustmentKey,
@@ -14,11 +15,14 @@ import {
   type CameraSettings,
   type CurveChannel,
   type Curves,
+  type GradeKey,
+  type GradeZone,
   type MixerColor,
   type SliderConfig,
 } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
 import AdjustmentSlider, { AdjustmentValue, formatValue } from './AdjustmentSlider';
+import ColorGrade, { getGradeName, getGradeSliders, GradeZones, isGraded } from './ColorGrade';
 import ColorMixer, { getMixerName, getMixerSliders, isColorMixed, MixerSwatches } from './ColorMixer';
 import CurveEditor, { CurveChannels } from './CurveEditor';
 
@@ -41,12 +45,18 @@ interface AdjustmentPanelProps {
   isPhoneCurveOpen: boolean;
   onPhoneCurveOpenChange: (isOpen: boolean) => void;
   onChange: (key: AdjustmentKey, value: number) => void;
+  onGradeChange: (values: Partial<Record<GradeKey, number>>) => void;
   onCurvesChange: (curves: Curves) => void;
   onStepEnd: () => void;
   /** Sets the light and color for this photo by looking at it. */
   onAuto: () => void;
   isAutoDisabled: boolean;
+  /** Waiting for something gray to be picked on the photo. */
+  isPickingGray: boolean;
+  onPickingGrayChange: (isPicking: boolean) => void;
 }
+
+const isDetailKey = (key: AdjustmentKey): boolean => (DETAIL_KEYS as readonly AdjustmentKey[]).includes(key);
 
 interface PickerExtra {
   label: string;
@@ -69,6 +79,7 @@ interface SettingPickerProps {
 }
 
 const DOUBLE_CLICK_MS = 500;
+const FIRST_TINT = 30;
 
 const valueClass = (isChanged: boolean): string =>
   isChanged ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400';
@@ -268,15 +279,21 @@ const AdjustmentPanel = ({
   isPhoneCurveOpen,
   onPhoneCurveOpenChange,
   onChange,
+  onGradeChange,
   onCurvesChange,
   onStepEnd,
   onAuto,
   isAutoDisabled,
+  isPickingGray,
+  onPickingGrayChange,
 }: AdjustmentPanelProps) => {
   const { t } = usePageText('editor');
   const stepHandlers = useStepHandlers(onStepEnd);
   const [mixerColor, setMixerColor] = useState<MixerColor>('red');
   const [isPhoneMixerOpen, setIsPhoneMixerOpen] = useState(false);
+  const [gradeZone, setGradeZone] = useState<GradeZone>('shadows');
+  const [isPhoneGradeOpen, setIsPhoneGradeOpen] = useState(false);
+  const [isGradeHueSelected, setIsGradeHueSelected] = useState(true);
   const [isPhoneLensOpen, setIsPhoneLensOpen] = useState(false);
   const [selectedMixerIndex, setSelectedMixerIndex] = useState(1);
   const [selectedKeys, setSelectedKeys] = useState<Record<string, AdjustmentKey>>({});
@@ -286,6 +303,7 @@ const AdjustmentPanel = ({
   const isColor = tool === 'Color';
   const sliders = SLIDER_GROUPS.find(({ title }) => title === tool)?.sliders ?? [];
   const mixerSliders = getMixerSliders(mixerColor);
+  const gradeSliders = getGradeSliders(adjustments, gradeZone);
   const hasCurveEdits = !isEqual(curves, DEFAULT_CURVES);
 
   const curveHint = (
@@ -326,9 +344,14 @@ const AdjustmentPanel = ({
         isChanged: MIXER_COLORS.some((color) => isColorMixed(adjustments, color)),
         onOpen: () => setIsPhoneMixerOpen(true),
       };
+      const shared: PickerExtra[] = [
+        { label: 'Dropper', isChanged: false, onOpen: () => onPickingGrayChange(!isPickingGray), icon: Pipette },
+        mixer,
+        { label: 'Grading', isChanged: isGraded(adjustments), onOpen: () => setIsPhoneGradeOpen(true) },
+      ];
       return camera.canMatchColors
-        ? [mixer, { label: 'Camera', isChanged: hasCameraColors, onOpen: () => setCameraColors(!hasCameraColors) }]
-        : [mixer];
+        ? [...shared, { label: 'Camera', isChanged: hasCameraColors, onOpen: () => setCameraColors(!hasCameraColors) }]
+        : shared;
     }
     const hasLensFix = camera.settings.hasLensFix && camera.lensFix !== null;
     return [{ label: 'Lens', isChanged: hasLensFix, onOpen: () => setIsPhoneLensOpen(true) }];
@@ -368,6 +391,32 @@ const AdjustmentPanel = ({
         </>
       );
     }
+    if (isColor && isPhoneGradeOpen) {
+      return (
+        <>
+          <div className="flex items-center justify-between overflow-x-auto pl-2 pr-1 [scrollbar-width:none]">
+            <GradeZones adjustments={adjustments} zone={gradeZone} onZoneChange={setGradeZone} />
+            <DoneButton onClick={() => setIsPhoneGradeOpen(false)} />
+          </div>
+          <SettingPicker
+            sliders={gradeSliders}
+            selected={gradeSliders[isGradeHueSelected ? 1 : 0]}
+            adjustments={adjustments}
+            getName={(slider) => getGradeName(gradeZone, slider, t)}
+            onSelect={(key) => setIsGradeHueSelected(key === gradeSliders[1].key)}
+            onChange={(key, value) => {
+              const strengthKey = `${gradeZone}TintStrength` as const;
+              // A color alone would show nothing, so the first one comes with some strength.
+              if (key === gradeSliders[1].key && adjustments[strengthKey] === 0) {
+                onGradeChange({ [key]: value, [strengthKey]: FIRST_TINT });
+              } else {
+                onGradeChange({ [key]: value });
+              }
+            }}
+          />
+        </>
+      );
+    }
     if (tool === 'Detail' && isPhoneLensOpen) {
       return (
         <div className="px-4">
@@ -392,6 +441,16 @@ const AdjustmentPanel = ({
     );
   };
 
+  const renderSliders = (list: SliderConfig[]) =>
+    list.map((config) => (
+      <AdjustmentSlider
+        key={config.key}
+        config={config}
+        value={adjustments[config.key]}
+        onChange={(value) => onChange(config.key, value)}
+      />
+    ));
+
   return (
     <div {...stepHandlers}>
       <div className="lg:hidden">{renderPhone()}</div>
@@ -411,14 +470,19 @@ const AdjustmentPanel = ({
             {t('Auto')}
           </button>
         )}
-        {sliders.map((config) => (
-          <AdjustmentSlider
-            key={config.key}
-            config={config}
-            value={adjustments[config.key]}
-            onChange={(value) => onChange(config.key, value)}
-          />
-        ))}
+        {isColor && (
+          <button
+            type="button"
+            aria-pressed={isPickingGray}
+            onClick={() => onPickingGrayChange(!isPickingGray)}
+            title={t('Fixes the colors from something that should be gray or white.')}
+            className="mb-3 flex h-9 w-full items-center justify-center gap-2 rounded-md border border-slate-300 text-sm font-medium text-slate-900 transition-colors hover:border-slate-400 aria-pressed:border-sky-600 aria-pressed:bg-slate-100 dark:border-slate-700 dark:text-slate-100 dark:hover:border-slate-500 dark:aria-pressed:border-sky-300 dark:aria-pressed:bg-slate-800"
+          >
+            <Pipette className="h-4 w-4 text-sky-700 dark:text-sky-300" strokeWidth={1.75} aria-hidden />
+            {t('Pick something gray')}
+          </button>
+        )}
+        {renderSliders(sliders.filter(({ key }) => !isDetailKey(key)))}
         {(isLight || isColor) && <hr className="my-4 border-slate-200 dark:border-slate-800" />}
         {isLight && (
           <section aria-label={t('Curve')}>
@@ -431,15 +495,27 @@ const AdjustmentPanel = ({
           </section>
         )}
         {isColor && (
-          <ColorMixer
-            adjustments={adjustments}
-            color={mixerColor}
-            onColorChange={setMixerColor}
-            onChange={onChange}
-          />
+          <>
+            <ColorMixer
+              adjustments={adjustments}
+              color={mixerColor}
+              onColorChange={setMixerColor}
+              onChange={onChange}
+            />
+            <hr className="my-4 border-slate-200 dark:border-slate-800" />
+            <ColorGrade
+              adjustments={adjustments}
+              zone={gradeZone}
+              onZoneChange={setGradeZone}
+              onChange={onGradeChange}
+              onSliderChange={onChange}
+            />
+          </>
         )}
         {tool === 'Detail' && (
           <>
+            <hr className="my-4 border-slate-200 dark:border-slate-800" />
+            {renderSliders(sliders.filter(({ key }) => isDetailKey(key)))}
             <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">{t('Zoom to 100% to see these clearly.')}</p>
             <hr className="my-4 border-slate-200 dark:border-slate-800" />
             <section aria-label={t('Lens')}>

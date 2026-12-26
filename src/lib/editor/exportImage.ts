@@ -13,7 +13,9 @@ import {
   type EditorImage,
   type RawDecodeResult,
 } from './rawDecoder';
-import { createRenderer, DETAIL_REACH, hasDetail } from './renderer';
+import { NO_PERSPECTIVE, type Perspective } from './perspective';
+import { createRenderer, DETAIL_REACH, hasDetail, hasEffects } from './renderer';
+import { createSurroundings } from './surroundings';
 import { createHealer } from './spots';
 import { DEFAULT_EDITS, type Adjustments, type CameraSettings, type Edits } from './types';
 
@@ -130,6 +132,7 @@ const renderTiles = async (
   const bounds = getPhotoBounds(crop, image);
   applyCropTransform(context, crop, image);
   const patches = createHealer(image).update(spots);
+  const around = hasEffects(adjustments) ? createSurroundings(image).read(patches) : null;
   const tileCanvas = document.createElement('canvas');
   const renderer = createRenderer(tileCanvas);
   // Those two look at the pixels around each pixel, so tiles bring some along that aren't drawn.
@@ -164,7 +167,7 @@ const renderTiles = async (
           tile.close();
         }
         renderer.setPatches(patches);
-        renderer.render(adjustments, masks);
+        renderer.render(adjustments, masks, { around, crop });
         context.drawImage(tileCanvas, x - left, y - top, width, height, x, y, width, height);
       }
     }
@@ -176,9 +179,9 @@ const renderTiles = async (
 };
 
 /** Opens a photo at full size, ready for every other edit. */
-export const decodeFull = async (file: Blob, camera: CameraSettings): Promise<EditorImage> => {
+export const decodeFull = async (file: Blob, camera: CameraSettings, perspective: Perspective): Promise<EditorImage> => {
   const { image, lensFix } = await decode(file, false);
-  const developed = developPhoto(image, lensFix, camera);
+  const developed = developPhoto(image, lensFix, camera, perspective);
   if (developed !== image) {
     image.close();
   }
@@ -239,7 +242,11 @@ export const renderThumbnail = (thumbnail: Blob, edits: Edits): Promise<Blob> =>
   return result;
 };
 
-export const decodePhoto = async (file: Blob, camera: CameraSettings): Promise<DecodedPhoto> => {
+export const decodePhoto = async (
+  file: Blob,
+  camera: CameraSettings,
+  perspective: Perspective = NO_PERSPECTIVE,
+): Promise<DecodedPhoto> => {
   const { image: full, lensFix, notice, takenAt } = await decode(file, true);
   // RAW previews are decoded at half size.
   const sizeFactor = isRawImage(full) ? 2 : 1;
@@ -250,7 +257,7 @@ export const decodePhoto = async (file: Blob, camera: CameraSettings): Promise<D
   if (preview !== full) {
     full.close();
   }
-  const developed = developPhoto(preview, lensFix, camera);
+  const developed = developPhoto(preview, lensFix, camera, perspective);
   const thumbnail = await createThumbnail(developed);
   if (developed !== preview) {
     developed.close();
@@ -266,8 +273,9 @@ export const renderLooks = async (image: EditorImage, looks: Adjustments[]): Pro
   const renderer = createRenderer(canvas);
   try {
     renderer.setImage(small, 0);
+    const surroundings = createSurroundings(small);
     return looks.map((look) => {
-      renderer.render(look);
+      renderer.render(look, [], { around: hasEffects(look) ? surroundings.read([]) : null });
       return canvas.toDataURL('image/jpeg', LOOK_QUALITY);
     });
   } finally {
@@ -355,7 +363,7 @@ export const exportPhoto = async (
   edits: Edits,
   settings: DownloadSettings = DEFAULT_DOWNLOAD,
 ): Promise<ExportResult> => {
-  const full = await decodeFull(file, edits.camera);
+  const full = await decodeFull(file, edits.camera, edits.crop);
   try {
     const scales = isRawImage(full) ? RAW_EXPORT_SCALES : EXPORT_SCALES;
     const needed = getSizeScale(settings.size, getOutputSize(edits.crop, full));
