@@ -42,7 +42,7 @@ import { savesPower } from '@/lib/videoEditor/powerSaving';
 import { arrive, GLIDE } from '@/lib/motion';
 import { prefersLessMotion } from '@/lib/preferences';
 import { Player } from '@/lib/videoEditor/player';
-import { getLayersAt } from '@/lib/videoEditor/scene';
+import { getLayersAt, getZoom } from '@/lib/videoEditor/scene';
 import { closeMeter } from '@/lib/videoEditor/autoColor';
 import { addReportDetails } from '@/lib/report/describeDevice';
 import { noteStep } from '@/lib/report/lastSteps';
@@ -77,8 +77,10 @@ import { SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, type Media, type Timeline, t
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
 import ExportDialog from './ExportDialog';
+import ClipsLoading from './ClipsLoading';
 import FailedFiles from './FailedFiles';
 import { formatTime } from './formatTime';
+import FrameBox from './FrameBox';
 import Inspector from './Inspector';
 import LayerBox from './LayerBox';
 import MediaPanel from './MediaPanel';
@@ -149,8 +151,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const { t } = usePageText();
   const isCompact = useMediaQuery('(max-width: 899px)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
-  const { media, byId, isLoading, drawingIds, progress, isStorageLow, missing, getOpen, improve, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
-  const isSimple = useStore($editorMode) === 'simple';
+  const { media, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, getOpen, improve, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
+  /** These are filmed to be colored, which takes every control. */
+  const needsPro = media.some(({ isUnreadable }) => isUnreadable);
+  const isSimple = useStore($editorMode) === 'simple' && !needsPro;
   const [name, setName] = useState(project.name);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [player, setPlayer] = useState<Player | null>(null);
@@ -292,6 +296,13 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       player?.redraw();
     }
   }, [isLoading, player]);
+  /** Clips that got their copy, which could be the one that shows. */
+  const readyCount = media.filter(({ isUnreadable, copy }) => isUnreadable && copy).length;
+  useEffect(() => {
+    if (readyCount > 0 && !isPlayingRef.current) {
+      player?.redraw();
+    }
+  }, [player, readyCount]);
 
   // Every layout has a clock of its own, which starts at zero
   useLayoutEffect(() => {
@@ -500,13 +511,13 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     return item.kind !== 'music' && clip ? clip.start + clip.duration : time;
   };
 
-  /** New clips go to the end, unless the red line was moved somewhere else. */
+  /** New clips go to the end, because landing in the middle of a video surprises everyone. Songs start at the red line, except the first one. */
   const getPlace = (kind: Media['kind']): number => {
     const time = player?.getTime() ?? 0;
     if (kind === 'music') {
       return timelineRef.current.tracks.length > 0 && timelineRef.current.clips.some(({ mediaId }) => byId[mediaId]?.kind === 'music') ? time : 0;
     }
-    return time === 0 ? getLength(timelineRef.current) : time;
+    return getLength(timelineRef.current);
   };
 
   const addFiles = async (all: AddedFile[], { allowsRisky = false, isLayer = false, isSure = false } = {}) => {
@@ -514,7 +525,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     if (tables.length > 0) {
       const added = await editTools.color.addLutFiles(tables.map(({ file }) => file));
       if (added.length > 0) {
-        setMessage('Your LUTs are in Look now.');
+        setMessage('Your LUTs are in Color now.');
       }
     }
     if (files.length === 0 || progress) {
@@ -530,6 +541,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     player?.pause();
     const group = `add-${Date.now()}`;
     let videoTime = getPlace('video');
+    const firstNew = videoTime;
     const musicTime = getPlace('music');
     const wasEmpty = timelineRef.current.clips.length === 0;
     noteStep('added clips');
@@ -553,6 +565,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     setFailed(problems);
     if (wasEmpty) {
       timelineViewRef.current?.fit();
+    } else if (!isLayer && videoTime > firstNew) {
+      player?.seek(firstNew);
     }
   };
 
@@ -688,6 +702,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       setMessage('Remove the clips with missing files first.');
       return;
     }
+    if (timeline.clips.some(({ mediaId }) => byId[mediaId]?.isUnreadable && !byId[mediaId]?.copy)) {
+      setMessage('Some clips are still getting ready. Export when they are done.');
+      return;
+    }
     noteStep('opened Export');
     setIsExportOpen(true);
   };
@@ -818,13 +836,14 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     onQuickPick: () => openTool('pick'),
     onBeat: () => setIsBeatOpen(true),
     hasVideos: media.some(({ kind }) => kind === 'video'),
+    isPlaying,
     isBusy: isLoading || progress !== null || waiting.length > 0,
     isComparing,
     onCompare: setIsComparing,
   });
 
   /** A tap on something on top of the video selects it, and anywhere else it plays. */
-  const pressPreview = (event: MouseEvent<HTMLCanvasElement>) => {
+  const pressPreview = (event: MouseEvent<HTMLElement>) => {
     const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
     const [x, y] = [(event.clientX - left) / width, (event.clientY - top) / height];
     const hit =
@@ -870,9 +889,23 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       color={editTools.color}
       captions={editTools.captions}
       improve={editTools.improve}
+      onSeparate={editTools.separate}
+      onPickPart={editTools.openPart}
+      speeds={editTools.speeds}
+      onMoment={editTools.chooseMoment}
+      onMomentDone={editTools.finishMoment}
       getCanvas={getCanvas}
     />
   );
+  /** Only pictures of the main video. What is on top of it has a box of its own. */
+  const isMovable = selected?.trackId === VIDEO_TRACK_ID && !getTrack(timeline, VIDEO_TRACK_ID)?.isLocked && (byId[selected.mediaId]?.width ?? 0) > 0;
+  /** The red line goes to the selected clip when it's somewhere else. */
+  const showSelected = () => {
+    const time = player?.getTime() ?? 0;
+    if (selected && (time < selected.start || time >= selected.start + selected.duration)) {
+      player?.seek(selected.start + Math.min(selected.duration / 2, TICKS_PER_SECOND / 2));
+    }
+  };
   const isAdjusting = isCompact && !isSimple && editTools.tab === 'adjust';
 
   return (
@@ -895,7 +928,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
         <header className="flex h-14 shrink-0 items-center gap-0.5 px-2 lg:px-3">
           {iconButton('All videos', ArrowLeft, () => void close())}
           {isCompact ? (
-            <ModeSwitch />
+            !needsPro && <ModeSwitch />
           ) : (
             <input
               value={name}
@@ -907,7 +940,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
             />
           )}
           <div className="ml-auto flex items-center">
-            {!isCompact && (
+            {!isCompact && !needsPro && (
               <div className="mr-2">
                 <ModeSwitch />
               </div>
@@ -927,13 +960,20 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           </div>
         </header>
       )}
+      {!tool && copyProgress && <ClipsLoading progress={copyProgress} onStop={stopCopies} onContinue={() => void startCopies()} />}
 
       <div data-video-main className={cn('grid min-h-0 flex-1', tool?.name === 'tap' && 'hidden', !isCompact && !tool && 'border-t border-slate-200 dark:border-slate-800', !isCompact && !tool && (isSimple ? 'grid-cols-[17rem_minmax(0,1fr)]' : 'grid-cols-[15rem_minmax(0,1fr)_18rem]'))}>
         {!isCompact && !tool && (
           <MediaPanel
             media={media}
             onAddFiles={() => void chooseFiles(['video', 'audio', 'image'])}
-            onUse={(item) => place(item, getPlace(item.kind), null)}
+            onUse={(item) => {
+              const time = getPlace(item.kind);
+              place(item, time, null);
+              if (item.kind !== 'music') {
+                player?.seek(time);
+              }
+            }}
           />
         )}
         <div className="relative min-h-0 bg-slate-100 p-2.5 dark:bg-[#0d0f0d] sm:p-4">
@@ -946,6 +986,20 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
                   alt=""
                   aria-hidden
                   className={cn('pointer-events-none absolute inset-0 h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-200', !isCovered && 'opacity-0')}
+                />
+              )}
+              {selected && !isPlaying && !tool && isMovable && (
+                <FrameBox
+                  key={selected.id}
+                  clip={selected}
+                  media={byId[selected.mediaId]!}
+                  ratio={ratio}
+                  getZoomNow={() => getZoom(selected, player?.getTime() ?? 0)}
+                  onStart={showSelected}
+                  onChange={(view) => change((current) => updateClip(current, selected.id, { view }), `view-${selected.id}`)}
+                  onDone={endStep}
+                  onTap={pressPreview}
+                  onStuck={() => setMessage('All of this picture shows already. Make it larger first, then you can move it.')}
                 />
               )}
               {selected?.place && !isPlaying && !tool && (
@@ -1080,11 +1134,11 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           )}
 
           {isAdjusting && (
-            <section aria-label={t('Every value')} className="video-values h-[44dvh] shrink-0 overflow-y-auto [scrollbar-width:thin]">
+            <section aria-label={t('Every value')} className="video-values h-[44dvh] [@media(min-height:700px)]:h-[31dvh] shrink-0 overflow-y-auto [scrollbar-width:thin]">
               {inspector}
             </section>
           )}
-          <div className={cn(isAdjusting && 'hidden')}>
+          <div className={cn(isAdjusting && 'order-first [@media(max-height:699px)]:hidden')}>
             <TimelineView
               ref={timelineViewRef}
               timeline={timeline}
@@ -1098,6 +1152,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
               isCompact={isCompact}
               isSnapping={isSnapping || isSimple}
               beatMarks={isSimple ? NO_MARKS : beatMarks}
+              stickyMarks={beatMarks}
+              isShort={isAdjusting}
               isSimple={isSimple}
               onSelect={select}
               onChange={change}

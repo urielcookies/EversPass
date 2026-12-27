@@ -1,4 +1,4 @@
-import { clamp, maxBy, minBy, sumBy, uniq } from 'lodash-es';
+import { clamp, range } from 'lodash-es';
 import {
   AudioBufferSink,
   AudioBufferSource,
@@ -12,7 +12,6 @@ import {
   type InputAudioTrack,
   type InputVideoTrack,
   type VideoEncodingConfig,
-  type VideoSample,
 } from 'mediabunny';
 import { addPicture } from './addPicture';
 import { checkColors, savesMixedColors } from './colorCheck';
@@ -20,13 +19,16 @@ import { hasWrongLabel, labelAsNarrow, savesFullRange } from './colorLabels';
 import { AUDIO_BITRATE, getExportSize, getVideoBitrate, saveSpeed, type ExportSettings } from './exportSettings';
 import { getSound, getTrackSize, type OpenMedia } from './media';
 import { lendToEncoder, readPictures } from './opening';
-import { createPainter } from './painter';
+import { createPainter, type Picture, type PictureCopy } from './painter';
 import { createPlaneWriter } from './planeWriter';
-import { FrameComposer, ForwardReader } from './frameComposer';
+import { findFileRate, findFrameRate, getMixture, getUneven } from './frameRates';
+import { FrameComposer, ForwardReader, readTrack, readUnreadable } from './frameComposer';
 import { followLevels, getLevelPoints, isAudible, isPlainLevel } from './levels';
 import { needsScene } from './scene';
+import { closeSoftDecoder } from './softDecoder';
 import { createClipVolume, createMix } from './sound';
-import { getLength, getMediaTime, getVideoClips } from './timeline';
+import { readStretched } from './stretch';
+import { getLength, getMediaTime, getSpeed, getVideoClips } from './timeline';
 import { TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 type GetMedia = (id: string) => OpenMedia | undefined;
@@ -51,24 +53,6 @@ const SAMPLE_RATE = 48_000;
 /** Sound is mixed in parts, because a long video's sound doesn't fit in a phone's memory. */
 const PART_SECONDS = 10;
 const PROGRESS_EVERY_MS = 250;
-/** Frame lengths, in ticks, of the rates cameras really use. */
-const FRAME_LENGTHS = [24_000 / 1001, 24, 25, 30_000 / 1001, 30, 50, 60_000 / 1001, 60].map((rate) => Math.round(TICKS_PER_SECOND / rate));
-
-/** The rate most of the video was filmed at. */
-export const findFrameRate = async (timeline: Timeline, getMedia: GetMedia): Promise<number> => {
-  const clips = getVideoClips(timeline).filter(({ mediaId }) => getMedia(mediaId)?.video);
-  const rates = await Promise.all(
-    uniq(clips.map(({ mediaId }) => mediaId)).map(async (mediaId) => {
-      const stats = await getMedia(mediaId)?.video?.computePacketStats(120).catch(() => null);
-      const frame = TICKS_PER_SECOND / (stats?.averagePacketRate || 30);
-      const length = minBy(FRAME_LENGTHS, (item) => Math.abs(item - frame)) ?? FRAME_LENGTHS[4];
-      return { length, time: sumBy(clips.filter((clip) => clip.mediaId === mediaId), 'duration') };
-    }),
-  );
-  const lengths = uniq(rates.map(({ length }) => length));
-  const best = maxBy(lengths, (length) => sumBy(rates.filter((rate) => rate.length === length), 'time'));
-  return TICKS_PER_SECOND / (best ?? FRAME_LENGTHS[4]);
-};
 
 /** Removes finished files from earlier, which can be gigabytes. */
 export const clearExports = async (): Promise<void> => {
@@ -136,19 +120,39 @@ const mixPart = async (timeline: Timeline, getMedia: GetMedia, from: number, to:
       continue;
     }
     const plays = Math.max(from, start);
-    const offset = toSeconds(clip.offset) - start;
-    const sound = await readSound(context, getSound(media, clip), plays + offset, Math.min(to, end) + offset);
-    if (sound) {
+    const audio = getSound(media, clip);
+    const sources: { source: AudioBufferSourceNode; at: number; skip: number }[] = [];
+    const play = (buffer: AudioBuffer, at: number, skip = 0) => {
       const source = context.createBufferSource();
-      source.buffer = sound.buffer;
+      source.buffer = buffer;
+      sources.push({ source, at, skip });
+    };
+    if (audio && getSpeed(clip) !== 1) {
+      for await (const part of readStretched(context, audio, clip, plays - start, Math.min(to, end) - start)) {
+        const skip = Math.max(0, from - start - part.start);
+        if (skip < part.buffer.duration) {
+          play(part.buffer, start + part.start + skip, skip);
+        }
+      }
+    } else {
+      const offset = toSeconds(clip.offset) - start;
+      const sound = await readSound(context, audio, plays + offset, Math.min(to, end) + offset);
+      if (sound) {
+        play(sound.buffer, plays);
+      }
+    }
+    if (sources.length > 0) {
       const points = getLevelPoints(timeline, clip);
       const level = isPlainLevel(points) ? null : context.createGain();
       if (level) {
         level.connect(mix);
         followLevels(level.gain, points, toTicks(plays), (seconds) => seconds - from);
       }
-      source.connect(createClipVolume(context, level ?? mix, start - from, end - from));
-      source.start(plays - from);
+      const volume = createClipVolume(context, level ?? mix, start - from, end - from);
+      sources.forEach(({ source, at, skip }) => {
+        source.connect(volume);
+        source.start(at - from, skip);
+      });
     }
   }
   return context.startRendering();
@@ -226,7 +230,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
   const addPictures = async () => {
     await composer.prepare();
     const drawClip = async (clip: Clip, isLast: boolean) => {
-      const { video, firstPicture = 0 } = getMedia(clip.mediaId) ?? {};
+      const { video, original, firstPicture = 0 } = getMedia(clip.mediaId) ?? {};
       const end = isLast ? frameCount : Math.min(frameCount, Math.round((clip.start + clip.duration) / frameLength));
       // The middle of each frame, so rounding never picks the one before
       const getTime = (frame: number) => toSeconds(getMediaTime(clip, clip.start + clamp((frame + 0.5) * frameLength - clip.start, 0, clip.duration - 1)));
@@ -237,37 +241,73 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
       };
       /** Some cameras store a later picture before the first ones, and those can only be read from the beginning. */
       const readEarly = async function* (track: InputVideoTrack) {
-        const reader = new ForwardReader(track, 0);
+        const reader = new ForwardReader(readTrack(track, 0));
         try {
           for (let frame = drawn; frame < end && getTime(frame) < firstPicture; frame += 1) {
             const sample = await reader.read(getTime(frame));
-            yield sample && sample.clone();
+            yield sample && 'clone' in sample ? sample.clone() : null;
           }
         } finally {
           reader.close();
         }
       };
-      const add = async (sample: VideoSample | null) => {
+      const add = async (sample: Picture | PictureCopy | null) => {
         signal.throwIfAborted();
         const time = Math.min(length - 1, (drawn + 0.5) * frameLength);
         if (needsScene(timeline, clip, time, getMedia(clip.mediaId))) {
           await composer.draw(clip, time, sample);
+        } else if (sample && 'texture' in sample) {
+          painter.paintCopy(sample, clip.fit);
+          painter.release(sample);
         } else if (sample) {
           painter.paint(sample, clip.fit);
         }
-        sample?.close();
+        if (sample && 'close' in sample) {
+          sample.close();
+        }
         await send();
         drawn += 1;
         report();
       };
-      if (video) {
+      if (original && drawn < end) {
+        const moments = Float64Array.from(getTimes());
+        for await (const picture of readUnreadable(original, canvas, composer.getClosest(clip), { from: moments[0], moments })) {
+          await add(picture);
+        }
+      } else if (video) {
         if (drawn < end && getTime(drawn) < firstPicture) {
           for await (const sample of readPictures(await getTrackSize(video), () => readEarly(video))) {
             await add(sample);
           }
         }
-        for await (const sample of readPictures(await getTrackSize(video), () => new VideoSampleSink(video).samplesAtTimestamps(getTimes()))) {
-          await add(sample);
+        const filmed = await findFileRate(getMedia(clip.mediaId));
+        const uneven = getUneven(filmed, getSpeed(clip), rate);
+        if (uneven === null) {
+          for await (const sample of readPictures(await getTrackSize(video), () => new VideoSampleSink(video).samplesAtTimestamps(getTimes()))) {
+            await add(sample);
+          }
+        } else {
+          // Leaving out pictures unevenly makes every move stutter, so the ones in between count too
+          const mixtures = range(drawn, end).map((frame) => getMixture(getTime(frame), filmed, uneven));
+          const times = mixtures.flat().map(({ time }) => Math.max(firstPicture, time));
+          let mixture = 0;
+          let parts: { copy: PictureCopy; weight: number }[] = [];
+          let read = 0;
+          for await (const sample of readPictures(await getTrackSize(video), () => new VideoSampleSink(video).samplesAtTimestamps(times))) {
+            signal.throwIfAborted();
+            const { weight } = mixtures[mixture][read];
+            if (sample) {
+              parts.push({ copy: painter.copy(sample, undefined, false, composer.getClosest(clip)), weight });
+              sample.close();
+            }
+            read += 1;
+            if (read === mixtures[mixture].length) {
+              await add(painter.mix(parts));
+              parts = [];
+              read = 0;
+              mixture += 1;
+            }
+          }
         }
       }
       // A clip that ends early keeps its last picture, so what comes after stays in time
@@ -310,7 +350,10 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     await Promise.all([addPictures(), addSounds()]);
     signal.throwIfAborted();
     await output.finalize();
-    saveSpeed(settings.resolution, frameCount / ((performance.now() - startedAt) / 1000));
+    // Reading clips this device can't read is much slower, which says nothing about other videos
+    if (!clips.some(({ mediaId }) => getMedia(mediaId)?.original)) {
+      saveSpeed(settings.resolution, frameCount / ((performance.now() - startedAt) / 1000));
+    }
     onProgress({ done: 1, secondsLeft: 0 });
     return await getFile(name);
   } catch (error) {
@@ -321,5 +364,6 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
     endLoan();
     composer.dispose();
     painter.dispose();
+    closeSoftDecoder();
   }
 };

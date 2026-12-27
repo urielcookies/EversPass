@@ -1,9 +1,10 @@
 import { clamp, sortedUniq } from 'lodash-es';
-import { getLength, getTrack, getVideoClips, VIDEO_TRACK_ID } from './timeline';
+import { canSoundAt } from './stretch';
+import { getLength, getSpeed, getTrack, getVideoClips, VIDEO_TRACK_ID } from './timeline';
 import { toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 /** How loud the song stays while someone wants to hear a clip. */
-const UNDER_VOICE = 0.22;
+export const UNDER_VOICE = 0.22;
 /** How long the song takes to get quieter and to come back, in ticks. */
 const DUCK = toTicks(0.35);
 
@@ -13,13 +14,16 @@ export interface LevelPoint {
   level: number;
 }
 
-/** Whether a clip makes any sound. Clips at another speed don't, because voices would sound wrong. */
+/** Whether a clip makes any sound. Clips at another speed only do when someone wants that. */
 export const isAudible = (timeline: Timeline, clip: Clip): boolean =>
-  !clip.text && (clip.speed ?? 1) === 1 && (clip.volume ?? 1) > 0 && (clip.isHeard === true || !getTrack(timeline, clip.trackId)?.isMuted);
+  !clip.text && (getSpeed(clip) === 1 || (clip.hasSpeedSound === true && canSoundAt(getSpeed(clip)))) && (clip.volume ?? 1) > 0 && (clip.isHeard === true || !getTrack(timeline, clip.trackId)?.isMuted);
+
+/** Songs and other sounds that were added, but not the sound of a clip. */
+const isSong = (timeline: Timeline, clip: Clip): boolean => getTrack(timeline, clip.trackId)?.kind === 'music' && !clip.isSound;
 
 /** Where the song has to be quiet. */
 const getHeardParts = (timeline: Timeline): { from: number; to: number }[] =>
-  timeline.clips.filter((clip) => clip.isHeard && getTrack(timeline, clip.trackId)?.kind !== 'music' && isAudible(timeline, clip)).map(({ start, duration }) => ({ from: start, to: start + duration }));
+  timeline.clips.filter((clip) => clip.isHeard && !isSong(timeline, clip) && isAudible(timeline, clip)).map(({ start, duration }) => ({ from: start, to: start + duration }));
 
 const ramp = (time: number, from: number, to: number): number => (to === from ? (time < from ? 0 : 1) : clamp((time - from) / (to - from), 0, 1));
 
@@ -28,15 +32,15 @@ export const getLevelPoints = (timeline: Timeline, clip: Clip): LevelPoint[] => 
   const { start, duration, volume = 1, fadeIn = 0, fadeOut = 0, tail = 0 } = clip;
   const end = start + duration;
   const length = getLength(timeline);
-  const isMusic = getTrack(timeline, clip.trackId)?.kind === 'music';
-  const parts = isMusic ? getHeardParts(timeline) : [];
+  const under = timeline.songUnder ?? UNDER_VOICE;
+  const parts = isSong(timeline, clip) ? getHeardParts(timeline) : [];
   const [opening, ending] = [timeline.fadeIn ?? 0, timeline.fadeOut ?? 0];
 
   const getLevel = (time: number): number => {
     const quiet = Math.max(0, ...parts.map(({ from, to }) => Math.min(ramp(time, from - DUCK, from), 1 - ramp(time, to, to + DUCK))));
     return (
       volume *
-      (1 - quiet * (1 - UNDER_VOICE)) *
+      (1 - quiet * (1 - under)) *
       (fadeIn > 0 ? ramp(time, start, start + fadeIn) : 1) *
       (fadeOut > 0 ? 1 - ramp(time, end - fadeOut, end) : 1) *
       (tail > 0 ? 1 - ramp(time, end, end + tail) : 1) *

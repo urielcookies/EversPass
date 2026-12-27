@@ -17,8 +17,10 @@ export interface CaptionStyle {
   mostWords: number;
   color: string;
   /** What happens to the word that is being said. */
-  active: 'none' | 'color' | 'only';
+  active: 'none' | 'color' | 'only' | 'box';
   activeColor?: string;
+  /** Behind the word that is being said. */
+  activeBox?: string;
   /** Behind all of it. */
   box?: string;
   /** Around the letters, as a part of their size. */
@@ -29,6 +31,9 @@ export const CAPTION_STYLES: CaptionStyle[] = [
   { id: 'lively', name: 'Word by word', font: 'montserrat', weight: 800, size: 0.072, isUpper: true, longest: 26, mostWords: 5, color: '#ffffff', active: 'color', activeColor: '#ffd84a', outline: 0.16 },
   { id: 'simple', name: 'Simple', font: 'montserrat', weight: 600, size: 0.046, longest: 64, mostWords: 14, color: '#ffffff', active: 'none', outline: 0.12 },
   { id: 'boxed', name: 'In a box', font: 'montserrat', weight: 600, size: 0.044, longest: 60, mostWords: 13, color: '#ffffff', active: 'none', box: 'rgb(12 14 12 / 0.74)' },
+  { id: 'highlight', name: 'Highlighter', font: 'montserrat', weight: 800, size: 0.066, longest: 28, mostWords: 5, color: '#ffffff', active: 'box', activeColor: '#111411', activeBox: '#ffd84a', outline: 0.14 },
+  { id: 'poster', name: 'Poster', font: 'bebas', weight: 400, size: 0.095, isUpper: true, longest: 30, mostWords: 5, color: '#ffffff', active: 'color', activeColor: '#ff8a5c', outline: 0.1 },
+  { id: 'typed', name: 'Typed', font: 'mono', weight: 700, size: 0.04, longest: 52, mostWords: 11, color: '#ffffff', active: 'none', box: 'rgb(12 14 12 / 0.74)' },
   { id: 'single', name: 'One word', font: 'anton', weight: 400, size: 0.13, isUpper: true, longest: 30, mostWords: 1, color: '#ffffff', active: 'only', outline: 0.1 },
 ];
 

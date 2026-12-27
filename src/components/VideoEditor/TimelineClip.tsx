@@ -36,7 +36,7 @@ const TimelineClip = memo(
     const { t } = usePageText();
     const left = dragLeft ?? toSeconds(clip.start) * pixelsPerSecond;
     const width = toSeconds(clip.duration) * pixelsPerSecond;
-    const isMusic = media?.kind === 'music';
+    const isMusic = media?.kind === 'music' || clip.isSound === true;
     const duration = formatDuration(clip.duration);
     const { text } = clip;
     const name = text ? text.title || text.subtitle || t('Title') : media?.name;
@@ -91,6 +91,7 @@ const TimelineClip = memo(
               height={height}
               from={visibleFrom - left}
               to={visibleTo - left}
+              isSound={isMusic}
             />
           )}
           {isMissing && (

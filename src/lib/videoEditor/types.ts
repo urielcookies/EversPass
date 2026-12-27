@@ -1,3 +1,4 @@
+import type { View } from './framing';
 import type { Motion } from './steady';
 
 /**
@@ -43,6 +44,24 @@ export interface TitleText {
   design: string;
   /** Like #ffffff. */
   color: string;
+  /** How it comes in, where that's not how the design does it. */
+  motion?: TitleMotion;
+  /** What helps to read it on a bright or busy picture, where that's not what the design has. */
+  backing?: TitleBacking;
+}
+
+export const TITLE_MOTIONS = ['rise', 'open', 'pop', 'soft', 'slide', 'words', 'type', 'none'] as const;
+export type TitleMotion = (typeof TITLE_MOTIONS)[number];
+export const TITLE_BACKINGS = ['shadow', 'outline', 'glow', 'box', 'none'] as const;
+export type TitleBacking = (typeof TITLE_BACKINGS)[number];
+
+export type TransitionId = 'blend' | 'black' | 'flash' | 'whip' | 'zoom' | 'slide' | 'lift' | 'blur' | 'wipe' | 'circle' | 'glitch';
+export type EffectId = 'dream' | 'leak' | 'film' | 'vhs' | 'shake' | 'pulse' | 'glitch' | 'soft' | 'bars';
+
+export interface Effect {
+  id: EffectId;
+  /** From 0 to 1. */
+  strength: number;
 }
 
 /** How a video's colors change. The id is one of the ready-made looks, or a table someone added. */
@@ -50,6 +69,16 @@ export interface Look {
   id: string;
   /** From 0 to 1. */
   strength: number;
+}
+
+/** Makes what one camera filmed look like it came from another one. It comes before everything else. */
+export interface CameraMatch {
+  /** The other camera's name, or null when its files don't say it. */
+  to: string | null;
+  /** How strong each part of the change is, for red, green and blue. */
+  factors: readonly (readonly number[])[];
+  /** How the other camera films, because that's how these clips look now. */
+  log?: LogKind;
 }
 
 /** How much of a color is added to the dark, middle or bright parts, as red, green and blue from -1 to 1. */
@@ -89,16 +118,27 @@ export interface Clip {
   offset: number;
   /** Whether the picture covers the whole frame, or all of it shows. */
   fit: 'fill' | 'fit';
+  /** Where the picture was moved to, and how large it is. */
+  view?: View;
   /** How many times faster than it was filmed. Missing means 1, like everything below that isn't there. */
   speed?: number;
   /** From 0 to 2. */
   volume?: number;
   /** Someone wants to hear this clip, so the song gets quieter while it plays. */
   isHeard?: boolean;
+  /** Only the sound of a video, which was taken out of it. */
+  isSound?: boolean;
+  /** It keeps its sound at another speed. */
+  hasSpeedSound?: boolean;
   /** How close it is at the start and at the end, where 1 is normal. Over is for quick ones, in ticks. */
-  zoom?: { from: number; to: number; over?: number };
+  zoom?: { from: number; to: number; over?: number; /** Also goes slowly to the right with 1, or to the left with -1. */ across?: number };
   /** Blends with the clip before it for this long, in ticks. */
   dissolve?: number;
+  /** How it does that. Missing means a plain blend. */
+  transition?: TransitionId;
+  effect?: Effect;
+  /** What shows around a picture that doesn't fill the frame. Missing means black. */
+  backdrop?: 'blur';
   /** Goes on this long after its end while it gets quiet, in ticks, to hide a join in a song. */
   tail?: number;
   /** Comes in and goes away softly, in ticks. */
@@ -108,7 +148,8 @@ export interface Clip {
   place?: Place;
   text?: TitleText;
   look?: Look;
-  /** Turns what the camera filmed into normal colors. It comes before everything else. */
+  match?: CameraMatch;
+  /** Turns what the camera filmed into normal colors. It comes before all other color work. */
   camera?: Look;
   grade?: Grade;
   /** How much shaking is taken away, from 0 to 1. */
@@ -150,6 +191,8 @@ export interface Timeline {
   /** For every clip that was filmed in log. */
   camera?: Look;
   captions?: Captions;
+  /** How loud the song stays while a clip is heard, from 0 to 1. */
+  songUnder?: number;
   /** How long the video takes to come in from black and to go away, in ticks. */
   fadeIn?: number;
   fadeOut?: number;
@@ -206,12 +249,16 @@ export interface Media {
   beats?: Beats;
   /** How it was filmed, when the camera says it was in log. Null means someone looked and it wasn't. */
   log?: LogKind | null;
+  /** What filmed it. Null means someone looked and the file doesn't say. */
+  camera?: string | null;
   /** How the camera moved, once someone wanted a clip of it steady. */
   motion?: Motion;
   /** Its sound with less noise. */
   cleanSound?: Blob;
   /** The same video, small and quick to read, to follow a finger. */
   copy?: Blob;
+  /** This device can't read it, so our own decoder makes its copy, and only that one plays. */
+  isUnreadable?: boolean;
 }
 
 export const PEAKS_PER_SECOND = 50;

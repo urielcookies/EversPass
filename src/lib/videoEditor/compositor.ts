@@ -1,4 +1,5 @@
-import type { Lut } from './cube';
+import type { Lut, LutTable } from './cube';
+import { getViewTransform, type View } from './framing';
 import { CURVE_STEPS, getCurveTable } from './grade';
 import type { LookValues } from './looks';
 import type { Clip, Curves, Grade, Place } from './types';
@@ -53,6 +54,11 @@ uniform vec3 middle;
 uniform vec3 bright;
 uniform bool hasCurves;
 uniform sampler2D curves;
+uniform float matchSteps;
+uniform float matchStrength;
+uniform vec3 matchFrom;
+uniform vec3 matchTo;
+uniform sampler3D match;
 uniform float cameraSteps;
 uniform float cameraStrength;
 uniform vec3 cameraFrom;
@@ -63,6 +69,20 @@ uniform float tableStrength;
 uniform vec3 tableFrom;
 uniform vec3 tableTo;
 uniform sampler3D table;
+uniform float flash;
+uniform vec2 blur;
+uniform vec2 soft;
+uniform int reveal;
+uniform float revealed;
+uniform float split;
+uniform float torn;
+uniform float glow;
+uniform float leak;
+uniform float aged;
+uniform float tape;
+uniform float bars;
+uniform float seconds;
+uniform vec4 inside;
 out vec4 color;
 const vec3 LIGHT = vec3(0.2126, 0.7152, 0.0722);
 float random(vec2 at) {
@@ -113,6 +133,7 @@ vec3 bend(vec3 rgb, float steepness) {
   return mix(low, high, greaterThan(rgb, vec3(MIDDLE)));
 }
 vec3 grade(vec3 rgb) {
+  if (matchStrength > 0.0) { rgb = lookUp(match, rgb, matchSteps, matchFrom, matchTo); }
   if (gains != vec3(1.0)) {
     if (isLog) {
       rgb = clamp(lightToLog(logToLight(rgb) * gains), 0.0, 1.0);
@@ -159,33 +180,131 @@ vec3 develop(vec3 rgb) {
   rgb += (random(floor(onFrame * vec2(960.0 * ratio, 960.0))) - 0.5) * 0.14 * grain * (1.0 - 0.6 * bright);
   return clamp(rgb, 0.0, 1.0);
 }
+float still(float at) {
+  return fract(sin(at * 127.1) * 43758.5453);
+}
+vec4 pick(vec2 at) {
+  return texture(picture, clamp(at, inside.xy, inside.zw));
+}
+/** Points on a spiral, so every distance from the middle gets its share. */
+vec4 around(vec2 at, vec2 reach) {
+  vec4 sum = pick(at);
+  float turn = random(gl_FragCoord.xy) * 0.6;
+  for (int index = 1; index < 40; index += 1) {
+    float far = sqrt(float(index) / 40.0);
+    float angle = float(index) * 2.3999632 + turn;
+    sum += pick(at + vec2(cos(angle), sin(angle)) * far * reach);
+  }
+  return sum / 40.0;
+}
+vec4 along(vec2 at, vec2 way) {
+  vec4 sum = vec4(0.0);
+  for (int index = 0; index < 24; index += 1) {
+    sum += pick(at + way * ((float(index) + random(gl_FragCoord.xy)) / 24.0 - 0.5));
+  }
+  return sum / 24.0;
+}
+vec4 look(vec2 at) {
+  if (soft.x > 0.0) { return around(at, soft); }
+  if (blur != vec2(0.0)) { return along(at, blur); }
+  return pick(at);
+}
+vec4 readPicture() {
+  vec2 at = place;
+  vec2 size = inside.zw - inside.xy;
+  float moment = floor(seconds * 14.0);
+  if (torn > 0.0) {
+    float stripe = floor(onFrame.y * 22.0);
+    float moves = step(0.62, still(stripe + moment * 7.0));
+    at.x += moves * (still(stripe * 3.0 + moment) - 0.5) * 0.16 * torn * size.x;
+  }
+  if (tape > 0.0) {
+    at.x += (sin(onFrame.y * 34.0 + seconds * 5.0) * 0.0007 + (still(floor(onFrame.y * 240.0) + moment) - 0.5) * 0.0022) * tape * size.x;
+    // The line where a worn tape loses its picture for a moment
+    float line = fract(seconds * 0.13);
+    at.x += smoothstep(0.018, 0.0, abs(onFrame.y - line)) * 0.02 * tape * size.x;
+  }
+  vec4 texel = look(at);
+  if (split > 0.0) {
+    float apart = split * 0.009 * size.x;
+    texel.r = look(at + vec2(apart, 0.0)).r;
+    texel.b = look(at - vec2(apart, 0.0)).b;
+  }
+  return texel;
+}
+vec3 decorate(vec3 rgb) {
+  if (tape > 0.0) {
+    float brightness = dot(rgb, LIGHT);
+    rgb = mix(vec3(brightness), rgb, 1.0 - 0.25 * tape) * vec3(1.02, 1.0, 1.03) * (1.0 - 0.12 * tape) + 0.045 * tape;
+    rgb *= 1.0 - 0.09 * tape * (0.5 + 0.5 * sin(onFrame.y * 480.0 * 3.14159));
+    rgb += (random(floor(onFrame * vec2(420.0 * ratio, 420.0))) - 0.5) * 0.11 * tape;
+  }
+  if (aged > 0.0) {
+    float moment = floor(seconds * 18.0);
+    float brightness = dot(rgb, LIGHT);
+    rgb = mix(rgb, vec3(brightness) * vec3(1.08, 0.98, 0.80) + vec3(0.035, 0.022, 0.0), 0.75 * aged);
+    rgb += (random(floor(onFrame * vec2(700.0 * ratio, 700.0)) + moment) - 0.5) * 0.16 * aged;
+    float scratch = still(floor(moment / 5.0) + 3.0);
+    float isThere = step(0.55, still(floor(moment / 5.0) + 9.0));
+    rgb += isThere * smoothstep(0.0011, 0.0, abs(onFrame.x - scratch - 0.001 * sin(onFrame.y * 9.0 + moment))) * 0.28 * aged;
+    vec2 speck = vec2(still(moment + 1.0), still(moment + 2.0));
+    float dust = length((onFrame - speck) * vec2(ratio, 1.0)) - 0.0035 * still(moment + 5.0);
+    rgb *= 1.0 - smoothstep(0.0015, 0.0, dust) * 0.8 * aged;
+    vec2 edge = (onFrame - 0.5) * 2.0;
+    rgb *= 1.0 - 0.5 * aged * smoothstep(0.55, 1.5, length(edge));
+  }
+  if (leak > 0.0) {
+    float drift = 0.5 + 0.5 * sin(seconds * 0.55);
+    vec2 from = (onFrame - vec2(mix(1.02, 0.86, drift), 0.12 + 0.35 * sin(seconds * 0.31))) * vec2(1.0, 0.62);
+    vec2 other = (onFrame - vec2(-0.06, 0.92 - 0.2 * drift)) * vec2(1.0, 0.8);
+    vec3 warm = vec3(1.0, 0.42, 0.12) * exp(-dot(from, from) * 7.0) + vec3(1.0, 0.2, 0.22) * 0.65 * exp(-dot(other, other) * 9.0);
+    vec3 added = warm * leak * (0.75 + 0.25 * sin(seconds * 1.7));
+    rgb = 1.0 - (1.0 - clamp(rgb, 0.0, 1.0)) * (1.0 - clamp(added, 0.0, 1.0));
+  }
+  return rgb;
+}
 void main() {
-  vec4 texel = texture(picture, place);
-  vec3 rgb = clean > 0.0 ? takeOutGrain(texel.rgb) : texel.rgb;
+  if (reveal == 1 && onFrame.x > revealed * 1.06) { discard; }
+  if (reveal == 2 && length((onFrame - 0.5) * vec2(ratio, 1.0)) > revealed * length(vec2(ratio, 1.0)) * 0.51) { discard; }
+  vec4 texel = readPicture();
+  vec3 rgb = clean > 0.0 && soft.x == 0.0 && blur == vec2(0.0) && split == 0.0 && torn == 0.0 && tape == 0.0 ? takeOutGrain(texel.rgb) : texel.rgb;
   if (hasColor) { rgb = grade(rgb); }
   if (hasLook) { rgb = develop(rgb); }
+  if (glow > 0.0) {
+    vec3 halo = around(place, vec2(float(textureSize(picture, 0).y) / float(textureSize(picture, 0).x), 1.0) * 0.035 * (inside.w - inside.y)).rgb;
+    if (hasColor) { halo = grade(halo); }
+    if (hasLook) { halo = develop(halo); }
+    halo *= smoothstep(0.12, 0.85, dot(halo, LIGHT));
+    rgb = mix(rgb, 1.0 - (1.0 - rgb * 0.96) * (1.0 - halo), glow);
+  }
+  rgb = clamp(decorate(rgb), 0.0, 1.0);
+  rgb = mix(rgb, vec3(1.0), flash);
   // Skies would show steps in eight bits, and half a step of noise hides them
-  if (hasColor) { rgb += (random(gl_FragCoord.xy) + random(gl_FragCoord.yx + 0.5) - 1.0) / 255.0; }
+  if (hasColor || soft.x > 0.0) { rgb += (random(gl_FragCoord.xy) + random(gl_FragCoord.yx + 0.5) - 1.0) / 255.0; }
+  if (bars > 0.0 && abs(onFrame.y - 0.5) > 0.5 - 0.2 * bars) { rgb = vec3(0.0); }
   rgb *= light;
   if (isNarrow) {
     // From 0 to 255 into 16 to 235, where color itself has a little more room than brightness
     float brightness = dot(rgb, LIGHT);
     rgb = (16.0 + 219.0 * brightness + 224.0 * (rgb - brightness)) / 255.0;
   }
-  color = vec4(rgb, texel.a * opacity);
+  float edge = reveal == 1 ? smoothstep(revealed * 1.06, revealed * 1.06 - 0.05, onFrame.x) : 1.0;
+  color = vec4(rgb, texel.a * opacity * edge);
 }`;
 
 /** What happens to a clip's colors before its look. */
 export interface ItemColor {
   /** The numbers are log, so light is changed the way a camera would. */
   isLog: boolean;
+  /** Makes it look like another camera filmed it. */
+  match?: { lut: LutTable; strength: number };
   camera?: { lut: Lut; strength: number };
   grade?: Grade;
   table?: { lut: Lut; strength: number };
 }
 
 /** One picture of a frame, from the bottom to the top. */
-export interface SceneItem {
+export interface SceneItem extends ItemMotion {
   texture: WebGLTexture;
   width: number;
   height: number;
@@ -195,21 +314,52 @@ export interface SceneItem {
   part?: readonly [number, number, number, number];
   /** Fills or fits the frame, unless it has a place of its own. */
   fit?: Clip['fit'];
+  /** Where it was moved to in the frame. */
+  view?: View;
   place?: Place;
-  zoom?: number;
-  opacity?: number;
   look?: LookValues | null;
   color?: ItemColor | null;
   /** Which part of the picture shows, to take away shaking. */
   steady?: Float32Array | null;
+  /** The same picture, large and blurred, is behind it. */
+  hasBackdrop?: boolean;
+}
+
+/** What transitions and effects do to a picture. Distances are parts of the frame. */
+export interface ItemMotion {
+  opacity?: number;
+  zoom?: number;
+  /** Moves it across and down. */
+  shift?: readonly [number, number];
+  /** How bright it is, where 1 is normal, and how much of it is white. */
+  light?: number;
+  flash?: number;
+  /** Blurs along one direction, like a quick move, or all around. */
+  blur?: readonly [number, number];
+  soft?: number;
+  /** Only a part of it shows yet. */
+  reveal?: { kind: 'side' | 'circle'; part: number };
+  /** The rest go from 0 to 1: red and blue apart, moved stripes, a glow, warm light from the side, old film, a tape and bars above and below. */
+  split?: number;
+  torn?: number;
+  glow?: number;
+  leak?: number;
+  aged?: number;
+  tape?: number;
+  bars?: number;
+  /** For what moves by itself. */
+  seconds?: number;
 }
 
 const NUMBERS = ['exposure', 'contrast', 'saturation', 'warmth', 'fade', 'vignette', 'grain'] as const;
+const EXTRAS = ['flash', 'split', 'torn', 'glow', 'leak', 'aged', 'tape', 'bars', 'seconds'] as const;
 const WHOLE = [0, 0, 1, 1] as const;
 const NOTHING = [0, 0, 0] as const;
 const AS_IT_IS = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 /** Every kind of table needs a place of its own on the graphics chip. */
 const [CAMERA_UNIT, TABLE_UNIT, CURVES_UNIT] = [1, 2, 3];
+/** After the three that the painter uses for our own decoder. */
+const MATCH_UNIT = 7;
 
 /** How much light each color gets. Warmth and tint keep the picture as bright as it was. */
 const getGains = ({ exposure = 0, warmth = 0, tint = 0 }: Grade): [number, number, number] => {
@@ -219,7 +369,7 @@ const getGains = ({ exposure = 0, warmth = 0, tint = 0 }: Grade): [number, numbe
 };
 
 /** Where a picture's corners go, column by column. */
-const getTransform = ({ width, height, part = WHOLE, fit = 'fill', place, zoom = 1 }: SceneItem, ratio: number): Float32Array => {
+const placePicture = ({ width, height, part = WHOLE, fit = 'fill', view, place, zoom = 1 }: SceneItem, ratio: number): Float32Array => {
   const shape = (width * part[2]) / (height * part[3]) / ratio;
   if (place) {
     const angle = (place.turn * Math.PI) / 180;
@@ -228,9 +378,22 @@ const getTransform = ({ width, height, part = WHOLE, fit = 'fill', place, zoom =
     // Turning happens in real distances, where the frame's sides aren't equally long
     return new Float32Array([across * cos, across * sin * ratio, 0, (-down * sin) / ratio, down * cos, 0, place.x, place.y, 1]);
   }
+  if (view) {
+    return getViewTransform(shape * ratio, ratio, fit, view, zoom);
+  }
   const isWide = shape > 1 === (fit === 'fill');
   return new Float32Array([(isWide ? shape : 1) * zoom, 0, 0, 0, (isWide ? 1 : 1 / shape) * zoom, 0, 0.5, 0.5, 1]);
 };
+
+const getTransform = (item: SceneItem, ratio: number): Float32Array => {
+  const transform = placePicture(item, ratio);
+  transform[6] += item.shift?.[0] ?? 0;
+  transform[7] += item.shift?.[1] ?? 0;
+  return transform;
+};
+
+/** The short side of what's behind a picture. It's so blurred that more pixels wouldn't show. */
+const BACKDROP_SIZE = 90;
 
 export interface Compositor {
   /** Draws a whole frame. Light goes from 0, which is black, to 1. */
@@ -264,13 +427,13 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     places.set(name, place);
     return place;
   };
-  const tables = new Map<Lut, WebGLTexture>();
+  const tables = new Map<LutTable, WebGLTexture>();
   let curves: { of: Curves; texture: WebGLTexture } | null = null;
   const setUp = (kind: number) => {
     [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R].forEach((key) => gl.texParameteri(kind, key, gl.CLAMP_TO_EDGE));
     [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((key) => gl.texParameteri(kind, key, gl.LINEAR));
   };
-  const useLut = (unit: number, name: 'camera' | 'table', used: ItemColor['camera']) => {
+  const useLut = (unit: number, name: 'match' | 'camera' | 'table', used: ItemColor['match']) => {
     gl.uniform1f(at(`${name}Strength`), used?.strength ?? 0);
     if (!used) {
       return;
@@ -313,7 +476,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     if (!color) {
       return;
     }
-    const { grade = {}, camera, table, isLog } = color;
+    const { grade = {}, match, camera, table, isLog } = color;
     gl.uniform1i(at('isLog'), isLog ? 1 : 0);
     const [red, green, blue] = grade.exposure || grade.warmth || grade.tint ? getGains(grade) : [1, 1, 1];
     gl.uniform3f(at('gains'), red, green, blue);
@@ -322,6 +485,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     gl.uniform3f(at('dark'), ...(grade.dark ?? NOTHING));
     gl.uniform3f(at('middle'), ...(grade.middle ?? NOTHING));
     gl.uniform3f(at('bright'), ...(grade.bright ?? NOTHING));
+    useLut(MATCH_UNIT, 'match', match);
     useLut(CAMERA_UNIT, 'camera', camera);
     useLut(TABLE_UNIT, 'table', table);
     useCurves(grade.curves);
@@ -331,6 +495,75 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     gl.bindBuffer(gl.ARRAY_BUFFER, corners);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  };
+  const drawItem = (item: SceneItem, light: number, ratio: number) => {
+    const { texture, width, height, part = WHOLE, isUpsideDown = false, opacity = 1, place, look, color, steady, blur, soft = 0, reveal } = item;
+    useColor(color);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    const toFrame = getTransform(item, ratio);
+    gl.uniformMatrix3fv(at('toFrame'), false, toFrame);
+    gl.uniform4f(at('part'), part[0], part[1], part[2], part[3]);
+    gl.uniform4f(at('inside'), part[0] + 0.5 / width, part[1] + 0.5 / height, part[0] + part[2] - 0.5 / width, part[1] + part[3] - 0.5 / height);
+    gl.uniformMatrix3fv(at('steady'), false, steady ?? AS_IT_IS);
+    gl.uniform1i(at('isUpsideDown'), isUpsideDown ? 1 : 0);
+    gl.uniform1f(at('opacity'), opacity * (place?.opacity ?? 1));
+    gl.uniform1f(at('light'), light * (item.light ?? 1));
+    // Distances on the frame, as distances in the picture
+    const [across, down] = [Math.hypot(toFrame[0], toFrame[1] / ratio), Math.hypot(toFrame[3] * ratio, toFrame[4])].map((size) => Math.max(size, 0.01));
+    gl.uniform2f(at('blur'), ((blur?.[0] ?? 0) / across) * part[2], ((blur?.[1] ?? 0) / down) * part[3]);
+    gl.uniform2f(at('soft'), (soft / ratio / across) * part[2], (soft / down) * part[3]);
+    gl.uniform1i(at('reveal'), reveal ? (reveal.kind === 'side' ? 1 : 2) : 0);
+    gl.uniform1f(at('revealed'), reveal?.part ?? 1);
+    EXTRAS.forEach((name) => gl.uniform1f(at(name), item[name] ?? 0));
+    gl.uniform1i(at('hasLook'), look ? 1 : 0);
+    if (look) {
+      NUMBERS.forEach((name) => gl.uniform1f(at(name), look[name]));
+      gl.uniform3f(at('shadows'), ...look.shadows);
+      gl.uniform3f(at('highlights'), ...look.highlights);
+    }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+  let small: { texture: WebGLTexture; framebuffer: WebGLFramebuffer; width: number; height: number }[] = [];
+  const getSmall = (ratio: number) => {
+    const width = Math.round(ratio > 1 ? BACKDROP_SIZE * ratio : BACKDROP_SIZE);
+    const height = Math.round(ratio > 1 ? BACKDROP_SIZE : BACKDROP_SIZE / ratio);
+    if (small[0]?.width !== width || small[0].height !== height) {
+      small.forEach(({ texture, framebuffer }) => {
+        gl.deleteTexture(texture);
+        gl.deleteFramebuffer(framebuffer);
+      });
+      small = [0, 1].map(() => {
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((key) => gl.texParameteri(gl.TEXTURE_2D, key, gl.CLAMP_TO_EDGE));
+        [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((key) => gl.texParameteri(gl.TEXTURE_2D, key, gl.LINEAR));
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        return { texture, framebuffer, width, height };
+      });
+    }
+    return small;
+  };
+  /** The picture fills a tiny frame first, so a wide blur costs almost nothing. */
+  const drawBackdrop = (item: SceneItem, light: number, ratio: number) => {
+    const target: WebGLFramebuffer | null = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    const viewport: Int32Array = gl.getParameter(gl.VIEWPORT);
+    const [first, second] = getSmall(ratio);
+    const { texture, width, height, part, isUpsideDown, look, color, steady, opacity, shift, reveal, flash, light: own = 1 } = item;
+    gl.uniform1i(at('isNarrow'), 0);
+    gl.viewport(0, 0, first.width, first.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, first.framebuffer);
+    drawItem({ texture, width, height, part, isUpsideDown, look, color, steady, fit: 'fill', zoom: 1.15, soft: 0.05 }, 1, ratio);
+    const blurred = { width: first.width, height: first.height, isUpsideDown: true, fit: 'fill', soft: 0.09 } as const;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, second.framebuffer);
+    drawItem({ ...blurred, texture: first.texture }, 1, ratio);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    gl.uniform1i(at('isNarrow'), isNarrow ? 1 : 0);
+    // A little darker, so the picture in front stays the main thing
+    drawItem({ ...blurred, soft: 0.03, texture: second.texture, opacity, shift, reveal, flash, light: own * 0.72 }, light, ratio);
   };
   const oldCorners: WebGLBuffer | null = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
   gl.bindBuffer(gl.ARRAY_BUFFER, corners);
@@ -349,28 +582,17 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.uniform1i(at('isNarrow'), isNarrow ? 1 : 0);
-      gl.uniform1f(at('light'), light);
       gl.uniform1f(at('ratio'), ratio);
       gl.uniform1f(at('seed'), seed % 97);
+      gl.uniform1i(at('match'), MATCH_UNIT);
       gl.uniform1i(at('camera'), CAMERA_UNIT);
       gl.uniform1i(at('table'), TABLE_UNIT);
       gl.uniform1i(at('curves'), CURVES_UNIT);
       items.forEach((item) => {
-        const { texture, part = WHOLE, isUpsideDown = false, opacity = 1, place, look, color, steady } = item;
-        useColor(color);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.uniformMatrix3fv(at('toFrame'), false, getTransform(item, ratio));
-        gl.uniform4f(at('part'), part[0], part[1], part[2], part[3]);
-        gl.uniformMatrix3fv(at('steady'), false, steady ?? AS_IT_IS);
-        gl.uniform1i(at('isUpsideDown'), isUpsideDown ? 1 : 0);
-        gl.uniform1f(at('opacity'), opacity * (place?.opacity ?? 1));
-        gl.uniform1i(at('hasLook'), look ? 1 : 0);
-        if (look) {
-          NUMBERS.forEach((name) => gl.uniform1f(at(name), look[name]));
-          gl.uniform3f(at('shadows'), ...look.shadows);
-          gl.uniform3f(at('highlights'), ...look.highlights);
+        if (item.hasBackdrop) {
+          drawBackdrop(item, light, ratio);
         }
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        drawItem(item, light, ratio);
       });
       gl.disable(gl.BLEND);
       gl.useProgram(painterProgram);

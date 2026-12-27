@@ -34,7 +34,7 @@ const kinds = new WeakMap<OpenMedia, string>();
 
 /** Known a moment after a clip opens, which is before anyone can play it. */
 export const learnKind = async (media: OpenMedia): Promise<void> => {
-  const config = await media.video?.getDecoderConfig().catch(() => null);
+  const config = await (media.original?.track ?? media.video)?.getDecoderConfig().catch(() => null);
   if (config) {
     kinds.set(media, describeConfig(config));
   }

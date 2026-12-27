@@ -14,7 +14,7 @@ export type ToolTab = (typeof TABS)[number] | 'adjust';
 const TAB_NAMES: Record<ToolTab, { name: string; icon: LucideIcon }> = {
   cut: { name: 'Cut', icon: Scissors },
   text: { name: 'Text', icon: Type },
-  look: { name: 'Look', icon: Palette },
+  look: { name: 'Color', icon: Palette },
   sound: { name: 'Sound', icon: Volume2 },
   adjust: { name: 'Adjust', icon: SlidersHorizontal },
 };

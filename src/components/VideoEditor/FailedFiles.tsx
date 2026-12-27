@@ -16,7 +16,7 @@ interface FailedFilesProps {
 const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
   chroma: {
     reason: "This device can't read 4:2:2 video.",
-    fix: "Use the small copy your camera makes, or edit this clip on a Mac. For new clips, choose 4:2:0 10-bit on the camera.",
+    fix: "Use the small copy your camera makes, or edit this clip in Chrome on a Mac. For new clips, choose 4:2:0 10-bit on the camera.",
   },
   device: {
     reason: "This device can't read this kind of video.",

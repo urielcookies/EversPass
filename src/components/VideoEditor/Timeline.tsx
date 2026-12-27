@@ -12,11 +12,12 @@ import { clamp } from 'lodash-es';
 import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Type, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive } from '@/lib/motion';
-import type { BeatMark } from '@/lib/videoEditor/beatCuts';
+import { startsBar, type BeatMark } from '@/lib/videoEditor/beatCuts';
 import type { Player } from '@/lib/videoEditor/player';
 import {
   findSnap,
   getDropIndex,
+  getEdges,
   getLength,
   getSnapPoints,
   getTrack,
@@ -56,8 +57,12 @@ interface TimelineProps {
   /** The playhead stays in the middle and the timeline moves under it, for phones. */
   isCompact: boolean;
   isSnapping: boolean;
-  /** Where the song's beats are. Edges stick to them too. */
+  /** Where the song's beats are, to show them. */
   beatMarks: BeatMark[];
+  /** Edges and the red line stick to these. */
+  stickyMarks: BeatMark[];
+  /** Leaves room for something else on a phone. */
+  isShort?: boolean;
   /** Shows only the most used controls. */
   isSimple: boolean;
   onSelect: (id: string | null) => void;
@@ -111,6 +116,8 @@ const Timeline = ({
   isCompact,
   isSnapping,
   beatMarks,
+  stickyMarks,
+  isShort,
   isSimple,
   onSelect,
   onChange,
@@ -139,8 +146,8 @@ const Timeline = ({
 
   const heights: Record<Track['kind'], number> = isCompact ? { video: 58, music: 44, layer: 40, text: 32 } : { video: 66, music: 48, layer: 44, text: 34 };
   const length = getLength(timeline);
-  const latestRef = useRef({ timeline, isCompact, isSnapping, beatMarks, player, selectedId, length });
-  latestRef.current = { timeline, isCompact, isSnapping, beatMarks, player, selectedId, length };
+  const latestRef = useRef({ timeline, isCompact, isSnapping, beatMarks, stickyMarks, player, selectedId, length });
+  latestRef.current = { timeline, isCompact, isSnapping, beatMarks, stickyMarks, player, selectedId, length };
 
   const getLeft = useCallback((): number => {
     const { time, scroll, width: areaWidth, zoom: scale } = viewRef.current;
@@ -307,6 +314,13 @@ const Timeline = ({
 
   useEffect(() => () => cancelAnimationFrame(glideRef.current), []);
 
+  /** Beats that are too close together on the screen would hold on to every move, so only the starts of bars count then. */
+  const getSticky = (): number[] => {
+    const { stickyMarks: marks } = latestRef.current;
+    const gap = marks.length > 1 ? toSeconds(marks[1].time - marks[0].time) * viewRef.current.zoom : 0;
+    return gap >= CLOSEST_BEATS ? marks.map(({ time }) => time) : gap * 4 >= CLOSEST_BEATS ? marks.filter(startsBar).map(({ time }) => time) : [];
+  };
+
   /** Sticks to edges nearby, and says so with a line and a tiny buzz. */
   const snap = (time: number, clipId: string, origin: TimelineData): number | null => {
     if (!latestRef.current.isSnapping) {
@@ -314,10 +328,20 @@ const Timeline = ({
     }
     const reach = toTicks(9 / viewRef.current.zoom);
     const points = getSnapPoints(origin, clipId, viewRef.current.time);
-    const [first, second] = latestRef.current.beatMarks;
-    // Beats that are too close together on the screen would hold on to every move
-    const canStick = second !== undefined && toSeconds(second.time - first.time) * viewRef.current.zoom >= CLOSEST_BEATS;
-    return findSnap(time, canStick ? points.concat(latestRef.current.beatMarks.map((mark) => mark.time)) : points, reach);
+    return findSnap(time, points.concat(getSticky()), reach);
+  };
+
+  /** The red line sticks too, so splits and new titles land right on a cut or on the beat. */
+  const stickHead = (time: number): number => {
+    if (!latestRef.current.isSnapping) {
+      return time;
+    }
+    const found = findSnap(time, getEdges(latestRef.current.timeline).concat(getSticky()), toTicks(7 / viewRef.current.zoom));
+    if (found !== null && found !== snappedRef.current) {
+      buzz();
+    }
+    snappedRef.current = found;
+    return found ?? time;
   };
 
   const showGuide = (time: number | null) => {
@@ -502,7 +526,7 @@ const Timeline = ({
     gesture.lastTime = event.timeStamp;
 
     if (gesture.type === 'scrub') {
-      player?.seek(toTicks((x - getLeft()) / view.zoom));
+      player?.seek(stickHead(toTicks((x - getLeft()) / view.zoom)));
     } else if (gesture.type === 'pan' && isCompact) {
       player?.seek(gesture.startTime - toTicks((x - gesture.startX) / view.zoom));
     } else if (gesture.type === 'pan') {
@@ -510,6 +534,28 @@ const Timeline = ({
     } else {
       dragClip(gesture, x);
     }
+  };
+
+  /** On phones the timeline moves under the red line, and slides the last bit to a cut or a beat when it comes to rest. */
+  const settleHead = () => {
+    if (!isCompact) {
+      return;
+    }
+    const from = viewRef.current.time;
+    const to = stickHead(from);
+    snappedRef.current = null;
+    if (to === from) {
+      return;
+    }
+    const startedAt = performance.now();
+    const slide = (now: number) => {
+      const part = Math.min(1, (now - startedAt) / 140);
+      player?.seek(part === 1 ? to : Math.round(to + (from - to) * (1 - part) ** 3));
+      if (part < 1) {
+        glideRef.current = requestAnimationFrame(slide);
+      }
+    };
+    glideRef.current = requestAnimationFrame(slide);
   };
 
   const finishDrag = (gesture: Gesture) => {
@@ -569,6 +615,7 @@ const Timeline = ({
       last = now;
       speed *= 0.996 ** passed;
       if (Math.abs(speed) < 0.02) {
+        settleHead();
         return;
       }
       if (isCompact) {
@@ -622,7 +669,7 @@ const Timeline = ({
   return (
     <section
       aria-label={t('Timeline')}
-      className="flex max-h-[42dvh] shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]"
+      className={cn('flex shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]', isShort ? 'max-h-[8.75rem]' : 'max-h-[42dvh]')}
     >
       {!isCompact && (
         <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', isSimple ? 'w-32' : 'w-40')}>

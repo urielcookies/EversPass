@@ -1,9 +1,10 @@
 import { atom } from 'nanostores';
 import { useStore } from '@nanostores/react';
-import { ClipboardPaste, Copy, FileUp, Wand2 } from 'lucide-react';
+import { ClipboardPaste, Copy, Equal, FileUp, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { cleanGrade } from '@/lib/videoEditor/grade';
+import { getCamera } from '@/lib/videoEditor/looks';
 import type { Clip, Grade, Look, Media, Timeline, Wheel } from '@/lib/videoEditor/types';
 import ColorWheel from './ColorWheel';
 import { Chips, Section, Slider, toPercent } from './controls';
@@ -50,13 +51,19 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, onDon
   const strength = (look: Look, save: (look: Look) => void) => (
     <Slider label={t('Strength')} value={look.strength} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(value) => save({ ...look, strength: value })} onDone={onDone} />
   );
-  const camera = clip.camera ?? (media.log ? timeline.camera : undefined);
+  const camera = getCamera(timeline, clip, media.log);
   const saveCamera = (next: Look) => onChange({ camera: next }, 'camera');
 
   return (
     <>
       <Section title={t('Color')}>
         <Scope getCanvas={getCanvas} />
+        {tools.openEvenOut && (
+          <Button variant="secondary-cta" className="h-10 w-full" disabled={tools.isWorking} onClick={tools.openEvenOut}>
+            <Equal />
+            {t('Even out clips')}
+          </Button>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={tools.isWorking} onClick={() => void tools.fix([clip])}>
             <Wand2 />
@@ -76,7 +83,7 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, onDon
         </div>
       </Section>
       <Section title={t('Camera')}>
-        <Chips<string> label={t('Camera')} items={tools.cameraItems} value={camera?.id ?? ''} onChange={(id) => saveCamera({ id, strength: id ? 1 : 0 })} />
+        <Chips<string> label={t('Camera')} items={tools.getCameraItems(camera)} value={camera?.id ?? ''} onChange={(id) => saveCamera({ id, strength: id ? 1 : 0 })} />
         {camera?.id && strength(camera, saveCamera)}
         <button type="button" onClick={() => tools.pickLut((id) => saveCamera({ id, strength: 1 }))} className="flex h-9 items-center gap-1.5 text-sm font-semibold text-sky-700 dark:text-sky-300">
           <FileUp className="h-4 w-4" aria-hidden />

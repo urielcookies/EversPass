@@ -4,7 +4,7 @@ import { SHAPE_RATIOS, toSeconds, type Shape } from './types';
 
 /** The short side of the video, in pixels. */
 export const RESOLUTIONS = [720, 1080, 1440, 2160] as const;
-export const FRAME_RATES = ['match', 24, 30, 60] as const;
+export const FRAME_RATES = ['match', 24, 25, 30, 50, 60] as const;
 export const QUALITIES = ['small', 'balanced', 'best'] as const;
 
 export type Resolution = (typeof RESOLUTIONS)[number];

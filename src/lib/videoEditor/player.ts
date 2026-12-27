@@ -1,4 +1,4 @@
-import { clamp } from 'lodash-es';
+import { clamp, isEqual, omit } from 'lodash-es';
 import { AudioBufferSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import { SteadyClock } from './clock';
 import { DecoderPool } from './decoders';
@@ -10,11 +10,13 @@ import type { StripCell } from './strips';
 import { followLevels, getLevelPoints, getLight, isAudible, isPlainLevel } from './levels';
 import { markHeavy, playsLight } from './lightPreview';
 import { LiveLayers } from './liveLayers';
+import { getViewZoom } from './framing';
 import { buildScene, fromCopy, getDissolve, getZoom, needsScene, SceneArt, type ScenePicture, type SceneSources } from './scene';
 import { createClipVolume, createMix } from './sound';
+import { readStretched } from './stretch';
 import { StillReader } from './stills';
 import { getLength, getMediaTime, getSpeed, getVideoClipAt, getVideoClips } from './timeline';
-import { toSeconds, toTicks, type Clip, type Timeline } from './types';
+import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 /** Seconds of sound to have ready, and how early to open the next clip. */
 const SOUND_AHEAD = 1.2;
@@ -65,6 +67,16 @@ interface PlayerHandlers {
 const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 /** Plays a timeline. The sound keeps the time, and pictures follow it. */
+/** What only changes how a video looks, so it can go on playing. */
+const LOOKS_ONLY = ['look', 'match', 'camera', 'grade', 'view', 'fit', 'zoom', 'steady', 'place', 'text'] as const;
+
+const playsTheSame = (before: Timeline, after: Timeline): boolean =>
+  before.shape === after.shape &&
+  isEqual(before.tracks, after.tracks) &&
+  isEqual([before.fadeIn, before.fadeOut, before.songUnder], [after.fadeIn, after.fadeOut, after.songUnder]) &&
+  before.clips.length === after.clips.length &&
+  before.clips.every((clip, index) => clip === after.clips[index] || isEqual(omit(clip, LOOKS_ONLY), omit(after.clips[index], LOOKS_ONLY)));
+
 export class Player {
   private timeline: Timeline;
   private time = 0;
@@ -122,6 +134,10 @@ export class Player {
 
   setTimeline(timeline: Timeline): void {
     if (timeline === this.timeline) {
+      return;
+    }
+    if (this.isPlaying && playsTheSame(this.timeline, timeline)) {
+      this.timeline = timeline;
       return;
     }
     this.pause();
@@ -196,7 +212,8 @@ export class Player {
 
     // Made inside the tap, because phones don't allow sound otherwise
     this.sound ??= new AudioContext({ latencyHint: 'balanced' });
-    void this.sound.resume();
+    // Leaving the video while it waits for a tap closes it
+    void this.sound.resume().catch(() => undefined);
     this.output = this.sound.createGain();
     this.mix ??= createMix(this.sound);
     this.output.connect(this.mix);
@@ -515,8 +532,15 @@ export class Player {
     }
     const volume = createClipVolume(sound, level ?? output, toClock(from), toClock(to));
 
+    /** Sound at another speed is made here, and looks like it came from the file that way. */
+    const readSlowOrFast = async function* () {
+      for await (const { buffer, start } of readStretched(sound, audio, clip, from - clipStart, to - clipStart)) {
+        yield { buffer, timestamp: offset + start };
+      }
+    };
+
     try {
-      for await (const { buffer, timestamp } of new AudioBufferSink(audio).buffers(offset + from - clipStart, offset + to - clipStart)) {
+      for await (const { buffer, timestamp } of getSpeed(clip) !== 1 ? readSlowOrFast() : new AudioBufferSink(audio).buffers(offset + from - clipStart, offset + to - clipStart)) {
         if (run !== this.run) {
           return;
         }
@@ -749,7 +773,7 @@ export class Player {
     if (this.isPlaying || this.isScrubbing || this.isDisposed || time !== this.shownTime) {
       return;
     }
-    const copy = sample && clip && this.painter.copy(sample, undefined, false, Math.max(1, getZoom(clip, time)));
+    const copy = sample && clip && this.painter.copy(sample, undefined, false, Math.max(1, getZoom(clip, time)) * getViewZoom(clip.view, SHAPE_RATIOS[this.timeline.shape]));
     const photo = clip && this.art.getPhoto(this.getMedia(clip.mediaId));
     const before = clip && getDissolve(this.timeline, clip)?.before;
     this.compose(this.timeline, clip, time, {

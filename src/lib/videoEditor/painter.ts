@@ -2,6 +2,7 @@ import type { VideoSample } from 'mediabunny';
 import { hasMixedColors, MIXED_COLOR_FIX } from './colorCheck';
 import { createCompositor, type Compositor, type SceneItem } from './compositor';
 import { createDeepContext, getRange, type Range } from './preciseColor';
+import type { Planes, SoftPicture } from './softDecoder';
 import type { StripCell } from './strips';
 import type { Clip } from './types';
 
@@ -64,6 +65,44 @@ void main() {
   color = vec4(rgb, 1.0);
 }`;
 
+const PLANES_VERTEX = `#version 300 es
+void main() {
+  gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0);
+}`;
+
+/** Turns the numbers a camera wrote into red, green and blue, without the browser in between. */
+const PLANES_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp usampler2D;
+uniform usampler2D light;
+uniform usampler2D blue;
+uniform usampler2D red;
+uniform vec4 spot;
+uniform vec3 none;
+uniform vec3 reach;
+uniform vec2 weights;
+out vec4 color;
+/** Integers can't be mixed by the graphics chip, so this does it. */
+float read(usampler2D plane, vec2 at) {
+  ivec2 last = textureSize(plane, 0) - 1;
+  vec2 low = floor(at);
+  vec2 part = at - low;
+  ivec2 a = clamp(ivec2(low), ivec2(0), last);
+  ivec2 b = min(a + 1, last);
+  float top = mix(float(texelFetch(plane, a, 0).r), float(texelFetch(plane, ivec2(b.x, a.y), 0).r), part.x);
+  if (part.y == 0.0) { return top; }
+  return mix(top, mix(float(texelFetch(plane, ivec2(a.x, b.y), 0).r), float(texelFetch(plane, b, 0).r), part.x), part.y);
+}
+void main() {
+  vec2 pixel = floor(gl_FragCoord.xy);
+  vec2 at = pixel * spot.xy + spot.zw;
+  vec3 parts = vec3(float(texelFetch(light, ivec2(pixel), 0).r), read(blue, at), read(red, at));
+  parts = (parts - none) / reach;
+  float r = parts.x + 2.0 * (1.0 - weights.x) * parts.z;
+  float b = parts.x + 2.0 * (1.0 - weights.y) * parts.y;
+  color = vec4(clamp(vec3(r, (parts.x - weights.x * r - weights.y * b) / (1.0 - weights.x - weights.y), b), 0.0, 1.0), 1.0);
+}`;
+
 const createProgram = (gl: WebGL2RenderingContext): WebGLProgram => {
   const program = gl.createProgram();
   [
@@ -87,6 +126,85 @@ const createProgram = (gl: WebGL2RenderingContext): WebGLProgram => {
   return program;
 };
 
+interface PlaneMixer {
+  /** Leaves the picture as the texture to draw with. */
+  mix: (planes: Planes) => void;
+}
+
+/** Turns brightness and color planes into a usual picture on the graphics chip, with ten bits. */
+const createPlaneMixer = (gl: WebGL2RenderingContext): PlaneMixer => {
+  const program = gl.createProgram();
+  [
+    { type: gl.VERTEX_SHADER, text: PLANES_VERTEX },
+    { type: gl.FRAGMENT_SHADER, text: PLANES_FRAGMENT },
+  ].forEach(({ type, text }) => {
+    const shader = gl.createShader(type);
+    if (shader) {
+      gl.shaderSource(shader, text);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+  });
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+    throw new Error(gl.getProgramInfoLog(program) ?? 'The colors could not be mixed.');
+  }
+  const at = (name: string) => gl.getUniformLocation(program, name);
+  const createTexture = (filter: number): WebGLTexture => {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((key) => gl.texParameteri(gl.TEXTURE_2D, key, gl.CLAMP_TO_EDGE));
+    [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((key) => gl.texParameteri(gl.TEXTURE_2D, key, filter));
+    return texture;
+  };
+  const inputs = ['light', 'blue', 'red'].map((name, index) => ({ name, unit: PLANES_UNIT + index, texture: createTexture(gl.NEAREST), width: 0, height: 0 }));
+  const result = { texture: createTexture(gl.LINEAR), width: 0, height: 0 };
+  const framebuffer = gl.createFramebuffer();
+
+  return {
+    mix: ({ data, width, height, color, depth, scale, isFullRange, matrix }) => {
+      const before: WebGLProgram | null = gl.getParameter(gl.CURRENT_PROGRAM);
+      gl.useProgram(program);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+      let place = 0;
+      inputs.forEach((input, index) => {
+        const [w, h] = index === 0 ? [width, height] : [color.width, color.height];
+        gl.activeTexture(gl.TEXTURE0 + input.unit);
+        gl.bindTexture(gl.TEXTURE_2D, input.texture);
+        const values = new Uint16Array(data, place, w * h);
+        if (input.width === w && input.height === h) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED_INTEGER, gl.UNSIGNED_SHORT, values);
+        } else {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16UI, w, h, 0, gl.RED_INTEGER, gl.UNSIGNED_SHORT, values);
+          Object.assign(input, { width: w, height: h });
+        }
+        gl.uniform1i(at(input.name), input.unit);
+        place += values.byteLength;
+      });
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, result.texture);
+      if (result.width !== width || result.height !== height) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB10_A2, width, height, 0, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV, null);
+        Object.assign(result, { width, height });
+      }
+      const middle = 2 ** (depth - 1) * scale;
+      const step = 2 ** (depth - 8) * scale;
+      const most = (2 ** depth - 1) * scale;
+      gl.uniform4f(at('spot'), ...color.step, ...color.start);
+      gl.uniform3f(at('none'), isFullRange ? 0 : 16 * step, middle, middle);
+      gl.uniform3f(at('reach'), ...((isFullRange ? [most, most, most] : [219 * step, 224 * step, 224 * step]) as [number, number, number]));
+      gl.uniform2f(at('weights'), ...getWeights(matrix));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, result.texture, 0);
+      gl.viewport(0, 0, width, height);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.useProgram(before);
+    },
+  };
+};
+
 /** A picture kept on the graphics chip, small enough for the preview. */
 export interface PictureCopy {
   texture: WebGLTexture;
@@ -98,11 +216,18 @@ export interface PictureCopy {
   isDeep?: boolean;
 }
 
+export type Picture = VideoSample | SoftPicture;
+
+/** How much red and blue weigh in the brightness, by the number files have for it. Without one, it's BT.709. */
+const getWeights = (matrix: number): [number, number] => (matrix === 9 || matrix === 10 ? [0.2627, 0.0593] : matrix === 5 || matrix === 6 ? [0.299, 0.114] : [0.2126, 0.0722]);
+
 export interface Painter {
-  paint: (sample: VideoSample, fit: Clip['fit']) => void;
+  paint: (sample: Picture, fit: Clip['fit']) => void;
   /** Copies a picture, so the original can go back to the decoder. Phones stop decoding when too many are kept. */
-  copy: (sample: VideoSample, longestSide?: number, hasRightColors?: boolean, zoom?: number) => PictureCopy;
+  copy: (sample: Picture, longestSide?: number, hasRightColors?: boolean, zoom?: number) => PictureCopy;
   paintCopy: (copy: PictureCopy, fit: Clip['fit']) => void;
+  /** Puts several pictures of one moment together, and gives their places back. */
+  mix: (parts: { copy: PictureCopy; weight: number }[]) => PictureCopy | null;
   release: (copy: PictureCopy) => void;
   /** Draws one of the timeline's small pictures, which are always ready. */
   paintCell: (cell: StripCell, fit: Clip['fit']) => void;
@@ -122,6 +247,8 @@ export interface Painter {
   dispose: () => void;
 }
 
+/** After the ones that looks and LUTs use. */
+const PLANES_UNIT = 4;
 /** Shrinking by more than this skips pixels, unless smaller versions are made first. */
 const MAX_SHRINK = 2.05;
 const MAX_SPARES = 12;
@@ -138,6 +265,7 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
   let size: WebGLUniformLocation | null = null;
   let turn: WebGLUniformLocation | null = null;
   let isCopy: WebGLUniformLocation | null = null;
+  let narrow: WebGLUniformLocation | null = null;
   let part: WebGLUniformLocation | null = null;
   let isMixed: WebGLUniformLocation | null = null;
   let range: WebGLUniformLocation | null = null;
@@ -146,6 +274,8 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
   let strip: { bitmap: ImageBitmap; texture: WebGLTexture } | null = null;
   let source: WebGLTexture | null = null;
   let framebuffer: WebGLFramebuffer | null = null;
+  /** Only made for pictures from our own decoder. */
+  let mixer: PlaneMixer | null = null;
   /** Used again instead of making new ones for every picture. */
   let spares: PictureCopy[] = [];
   /** Only made when something needs it. */
@@ -167,7 +297,8 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     isCopy = gl.getUniformLocation(program, 'isCopy');
     part = gl.getUniformLocation(program, 'part');
     gl.uniform4f(part, 0, 0, 1, 1);
-    gl.uniform1i(gl.getUniformLocation(program, 'isNarrow'), isNarrow ? 1 : 0);
+    narrow = gl.getUniformLocation(program, 'isNarrow');
+    gl.uniform1i(narrow, isNarrow ? 1 : 0);
     isMixed = gl.getUniformLocation(program, 'isMixed');
     range = gl.getUniformLocation(program, 'range');
     gl.uniformMatrix3fv(gl.getUniformLocation(program, 'mixedFix'), false, MIXED_COLOR_FIX);
@@ -182,6 +313,7 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
 
     source = createTexture();
     framebuffer = gl.createFramebuffer();
+    mixer = null;
     spares = [];
   };
   prepare();
@@ -231,10 +363,22 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
 
+  const uploadPlanes = ({ planes }: SoftPicture) => {
+    mixer ??= createPlaneMixer(gl);
+    mixer.mix(planes);
+    gl.uniform1i(range, 0);
+  };
+
   const paint: Painter['paint'] = (sample, fit) => {
     clear();
-    const isMixedUp = hasMixedColors(sample.colorSpace.matrix);
-    upload(sample, isMixedUp, getRange(sample));
+    const isSoft = 'planes' in sample;
+    const isMixedUp = !isSoft && hasMixedColors(sample.colorSpace.matrix);
+    if (isSoft) {
+      uploadPlanes(sample);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    } else {
+      upload(sample, isMixedUp, getRange(sample));
+    }
     const shrink = Math.min(sample.displayWidth / canvas.width, sample.displayHeight / canvas.height);
     const isShrunk = isFine && shrink > MAX_SHRINK;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isShrunk ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
@@ -258,8 +402,9 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     );
     const width = Math.max(1, Math.round(sample.displayWidth * scale));
     const height = Math.max(1, Math.round(sample.displayHeight * scale));
-    const filmed = getRange(sample);
-    const isDeep = filmed !== null;
+    const isSoft = 'planes' in sample;
+    const filmed = isSoft ? null : getRange(sample);
+    const isDeep = isSoft || filmed !== null;
     const spareIndex = spares.findIndex((spare) => spare.width === width && spare.height === height && (spare.isDeep ?? false) === isDeep);
     const [spare] = spareIndex < 0 ? [] : spares.splice(spareIndex, 1);
     const texture = spare?.texture ?? createTexture();
@@ -268,8 +413,12 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     } else if (!spare) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     }
-    const isMixedUp = !hasRightColors && hasMixedColors(sample.colorSpace.matrix);
-    upload(sample, isMixedUp, filmed, isFine ? 1 : scale);
+    const isMixedUp = !isSoft && !hasRightColors && hasMixedColors(sample.colorSpace.matrix);
+    if (isSoft) {
+      uploadPlanes(sample);
+    } else {
+      upload(sample, isMixedUp, filmed, isFine ? 1 : scale);
+    }
     const isShrunk = isFine && 1 / scale > MAX_SHRINK;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isShrunk ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     if (isShrunk) {
@@ -282,7 +431,10 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.uniform1i(turn, sample.rotation);
     gl.uniform1i(isCopy, 0);
     gl.uniform1i(isMixed, isMixedUp ? 1 : 0);
+    // Copies get their range when they're drawn on the video, and twice would make them gray
+    gl.uniform1i(narrow, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.uniform1i(narrow, isNarrow ? 1 : 0);
     gl.uniform1i(isMixed, 0);
     gl.uniform1i(range, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -295,6 +447,34 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.uniform1i(turn, 0);
     gl.uniform1i(isCopy, 1);
     drawIn(picture.width, picture.height, fit);
+  };
+
+  const mix: Painter['mix'] = (parts) => {
+    const [first, ...others] = parts;
+    if (!first) {
+      return null;
+    }
+    let total = first.weight;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, first.copy.texture, 0);
+    gl.viewport(0, 0, first.copy.width, first.copy.height);
+    gl.uniform2f(size, 1, 1);
+    gl.uniform1i(turn, 0);
+    gl.uniform1i(isCopy, 1);
+    gl.uniform1i(narrow, 0);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+    others.forEach(({ copy: other, weight }) => {
+      total += weight;
+      gl.blendColor(0, 0, 0, weight / total);
+      gl.bindTexture(gl.TEXTURE_2D, other.texture);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    });
+    gl.disable(gl.BLEND);
+    gl.uniform1i(narrow, isNarrow ? 1 : 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    others.forEach(({ copy: other }) => release(other));
+    return first.copy;
   };
 
   const paintCell: Painter['paintCell'] = ({ bitmap, x, y, width, height }, fit) => {
@@ -358,5 +538,5 @@ export const createPainter = (canvas: HTMLCanvasElement | OffscreenCanvas, isFin
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   };
 
-  return { paint, copy, paintCopy, paintCell, compose, prepareScene, load, forget, holds, getSize, release, clear, dispose };
+  return { paint, copy, mix, paintCopy, paintCell, compose, prepareScene, load, forget, holds, getSize, release, clear, dispose };
 };

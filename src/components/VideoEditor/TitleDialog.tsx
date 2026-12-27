@@ -1,13 +1,44 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
-import { TITLE_DESIGNS } from '@/lib/videoEditor/titles';
-import type { TitleText } from '@/lib/videoEditor/types';
+import { getBackingOf, getMotionOf, getTitleDesign, TITLE_DESIGNS } from '@/lib/videoEditor/titles';
+import { TITLE_BACKINGS, TITLE_MOTIONS, type TitleBacking, type TitleMotion, type TitleText } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { Chips } from './controls';
+import TitlePreview from './TitlePreview';
 
 export const TITLE_COLORS = ['#ffffff', '#111411', '#f4c95d', '#f08a6b', '#8fd0ac', '#8fb8e8'];
+
+const MOTION_NAMES: Record<TitleMotion, string> = { rise: 'Rises', open: 'Opens', pop: 'Pops', soft: 'Fades in', slide: 'From the side', words: 'Word after word', type: 'Letter by letter', none: 'Just there' };
+const BACKING_NAMES: Record<TitleBacking, string> = { shadow: 'Shadow', outline: 'Outline', glow: 'Glow', box: 'Box', none: 'Nothing' };
+
+interface DesignButtonProps {
+  id: string;
+  name: string;
+  color: string;
+  isChosen: boolean;
+  onChoose: () => void;
+}
+
+/** A design shows its own name in its own letters. */
+const DesignButton = ({ id, name, color, isChosen, onChoose }: DesignButtonProps) => {
+  const text = useMemo<TitleText>(() => ({ title: name, subtitle: '', design: id, color }), [color, id, name]);
+  return (
+    <button
+      type="button"
+      aria-label={name}
+      aria-pressed={isChosen}
+      onClick={onChoose}
+      className={cn(
+        'w-28 rounded-md border border-slate-700 bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500',
+        isChosen && 'border-amber-400 ring-1 ring-inset ring-amber-400',
+      )}
+    >
+      <TitlePreview text={text} className="h-12" />
+    </button>
+  );
+};
 
 interface TitleDialogProps {
   /** A title that is there already, or null for a new one. */
@@ -23,7 +54,16 @@ const TitleDialog = ({ text, onSave, onClose }: TitleDialogProps) => {
   const { t } = usePageText();
   const [draft, setDraft] = useState<TitleText>(text ?? { title: '', subtitle: '', design: 'wide', color: '#ffffff' });
   const update = (change: Partial<TitleText>) => setDraft((current) => ({ ...current, ...change }));
+  /** A design brings its own color and way of coming in, unless someone chose others. */
+  const chooseDesign = (design: string) =>
+    setDraft((current) => ({
+      ...current,
+      design,
+      color: current.color === getTitleDesign(current.design).color ? getTitleDesign(design).color : current.color,
+    }));
   const isEmpty = !draft.title.trim() && !draft.subtitle.trim();
+
+  const shown = useMemo(() => (isEmpty ? { ...draft, title: t('Title') } : draft), [draft, isEmpty, t]);
 
   return (
     <EditorDialog title={text ? t('Edit the title') : t('Add a title')} description={t('It shows on top of your video. You can drag it to another place later.')} onClose={onClose}>
@@ -36,6 +76,9 @@ const TitleDialog = ({ text, onSave, onClose }: TitleDialogProps) => {
           }
         }}
       >
+        <div className="rounded-md bg-gradient-to-b from-slate-600 to-slate-800">
+          <TitlePreview text={shown} isMoving className="h-28" />
+        </div>
         <div className="space-y-2">
           <textarea
             value={draft.title}
@@ -54,8 +97,20 @@ const TitleDialog = ({ text, onSave, onClose }: TitleDialogProps) => {
             className={FIELD_CLASS}
           />
         </div>
-        <Chips label={t('Design')} items={TITLE_DESIGNS.map(({ id, name }) => ({ value: id, name: t(name) }))} value={draft.design} onChange={(design) => update({ design })} />
-        <div role="group" aria-label={t('Color')} className="flex gap-2">
+        <div role="group" aria-label={t('Design')} className="-mx-5 grid grid-flow-col grid-rows-2 justify-start gap-1.5 overflow-x-auto px-5 [scrollbar-width:none]">
+          {TITLE_DESIGNS.map(({ id, name, color }) => (
+            <DesignButton key={id} id={id} name={t(name)} color={color} isChosen={draft.design === id} onChoose={() => chooseDesign(id)} />
+          ))}
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-sm">{t('How it comes in')}</p>
+          <Chips<TitleMotion> isRow label={t('How it comes in')} items={TITLE_MOTIONS.map((value) => ({ value, name: t(MOTION_NAMES[value]) }))} value={getMotionOf(draft)} onChange={(motion) => update({ motion })} />
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-sm">{t('Behind the letters')}</p>
+          <Chips<TitleBacking> isRow label={t('Behind the letters')} items={TITLE_BACKINGS.map((value) => ({ value, name: t(BACKING_NAMES[value]) }))} value={getBackingOf(draft)} onChange={(backing) => update({ backing })} />
+        </div>
+        <div role="group" aria-label={t('Color')} className="flex flex-wrap items-center gap-2">
           {TITLE_COLORS.map((color) => (
             <button
               key={color}
@@ -70,6 +125,14 @@ const TitleDialog = ({ text, onSave, onClose }: TitleDialogProps) => {
               )}
             />
           ))}
+          <input
+            type="color"
+            aria-label={t('Any color')}
+            title={t('Any color')}
+            value={draft.color}
+            onChange={(event) => update({ color: event.target.value })}
+            className="h-9 w-12 cursor-pointer rounded border border-slate-400 bg-transparent dark:border-slate-600"
+          />
         </div>
         <Button type="submit" variant="primary-cta" className="h-11 w-full" disabled={isEmpty}>
           {text ? t('Save') : t('Add it')}

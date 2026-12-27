@@ -20,7 +20,7 @@ const ACCOUNT_ALBUM = /^\/app\/albums\/photos\/([\w-]+)\/?$/;
 /** Shown for a moment while an album is being created, so it can't be opened later. */
 const NOT_SAVED = /\/albums\/gone\/?$|\/offline\/?$|^\/app\/albums\/photos\/new\/?$|^\/share-photos\/?$/;
 /** Big files that are only kept once someone used them. */
-const ONLY_WHEN_USED = /\.wasm$|libraw|aac|\/worker-/i;
+const ONLY_WHEN_USED = /\.wasm$|libraw|aac|softDecoder|\/worker-/i;
 const ASSET = /\/_astro\/[\w.@~-]+\.(?:js|css|woff2|wasm)/g;
 const ASSET_IN_CODE = /["'`(](?:\.\/|\/?_astro\/)?([\w@~-][\w.@~-]*\.(?:js|css|woff2|wasm))["'`)?]/g;
 /** Files that code can't start without, unlike the ones it loads later. */
@@ -477,6 +477,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(answerAsset(event));
   } else if (url.pathname === '/version.json' || url.pathname === '/sw.js') {
     return;
+  } else if (url.pathname.startsWith('/decoder/')) {
+    // One of these is a page, and only works with the header it came with
+    event.respondWith(answerFile(event));
   } else if (request.mode === 'navigate' || isPage(url)) {
     event.respondWith(answerPage(event));
   } else if (!url.pathname.startsWith('/api/')) {

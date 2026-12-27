@@ -20,12 +20,13 @@ import { addPicture } from './addPicture';
 import { checkColors, savesMixedColors } from './colorCheck';
 import { describeConfig, getDecoderSize } from './decoders';
 import { findLog } from './log';
-import { keepAllDetail } from './preciseColor';
+import { keepAllDetail, type Range } from './preciseColor';
 import { readGently, readKeyFrames } from './gentleReader';
 import { isAppleTouch, isComputer, isTooSmallFor8K, LARGEST_4K } from './limits';
 import { borrowDecoder, isDecoderWanted, readPictures, waitUntilWanted } from './opening';
 import { createPainter } from './painter';
 import { createPlaneWriter, PLANE_STEP } from './planeWriter';
+import { canDecodeSoftly } from './softDecoder';
 import type { Motion } from './steady';
 import { STRIP_COLUMNS } from './strips';
 import { PICTURE_DURATION } from './timeline';
@@ -42,14 +43,17 @@ export interface OpenMedia {
   copy?: OpenMedia;
   /** Photos have this instead of a video. */
   picture?: ImageBitmap;
-  /** Its pictures are log, with all the detail this browser can keep. */
   log?: LogKind;
+  /** Its pictures keep all ten bits, and only the painter knows how to read those. */
+  deep?: Range;
   /** How the camera moved, and its sound with less noise, when those were made. */
   motion?: Motion;
   cleanAudio?: InputAudioTrack;
+  /** What was filmed, when this device can't read it. The video is then its copy, once that is ready. */
+  original?: { file: Blob; track: InputVideoTrack };
 }
 
-export type MediaInfo = Pick<Media, 'kind' | 'duration' | 'width' | 'height' | 'hasSound' | 'log'>;
+export type MediaInfo = Pick<Media, 'kind' | 'duration' | 'width' | 'height' | 'hasSound' | 'log' | 'isUnreadable'>;
 
 export class MediaError extends Error {
   constructor(readonly problem: MediaProblem) {
@@ -75,6 +79,9 @@ const LONG_COPY_BITRATE = 800_000;
 /** Where the kind of color sits in an HEVC file's settings, and its value for 4:2:2. */
 const HEVC_CHROMA_BYTE = 16;
 const CHROMA_422 = 2;
+/** The same for H.264, which has a profile for it. */
+const AVC_PROFILE_BYTE = 1;
+const AVC_422_PROFILE = 122;
 
 export const MEDIA_ACCEPT = 'video/*,audio/*,image/*,.mp4,.mov,.m4v,.mkv,.webm,.mp3,.m4a,.wav,.aac,.flac,.ogg';
 
@@ -105,15 +112,31 @@ export const openMedia = async (file: Blob): Promise<OpenMedia> => {
   }
 };
 
-/** Log has to be read in its own way from the first picture on. */
+/** Ten bits have to be read in their own way from the first picture on. */
 export const prepareLog = async (open: OpenMedia, log: LogKind | null | undefined): Promise<void> => {
-  if (open.video && log) {
-    await keepAllDetail(open.video);
-    open.log = log;
+  open.log = log ?? undefined;
+  if (open.video && !open.original) {
+    open.deep = (await keepAllDetail(open.video, Boolean(log))) ?? undefined;
   }
 };
 
-export const readLog = async ({ video }: OpenMedia, file: Blob): Promise<LogKind | null> => (video ? findLog(file).catch(() => null) : null);
+export const readLog = async ({ video, original }: OpenMedia, file: Blob): Promise<LogKind | null> =>
+  video || original ? findLog(file).catch(() => null) : null;
+
+/** Everything that shows pictures then uses the copy, and nothing does until there is one. */
+export const playOnlyCopy = (open: OpenMedia, file: Blob): void => {
+  if (open.video) {
+    open.original = { file, track: open.video };
+    open.video = null;
+  }
+};
+
+export const addCopy = (open: OpenMedia, small: OpenMedia): void => {
+  open.copy = small;
+  if (open.original) {
+    open.video = small.video;
+  }
+};
 
 /** What a clip sounds like, which can be the version with less noise. */
 export const getSound = (media: OpenMedia | undefined, clip: Clip): InputAudioTrack | null => (clip.hasCleanVoice && media?.cleanAudio) || (media?.audio ?? null);
@@ -123,15 +146,16 @@ export const getTrackSize = async (track: InputVideoTrack): Promise<number> => {
   return config ? getDecoderSize(config) : 1;
 };
 
-const isHevc422 = async (track: InputVideoTrack): Promise<boolean> => {
+const is422 = async (track: InputVideoTrack): Promise<boolean> => {
   const description = (await track.getDecoderConfig().catch(() => null))?.description;
-  if (!description || (await track.getCodec()) !== 'hevc') {
+  const codec = await track.getCodec();
+  if (!description || (codec !== 'hevc' && codec !== 'avc')) {
     return false;
   }
   const bytes = ArrayBuffer.isView(description)
     ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength)
     : new Uint8Array(description);
-  return (bytes[HEVC_CHROMA_BYTE] & 3) === CHROMA_422;
+  return codec === 'hevc' ? (bytes[HEVC_CHROMA_BYTE] & 3) === CHROMA_422 : bytes[AVC_PROFILE_BYTE] === AVC_422_PROFILE;
 };
 
 /** Browsers can say they play something and then fail, so a real picture is read. */
@@ -207,6 +231,7 @@ export const inspectMedia = async ({ input, video, audio, picture }: OpenMedia, 
   if (!canUseVideo()) {
     throw new MediaError('browser');
   }
+  let isUnreadable = false;
   if (video) {
     if ((await video.getCodec()) === null) {
       throw new MediaError('format');
@@ -215,11 +240,14 @@ export const inspectMedia = async ({ input, video, audio, picture }: OpenMedia, 
       throw new MediaError('memory');
     }
     if (!(await canShow(video))) {
-      if (await isHevc422(video)) {
+      isUnreadable = await is422(video);
+      if (!isUnreadable) {
+        const isMissingHevc = isComputer && (await video.getCodec()) === 'hevc' && !(await video.canDecode());
+        throw new MediaError(isMissingHevc ? 'hevc' : 'device');
+      }
+      if (!(await canDecodeSoftly())) {
         throw new MediaError('chroma');
       }
-      const isMissingHevc = isComputer && (await video.getCodec()) === 'hevc' && !(await video.canDecode());
-      throw new MediaError(isMissingHevc ? 'hevc' : 'device');
     }
   } else if (!audio) {
     throw new MediaError((await input.getPrimaryAudioTrack()) ? 'device' : 'empty');
@@ -234,11 +262,12 @@ export const inspectMedia = async ({ input, video, audio, picture }: OpenMedia, 
     width: video ? await video.getDisplayWidth() : 0,
     height: video ? await video.getDisplayHeight() : 0,
     hasSound: audio !== null,
+    ...(isUnreadable && { isUnreadable }),
   };
 };
 
 /** Small pictures for the timeline, in rows on one image. */
-export const makeStrip = async (track: InputVideoTrack, seconds: number, turns: Turns, isLog = false): Promise<{ strip: Blob; stripCount: number } | null> => {
+export const makeStrip = async (track: InputVideoTrack, seconds: number, turns: Turns, isDeep = false): Promise<{ strip: Blob; stripCount: number } | null> => {
   const count = clamp(Math.ceil(seconds), 1, MAX_STRIP_PICTURES);
   const width = Math.max(2, Math.round((STRIP_HEIGHT * (await track.getDisplayWidth())) / (await track.getDisplayHeight())));
   const packets = new EncodedPacketSink(track);
@@ -263,10 +292,10 @@ export const makeStrip = async (track: InputVideoTrack, seconds: number, turns: 
     return null;
   }
   const sink = new CanvasSink(track, { width, height: STRIP_HEIGHT, fit: 'cover', poolSize: 2 });
-  // Only the painter knows how to read log
+  // Only the painter knows how to read ten bits
   const own = document.createElement('canvas');
   Object.assign(own, { width, height: STRIP_HEIGHT });
-  const painter = isLog ? createPainter(own, true) : null;
+  const painter = isDeep ? createPainter(own, true) : null;
   const getPictures = async function* (from: number) {
     if (painter) {
       for await (const sample of new VideoSampleSink(track).samplesAtTimestamps(getTimes(from))) {

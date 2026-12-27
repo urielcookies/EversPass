@@ -5,6 +5,7 @@ import EditorDialog from '@/components/Editor/EditorDialog';
 import SendToSession from '@/components/Editor/SendToSession';
 import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
+import { useAwake } from '@/hooks/useAwake';
 import { usePageText } from '@/i18n/usePageText';
 import { downloadBlob } from '@/lib/editor/download';
 import {
@@ -22,7 +23,8 @@ import {
   type Quality,
   type Resolution,
 } from '@/lib/videoEditor/exportSettings';
-import { canSaveAac, exportVideo, findFrameRate, type ExportProgress } from '@/lib/videoEditor/exportVideo';
+import { canSaveAac, exportVideo, type ExportProgress } from '@/lib/videoEditor/exportVideo';
+import { findFrameRate } from '@/lib/videoEditor/frameRates';
 import type { OpenMedia } from '@/lib/videoEditor/media';
 import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { isComputer } from '@/lib/videoEditor/limits';
@@ -30,6 +32,7 @@ import { getFreeSpace, isStorageFull } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
 import { toSeconds, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
+import { describeTime } from './describeTime';
 import { formatBytes } from './formatBytes';
 import { formatTime } from './formatTime';
 import { useSendVideo } from './useSendVideo';
@@ -119,7 +122,9 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
   const length = getLength(timeline);
   const rate = settings.frameRate === 'match' ? clipRate : settings.frameRate;
   const { width, height } = getExportSize(timeline.shape, settings.resolution);
-  const speed = readSpeed(settings.resolution);
+  /** Our own decoder reads some clips, which takes much longer than any export before. */
+  const isSlow = timeline.clips.some(({ mediaId }) => byId[mediaId]?.isUnreadable);
+  const speed = isSlow ? null : readSpeed(settings.resolution);
   /** How long it takes here, as far as anyone knows. */
   const seconds = speed === null ? null : (toSeconds(length) * rate) / speed;
   const size = estimateBytes(settings, rate, length);
@@ -160,30 +165,15 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
   const address = step.is === 'done' ? step.address : null;
   useEffect(() => () => void (address && URL.revokeObjectURL(address)), [address]);
 
+  useAwake(isBusy);
   useEffect(() => {
     if (!isBusy) {
       return;
     }
     const handleBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', handleBeforeUnload);
-    // A screen that turns off stops the work on phones
-    let lock: WakeLockSentinel | undefined;
-    const keepAwake = () => {
-      if (!document.hidden) {
-        navigator.wakeLock
-          ?.request('screen')
-          .then((next) => {
-            lock = next;
-          })
-          .catch(() => undefined);
-      }
-    };
-    keepAwake();
-    document.addEventListener('visibilitychange', keepAwake);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      document.removeEventListener('visibilitychange', keepAwake);
-      void lock?.release().catch(() => undefined);
     };
   }, [isBusy]);
 
@@ -232,14 +222,6 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
     } catch {
       // They closed the share menu
     }
-  };
-
-  const describeTime = (seconds: number): string => {
-    if (seconds < 55) {
-      return t('About {count} seconds', { count: Math.max(5, Math.ceil(seconds / 5) * 5) });
-    }
-    const minutes = Math.max(1, Math.round(seconds / 60));
-    return minutes === 1 ? t('About 1 minute') : t('About {count} minutes', { count: minutes });
   };
 
   if (step.is === 'done') {
@@ -315,7 +297,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
         <div className="flex items-end justify-between gap-4">
           <p className="display text-6xl tabular-nums">{percent}%</p>
           <p className="pb-1 text-right text-sm tabular-nums text-slate-600 dark:text-slate-400" role="status">
-            {progress.secondsLeft === null ? t('Getting started') : t('{time} left', { time: describeTime(progress.secondsLeft) })}
+            {progress.secondsLeft === null ? t('Getting started') : t('{time} left', { time: describeTime(t, progress.secondsLeft) })}
           </p>
         </div>
         <div
@@ -367,7 +349,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
             label={t('Frames per second')}
             items={FRAME_RATES}
             value={settings.frameRate}
-            getName={(item) => (item === 'match' ? t('Like your clips') : String(item))}
+            getName={(item) => (item === 'match' ? t('Like your clips ({rate})', { rate: Math.round(clipRate) }) : String(item))}
             onChange={(frameRate) => changeSettings({ frameRate })}
           />
           <Choices
@@ -382,7 +364,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
       <div className="flex items-baseline justify-between gap-4 border-t border-slate-200 pt-4 dark:border-slate-700">
         <p className="text-sm tabular-nums text-slate-600 dark:text-slate-400">
           {width} × {height}, {formatTime(length)}
-          {seconds !== null && <span className="block">{t('{time} on this device', { time: describeTime(seconds) })}</span>}
+          {seconds !== null && <span className="block">{t('{time} on this device', { time: describeTime(t, seconds) })}</span>}
         </p>
         <p className="shrink-0 text-xl font-bold tabular-nums [font-stretch:112%]">
           {t('About {size}', { size: formatBytes(size) })}
@@ -393,7 +375,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
           {t("This device has room for about {free}, so this video may not fit. Free some up, or choose a smaller size.", { free: formatBytes(freeSpace) })}
         </p>
       )}
-      {!isComputer && seconds !== null && seconds > LONG_EXPORT && (
+      {(isSlow || (!isComputer && seconds !== null && seconds > LONG_EXPORT)) && (
         <p className="text-sm text-slate-600 dark:text-slate-400">{t('This one takes a while. Plug your device in and keep this page open.')}</p>
       )}
       <Button variant="primary-cta" className="h-12 w-full text-base" disabled={canMake?.length === 0 || (isSimple && canMake === null)} onClick={() => void start()}>

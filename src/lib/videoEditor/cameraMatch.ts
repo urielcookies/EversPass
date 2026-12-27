@@ -1,6 +1,7 @@
 import { clamp } from 'lodash-es';
-import type { Lut, LutTable } from './cube';
+import type { LutTable } from './cube';
 import { align, makeLevels, type Move } from './steady';
+import type { CameraMatch } from './types';
 
 /** Colors as red, green, blue, one after another, from 0 to 1. */
 export type Samples = Float32Array;
@@ -10,22 +11,6 @@ const STEPS = 33;
 const TURNS = 60;
 /** How strongly the finer terms are held back, so colors nobody filmed don't go wild. */
 const HOLD = 0.004;
-
-/** The color in a table, between its steps. */
-export const lookUp = ({ size, values, from, to }: LutTable, red: number, green: number, blue: number): [number, number, number] => {
-  const place = [red, green, blue].map((value, index) => clamp((value - from[index]) / (to[index] - from[index]), 0, 1) * (size - 1));
-  const low = place.map((value) => Math.min(size - 2, Math.floor(value)));
-  const result: [number, number, number] = [0, 0, 0];
-  for (let corner = 0; corner < 8; corner += 1) {
-    const [x, y, z] = [corner & 1, (corner >> 1) & 1, corner >> 2];
-    const weight = [x, y, z].reduce((product, side, index) => product * (side ? place[index] - low[index] : 1 - place[index] + low[index]), 1);
-    const at = ((low[2] + z) * size * size + (low[1] + y) * size + low[0] + x) * 3;
-    for (let channel = 0; channel < 3; channel += 1) {
-      result[channel] += weight * values[at + channel];
-    }
-  }
-  return result;
-};
 
 /** Always the same turns, so the same two clips always give the same result. */
 const createRandom = (): (() => number) => {
@@ -111,8 +96,19 @@ const solve = (matrix: Float64Array[], right: Float64Array[]): number[][] => {
 
 type Change = (red: number, green: number, blue: number) => [number, number, number];
 
+/** How strong each term of the change is, for red, green and blue. */
+type Factors = CameraMatch['factors'];
+
+const toChange =
+  (factors: Factors): Change =>
+  (r, g, b) => {
+    const terms = getTerms(r, g, b);
+    const add = (channel: number) => terms.reduce((sum, term, index) => sum + term * factors[index][channel], 0);
+    return [r + add(0), g + add(1), b + add(2)];
+  };
+
 /** One smooth change that turns every color into the one it should be. */
-const fit = (from: Samples, to: Samples): Change => {
+const fit = (from: Samples, to: Samples): Factors => {
   const matrix = Array.from({ length: TERMS }, () => new Float64Array(TERMS));
   const right = Array.from({ length: TERMS }, () => new Float64Array(3));
   const count = from.length / 3;
@@ -132,12 +128,7 @@ const fit = (from: Samples, to: Samples): Change => {
   matrix.forEach((row, index) => {
     row[index] += count * HOLD * (index < 4 ? 0.02 : index < 10 ? 0.3 : 1);
   });
-  const factors = solve(matrix, right);
-  return (r, g, b) => {
-    const terms = getTerms(r, g, b);
-    const add = (channel: number) => terms.reduce((sum, term, index) => sum + term * factors[index][channel], 0);
-    return [r + add(0), g + add(1), b + add(2)];
-  };
+  return solve(matrix, right);
 };
 
 /** How differently two sets of colors are spread, where 0 is the same. */
@@ -245,30 +236,86 @@ export const findPairs = (from: Still, to: Still): { from: Samples; to: Samples 
   return { from: Float32Array.from(pairs.flatMap((pair) => pair.mine)), to: Float32Array.from(pairs.flatMap((pair) => pair.theirs)) };
 };
 
-export interface CameraMatch {
-  table: LutTable;
+export interface LearnedMatch {
+  factors: Factors;
   /** How different the two cameras still are, and whether that's little enough to trust. */
   after: number;
   isSure: boolean;
 }
 
+/** How far apart the colors of one picture usually are. Gray log has much less, so a small mistake is worth more there. */
+const USUAL_SPREAD = 0.2;
+
+const getSpread = (samples: Samples): number => {
+  const mean = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+  return Math.sqrt(samples.reduce((sum, value) => sum + (value - mean) ** 2, 0) / samples.length);
+};
+
 /**
  * Learns how to make one camera look like another, from the same scene filmed with both.
- * Develop is the table that camera already uses, and becomes a part of the new one.
  * Paired colors are from the same places in the scene. Others are only as many of each kind.
  */
-export const matchCameras = (from: Samples, to: Samples, develop: Lut | null, isPaired = false): CameraMatch => {
-  const change = fit(from, isPaired ? to : spreadLike(from, to));
+export const matchCameras = (from: Samples, to: Samples, isPaired = false): LearnedMatch => {
+  const factors = fit(from, isPaired ? to : spreadLike(from, to));
+  const change = toChange(factors);
   const matched = new Float32Array(from.length);
   for (let index = 0; index < from.length; index += 3) {
     matched.set(change(from[index], from[index + 1], from[index + 2]), index);
   }
   const after = getDistance(matched, to);
-  const values = new Float32Array(STEPS ** 3 * 3);
-  for (let index = 0; index < STEPS ** 3; index += 1) {
-    const color = [index % STEPS, Math.floor(index / STEPS) % STEPS, Math.floor(index / STEPS ** 2)].map((step) => step / (STEPS - 1));
-    const developed = develop ? lookUp(develop, color[0], color[1], color[2]) : color;
-    values.set(change(developed[0], developed[1], developed[2]).map((value) => clamp(value, 0, 1)), index * 3);
-  }
-  return { table: { size: STEPS, values, from: [0, 0, 0], to: [1, 1, 1] }, after, isSure: after < (isPaired ? TOO_FAR : TOO_FAR_UNPAIRED) };
+  const strictness = clamp(getSpread(to) / USUAL_SPREAD, 0.35, 1);
+  return { factors, after, isSure: after < (isPaired ? TOO_FAR : TOO_FAR_UNPAIRED) * strictness };
 };
+
+const tables = new Map<string, LutTable>();
+/** The same factors are asked for with every picture, so writing them out as text happens once. */
+const known = new WeakMap<Factors, LutTable>();
+
+/** The change as a table, which the graphics chip can use. */
+export const getMatchTable = ({ factors }: CameraMatch): LutTable => {
+  const before = known.get(factors);
+  if (before) {
+    return before;
+  }
+  const key = JSON.stringify(factors);
+  let table = tables.get(key);
+  if (!table) {
+    const change = toChange(factors);
+    const values = new Float32Array(STEPS ** 3 * 3);
+    for (let index = 0; index < STEPS ** 3; index += 1) {
+      const [red, green, blue] = [index % STEPS, Math.floor(index / STEPS) % STEPS, Math.floor(index / STEPS ** 2)].map((step) => step / (STEPS - 1));
+      values.set(change(red, green, blue).map((value) => clamp(value, 0, 1)), index * 3);
+    }
+    table = { size: STEPS, values, from: [0, 0, 0], to: [1, 1, 1] };
+    tables.set(key, table);
+  }
+  known.set(factors, table);
+  return table;
+};
+
+const MEMORY_KEY = 'everspass-video-camera-matches';
+
+const readMemory = (): Record<string, CameraMatch> => {
+  try {
+    return JSON.parse(localStorage.getItem(MEMORY_KEY) ?? '{}') as Record<string, CameraMatch>;
+  } catch {
+    // Blocked in some private windows
+    return {};
+  }
+};
+
+const toKey = (from: string, to: string): string => `${from} > ${to}`;
+
+/** Keeps a match for the next videos, when both cameras have a name. */
+export const rememberMatch = (from: string | null, match: CameraMatch): void => {
+  if (!from || !match.to) {
+    return;
+  }
+  try {
+    localStorage.setItem(MEMORY_KEY, JSON.stringify({ ...readMemory(), [toKey(from, match.to)]: match }));
+  } catch {
+    // This video still has it
+  }
+};
+
+export const recallMatch = (from: string | null, to: string | null): CameraMatch | null => (from && to ? (readMemory()[toKey(from, to)] ?? null) : null);

@@ -9,6 +9,7 @@ import type { Player } from '@/lib/videoEditor/player';
 import type { CaptionWord, Media, Timeline } from '@/lib/videoEditor/types';
 import CaptionsDialog from './CaptionsDialog';
 import CaptionWords from './CaptionWords';
+import { TITLE_COLORS } from './TitleDialog';
 import { Chips, type Tool } from './controls';
 import type { ToolTray } from './ToolTabs';
 import type { ChangeTimeline } from './useTimelineHistory';
@@ -88,6 +89,32 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
               )}
               <div className="shrink-0">
                 <Chips<string> isRow label={t('Captions')} items={CAPTION_STYLES.map((style) => ({ value: style.id, name: t(style.name) }))} value={captions.style} onChange={(style) => update({ style }, 'caption-style')} />
+              </div>
+              <div role="group" aria-label={t('Color')} className="flex shrink-0 gap-1.5 px-1.5">
+                {TITLE_COLORS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-label={value}
+                    aria-pressed={(captions.color ?? '#ffffff') === value}
+                    onClick={() => update({ color: value === '#ffffff' ? undefined : value }, 'caption-color')}
+                    style={{ backgroundColor: value }}
+                    className="h-7 w-7 rounded-full border border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-sky-600 dark:border-slate-600"
+                  />
+                ))}
+              </div>
+              <div className="shrink-0">
+                <Chips<number>
+                  isRow
+                  label={t('Size')}
+                  items={[
+                    { value: 0.8, name: 'S' },
+                    { value: 1, name: 'M' },
+                    { value: 1.3, name: 'L' },
+                  ]}
+                  value={captions.size ?? 1}
+                  onChange={(size) => update({ size: size === 1 ? undefined : size }, 'caption-size')}
+                />
               </div>
               <button
                 type="button"

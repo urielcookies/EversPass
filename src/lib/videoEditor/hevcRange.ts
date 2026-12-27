@@ -159,11 +159,33 @@ const findRangeBit = (bits: Bits): number | null => {
   return bits.at < bits.bytes.length * 8 ? bits.at : null;
 };
 
+/** The numbers HEVC has for the colors a video says it has. */
+export interface ColorNumbers {
+  primaries: number;
+  transfer: number;
+  matrix: number;
+}
+
+const toBits = (value: number, count: number): number[] => Array.from({ length: count }, (_, index) => (value >> (count - 1 - index)) & 1);
+
+/** Writes other colors behind the bit for the range, and makes room for them when there were none. */
+const writeColors = (bytes: Uint8Array, rangeAt: number, { primaries, transfer, matrix }: ColorNumbers): Uint8Array => {
+  const bits = [...bytes].flatMap((byte) => toBits(byte, 8));
+  const colors = [1, ...toBits(primaries, 8), ...toBits(transfer, 8), ...toBits(matrix, 8)];
+  bits.splice(rangeAt + 1, bits[rangeAt + 1] === 1 ? colors.length : 1, ...colors);
+  // Settings end with a 1 and then zeros, so more of those change nothing
+  while (bits.length % 8 !== 0) {
+    bits.push(0);
+  }
+  return Uint8Array.from({ length: bits.length / 8 }, (_, index) => bits.slice(index * 8, index * 8 + 8).reduce((value, bit) => value * 2 + bit, 0));
+};
+
 /**
  * Chrome on a Mac cuts off the brightest parts of videos whose colors go from 0 to 1023.
  * Saying that they go from 64 to 940 brings every value through untouched. Null means there was nothing to change.
+ * Some browsers only look at the colors in here, so those can be changed too.
  */
-export const hideFullRange = (description: Uint8Array): Uint8Array<ArrayBuffer> | null => {
+export const hideFullRange = (description: Uint8Array, colors?: ColorNumbers): Uint8Array<ArrayBuffer> | null => {
   const parts: Uint8Array[] = [description.slice(0, LISTS_AT + 1)];
   let at = LISTS_AT + 1;
   let hasChanged = false;
@@ -177,14 +199,18 @@ export const hideFullRange = (description: Uint8Array): Uint8Array<ArrayBuffer> 
       let unit: Uint8Array = description.slice(at + 2, at + 2 + length);
       at += 2 + length;
       if (kind === SPS) {
-        const bytes = unescape(unit);
+        let bytes = unescape(unit);
         const place = findRangeBit(new Bits(bytes));
         const mask = place === null ? 0 : 128 >> (place & 7);
         if (place !== null && bytes[place >> 3] & mask) {
           bytes[place >> 3] &= ~mask;
-          unit = escape(bytes);
           hasChanged = true;
         }
+        if (place !== null && colors) {
+          bytes = writeColors(bytes, place, colors);
+          hasChanged = true;
+        }
+        unit = hasChanged ? escape(bytes) : unit;
       }
       parts.push(Uint8Array.of(unit.length >> 8, unit.length & 255), unit);
     }

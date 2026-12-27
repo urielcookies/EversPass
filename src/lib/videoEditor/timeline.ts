@@ -1,4 +1,4 @@
-import { clamp, minBy, orderBy, sortBy, sumBy } from 'lodash-es';
+import { clamp, minBy, orderBy, sortBy, sumBy, uniq } from 'lodash-es';
 import { toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText, type Track, type TrackKind } from './types';
 
 export const MIN_DURATION = toTicks(0.1);
@@ -149,7 +149,7 @@ export const updateClip = (timeline: Timeline, id: string, change: Partial<Omit<
   clips: timeline.clips.map((clip) => (clip.id === id ? { ...clip, ...change } : clip)),
 });
 
-export const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4, 8] as const;
+export const SPEEDS = [0.25, 0.4, 0.5, 0.75, 1, 1.5, 2, 4, 8] as const;
 
 /** The same part of the file, in less or more time. */
 export const setSpeed = (timeline: Timeline, id: string, speed: number): Timeline => {
@@ -159,7 +159,31 @@ export const setSpeed = (timeline: Timeline, id: string, speed: number): Timelin
   }
   const duration = Math.max(MIN_DURATION, Math.round((clip.duration * getSpeed(clip)) / speed));
   const room = clip.trackId === VIDEO_TRACK_ID ? Infinity : getRoom(timeline, clip).to - clip.start;
-  return replaceClip(timeline, { ...clip, speed: speed === 1 ? undefined : speed, duration: Math.min(duration, room) });
+  // Whoever wants to hear a clip still wants that at another speed
+  const hasSpeedSound = speed === 1 ? undefined : clip.hasSpeedSound || clip.isHeard || undefined;
+  return replaceClip(timeline, { ...clip, speed: speed === 1 ? undefined : speed, hasSpeedSound, duration: Math.min(duration, room) });
+};
+
+/** Another part of the file, with the same length and at the same place. */
+export const setMoment = (timeline: Timeline, id: string, offset: number, fileLength: number): Timeline => {
+  const clip = timeline.clips.find((current) => current.id === id);
+  if (!clip) {
+    return timeline;
+  }
+  const last = Math.max(0, Math.floor(fileLength - clip.duration * getSpeed(clip)));
+  return replaceClip(timeline, { ...clip, offset: clamp(Math.round(offset), 0, last) });
+};
+
+/** Puts a clip's sound on a track of its own, where it can be longer, shorter or somewhere else. */
+export const takeOutSound = (timeline: Timeline, id: string): { timeline: Timeline; newId: string } | null => {
+  const clip = timeline.clips.find((current) => current.id === id);
+  if (!clip) {
+    return null;
+  }
+  const { mediaId, start, duration, offset, speed, volume, isHeard, hasCleanVoice, hasSpeedSound, fadeIn, fadeOut } = clip;
+  const sound: Clip = { id: createId(), trackId: '', mediaId, start, duration, offset, fit: 'fill', speed, volume, isHeard, hasCleanVoice, hasSpeedSound, fadeIn, fadeOut, isSound: true };
+  const silent = updateClip(timeline, id, { volume: 0, isHeard: undefined });
+  return { timeline: placeFree(silent, sound, 'music'), newId: sound.id };
 };
 
 /** Adds videos between the clips closest to the time, and music at the time itself. */
@@ -202,10 +226,11 @@ export const splitClip = (timeline: Timeline, id: string, time: number): { timel
     duration: clip.duration - length,
     offset: getMediaTime(clip, time),
     dissolve: undefined,
+    transition: undefined,
     fadeIn: undefined,
-    zoom: zoom && !zoom.over ? { from: middle, to: zoom.to } : undefined,
+    zoom: zoom && !zoom.over ? { ...zoom, from: middle } : undefined,
   };
-  const first: Clip = { ...clip, duration: length, fadeOut: undefined, tail: undefined, zoom: zoom && !zoom.over ? { from: zoom.from, to: middle } : zoom };
+  const first: Clip = { ...clip, duration: length, fadeOut: undefined, tail: undefined, zoom: zoom && !zoom.over ? { ...zoom, to: middle } : zoom };
   const clips = timeline.clips.flatMap((current) => (current.id === id ? [first, second] : [current]));
   return { timeline: { ...timeline, clips }, newId: second.id };
 };
@@ -318,6 +343,9 @@ export const getSnapPoints = (timeline: Timeline, movingId: string, playhead: nu
     .flatMap((clip) => [clip.start, getEnd(clip)])
     .concat(0, playhead);
 };
+
+/** Where the red line likes to stop: every cut, and the start and end of everything else. */
+export const getEdges = (timeline: Timeline): number[] => uniq(timeline.clips.flatMap((clip) => [clip.start, getEnd(clip)]).concat(0));
 
 export const findSnap = (time: number, points: number[], reach: number): number | null => {
   const closest = minBy(points, (point) => Math.abs(point - time));

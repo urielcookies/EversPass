@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compact, keyBy } from 'lodash-es';
+import { findCameraName } from '@/lib/videoEditor/cameraName';
 import { findLog } from '@/lib/videoEditor/log';
 import { createId } from '@/lib/videoEditor/timeline';
 import { findBeats, NO_BEATS } from '@/lib/videoEditor/beats';
 import { learnKind } from '@/lib/videoEditor/lightPreview';
 import { askForAccess, holdLink, readLink, type AddedFile, type MissingReason } from '@/lib/videoEditor/linkedFiles';
-import { inspectMedia, isPhoto, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, prepareLog, readLog, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
+import { addCopy, inspectMedia, isPhoto, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, playOnlyCopy, prepareLog, readLog, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
 import { toSeconds, toTicks, type Media, type MediaProblem } from '@/lib/videoEditor/types';
+import { useSoftCopies } from './useSoftCopies';
 
 export interface FailedFile extends AddedFile {
   name: string;
@@ -50,14 +52,20 @@ const openFile = (file: Blob): Promise<OpenMedia> => (isPhoto(file) ? openPhoto(
 
 const openCleanSound = async (sound: Blob): Promise<OpenMedia['cleanAudio']> => (await openMedia(sound).catch(() => null))?.audio ?? undefined;
 
-const openSaved = async ({ copy: small, log, motion, cleanSound }: Media, file: Blob): Promise<OpenMedia | null> => {
+const openSaved = async ({ copy: small, log, motion, cleanSound, isUnreadable }: Media, file: Blob): Promise<OpenMedia | null> => {
   const open = await openFile(file).catch(() => null);
   if (open) {
+    if (isUnreadable) {
+      playOnlyCopy(open, file);
+    }
     await prepareLog(open, log);
     await learnKind(open);
     open.motion = motion;
     open.cleanAudio = cleanSound && (await openCleanSound(cleanSound));
-    open.copy = small && (await openMedia(small).catch(() => undefined));
+    const opened = small && (await openMedia(small).catch(() => undefined));
+    if (opened) {
+      addCopy(open, opened);
+    }
   }
   return open;
 };
@@ -197,7 +205,7 @@ export const useProjectMedia = (projectId: string) => {
             opened.input.dispose();
             return;
           }
-          open.copy = opened;
+          addCopy(open, opened);
           await change(id, { copy: small });
         } catch {
           // Sliding still works, only less smoothly
@@ -224,7 +232,7 @@ export const useProjectMedia = (projectId: string) => {
         const seconds = toSeconds(item.duration);
         try {
           if (open.video && !item.strip) {
-            await change(id, (await makeStrip(open.video, seconds, turns, open.log !== undefined)) ?? {});
+            await change(id, (await makeStrip(open.video, seconds, turns, open.deep !== undefined || open.log !== undefined)) ?? {});
           }
           if (open.picture && !item.strip) {
             await change(id, (await makePhotoStrip(open.picture)) ?? {});
@@ -246,6 +254,23 @@ export const useProjectMedia = (projectId: string) => {
     [change, copy, turns],
   );
 
+  const getMedia = useCallback(() => mediaRef.current, []);
+  const finishSoftCopy = useCallback(
+    async (id: string, small: Blob, opened: OpenMedia) => {
+      const open = openRef.current.get(id);
+      if (!open || isClosedRef.current) {
+        opened.input.dispose();
+        return;
+      }
+      addCopy(open, opened);
+      // Without room to keep it, it works until the page closes
+      await change(id, { copy: small }).catch(() => undefined);
+      draw(id);
+    },
+    [change, draw],
+  );
+  const { progress: copyProgress, start: startCopies, stop: stopCopies } = useSoftCopies({ getMedia, getOpen, turns, onReady: finishSoftCopy });
+
   useEffect(() => {
     isClosedRef.current = false;
     const opened = openRef.current;
@@ -263,6 +288,14 @@ export const useProjectMedia = (projectId: string) => {
               void saveMedia(saved[index]).catch(() => undefined);
             }
             const open = file instanceof Blob ? await openSaved(saved[index], file) : null;
+            if (file instanceof Blob && open && item.kind === 'video' && item.camera === undefined) {
+              // The browser made these too bright, so what was drawn from them has to be made again
+              const isTooBright = open.deep === 'full' && !saved[index].log;
+              const camera = await findCameraName(file).catch(() => null);
+              saved[index] = { ...saved[index], camera, ...(isTooBright && { strip: undefined, stripCount: undefined, copy: undefined }) };
+              open.copy = isTooBright ? undefined : open.copy;
+              void saveMedia(saved[index]).catch(() => undefined);
+            }
             if (open) {
               opened.set(item.id, open);
             } else {
@@ -275,6 +308,7 @@ export const useProjectMedia = (projectId: string) => {
           mediaRef.current = saved;
           setMedia(saved);
           saved.forEach(({ id }) => draw(id));
+          void startCopies();
         }
       } finally {
         setIsLoading(false);
@@ -292,7 +326,7 @@ export const useProjectMedia = (projectId: string) => {
       });
       opened.clear();
     };
-  }, [draw, projectId, updatePause]);
+  }, [draw, projectId, startCopies, updatePause]);
 
   useEffect(() => {
     if (!isSaving) {
@@ -338,9 +372,10 @@ export const useProjectMedia = (projectId: string) => {
       // The timeline asks again which files are there
       update({ ...item });
       draw(item.id);
+      void startCopies();
       return true;
     },
-    [draw, update],
+    [draw, startCopies, update],
   );
 
   /** Asks the browser to read the originals again. Call it right after a click. */
@@ -397,15 +432,20 @@ export const useProjectMedia = (projectId: string) => {
               open.input.dispose();
               throw error;
             });
+            if (info.isUnreadable) {
+              playOnlyCopy(open, file);
+            }
             const log = await readLog(open, file);
             await prepareLog(open, log);
             await learnKind(open);
-            const item: Media = { id: createId(), projectId, name: file.name, size: file.size, ...info, log };
+            const camera = info.kind === 'video' ? await findCameraName(file).catch(() => null) : null;
+            const item: Media = { id: createId(), projectId, name: file.name, size: file.size, ...info, log, camera };
             openRef.current.set(item.id, open);
             update(item);
             onAdded(item);
             void save(item, added);
             draw(item.id);
+            void startCopies();
           }
         } catch (error) {
           failed.push({ ...added, name: file.name, problem: error instanceof MediaError ? error.problem : 'format' });
@@ -415,9 +455,9 @@ export const useProjectMedia = (projectId: string) => {
       setProgress(null);
       return failed;
     },
-    [draw, findAgain, projectId, save, update],
+    [draw, findAgain, projectId, save, startCopies, update],
   );
 
   const byId = useMemo(() => keyBy(media, 'id'), [media]);
-  return { media, byId, isLoading, drawingIds, progress, isStorageLow, missing, getOpen, improve, add, allowAccess, findAgain, setIsPaused };
+  return { media, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, getOpen, improve, add, allowAccess, findAgain, setIsPaused };
 };

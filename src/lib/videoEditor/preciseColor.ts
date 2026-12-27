@@ -1,6 +1,6 @@
 import { VideoSampleSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import { describeConfig, getDecoderSize } from './decoders';
-import { hideFullRange } from './hevcRange';
+import { hideFullRange, type ColorNumbers } from './hevcRange';
 import { borrowDecoder } from './opening';
 
 /** How a picture was filmed: with every value from 0 to 1023, or only those from 64 to 940. */
@@ -12,6 +12,9 @@ export type Range = 'full' | 'limited';
  */
 const PRIMARIES: string = 'bt2020';
 const TRANSFERS: Record<Range, string> = { full: 'iec61966-2-1', limited: 'linear' };
+
+/** The same two pairs as numbers in the video itself, for browsers that only look there. */
+const NUMBERS: Record<Range, ColorNumbers> = { full: { primaries: 9, transfer: 13, matrix: 1 }, limited: { primaries: 9, transfer: 8, matrix: 1 } };
 
 const getLabel = (range: Range) => ({ primaries: PRIMARIES, transfer: TRANSFERS[range], matrix: 'bt709', fullRange: false }) as VideoColorSpaceInit;
 
@@ -45,13 +48,14 @@ export const createDeepContext = (width: number, height: number): OffscreenCanva
 const toBytes = (description: AllowSharedBufferSource): Uint8Array =>
   ArrayBuffer.isView(description) ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength) : new Uint8Array(description);
 
-const relabel = (config: VideoDecoderConfig): VideoDecoderConfig | null => {
+const relabel = (config: VideoDecoderConfig, isInside = false): VideoDecoderConfig | null => {
   if (!config.description || !/^(hvc1|hev1)/.test(config.codec)) {
     return null;
   }
   const isFull = config.colorSpace?.fullRange === true;
-  const description = isFull ? hideFullRange(toBytes(config.description)) : config.description;
-  return description && { ...config, description, colorSpace: getLabel(isFull ? 'full' : 'limited') };
+  const range = isFull ? 'full' : 'limited';
+  const description = isFull || isInside ? hideFullRange(toBytes(config.description), isInside ? NUMBERS[range] : undefined) : config.description;
+  return description && { ...config, description, colorSpace: getLabel(range) };
 };
 
 /** Reads a real picture, because browsers can ignore what a video says. */
@@ -77,18 +81,39 @@ const works = async (track: InputVideoTrack, config: VideoDecoderConfig): Promis
   }
 };
 
-/** Makes a log video come out with everything the camera kept. Without it, colors still work with less detail. */
-export const keepAllDetail = async (track: InputVideoTrack): Promise<void> => {
+/** Where an HEVC file's settings say how many bits brightness has, above eight. */
+const HEVC_DEPTH_BYTE = 17;
+
+/** Whether there is more detail than browsers keep. They have their own way with the colors of newer screens. */
+const hasMoreDetail = ({ codec, description, colorSpace }: VideoDecoderConfig): boolean => {
+  if (!description || !/^(hvc1|hev1)/.test(codec) || (toBytes(description)[HEVC_DEPTH_BYTE] & 7) === 0) {
+    return false;
+  }
+  return [colorSpace?.primaries, colorSpace?.transfer, colorSpace?.matrix].every((part) => !part || part === 'bt709');
+};
+
+/**
+ * Makes a video with ten bits come out with everything the camera kept, and says how it was filmed.
+ * Null means it stays as it was, and then colors still work with less detail.
+ */
+export const keepAllDetail = async (track: InputVideoTrack, isLog: boolean): Promise<Range | null> => {
   const original = await track.getDecoderConfig().catch(() => null);
-  const config = original && createDeepContext(2, 2) ? relabel(original) : null;
-  if (!original || !config) {
-    return;
+  if (!original || !(isLog || hasMoreDetail(original)) || !createDeepContext(2, 2)) {
+    return null;
   }
-  const kind = describeConfig(config);
-  track.getDecoderConfig = async () => config;
-  const trying = tried.get(kind) ?? works(track, config);
-  tried.set(kind, trying);
-  if (!(await trying)) {
-    track.getDecoderConfig = async () => original;
+  // The second way changes the video itself, for browsers that don't listen to the first
+  for (const isInside of [false, true]) {
+    const config = relabel(original, isInside);
+    if (config) {
+      const kind = `${describeConfig(config)}${isInside ? ' inside' : ''}`;
+      track.getDecoderConfig = async () => config;
+      const trying = tried.get(kind) ?? works(track, config);
+      tried.set(kind, trying);
+      if (await trying) {
+        return original.colorSpace?.fullRange === true ? 'full' : 'limited';
+      }
+      track.getDecoderConfig = async () => original;
+    }
   }
+  return null;
 };

@@ -56,21 +56,29 @@ export const drawCaption = (texts: readonly string[], active: number, style: Cap
   context.textBaseline = 'alphabetic';
   context.lineJoin = 'round';
   const top = (canvas.height - rows.length * letters * LEADING) / 2;
-  const draw = (paint: (text: string, x: number, y: number, isActive: boolean) => void) =>
+  const draw = (paint: (text: string, x: number, y: number, isActive: boolean, width: number) => void) =>
     rows.forEach((row, line) => {
       let x = (canvas.width - row.width) / 2;
       row.words.forEach(({ text, index, width: wide }) => {
-        paint(text, x, top + letters * LEADING * (line + 0.5) + letters * 0.36, index === active);
+        paint(text, x, top + letters * LEADING * (line + 0.5) + letters * 0.36, index === active, wide);
         x += wide + space;
       });
     });
   if (style.outline) {
     context.strokeStyle = 'rgb(0 0 0 / 0.82)';
     context.lineWidth = letters * style.outline;
-    draw((text, x, y) => context.strokeText(text, x, y));
+    draw((text, x, y, isActive) => !(isActive && style.active === 'box') && context.strokeText(text, x, y));
   }
+  draw((_, x, y, isActive, wide) => {
+    if (isActive && style.activeBox) {
+      context.fillStyle = style.activeBox;
+      context.beginPath();
+      context.roundRect(x - letters * 0.16, y - letters * 0.88, wide + letters * 0.32, letters * 1.1, letters * 0.18);
+      context.fill();
+    }
+  });
   draw((text, x, y, isActive) => {
-    context.fillStyle = isActive && style.active === 'color' ? (style.activeColor ?? color) : color;
+    context.fillStyle = isActive && (style.active === 'color' || style.active === 'box') ? (style.activeColor ?? color) : color;
     context.fillText(text, x, y);
   });
   return { canvas, width: canvas.width / frameWidth, height: canvas.height / frameHeight };

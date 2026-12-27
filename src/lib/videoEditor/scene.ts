@@ -1,15 +1,18 @@
 import { clamp } from 'lodash-es';
 import { drawCaption } from './captionArt';
 import { getCaptionAt, getCaptionPlace, getCaptionStyle, type CaptionLine } from './captions';
-import type { SceneItem } from './compositor';
+import type { ItemMotion, SceneItem } from './compositor';
+import { getEffect, joinMotions } from './effects';
+import { moveAcross } from './framing';
 import { getLight } from './levels';
 import { getItemColor, getLookValues } from './looks';
 import type { OpenMedia } from './media';
 import type { Painter, PictureCopy } from './painter';
 import { getSteady } from './steady';
 import { getMediaTime, getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
-import { drawTitle, getTitleDesign, getTitleMotion, hasTitleFonts, isFontLoaded, loadFont, loadTitleFonts } from './titles';
-import { toSeconds, type Clip, type Timeline } from './types';
+import { countShown, drawTitle, getMotionOf, getTitleMotion, hasTitleFonts, isFontLoaded, loadFont, loadTitleFonts } from './titles';
+import { getTransition } from './transitions';
+import { SHAPE_RATIOS, toSeconds, type Clip, type Timeline } from './types';
 
 const MOST_TITLES = 24;
 const MOST_CAPTIONS = 40;
@@ -53,6 +56,9 @@ export const needsScene = (timeline: Timeline, main: Clip | undefined, time: num
   getLight(timeline, time) < 1 ||
   (main !== undefined &&
     (main.zoom !== undefined ||
+      main.view !== undefined ||
+      main.effect !== undefined ||
+      main.backdrop !== undefined ||
       Boolean(main.steady && media?.motion) ||
       getLookValues(timeline, main) !== null || getItemColor(timeline, main, media?.log) !== null || time - main.start < (getDissolve(timeline, main)?.duration ?? 0)));
 
@@ -64,6 +70,28 @@ export const getZoom = ({ zoom, start, duration }: Clip, time: number): number =
   const { from, to, over } = zoom;
   const part = clamp((time - start) / (over ?? duration), 0, 1);
   return from + (to - from) * (over ? 1 - (1 - part) ** 3 : part);
+};
+
+/** Where a clip's picture is at a time, with a slow move across. */
+const getView = (timeline: Timeline, clip: Clip, picture: ScenePicture, time: number): SceneItem['view'] =>
+  clip.zoom?.across
+    ? moveAcross(clip.view, (picture.width * (picture.part?.[2] ?? 1)) / (picture.height * (picture.part?.[3] ?? 1)), SHAPE_RATIOS[timeline.shape], clip.fit, getZoom(clip, time), clip.zoom.across, clamp((time - clip.start) / clip.duration, 0, 1))
+    : clip.view;
+
+/** A clip of the video itself, with its own effect and what a transition does to it. */
+const buildClip = (timeline: Timeline, clip: Clip, picture: ScenePicture, time: number, media: OpenMedia | undefined, motion: ItemMotion): SceneItem => {
+  const moved = clip.effect ? joinMotions(getEffect(clip.effect, toSeconds(time - clip.start)), motion) : motion;
+  return {
+    ...picture,
+    ...moved,
+    fit: clip.fit,
+    view: getView(timeline, clip, picture, time),
+    zoom: getZoom(clip, time) * (moved.zoom ?? 1),
+    look: getLookValues(timeline, clip),
+    color: getItemColor(timeline, clip, media?.log),
+    steady: steadyClip(clip, media, picture, time),
+    hasBackdrop: clip.backdrop === 'blur',
+  };
 };
 
 export interface SceneSources {
@@ -84,18 +112,11 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
     const dissolve = getDissolve(timeline, main);
     const passed = time - main.start;
     const isBlending = dissolve !== null && sources.tail !== null && passed < dissolve.duration;
+    const { before, after } = isBlending ? getTransition(main.transition ?? 'blend', clamp(passed / dissolve.duration, 0, 1)) : { before: {}, after: {} };
     if (isBlending && sources.tail) {
-      items.push({ ...sources.tail, fit: dissolve.before.fit, zoom: getZoom(dissolve.before, time), look: getLookValues(timeline, dissolve.before), color: getItemColor(timeline, dissolve.before, getMedia(dissolve.before)?.log), steady: steadyClip(dissolve.before, getMedia(dissolve.before), sources.tail, time) });
+      items.push(buildClip(timeline, dissolve.before, sources.tail, time, getMedia(dissolve.before), before));
     }
-    items.push({
-      ...sources.main,
-      fit: main.fit,
-      zoom: getZoom(main, time),
-      look: getLookValues(timeline, main),
-      color: getItemColor(timeline, main, getMedia(main)?.log),
-      steady: steadyClip(main, getMedia(main), sources.main, time),
-      opacity: isBlending ? clamp(passed / dissolve.duration, 0, 1) : 1,
-    });
+    items.push(buildClip(timeline, main, sources.main, time, getMedia(main), after));
   }
   getLayersAt(timeline, time).forEach((clip) => {
     const { start, duration, fadeIn = 0, fadeOut = 0, place } = clip;
@@ -103,12 +124,12 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
       return;
     }
     if (clip.text) {
-      const title = art.getTitle(clip);
+      const motion = sources.isStill ? 'none' : getMotionOf(clip.text);
+      const title = art.getTitle(clip, countShown(clip.text, motion, toSeconds(time - start), toSeconds(duration)));
       if (title) {
-        const design = getTitleDesign(clip.text.design);
-        const { opacity, zoom, down } = getTitleMotion(sources.isStill ? 'none' : design.motion, toSeconds(time - start), toSeconds(duration));
+        const { opacity, zoom, down, across } = getTitleMotion(motion, toSeconds(time - start), toSeconds(duration));
         const zoomed = zoom * place.size;
-        items.push({ ...title.picture, place: { ...place, y: place.y + down, size: title.width * zoomed }, opacity });
+        items.push({ ...title.picture, place: { ...place, x: place.x + across, y: place.y + down, size: title.width * zoomed }, opacity });
       }
       return;
     }
@@ -150,7 +171,8 @@ export class SceneArt {
     private readonly onReady: () => void = () => undefined,
   ) {}
 
-  getTitle({ text }: Clip): TitlePicture | null {
+  /** Shown is how many letters are there already, or undefined for all of them. */
+  getTitle({ text }: Clip, shown?: number): TitlePicture | null {
     if (!text) {
       return null;
     }
@@ -159,20 +181,20 @@ export class SceneArt {
     if (!isReady) {
       void loadTitleFonts(text.design).then(() => hasTitleFonts(text.design) && this.onReady());
     }
-    const key = JSON.stringify([text, width, height, isReady]);
+    const key = JSON.stringify([text, width, height, isReady, shown]);
     const known = this.titles.get(key);
     if (known && this.painter.holds(known.copy)) {
       return known;
     }
-    const drawn = drawTitle(text, width, height);
+    const drawn = drawTitle(text, width, height, shown);
     if (!drawn) {
       return null;
     }
     // Typing makes a new one with every letter
-    if (this.titles.size > MOST_TITLES) {
-      this.titles.forEach(({ copy }) => this.painter.forget(copy));
-      this.titles.clear();
-    }
+    [...this.titles].slice(0, Math.max(0, this.titles.size - MOST_TITLES)).forEach(([old, { copy: unused }]) => {
+      this.painter.forget(unused);
+      this.titles.delete(old);
+    });
     const copy = this.painter.load(drawn.canvas, drawn.canvas.width, drawn.canvas.height);
     const title = { copy, width: drawn.width, picture: { texture: copy.texture, width: copy.width, height: copy.height } };
     this.titles.set(key, title);
