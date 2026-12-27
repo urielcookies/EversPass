@@ -6,7 +6,7 @@ import { getZoom } from './scene';
 import { loadLuts } from './luts';
 import { createPainter, type Painter } from './painter';
 import { getStripCell, loadStrip } from './strips';
-import { getSpeed, updateClip } from './timeline';
+import { getSpan, updateClip } from './timeline';
 import { toSeconds, type Clip, type Grade, type Media, type Shape, type Timeline } from './types';
 
 /** Small pictures say enough about light and color. They have the video's shape, so only what people see counts. */
@@ -108,7 +108,7 @@ const measure = async (timeline: Timeline, clip: Clip, media: Media, grade: Grad
   const color = getItemColor({ ...timeline, look: undefined }, { ...clip, look: undefined, grade }, media.log ?? undefined);
   const pixels = new Uint8Array(size * MOMENTS);
   for (let moment = 0; moment < MOMENTS; moment += 1) {
-    const seconds = toSeconds(clip.offset + clip.duration * getSpeed(clip) * ((moment + 0.5) / MOMENTS));
+    const seconds = toSeconds(clip.offset + getSpan(clip) * ((moment + 0.5) / MOMENTS));
     const cell = getStripCell(strip, media.stripCount ?? 1, seconds, toSeconds(media.duration));
     const part = [cell.x / strip.width, cell.y / strip.height, cell.width / strip.width, cell.height / strip.height] as const;
     const zoom = getZoom(clip, clip.start + clip.duration * ((moment + 0.5) / MOMENTS));
@@ -211,7 +211,7 @@ const readStills = async (timeline: Timeline, clip: Clip, media: Media): Promise
     const whole = painter.load(strip, strip.width, strip.height);
     const color = getItemColor({ ...timeline, look: undefined, camera: undefined }, { ...clip, look: undefined, grade: undefined, camera: undefined }, media.log);
     return Array.from({ length: STILLS }, (_, moment) => {
-      const seconds = toSeconds(clip.offset + clip.duration * getSpeed(clip) * ((moment + 0.5) / STILLS));
+      const seconds = toSeconds(clip.offset + getSpan(clip) * ((moment + 0.5) / STILLS));
       const { x, y, width, height } = getStripCell(strip, media.stripCount ?? 1, seconds, toSeconds(media.duration));
       painter.compose([{ ...whole, part: [x / strip.width, y / strip.height, width / strip.width, height / strip.height], fit: 'fill', color }], 1, 0);
       const pixels = new Uint8Array(canvas.width * canvas.height * 4);

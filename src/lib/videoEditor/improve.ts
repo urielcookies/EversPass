@@ -6,6 +6,7 @@ import { getTrackSize, type OpenMedia } from './media';
 import { readPictures } from './opening';
 import { findMove, makeLevels, STEADY_WIDTH, type Motion } from './steady';
 import { limitLoudness, VOICE_RATE, VoiceCleaner, VoiceLevel } from './voice';
+import { makeWave } from './wave';
 
 interface WorkOptions {
   /** In seconds. */
@@ -62,25 +63,6 @@ export const measureMotion = async (media: OpenMedia, { length, signal, onProgre
 
 /** In seconds. The first piece has to say how the noise sounds. */
 const PIECE = 8;
-const HEADER = 44;
-
-const makeHeader = (samples: number): ArrayBuffer => {
-  const header = new DataView(new ArrayBuffer(HEADER));
-  const write = (at: number, text: string) => [...text].forEach((letter, index) => header.setUint8(at + index, letter.charCodeAt(0)));
-  write(0, 'RIFF');
-  header.setUint32(4, HEADER - 8 + samples * 2, true);
-  write(8, 'WAVEfmt ');
-  header.setUint32(16, 16, true);
-  header.setUint16(20, 1, true);
-  header.setUint16(22, 1, true);
-  header.setUint32(24, VOICE_RATE, true);
-  header.setUint32(28, VOICE_RATE * 2, true);
-  header.setUint16(32, 2, true);
-  header.setUint16(34, 16, true);
-  write(36, 'data');
-  header.setUint32(40, samples * 2, true);
-  return header.buffer;
-};
 
 /** The same sound with less noise and a voice that is loud enough, as a file of its own. */
 export const cleanVoice = async (media: OpenMedia, { length, signal, onProgress }: WorkOptions): Promise<Blob | null> => {
@@ -117,5 +99,5 @@ export const cleanVoice = async (media: OpenMedia, { length, signal, onProgress 
     left -= part.length;
     return part;
   });
-  return new Blob([makeHeader(wanted - Math.max(0, left)), ...parts], { type: 'audio/wav' });
+  return makeWave(parts, VOICE_RATE);
 };

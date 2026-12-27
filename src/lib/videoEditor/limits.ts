@@ -15,6 +15,7 @@ const LARGEST_2K = 2800 * 1600;
 
 /** Computers with Windows or Linux. Some of those with a touchpad say they have a touch screen. */
 export const isWindowsOrLinux = /^(Win|Linux (x86_64|i686))/.test(navigator.platform);
+const isAndroid = /Android/.test(navigator.userAgent);
 export const isComputer = isWindowsOrLinux || (/^Mac/.test(navigator.platform) && !isAppleTouch);
 
 /** Videos with more pixels than this use everything the device has for decoding. */
@@ -34,7 +35,7 @@ const isChromeOnWindows = /^Win/.test(navigator.platform) && !/Firefox\//.test(n
 /** Edge loses pictures when an HEVC decoder gets a key frame while it still has others, and then playing freezes. */
 export const needsEmptyDecoder = (codec: string): boolean => isChromeOnWindows && /^(hvc1|hev1)/.test(codec);
 /** On the way to a single picture, the ones before it go back right away, so the decoder doesn't stop there either. */
-export const dropsOlder = isWindowsOrLinux;
+export const dropsOlder = isWindowsOrLinux || isAndroid;
 
 export interface DecoderLimits {
   /** Packets a decoder gets before it has to return pictures. */
@@ -51,10 +52,10 @@ export interface DecoderLimits {
 
 export const findLimits = (pixels: number): DecoderLimits => {
   if (pixels > LARGEST_SHARED) {
-    return { inside: MAX_INSIDE_8K, originals: MAX_ORIGINALS_8K, dropsExtra: isWindowsOrLinux, movesWithPictures: isWindowsOrLinux, loadsGently: false };
+    return { inside: MAX_INSIDE_8K, originals: MAX_ORIGINALS_8K, dropsExtra: dropsOlder, movesWithPictures: isWindowsOrLinux, loadsGently: false };
   }
   if (isChromeOnWindows && pixels > LARGEST_2K) {
     return { inside: MAX_INSIDE_4K, originals: MAX_ORIGINALS_4K, dropsExtra: true, movesWithPictures: true, loadsGently: true };
   }
-  return { inside: MAX_INSIDE, originals: MAX_ORIGINALS, dropsExtra: false, movesWithPictures: false, loadsGently: false };
+  return { inside: MAX_INSIDE, originals: MAX_ORIGINALS, dropsExtra: isAndroid, movesWithPictures: false, loadsGently: false };
 };

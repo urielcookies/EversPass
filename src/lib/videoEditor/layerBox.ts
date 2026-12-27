@@ -28,6 +28,9 @@ const SIDE = 0.045;
 
 /** Where a title of this design looks best. */
 export const getTitlePlace = (text: TitleText, shape: Shape): Place => {
+  if (text.sticker) {
+    return { x: 0.5, y: 0.4, size: 1, turn: 0, opacity: 1 };
+  }
   const { align, y } = getTitleDesign(text.design);
   const width = measureTitle(text, SHAPE_RATIOS[shape])?.width ?? 0;
   return { x: align === 'left' ? SIDE + width / 2 : 0.5, y, size: 1, turn: 0, opacity: 1 };

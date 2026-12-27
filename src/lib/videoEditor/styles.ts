@@ -1,7 +1,7 @@
 import { clamp, countBy, maxBy, mean, range } from 'lodash-es';
 import { getBeatMarks, type BeatMark } from './beatCuts';
 import { addTitle, getLength, getMediaLength, getSpeed, getTrack, getVideoClips, setVideos, updateTrack, VIDEO_TRACK_ID, type VideoPart } from './timeline';
-import { PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText } from './types';
+import { isSongFile, PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText } from './types';
 
 type MediaById = Record<string, Media | undefined>;
 
@@ -97,7 +97,7 @@ interface Song {
 /** How loud the song is, from one bar to the next. */
 const readSong = (timeline: Timeline, byId: MediaById): Song => {
   const marks = getBeatMarks(timeline, byId);
-  const songs = timeline.clips.filter(({ mediaId, trackId }) => byId[mediaId]?.kind === 'music' && !getTrack(timeline, trackId)?.isMuted);
+  const songs = timeline.clips.filter(({ mediaId, trackId }) => isSongFile(byId[mediaId]) && !getTrack(timeline, trackId)?.isMuted);
   const end = Math.max(0, ...songs.map(({ start, duration }) => start + duration));
   if (marks.length < 9) {
     const count = Math.ceil((end || LONGEST_WITHOUT_SONG) / QUIET_BEAT);
@@ -163,7 +163,7 @@ const placeShots = (sources: VideoPart[], byId: MediaById, style: VideoStyle, so
     const isOpening = style.openingBeats !== null && song.start !== null && start < song.start - song.gap;
     const level = song.getLevel(start);
     const beats = isLast ? style.lastBeats : fitBeats(isOpening ? (style.openingBeats ?? 4) : style.beats[level], pace);
-    const isPhoto = byId[source.mediaId]?.kind === 'picture';
+    const isPhoto = byId[source.mediaId]?.kind === 'picture' || source.isFrozen === true;
     const speed = getSpeed(source);
     const room = isPhoto ? Infinity : source.duration;
     const wanted = start + beats * song.gap;
@@ -195,6 +195,8 @@ const placeShots = (sources: VideoPart[], byId: MediaById, style: VideoStyle, so
       offset: source.offset + Math.round(spare * speed),
       duration,
       zoom,
+      points: undefined,
+      move: undefined,
       dissolve: index > 0 && style.dissolve > 0 && isCalm && !(song.start !== null && Math.abs(start - song.start) < song.gap) ? toTicks(style.dissolve) : undefined,
     });
     start = end;
@@ -209,7 +211,7 @@ const placeShots = (sources: VideoPart[], byId: MediaById, style: VideoStyle, so
 const moveSong = (timeline: Timeline, byId: MediaById, skipsIntro: boolean): Timeline => {
   const { styledSong, ...rest } = timeline;
   const restored: Timeline = { ...rest, clips: timeline.clips.map((clip) => (clip.id === styledSong?.id ? { ...clip, ...styledSong } : clip)) };
-  const song = restored.clips.filter(({ mediaId }) => byId[mediaId]?.kind === 'music').sort((a, b) => a.start - b.start)[0];
+  const song = restored.clips.filter(({ mediaId }) => isSongFile(byId[mediaId])).sort((a, b) => a.start - b.start)[0];
   if (!skipsIntro || !song || song.start > 0) {
     return restored;
   }
@@ -231,7 +233,7 @@ export const applyStyle = (before: Timeline, sources: VideoPart[], byId: MediaBy
   const song = readSong(timeline, byId);
   const tries = [pace, pace * 2, pace * 4].map((speed) => placeShots(sources, byId, style, song, speed));
   const parts = tries.find(({ length }) => length === sources.length) ?? maxBy(tries, 'length') ?? [];
-  const hasSong = timeline.clips.some(({ mediaId }) => byId[mediaId]?.kind === 'music');
+  const hasSong = timeline.clips.some(({ mediaId }) => isSongFile(byId[mediaId]));
   const clean: Timeline = { ...timeline, clips: timeline.clips.filter(({ isFromStyle }) => !isFromStyle) };
   let next = setVideos(clean, parts);
   next = {

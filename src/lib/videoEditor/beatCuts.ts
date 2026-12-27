@@ -1,5 +1,6 @@
 import { findLast, maxBy, minBy, range } from 'lodash-es';
-import { getMediaLength, getSpeed, getTrack, getVideoClips, MIN_DURATION, setVideos, type VideoPart } from './timeline';
+import { shiftPoints } from './moves';
+import { getLongest, getMediaLength, getSpan, getTrack, getVideoClips, MIN_DURATION, setVideos, withDuration, type VideoPart } from './timeline';
 import { toTicks, type Media, type Timeline } from './types';
 
 type MediaById = Record<string, Media | undefined>;
@@ -47,8 +48,7 @@ export const matchCuts = (timeline: Timeline, marks: BeatMark[], byId: MediaById
   let start = 0;
   let previous = 0;
   const parts = getVideoClips(timeline).map((clip): VideoPart => {
-    const speed = getSpeed(clip);
-    const longest = (getMediaLength(byId[clip.mediaId]) - clip.offset) / speed || clip.duration;
+    const longest = getLongest(clip, getMediaLength(byId[clip.mediaId])) || clip.duration;
     const fits = ({ time }: BeatMark) => time >= start + SHORTEST_CLIP && time <= start + longest;
     const usual = start + (pace === 'keep' ? clip.duration : previous || clip.duration);
     const end =
@@ -59,7 +59,7 @@ export const matchCuts = (timeline: Timeline, marks: BeatMark[], byId: MediaById
     const duration = end ? end.time - start : Math.min(longest, usual - start);
     start += duration;
     previous = duration;
-    return { ...clip, duration };
+    return withDuration(clip, duration);
   });
   return setVideos(timeline, parts);
 };
@@ -96,8 +96,9 @@ export const fillCuts = (timeline: Timeline, sources: VideoPart[], cuts: number[
       break;
     }
     const duration = Math.min(length, source.duration);
-    parts.push({ ...source, duration });
-    source.offset += Math.round(duration * getSpeed(source));
+    parts.push(withDuration(source, duration));
+    source.offset += source.isReversed ? 0 : getSpan({ ...source, duration });
+    source.points = shiftPoints(source, duration).points;
     source.duration -= duration;
     next = left.indexOf(source) + 1;
     start += duration;

@@ -1,6 +1,6 @@
 import { sortBy } from 'lodash-es';
 import { isAudible } from './levels';
-import { getVideoClips } from './timeline';
+import { getSpan, getSpeed, getVideoClips } from './timeline';
 import type { FontName } from './titles';
 import { toSeconds, toTicks, type Captions, type CaptionWord, type Clip, type Media, type Timeline } from './types';
 
@@ -61,7 +61,7 @@ export interface CaptionLine {
 }
 
 /** Whether what is said in a clip can be heard, and written. */
-const isSpoken = (timeline: Timeline, clip: Clip): boolean => isAudible(timeline, clip);
+const isSpoken = (timeline: Timeline, clip: Clip): boolean => isAudible(timeline, clip) && !clip.isReversed;
 
 /** Splits something into parts of about the same length, so no word is left alone at the end. */
 const divide = <T>(items: readonly T[], getLength: (item: T) => number, longest: number, most: number): T[][] => {
@@ -87,8 +87,8 @@ const divide = <T>(items: readonly T[], getLength: (item: T) => number, longest:
 
 const readClip = (clip: Clip, words: readonly CaptionWord[], style: CaptionStyle, room: number): CaptionLine[] => {
   const from = toSeconds(clip.offset);
-  const to = toSeconds(clip.offset + clip.duration);
-  const toTimeline = (seconds: number) => clip.start + toTicks(Math.min(to, Math.max(from, seconds)) - from);
+  const to = toSeconds(clip.offset + getSpan(clip));
+  const toTimeline = (seconds: number) => clip.start + toTicks((Math.min(to, Math.max(from, seconds)) - from) / getSpeed(clip));
   // What is said without a pause, up to the end of a sentence
   const phrases: { word: CaptionWord; index: number }[][] = [];
   words.forEach((word, index) => {
@@ -150,8 +150,9 @@ export const getUnheard = (timeline: Timeline, getMedia: (id: string) => Media |
   const parts = new Map<string, { from: number; to: number }>();
   getVideoClips(timeline)
     .filter((clip) => isSpoken(timeline, clip) && getMedia(clip.mediaId)?.hasSound && !timeline.captions?.words[clip.mediaId])
-    .forEach(({ mediaId, offset, duration }) => {
-      const [from, to] = [toSeconds(offset), toSeconds(offset + duration)];
+    .forEach((clip) => {
+      const { mediaId, offset } = clip;
+      const [from, to] = [toSeconds(offset), toSeconds(offset + getSpan(clip))];
       const part = parts.get(mediaId);
       parts.set(mediaId, { from: Math.min(part?.from ?? from, from), to: Math.max(part?.to ?? to, to) });
     });

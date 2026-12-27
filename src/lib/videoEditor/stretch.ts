@@ -1,5 +1,5 @@
 import { AudioBufferSink, type InputAudioTrack } from 'mediabunny';
-import { getSpeed } from './timeline';
+import { getSpan, getSpeed } from './timeline';
 import { toSeconds, type Clip } from './types';
 
 /** Slower or faster than this, voices can't be understood, so those clips stay silent. */
@@ -88,14 +88,15 @@ export interface SoundPart {
   start: number;
 }
 
-/** The sound of a clip at its own speed, from one time to another, in seconds after the clip begins. */
+/** The sound of a clip at its own speed, and in its own direction, from one time to another, in seconds after the clip begins. */
 export const readStretched = async function* (context: BaseAudioContext, audio: InputAudioTrack, clip: Clip, from: number, to: number): AsyncGenerator<SoundPart, void, unknown> {
   const speed = getSpeed(clip);
-  const [offset, length] = [toSeconds(clip.offset), toSeconds(clip.duration)];
+  const [offset, length, span] = [clip.offset, clip.duration, getSpan(clip)].map(toSeconds);
   for (let number = Math.max(0, Math.floor((from - BLEND) / PART)); number * PART < Math.min(to, length); number += 1) {
     const start = number * PART;
     const end = Math.min(length, start + PART + BLEND);
-    const [first, last] = [offset + start * speed, offset + end * speed];
+    // The other way around, a part is as far from the end as it would be from the start
+    const [first, last] = clip.isReversed ? [span - end * speed, span - start * speed].map((time) => offset + Math.max(0, time)) : [offset + start * speed, offset + end * speed];
     let channels: Float32Array<ArrayBuffer>[] = [];
     let rate = 0;
     for await (const { buffer, timestamp } of new AudioBufferSink(audio).buffers(first, last)) {
@@ -109,7 +110,10 @@ export const readStretched = async function* (context: BaseAudioContext, audio: 
     if (rate === 0) {
       continue;
     }
-    const stretched = stretch(channels, rate, speed);
+    if (clip.isReversed) {
+      channels.forEach((channel) => channel.reverse());
+    }
+    const stretched = speed === 1 ? channels : stretch(channels, rate, speed);
     const buffer = context.createBuffer(stretched.length, Math.max(1, stretched[0].length), rate);
     const blend = Math.round(BLEND * rate);
     const isLast = end >= length;

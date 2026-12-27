@@ -135,7 +135,7 @@ export class LiveLayers {
 
   private open(clip: Clip, from: number, to: number): Reel | null {
     const found = getTrack(this.getMedia(clip.mediaId));
-    return found && new Reel(clip.id, found.track, toSeconds(getMediaTime(clip, from)), toSeconds(getMediaTime(clip, to)), this.decoders, this.painter, { isCopy: found.isCopy, speed: getSpeed(clip) });
+    return found && new Reel(clip.id, found.track, toSeconds(getMediaTime(clip, from)), toSeconds(getMediaTime(clip, to)), this.decoders, this.painter, { isCopy: found.isCopy, speed: getSpeed(clip), isBackward: clip.isReversed });
   }
 }
 

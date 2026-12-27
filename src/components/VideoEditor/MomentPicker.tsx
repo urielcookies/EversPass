@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { clamp } from 'lodash-es';
 import { usePageText } from '@/i18n/usePageText';
-import { getSpeed } from '@/lib/videoEditor/timeline';
+import { getSpan } from '@/lib/videoEditor/timeline';
 import { toSeconds, toTicks, type Clip, type Media } from '@/lib/videoEditor/types';
 import ClipPicture from './ClipPicture';
 import { formatTime } from './formatTime';
@@ -25,7 +25,7 @@ const MomentPicker = ({ clip, media, onChange, onDone }: MomentPickerProps) => {
   const grabRef = useRef<number | null>(null);
   const [width, setWidth] = useState(0);
   const seconds = toSeconds(media.duration);
-  const length = Math.min(seconds, toSeconds(clip.duration) * getSpeed(clip));
+  const length = Math.min(seconds, toSeconds(getSpan(clip)));
   const offset = toSeconds(clip.offset);
   const last = Math.max(0, seconds - length);
 

@@ -1,7 +1,9 @@
-import { uniq } from 'lodash-es';
+import { clamp, findLast, uniq } from 'lodash-es';
 import { VideoSampleSink, type InputVideoTrack } from 'mediabunny';
 import { getCaptionStyle } from './captions';
+import { findFileRate } from './frameRates';
 import { getViewZoom } from './framing';
+import { getLargestPlace, getPlaceAt, getViews } from './moves';
 import { getLight } from './levels';
 import { loadLuts } from './luts';
 import type { OpenMedia } from './media';
@@ -64,10 +66,102 @@ export class ForwardReader {
   }
 }
 
+/** How much of the graphics chip's memory pictures can take while they wait to be shown the other way around. */
+const getBackwardBytes = (): number => (((navigator as { deviceMemory?: number }).deviceMemory ?? 4) >= 8 ? 400 : 160) * 2 ** 20;
+const [LEAST_BACKWARD, MOST_BACKWARD] = [4, 24];
+
+/** Videos can only be read forward, so this many pictures are read at once and shown from the last to the first. */
+const countBackward = (painter: Painter, zoom: number): number => {
+  const { width, height } = painter.getSize();
+  return clamp(Math.floor(getBackwardBytes() / (width * height * zoom ** 2 * 4)), LEAST_BACKWARD, MOST_BACKWARD);
+};
+
+/** Pictures for the frames of a clip that plays backwards, in the order they show. Each frame can be a mixture. Whoever gets one has to release it. */
+export const readBackward = async function* (
+  frames: { time: number; weight: number }[][],
+  read: (times: number[]) => AsyncGenerator<Picture | null, void, unknown>,
+  painter: Painter,
+  zoom: number,
+): AsyncGenerator<PictureCopy | null, void, unknown> {
+  const longest = Math.max(1, ...frames.map(({ length }) => length));
+  const most = Math.max(1, Math.floor(countBackward(painter, zoom) / longest));
+  for (let from = 0; from < frames.length; from += most) {
+    const forward = frames.slice(from, from + most).reverse();
+    const done: (PictureCopy | null)[] = [];
+    let parts: { copy: PictureCopy; weight: number }[] = [];
+    let count = 0;
+    for await (const picture of read(forward.flat().map(({ time }) => time))) {
+      const frame = forward[done.length];
+      if (picture) {
+        parts.push({ copy: painter.copy(picture, undefined, false, zoom), weight: frame[count].weight });
+        picture.close();
+      }
+      count += 1;
+      if (count === frame.length) {
+        done.push(parts.length > 0 ? painter.mix(parts) : null);
+        parts = [];
+        count = 0;
+      }
+    }
+    // At its end, a file can have fewer pictures than it should
+    while (done.length < forward.length) {
+      done.push(null);
+    }
+    for (const picture of done.reverse()) {
+      yield picture;
+    }
+  }
+};
+
+/** Reads one video backward, for whatever is drawn next to the main one. It keeps its pictures, so nobody else releases them. */
+class BackwardReader {
+  private copies: PictureCopy[] = [];
+  private from = Infinity;
+  private to = -Infinity;
+
+  constructor(
+    private readonly open: (from: number) => AsyncGenerator<Picture, void, unknown>,
+    private readonly painter: Painter,
+    private readonly zoom: number,
+    /** Pictures in a second. */
+    private readonly rate: number,
+  ) {}
+
+  /** The picture that shows at a time, in seconds. */
+  async read(time: number): Promise<PictureCopy | null> {
+    if (time < this.from || time > this.to) {
+      await this.load(time);
+    }
+    return findLast(this.copies, ({ timestamp }) => timestamp <= time + 1e-6) ?? this.copies[0] ?? null;
+  }
+
+  close(): void {
+    this.copies.forEach((copy) => this.painter.release(copy));
+    this.copies = [];
+  }
+
+  private async load(time: number): Promise<void> {
+    this.close();
+    this.from = Math.max(0, time - (countBackward(this.painter, this.zoom) - 2) / this.rate);
+    this.to = time;
+    for await (const picture of this.open(this.from)) {
+      const isLater = picture.timestamp > time + 1e-6;
+      if (!isLater || this.copies.length === 0) {
+        this.copies.push(this.painter.copy(picture, undefined, false, this.zoom));
+      }
+      picture.close();
+      if (isLater) {
+        break;
+      }
+    }
+  }
+}
+
 /** Draws the frames of the finished video that are more than one picture, all from the originals. */
 export class FrameComposer {
   private readonly art: SceneArt;
   private readonly readers = new Map<string, ForwardReader>();
+  private readonly backward = new Map<string, BackwardReader>();
   private main: PictureCopy | null = null;
   private mainId: string | null = null;
 
@@ -109,16 +203,30 @@ export class FrameComposer {
         this.readers.delete(id);
       }
     });
+    this.backward.forEach((reader, id) => {
+      if (!wanted.has(id)) {
+        reader.close();
+        this.backward.delete(id);
+      }
+    });
     const copies = new Map<string, PictureCopy>();
+    const kept = new Map<string, PictureCopy>();
     for (const [id, item] of wanted) {
+      if (item.isReversed) {
+        const picture = await this.readBack(id, item, time);
+        if (picture) {
+          kept.set(id, picture);
+        }
+        continue;
+      }
       const picture = await this.read(id, item, time);
       if (picture) {
-        copies.set(id, this.painter.copy(picture, undefined, false, Math.max(1, item.place?.size ?? 1) * getZoom(item, time) * this.getCrop(item) * this.getView(item)));
+        copies.set(id, this.painter.copy(picture, undefined, false, Math.max(1, getPlaceAt(item, time)?.size ?? 1) * getZoom(item, time) * this.getCrop(item) * this.getView(item)));
       }
     }
     const photo = clip && this.art.getPhoto(this.getMedia(clip.mediaId));
     const getCopy = (id: string) => {
-      const copy = copies.get(id);
+      const copy = copies.get(id) ?? kept.get(id);
       return copy ? fromCopy(copy) : null;
     };
     const items = buildScene(
@@ -139,12 +247,12 @@ export class FrameComposer {
 
   /** How much closer than usual a clip ever gets, since its pictures need more pixels then. */
   getClosest(clip: Clip): number {
-    return Math.max(1, clip.zoom?.from ?? 1, clip.zoom?.to ?? 1) * Math.max(1, clip.place?.size ?? 1) * this.getCrop(clip) * this.getView(clip);
+    return Math.max(1, clip.zoom?.from ?? 1, clip.zoom?.to ?? 1) * Math.max(1, getLargestPlace(clip)) * this.getCrop(clip) * this.getView(clip);
   }
 
-  private getView({ view }: Clip): number {
+  private getView(clip: Clip): number {
     const { width, height } = this.painter.getSize();
-    return getViewZoom(view, width / height);
+    return Math.max(...getViews(clip).map((view) => getViewZoom(view, width / height)));
   }
 
   /** Steady pictures are a little closer, so they need more pixels. */
@@ -155,6 +263,8 @@ export class FrameComposer {
   dispose(): void {
     this.readers.forEach((reader) => reader.close());
     this.readers.clear();
+    this.backward.forEach((reader) => reader.close());
+    this.backward.clear();
     this.releaseMain();
     this.art.dispose();
   }
@@ -164,6 +274,20 @@ export class FrameComposer {
       this.painter.release(this.main);
     }
     this.main = null;
+  }
+
+  private async readBack(id: string, clip: Clip, time: number): Promise<PictureCopy | null> {
+    const media = this.getMedia(clip.mediaId);
+    const { video, original } = media ?? {};
+    if (!video) {
+      return null;
+    }
+    const zoom = this.getClosest(clip);
+    const reader =
+      this.backward.get(id) ??
+      new BackwardReader((from) => (original ? readUnreadable(original, this.painter.getSize(), zoom, { from }) : readTrack(video, from)), this.painter, zoom, await findFileRate(media));
+    this.backward.set(id, reader);
+    return reader.read(toSeconds(getMediaTime(clip, time)));
   }
 
   private async read(id: string, clip: Clip, time: number): Promise<Picture | null> {

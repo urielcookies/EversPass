@@ -9,7 +9,7 @@ import { askForAccess, holdLink, readLink, type AddedFile, type MissingReason } 
 import { addCopy, canRead, holdFile, inspectMedia, isPhoto, isSound, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, playOnlyCopy, prepareLog, readLog, type HeldFile, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { noteError } from '@/lib/report/lastSteps';
 import { deleteFile, isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
-import { toSeconds, toTicks, type Media, type MediaProblem } from '@/lib/videoEditor/types';
+import { isSongFile, toSeconds, toTicks, type Media, type MediaProblem } from '@/lib/videoEditor/types';
 import { useSoftCopies } from './useSoftCopies';
 
 export interface FailedFile extends AddedFile {
@@ -57,6 +57,8 @@ interface AddOptions {
   isLayer?: boolean;
   /** Someone read that the page could close, and wants to try. */
   allowsRisky?: boolean;
+  /** It was recorded here. */
+  isVoice?: boolean;
   onAdded: (media: Media) => void;
 }
 
@@ -267,7 +269,7 @@ export const useProjectMedia = (projectId: string) => {
           if (open.audio && !item.peaks) {
             await change(id, { peaks: await makePeaks(open.audio, seconds, turns) });
           }
-          if (open.audio && item.kind === 'music' && !item.beats) {
+          if (open.audio && isSongFile(item) && !item.beats) {
             await change(id, { beats: await findBeats(open.audio, seconds, turns.wait).catch(() => NO_BEATS) });
           }
         } catch {
@@ -465,7 +467,7 @@ export const useProjectMedia = (projectId: string) => {
   );
 
   const add = useCallback(
-    async ({ files, isLayer, allowsRisky, onAdded }: AddOptions): Promise<FailedFile[]> => {
+    async ({ files, isLayer, allowsRisky, isVoice, onAdded }: AddOptions): Promise<FailedFile[]> => {
       const failed: FailedFile[] = [];
       // Cameras number their files, so this is the order they were filmed in
       const sorted = [...files].sort((a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true }));
@@ -480,7 +482,7 @@ export const useProjectMedia = (projectId: string) => {
         await prepareLog(open, log);
         await learnKind(open);
         const camera = info.kind === 'video' ? await findCameraName(file).catch(() => null) : null;
-        return { id, projectId, name, size: file.size, ...info, log, camera };
+        return { id, projectId, name, size: file.size, ...info, log, camera, ...(isVoice && { isVoice }) };
       };
       /** Says whether the clip has a copy now, so the file isn't needed anymore. */
       const addOne = async (added: AddedFile): Promise<boolean> => {

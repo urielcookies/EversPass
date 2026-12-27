@@ -40,6 +40,37 @@ const DesignButton = ({ id, name, color, isChosen, onChoose }: DesignButtonProps
   );
 };
 
+/** The colors to choose from, and any other one. */
+export const ColorDots = ({ color, onChange }: { color: string | null; onChange: (color: string) => void }) => {
+  const { t } = usePageText();
+  return (
+    <div role="group" aria-label={t('Color')} className="flex flex-wrap items-center gap-2">
+      {TITLE_COLORS.map((item) => (
+        <button
+          key={item}
+          type="button"
+          aria-label={item}
+          aria-pressed={color === item}
+          onClick={() => onChange(item)}
+          style={{ backgroundColor: item }}
+          className={cn(
+            'h-9 w-9 rounded-full border border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-600',
+            color === item && 'ring-2 ring-sky-600 ring-offset-2 ring-offset-white dark:ring-sky-300 dark:ring-offset-slate-900',
+          )}
+        />
+      ))}
+      <input
+        type="color"
+        aria-label={t('Any color')}
+        title={t('Any color')}
+        value={color ?? TITLE_COLORS[0]}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-9 w-12 cursor-pointer rounded border border-slate-400 bg-transparent dark:border-slate-600"
+      />
+    </div>
+  );
+};
+
 interface TitleDialogProps {
   /** A title that is there already, or null for a new one. */
   text: TitleText | null;
@@ -110,30 +141,7 @@ const TitleDialog = ({ text, onSave, onClose }: TitleDialogProps) => {
           <p className="text-sm">{t('Behind the letters')}</p>
           <Chips<TitleBacking> isRow label={t('Behind the letters')} items={TITLE_BACKINGS.map((value) => ({ value, name: t(BACKING_NAMES[value]) }))} value={getBackingOf(draft)} onChange={(backing) => update({ backing })} />
         </div>
-        <div role="group" aria-label={t('Color')} className="flex flex-wrap items-center gap-2">
-          {TITLE_COLORS.map((color) => (
-            <button
-              key={color}
-              type="button"
-              aria-label={color}
-              aria-pressed={draft.color === color}
-              onClick={() => update({ color })}
-              style={{ backgroundColor: color }}
-              className={cn(
-                'h-9 w-9 rounded-full border border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-600',
-                draft.color === color && 'ring-2 ring-sky-600 ring-offset-2 ring-offset-white dark:ring-sky-300 dark:ring-offset-slate-900',
-              )}
-            />
-          ))}
-          <input
-            type="color"
-            aria-label={t('Any color')}
-            title={t('Any color')}
-            value={draft.color}
-            onChange={(event) => update({ color: event.target.value })}
-            className="h-9 w-12 cursor-pointer rounded border border-slate-400 bg-transparent dark:border-slate-600"
-          />
-        </div>
+        <ColorDots color={draft.color} onChange={(color) => update({ color })} />
         <Button type="submit" variant="primary-cta" className="h-11 w-full" disabled={isEmpty}>
           {text ? t('Save') : t('Add it')}
         </Button>

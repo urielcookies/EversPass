@@ -7,7 +7,7 @@ import { getTitlePlace } from '@/lib/videoEditor/layerBox';
 import { loadTitleFonts } from '@/lib/videoEditor/titles';
 import { applyStyle, getStyleSources, learnStyle, readMyStyles, saveMyStyles, VIDEO_STYLES, type StyledVideo, type VideoStyle } from '@/lib/videoEditor/styles';
 import { createId, getVideoClips } from '@/lib/videoEditor/timeline';
-import type { Media, Timeline } from '@/lib/videoEditor/types';
+import { isSongFile, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { Chips } from './controls';
@@ -38,7 +38,7 @@ const StyleDialog = ({ timeline, byId, isListening, onApply, onClose }: StyleDia
   const style = styles.find(({ id }) => id === styleId) ?? VIDEO_STYLES[0];
   const listRef = useRef<HTMLUListElement>(null);
   useGlide(listRef, mine.map(({ id }) => id).join());
-  const hasSong = timeline.clips.some(({ mediaId }) => byId[mediaId]?.kind === 'music');
+  const hasSong = timeline.clips.some(({ mediaId }) => isSongFile(byId[mediaId]));
 
   const keep = (next: VideoStyle[]) => {
     setHasProblem(!saveMyStyles(next));

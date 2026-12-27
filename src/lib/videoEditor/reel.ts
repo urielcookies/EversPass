@@ -1,5 +1,5 @@
-import { sortBy } from 'lodash-es';
-import { EncodedPacketSink, VideoSample, type InputVideoTrack } from 'mediabunny';
+import { orderBy, sortBy } from 'lodash-es';
+import { EncodedPacketSink, VideoSample, type EncodedPacket, type InputVideoTrack } from 'mediabunny';
 import type { DecoderJob, DecoderLine, DecoderPool } from './decoders';
 import type { Painter, PictureCopy } from './painter';
 
@@ -14,6 +14,11 @@ const MOST_BEYOND = 16;
 const SHORTEST_STAY = 0.8;
 const MAX_EARLY = 0.25;
 const MAX_LATE = 0.5;
+/** Backward, everything from one key frame to the next has to be read before the last of it can show. This many are kept of it, and of a second at most. */
+const GROUP_PICTURES = 32;
+const MOST_BACKWARD_A_SECOND = 40;
+/** The next part of a clip that plays backwards is read when fewer pictures than this are left. */
+const BACKWARD_AHEAD = 12;
 /** Times that fall right between two pictures belong to the later one. */
 const ROUNDING = 2e-6;
 
@@ -29,6 +34,9 @@ export class Reel {
   /** Pictures still inside the decoder, which can return them out of order. */
   private readonly inside = new Set<number>();
   private queue: PictureCopy[] = [];
+  /** Backward: what was copied of the part that is read right now, and whether that has all of it. */
+  private pile: PictureCopy[] = [];
+  private isPileWhole = false;
   private shown: PictureCopy | null = null;
   private shownAt = -Infinity;
   private job: DecoderJob | null = null;
@@ -48,9 +56,9 @@ export class Reel {
     private readonly decoders: DecoderPool,
     private readonly painter: Pick<Painter, 'copy' | 'release'>,
     /** Reads the small version, and how much faster than filmed it plays. */
-    private readonly options: { isCopy?: boolean; speed?: number } = {},
+    private readonly options: { isCopy?: boolean; speed?: number; /** From is later than to then. */ isBackward?: boolean } = {},
   ) {
-    void this.read(track, from, to)
+    void (options.isBackward ? this.readBackward(track, from, to) : this.read(track, from, to))
       // The rest of this clip can't be read. Its last picture stays until the next clip
       .catch(() => undefined)
       .finally(() => {
@@ -89,15 +97,21 @@ export class Reel {
     if (this.isClosed) {
       return;
     }
+    if (this.options.isBackward) {
+      this.pile.push(...this.copy(this.originals.splice(0, most)));
+      if (this.isPileWhole && this.originals.length === 0) {
+        this.queue.push(...orderBy(this.pile, 'timestamp', 'desc'));
+        this.pile = [];
+        this.isPileWhole = false;
+      }
+      this.wake?.();
+      return;
+    }
     const earliestInside = this.isRead ? Infinity : Math.min(Infinity, ...this.inside);
     this.originals = sortBy(this.originals, 'time');
     const isFull = this.originals.length >= (this.line?.limits.originals ?? Infinity);
     const inOrder = this.originals.filter(({ time }) => time * 1e6 < earliestInside).length;
-    this.originals.splice(0, Math.min(most, isFull ? Math.max(1, inOrder) : inOrder)).forEach(({ frame, time }) => {
-      const sample = new VideoSample(frame, { rotation: this.rotation, timestamp: time });
-      this.queue.push(this.painter.copy(sample, undefined, this.options.isCopy));
-      sample.close();
-    });
+    this.queue.push(...this.copy(this.originals.splice(0, Math.min(most, isFull ? Math.max(1, inOrder) : inOrder))));
     this.wake?.();
   }
 
@@ -107,9 +121,10 @@ export class Reel {
     let hasMoved = false;
     while (this.queue.length > 1) {
       const [current, next] = this.queue;
-      const duration = next.timestamp - current.timestamp;
+      const duration = Math.abs(next.timestamp - current.timestamp);
       const stay = duration / (this.options.speed ?? 1);
-      const early = next.timestamp - time;
+      // Backward, a picture makes room for the next one at the moment it began
+      const early = this.options.isBackward ? time - current.timestamp : next.timestamp - time;
       const isLate = early <= -duration * MAX_LATE;
       const isDue = !hasMoved && early <= duration * MAX_EARLY && now - this.shownAt >= stay * SHORTEST_STAY;
       if (!isLate && !isDue) {
@@ -136,21 +151,89 @@ export class Reel {
   /** How many seconds the pictures are late, when this device can't keep up. */
   getDelay(time: number): number {
     const newest = this.queue.at(-1);
-    return this.isDone || !newest ? 0 : time - newest.timestamp;
+    return this.isDone || !newest ? 0 : (time - newest.timestamp) * (this.options.isBackward ? -1 : 1);
   }
 
   close(): void {
     this.isClosed = true;
     this.job?.stop();
     this.originals.forEach(({ frame }) => frame.close());
-    this.queue.forEach((picture) => this.painter.release(picture));
+    [...this.queue, ...this.pile].forEach((picture) => this.painter.release(picture));
     this.originals = [];
     this.queue = [];
+    this.pile = [];
     this.wake?.();
   }
 
   private get isDone(): boolean {
-    return this.isRead && this.originals.length === 0;
+    return this.isRead && this.originals.length === 0 && this.pile.length === 0;
+  }
+
+  private copy(originals: Original[]): PictureCopy[] {
+    return originals.map(({ frame, time }) => {
+      const sample = new VideoSample(frame, { rotation: this.rotation, timestamp: time });
+      const copy = this.painter.copy(sample, undefined, this.options.isCopy);
+      sample.close();
+      return copy;
+    });
+  }
+
+  /** One part after another, from the last key frame to the first one it needs. */
+  private async readBackward(track: InputVideoTrack, from: number, to: number): Promise<void> {
+    const packets = new EncodedPacketSink(track);
+    const [line, last] = await Promise.all([this.decoders.getLine(track, this.options.isCopy), packets.getPacket(Math.max(0, to) + ROUNDING, { metadataOnly: true })]);
+    this.rotation = await track.getRotation();
+    if (!line) {
+      return;
+    }
+    this.line = line;
+    const lowest = last?.timestamp ?? 0;
+    const endTurn = await line.takeTurn();
+    try {
+      let end = from + ROUNDING;
+      let key = (await packets.getKeyPacket(end, { verifyKeyPackets: true })) ?? (await packets.getFirstPacket());
+      while (key && !this.isClosed && !line.hasFailed) {
+        const begin = Math.max(key.timestamp, lowest);
+        await this.readGroup(line, packets, key, begin, end);
+        end = key.timestamp;
+        const before: EncodedPacket | null = end > lowest ? await packets.getKeyPacket(end - ROUNDING, { verifyKeyPackets: true }) : null;
+        key = before && before.timestamp < end ? before : null;
+      }
+      this.isCut = line.hasFailed;
+    } finally {
+      endTurn();
+    }
+  }
+
+  /** Every picture from begin until end, which isn't part of it. */
+  private async readGroup(line: DecoderLine, packets: EncodedPacketSink, key: EncodedPacket, begin: number, end: number): Promise<void> {
+    const gap = Math.max((end - begin) / GROUP_PICTURES, (this.options.speed ?? 1) / MOST_BACKWARD_A_SECOND) * 0.9;
+    let kept = -Infinity;
+    const job = line.start((frame, microseconds) => {
+      const time = microseconds / 1e6;
+      const isShown = time >= begin - ROUNDING && time < end - ROUNDING / 2;
+      if (this.isClosed || !isShown || time - kept < gap) {
+        frame.close();
+      } else {
+        kept = time;
+        this.originals.push({ frame, time });
+      }
+    });
+    this.job = job;
+    let packet: EncodedPacket | null = key;
+    let beyond = 0;
+    while (packet && beyond < PACKETS_BEYOND && !this.isClosed && !line.hasFailed) {
+      if (packet.timestamp >= key.timestamp) {
+        job.feed(packet);
+      }
+      beyond += packet.timestamp >= end ? 1 : 0;
+      await job.waitForRoom();
+      await this.waitUntil(() => this.originals.length < line.limits.originals);
+      packet = await packets.getNextPacket(packet);
+    }
+    await job.flush();
+    this.isPileWhole = true;
+    await this.waitUntil(() => !this.isPileWhole && this.queue.length < BACKWARD_AHEAD);
   }
 
   private async read(track: InputVideoTrack, from: number, to: number): Promise<void> {
@@ -211,7 +294,11 @@ export class Reel {
   }
 
   private async waitForSpace(mostOriginals: number): Promise<void> {
-    while (!this.isClosed && (this.queue.length + this.originals.length >= READY_PICTURES || this.originals.length >= mostOriginals)) {
+    await this.waitUntil(() => this.queue.length + this.originals.length < READY_PICTURES && this.originals.length < mostOriginals);
+  }
+
+  private async waitUntil(isReady: () => boolean): Promise<void> {
+    while (!this.isClosed && !isReady()) {
       await new Promise<void>((resolve) => {
         this.wake = resolve;
       });

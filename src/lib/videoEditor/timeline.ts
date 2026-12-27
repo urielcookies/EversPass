@@ -1,4 +1,5 @@
-import { clamp, minBy, orderBy, sortBy, sumBy, uniq } from 'lodash-es';
+import { clamp, minBy, omit, orderBy, sortBy, sumBy, uniq } from 'lodash-es';
+import { fitPoints, getPlaceAt, getViewAt, shiftPoints, stretchPoints } from './moves';
 import { toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText, type Track, type TrackKind } from './types';
 
 export const MIN_DURATION = toTicks(0.1);
@@ -9,7 +10,7 @@ const TITLE_DURATION = toTicks(4);
 /** Photos can be as long as anyone wants. */
 export const NO_END = Number.MAX_SAFE_INTEGER;
 
-type NewClip = Pick<Media, 'id' | 'kind' | 'duration'>;
+type NewClip = Pick<Media, 'id' | 'kind' | 'duration' | 'isVoice'>;
 
 export const createId = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -26,8 +27,33 @@ const getEnd = ({ start, duration }: Clip): number => start + duration;
 
 export const getSpeed = ({ speed = 1 }: Pick<Clip, 'speed'>): number => speed;
 
+type Timed = Pick<Clip, 'offset' | 'duration' | 'speed' | 'isReversed' | 'isFrozen'>;
+
+/** How much of its file a clip goes through. */
+export const getSpan = (clip: Pick<Timed, 'duration' | 'speed' | 'isFrozen'>): number => (clip.isFrozen ? 0 : Math.round(clip.duration * getSpeed(clip)));
+
 /** The moment of the file that shows at a time on the timeline. */
-export const getMediaTime = (clip: Clip, time: number): number => clip.offset + Math.round((time - clip.start) * getSpeed(clip));
+export const getMediaTime = (clip: Clip, time: number): number => {
+  if (clip.isFrozen) {
+    return clip.offset;
+  }
+  const passed = Math.round((time - clip.start) * getSpeed(clip));
+  // The end itself belongs to what comes after it
+  return clip.isReversed ? Math.max(0, clip.offset + getSpan(clip) - passed - 1) : clip.offset + passed;
+};
+
+/** Whether the sound in the file has to be changed before it can play. */
+export const changesSound = (clip: Pick<Clip, 'speed' | 'isReversed'>): boolean => getSpeed(clip) !== 1 || clip.isReversed === true;
+
+/** How long a clip could be from where it begins, in a file of this length. */
+export const getLongest = (clip: Timed, fileLength: number): number =>
+  clip.isFrozen || fileLength === NO_END ? NO_END : (clip.isReversed ? clip.offset + getSpan(clip) : fileLength - clip.offset) / getSpeed(clip);
+
+/** Ends a clip sooner or later. It still begins with the same picture. */
+export const withDuration = <T extends Timed>(clip: T, duration: number): T => {
+  const next = { ...clip, duration };
+  return clip.isReversed ? { ...next, offset: Math.max(0, clip.offset + getSpan(clip) - getSpan(next)) } : next;
+};
 
 /** How long a file is, where photos never end. */
 export const getMediaLength = (media: Pick<Media, 'kind' | 'duration'> | undefined): number =>
@@ -149,20 +175,43 @@ export const updateClip = (timeline: Timeline, id: string, change: Partial<Omit<
   clips: timeline.clips.map((clip) => (clip.id === id ? { ...clip, ...change } : clip)),
 });
 
+/** Changes something that depends on how the clip is right then, like its points. */
+export const changeClip = (timeline: Timeline, id: string, getChange: (clip: Clip) => Partial<Clip> | null): Timeline => {
+  const clip = timeline.clips.find((current) => current.id === id);
+  const change = clip && getChange(clip);
+  return change ? updateClip(timeline, id, change) : timeline;
+};
+
 export const SPEEDS = [0.25, 0.4, 0.5, 0.75, 1, 1.5, 2, 4, 8] as const;
 
 /** The same part of the file, in less or more time. */
 export const setSpeed = (timeline: Timeline, id: string, speed: number): Timeline => {
   const clip = timeline.clips.find((current) => current.id === id);
-  if (!clip) {
+  if (!clip || clip.isFrozen) {
     return timeline;
   }
   const duration = Math.max(MIN_DURATION, Math.round((clip.duration * getSpeed(clip)) / speed));
   const room = clip.trackId === VIDEO_TRACK_ID ? Infinity : getRoom(timeline, clip).to - clip.start;
   // Whoever wants to hear a clip still wants that at another speed
-  const hasSpeedSound = speed === 1 ? undefined : clip.hasSpeedSound || clip.isHeard || undefined;
-  return replaceClip(timeline, { ...clip, speed: speed === 1 ? undefined : speed, hasSpeedSound, duration: Math.min(duration, room) });
+  const hasSpeedSound = speed === 1 && !clip.isReversed ? undefined : clip.hasSpeedSound || clip.isHeard || undefined;
+  const next = { ...clip, speed: speed === 1 ? undefined : speed, hasSpeedSound, duration: Math.min(duration, room) };
+  return replaceClip(timeline, stretchPoints(next, duration / clip.duration));
 };
+
+/** The same part of the file, from its end to its start, or the usual way again. */
+export const setReversed = (timeline: Timeline, id: string, isReversed: boolean): Timeline => ({
+  ...timeline,
+  clips: timeline.clips.map((clip) => {
+    if (clip.id !== id) {
+      return clip;
+    }
+    const next = { ...clip, isReversed: isReversed || undefined };
+    return { ...next, hasSpeedSound: changesSound(next) ? clip.hasSpeedSound || clip.isHeard || undefined : undefined };
+  }),
+});
+
+/** Nothing can be heard, so nothing gets in the way of someone who talks. */
+export const silence = (timeline: Timeline): Timeline => ({ ...timeline, clips: timeline.clips.map((clip) => ({ ...clip, volume: 0, isHeard: undefined })) });
 
 /** Another part of the file, with the same length and at the same place. */
 export const setMoment = (timeline: Timeline, id: string, offset: number, fileLength: number): Timeline => {
@@ -170,7 +219,7 @@ export const setMoment = (timeline: Timeline, id: string, offset: number, fileLe
   if (!clip) {
     return timeline;
   }
-  const last = Math.max(0, Math.floor(fileLength - clip.duration * getSpeed(clip)));
+  const last = Math.max(0, Math.floor(fileLength - (clip.isFrozen ? MIN_DURATION : getSpan(clip))));
   return replaceClip(timeline, { ...clip, offset: clamp(Math.round(offset), 0, last) });
 };
 
@@ -180,17 +229,27 @@ export const takeOutSound = (timeline: Timeline, id: string): { timeline: Timeli
   if (!clip) {
     return null;
   }
-  const { mediaId, start, duration, offset, speed, volume, isHeard, hasCleanVoice, hasSpeedSound, fadeIn, fadeOut } = clip;
-  const sound: Clip = { id: createId(), trackId: '', mediaId, start, duration, offset, fit: 'fill', speed, volume, isHeard, hasCleanVoice, hasSpeedSound, fadeIn, fadeOut, isSound: true };
+  const { mediaId, start, duration, offset, speed, isReversed, volume, isHeard, hasCleanVoice, hasSpeedSound, fadeIn, fadeOut } = clip;
+  const sound: Clip = { id: createId(), trackId: '', mediaId, start, duration, offset, fit: 'fill', speed, isReversed, volume, isHeard, hasCleanVoice, hasSpeedSound, fadeIn, fadeOut, isSound: true };
   const silent = updateClip(timeline, id, { volume: 0, isHeard: undefined });
   return { timeline: placeFree(silent, sound, 'music'), newId: sound.id };
 };
 
 /** Adds videos between the clips closest to the time, and music at the time itself. */
 export const addMedia = (timeline: Timeline, items: NewClip[], time: number): { timeline: Timeline; ids: string[] } => {
-  const created = items.map(({ id, kind, duration }) => ({
+  const created = items.map(({ id, kind, duration, isVoice }) => ({
     kind,
-    clip: { id: createId(), trackId: VIDEO_TRACK_ID, mediaId: id, start: 0, duration: kind === 'picture' ? PICTURE_DURATION : duration, offset: 0, fit: 'fill' as const },
+    clip: {
+      id: createId(),
+      trackId: VIDEO_TRACK_ID,
+      mediaId: id,
+      start: 0,
+      duration: kind === 'picture' ? PICTURE_DURATION : duration,
+      offset: 0,
+      fit: 'fill' as const,
+      // The song gets quieter under it
+      ...(isVoice && { isSound: true, isHeard: true }),
+    },
   }));
   const videos = created.filter(({ kind }) => kind !== 'music').map(({ clip }) => clip);
   const current = getVideoClips(timeline);
@@ -204,6 +263,14 @@ export const addMedia = (timeline: Timeline, items: NewClip[], time: number): { 
       .filter(({ kind }) => kind === 'music')
       .reduce((result, { clip }) => placeMusic(result, { ...clip, start: time }), withVideos),
   };
+};
+
+/** Puts a voice where it was recorded. Skip is how much of the file came before that. */
+export const addVoice = (timeline: Timeline, media: NewClip, start: number, skip: number): { timeline: Timeline; newId: string } => {
+  const id = createId();
+  const offset = Math.min(Math.round(skip), Math.max(0, media.duration - MIN_DURATION));
+  const clip: Clip = { id, trackId: '', mediaId: media.id, start: Math.round(start), duration: media.duration - offset, offset, fit: 'fill', isSound: true, isHeard: true };
+  return { timeline: placeFree(timeline, clip, 'music'), newId: id };
 };
 
 export const canSplit = (clip: Clip, time: number): boolean =>
@@ -224,15 +291,54 @@ export const splitClip = (timeline: Timeline, id: string, time: number): { timel
     id: createId(),
     start: time,
     duration: clip.duration - length,
-    offset: getMediaTime(clip, time),
+    offset: clip.isReversed ? clip.offset : getMediaTime(clip, time),
     dissolve: undefined,
     transition: undefined,
     fadeIn: undefined,
     zoom: zoom && !zoom.over ? { ...zoom, from: middle } : undefined,
   };
-  const first: Clip = { ...clip, duration: length, fadeOut: undefined, tail: undefined, zoom: zoom && !zoom.over ? { ...zoom, to: middle } : zoom };
-  const clips = timeline.clips.flatMap((current) => (current.id === id ? [first, second] : [current]));
+  const first: Clip = { ...withDuration(clip, length), fadeOut: undefined, tail: undefined, zoom: zoom && !zoom.over ? { ...zoom, to: middle } : zoom };
+  const clips = timeline.clips.flatMap((current) => (current.id === id ? [first, shiftPoints(second, length)] : [current]));
   return { timeline: { ...timeline, clips }, newId: second.id };
+};
+
+/** Stops the picture at a time for this long, and then the clip goes on. */
+export const freezeFrame = (timeline: Timeline, id: string, time: number, duration: number): { timeline: Timeline; newId: string } | null => {
+  const clip = timeline.clips.find((current) => current.id === id);
+  if (!clip) {
+    return null;
+  }
+  const at = clamp(time, clip.start, getEnd(clip) - 1);
+  const parts = splitClip(timeline, id, at);
+  // Too close to an edge for two halves, so it goes before or after the whole clip
+  const isBefore = !parts && at - clip.start < clip.duration / 2;
+  const start = parts ? at : isBefore ? clip.start : getEnd(clip);
+  const { zoom } = clip;
+  const close = zoom && !zoom.over ? zoom.from + ((zoom.to - zoom.from) * (at - clip.start)) / clip.duration : 1;
+  const still: Clip = {
+    ...omit(clip, ['speed', 'isReversed', 'hasSpeedSound', 'isHeard', 'hasCleanVoice', 'dissolve', 'transition', 'fadeIn', 'fadeOut', 'tail', 'points', 'move']),
+    place: getPlaceAt(clip, at),
+    view: getViewAt(clip, at),
+    id: createId(),
+    start,
+    duration: Math.round(duration),
+    offset: getMediaTime(clip, at),
+    isFrozen: true,
+    zoom: close === 1 ? undefined : { from: close, to: close },
+  };
+  const split = parts?.timeline ?? timeline;
+  const after = parts?.newId ?? (isBefore ? id : null);
+  if (clip.trackId === VIDEO_TRACK_ID) {
+    const videos = getVideoClips(split);
+    const index = after ? videos.findIndex((current) => current.id === after) : videos.findIndex((current) => current.id === id) + 1;
+    return { timeline: layOut(split, [...videos.slice(0, index), still, ...videos.slice(index)]), newId: still.id };
+  }
+  // What comes after it on top of the video moves to a later time, on another track when there's no room
+  const rest = split.clips.find((current) => current.id === after);
+  const kind = getTrack(timeline, clip.trackId)?.kind ?? 'layer';
+  const without = { ...split, clips: split.clips.filter((current) => current !== rest) };
+  const withStill = placeFree(without, still, kind);
+  return { timeline: rest ? placeFree(withStill, { ...rest, start: rest.start + still.duration }, kind) : withStill, newId: still.id };
 };
 
 export const removeClips = (timeline: Timeline, ids: string[]): Timeline => {
@@ -304,27 +410,29 @@ export const trimEnd = (timeline: Timeline, id: string, end: number, mediaDurati
     return timeline;
   }
   const room = clip.trackId === VIDEO_TRACK_ID ? Infinity : getRoom(timeline, clip).to - clip.start;
-  const longest = Math.min((mediaDuration - clip.offset) / getSpeed(clip), room);
-  return replaceClip(timeline, { ...clip, duration: Math.round(clamp(end - clip.start, MIN_DURATION, longest)) });
+  const longest = Math.min(getLongest(clip, mediaDuration), room);
+  return replaceClip(timeline, fitPoints(withDuration(clip, Math.round(clamp(end - clip.start, MIN_DURATION, longest))), clip));
 };
 
 /** Video clips keep their place and get shorter, so what comes after moves up. Music begins later instead. */
-export const trimStart = (timeline: Timeline, id: string, start: number, isEndless = false): Timeline => {
+export const trimStart = (timeline: Timeline, id: string, start: number, mediaDuration: number): Timeline => {
   const clip = timeline.clips.find((current) => current.id === id);
   if (!clip) {
     return timeline;
   }
   const isVideo = clip.trackId === VIDEO_TRACK_ID;
-  // Titles and photos have nothing before their start, so they can always begin earlier
-  const before = isEndless ? Infinity : clip.offset / getSpeed(clip);
+  // Titles, photos and frozen pictures have nothing before their start, so they can always begin earlier
+  const isEndless = clip.isFrozen || mediaDuration === NO_END;
+  const before = isEndless ? Infinity : (clip.isReversed ? mediaDuration - clip.offset - getSpan(clip) : clip.offset) / getSpeed(clip);
   const from = Math.max(clip.start - before, isVideo ? -Infinity : getRoom(timeline, clip).from);
   const change = Math.round(clamp(start, from, getEnd(clip) - MIN_DURATION)) - clip.start;
-  return replaceClip(timeline, {
+  const next: Clip = {
     ...clip,
     start: isVideo ? clip.start : clip.start + change,
     duration: clip.duration - change,
-    offset: isEndless ? 0 : clip.offset + Math.round(change * getSpeed(clip)),
-  });
+    offset: isEndless || clip.isReversed ? clip.offset : clip.offset + Math.round(change * getSpeed(clip)),
+  };
+  return replaceClip(timeline, fitPoints(next, clip, change));
 };
 
 export const setShape = (timeline: Timeline, shape: Shape): Timeline => ({ ...timeline, shape });

@@ -48,7 +48,13 @@ export interface TitleText {
   motion?: TitleMotion;
   /** What helps to read it on a bright or busy picture, where that's not what the design has. */
   backing?: TitleBacking;
+  /** A picture instead of words: one of the shapes, or an emoji. The title is only its name then. */
+  sticker?: string;
+  /** What a sticker does again and again. */
+  loop?: StickerLoop;
 }
+
+export type StickerLoop = 'wiggle' | 'beat' | 'float' | 'spin';
 
 export const TITLE_MOTIONS = ['rise', 'open', 'pop', 'soft', 'slide', 'words', 'type', 'none'] as const;
 export type TitleMotion = (typeof TITLE_MOTIONS)[number];
@@ -107,6 +113,14 @@ export interface Grade {
   clean?: number;
 }
 
+/** Where a clip is at one moment. Between two of them it moves. Clips of the video itself use the numbers of a view. */
+export interface MovePoint extends Place {
+  /** From the start of the clip, in ticks. It can be outside of the clip after a cut, so the move goes on like before. */
+  at: number;
+}
+
+export type MoveId = 'slide' | 'grow' | 'shrink' | 'path';
+
 export interface Clip {
   id: string;
   trackId: string;
@@ -122,11 +136,15 @@ export interface Clip {
   view?: View;
   /** How many times faster than it was filmed. Missing means 1, like everything below that isn't there. */
   speed?: number;
+  /** Plays from its end to its start. Offset is still where the earliest picture is. */
+  isReversed?: boolean;
+  /** Only the picture at its offset shows, for as long as the clip is. */
+  isFrozen?: boolean;
   /** From 0 to 2. */
   volume?: number;
   /** Someone wants to hear this clip, so the song gets quieter while it plays. */
   isHeard?: boolean;
-  /** Only the sound of a video, which was taken out of it. */
+  /** Only the sound of a video, which was taken out of it, or a voice that was recorded here. */
   isSound?: boolean;
   /** It keeps its sound at another speed. */
   hasSpeedSound?: boolean;
@@ -146,6 +164,10 @@ export interface Clip {
   fadeOut?: number;
   /** Only on top of the video. */
   place?: Place;
+  /** In order. They decide where it is while there are any. */
+  points?: MovePoint[];
+  /** The points come from a ready-made move. */
+  move?: MoveId;
   text?: TitleText;
   look?: Look;
   match?: CameraMatch;
@@ -240,6 +262,8 @@ export interface Media {
   width: number;
   height: number;
   hasSound: boolean;
+  /** Someone recorded it here, so it isn't a song. */
+  isVoice?: boolean;
   /** Small pictures side by side, evenly spread over the video. */
   strip?: Blob;
   stripCount?: number;
@@ -260,5 +284,8 @@ export interface Media {
   /** This device can't read it, so our own decoder makes its copy, and only that one plays. */
   isUnreadable?: boolean;
 }
+
+/** A voice that was recorded here is a sound too, but no style or beat comes from it. */
+export const isSongFile = (media: Pick<Media, 'kind' | 'isVoice'> | undefined): boolean => media?.kind === 'music' && !media.isVoice;
 
 export const PEAKS_PER_SECOND = 50;

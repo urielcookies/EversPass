@@ -20,6 +20,7 @@ import {
   getEdges,
   getLength,
   getSnapPoints,
+  getSpan,
   getTrack,
   getTrackClips,
   getVideoClips,
@@ -399,8 +400,8 @@ const Timeline = ({
     const stuck = gesture.type === 'start' && isVideo ? null : snap(edge, clip.id, origin);
     const next =
       gesture.type === 'end'
-        ? trimEnd(origin, clip.id, stuck ?? edge, isEndless ? NO_END : (byId[clip.mediaId]?.duration ?? clip.offset + clip.duration))
-        : trimStart(origin, clip.id, stuck ?? edge, isEndless);
+        ? trimEnd(origin, clip.id, stuck ?? edge, isEndless ? NO_END : (byId[clip.mediaId]?.duration ?? clip.offset + getSpan(clip)))
+        : trimStart(origin, clip.id, stuck ?? edge, isEndless ? NO_END : (byId[clip.mediaId]?.duration ?? clip.offset + getSpan(clip)));
     const trimmed = next.clips.find(({ id }) => id === clip.id);
     if (!trimmed) {
       return;

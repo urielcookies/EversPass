@@ -1,4 +1,5 @@
 import { clamp } from 'lodash-es';
+import { drawSticker } from './stickers';
 import type { TitleBacking, TitleMotion, TitleText } from './types';
 
 export const DARK_BOX = 'rgb(12 14 12 / 0.72)';
@@ -226,6 +227,9 @@ const isDark = (color: string): boolean => {
 
 /** Draws a title for a frame of this size. Shown is how many letters are there already, without the ones to come changing its size. */
 export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: number, shown = Infinity): DrawnTitle | null => {
+  if (text.sticker) {
+    return drawSticker(text, frameWidth, frameHeight);
+  }
   const { title, subtitle, design: id, color } = text;
   const design = getTitleDesign(id);
   const canvas = document.createElement('canvas');

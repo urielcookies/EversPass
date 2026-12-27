@@ -1,6 +1,6 @@
 import { clamp, sortedUniq } from 'lodash-es';
 import { canSoundAt } from './stretch';
-import { getLength, getSpeed, getTrack, getVideoClips, VIDEO_TRACK_ID } from './timeline';
+import { changesSound, getLength, getSpeed, getTrack, getVideoClips, VIDEO_TRACK_ID } from './timeline';
 import { toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 /** How loud the song stays while someone wants to hear a clip. */
@@ -16,7 +16,7 @@ export interface LevelPoint {
 
 /** Whether a clip makes any sound. Clips at another speed only do when someone wants that. */
 export const isAudible = (timeline: Timeline, clip: Clip): boolean =>
-  !clip.text && (getSpeed(clip) === 1 || (clip.hasSpeedSound === true && canSoundAt(getSpeed(clip)))) && (clip.volume ?? 1) > 0 && (clip.isHeard === true || !getTrack(timeline, clip.trackId)?.isMuted);
+  !clip.text && !clip.isFrozen && (!changesSound(clip) || (clip.hasSpeedSound === true && canSoundAt(getSpeed(clip)))) && (clip.volume ?? 1) > 0 && (clip.isHeard === true || !getTrack(timeline, clip.trackId)?.isMuted);
 
 /** Songs and other sounds that were added, but not the sound of a clip. */
 const isSong = (timeline: Timeline, clip: Clip): boolean => getTrack(timeline, clip.trackId)?.kind === 'music' && !clip.isSound;

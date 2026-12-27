@@ -7,12 +7,15 @@ import {
   FolderOpen,
   Layers,
   Magnet,
+  Mic,
   Pause,
   Play,
   Plus,
   RectangleHorizontal,
   Redo2,
   Scissors,
+  Snowflake,
+  Sticker,
   Sparkles,
   SquareSplitHorizontal,
   Trash2,
@@ -41,6 +44,7 @@ import { createPainter } from '@/lib/videoEditor/painter';
 import { savesPower } from '@/lib/videoEditor/powerSaving';
 import { arrive, GLIDE } from '@/lib/motion';
 import { prefersLessMotion } from '@/lib/preferences';
+import { changeAt, holdAt } from '@/lib/videoEditor/moves';
 import { Player } from '@/lib/videoEditor/player';
 import { getLayersAt, getZoom } from '@/lib/videoEditor/scene';
 import { closeMeter } from '@/lib/videoEditor/autoColor';
@@ -55,9 +59,12 @@ import { deleteProject, getFreeSpace, updateProject } from '@/lib/videoEditor/st
 import {
   addLayer,
   addMedia,
+  addVoice,
   canSplit,
   createReel,
+  changeClip,
   duplicateClip,
+  freezeFrame,
   getLength,
   getSources,
   getTrack,
@@ -68,12 +75,13 @@ import {
   removeVideos,
   setShape,
   setVideos,
+  silence,
   splitClip,
   updateClip,
   VIDEO_TRACK_ID,
   type VideoPart,
 } from '@/lib/videoEditor/timeline';
-import { SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, type Media, type Timeline, type VideoProject } from '@/lib/videoEditor/types';
+import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, type Clip, type Media, type Timeline, type VideoProject } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
 import ExportDialog from './ExportDialog';
@@ -83,10 +91,12 @@ import { formatTime } from './formatTime';
 import FrameBox from './FrameBox';
 import Inspector from './Inspector';
 import LayerBox from './LayerBox';
+import { AtRedLine, PathDrawer } from './MoveTools';
 import MediaPanel from './MediaPanel';
 import MissingClips from './MissingClips';
 import ModeSwitch from './ModeSwitch';
 import QuickPick from './QuickPick';
+import RecordVoice from './RecordVoice';
 import ShapePicker from './ShapePicker';
 import SpaceDialog from './SpaceDialog';
 import TapCuts from './TapCuts';
@@ -123,6 +133,8 @@ const LONGEST_COVER_MS = 2_500;
 const LONGEST_PREVIEW_SIDE = 1280;
 const THUMBNAIL_WIDTH = 480;
 
+/** How long a frozen picture stays at first. */
+const FREEZE_DURATION = 2 * TICKS_PER_SECOND;
 const NO_MARKS: BeatMark[] = [];
 
 /** What someone chooses files for. */
@@ -141,7 +153,7 @@ const makeThumbnail = (canvas: HTMLCanvasElement): Promise<Blob | null> => {
 
 /** Takes over the bottom of the screen, and plays something of its own instead of the video. */
 interface OpenTool {
-  name: 'pick' | 'tap';
+  name: 'pick' | 'tap' | 'voice';
   timeline: Timeline;
   /** What it can fill the video with. */
   sources: VideoPart[];
@@ -286,8 +298,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   useEffect(() => $preview.listen(() => player?.refresh()), [player]);
   const lastToolRef = useRef(tool);
   useEffect(() => {
-    if (lastToolRef.current !== tool) {
-      lastToolRef.current = tool;
+    const last = lastToolRef.current;
+    lastToolRef.current = tool;
+    // Talking happens at the red line, so it stays there
+    if (last !== tool && (tool ?? last)?.name !== 'voice') {
       player?.seek(0);
     }
   }, [player, tool]);
@@ -515,7 +529,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const getPlace = (kind: Media['kind']): number => {
     const time = player?.getTime() ?? 0;
     if (kind === 'music') {
-      return timelineRef.current.tracks.length > 0 && timelineRef.current.clips.some(({ mediaId }) => byId[mediaId]?.kind === 'music') ? time : 0;
+      return timelineRef.current.tracks.length > 0 && timelineRef.current.clips.some(({ mediaId }) => isSongFile(byId[mediaId])) ? time : 0;
     }
     return getLength(timelineRef.current);
   };
@@ -632,6 +646,31 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     navigator.vibrate?.(8);
   };
 
+  const freeze = () => {
+    const time = player?.getTime() ?? 0;
+    const target = selected && !selected.text && !selected.isSound && time >= selected.start && time < selected.start + selected.duration ? selected : getVideoClipAt(timeline, time);
+    if (!target || byId[target.mediaId]?.kind !== 'video') {
+      setMessage(target ? 'A photo stands still already. Drag an edge to change how long it stays.' : 'Move the red line over a clip first.');
+      return;
+    }
+    if (target.isFrozen) {
+      setSelectedId(target.id);
+      editTools.openLength();
+      return;
+    }
+    if (getTrack(timeline, target.trackId)?.isLocked) {
+      setMessage('That track is locked.');
+      return;
+    }
+    const result = freezeFrame(timeline, target.id, time, FREEZE_DURATION);
+    if (result) {
+      change(() => result.timeline);
+      noteStep('froze a picture');
+      setSelectedId(result.newId);
+      editTools.openLength();
+    }
+  };
+
   const remove = () => {
     if (selected) {
       change((current) => removeClips(current, [selected.id]));
@@ -648,7 +687,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   };
 
   const isVideoLocked = getTrack(timeline, VIDEO_TRACK_ID)?.isLocked === true;
-  const song = timeline.clips.map(({ mediaId }) => byId[mediaId]).find((item) => item?.kind === 'music') ?? null;
+  const song = timeline.clips.map(({ mediaId }) => byId[mediaId]).find(isSongFile) ?? null;
 
   const openTool = (next: OpenTool['name']) => {
     const usable = media.filter(({ id }) => !missing.some((item) => item.id === id));
@@ -663,7 +702,32 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     }
   };
 
+  const openRecorder = () => {
+    player?.pause();
+    setSelectedId(null);
+    setTool({ name: 'voice', timeline: silence(timeline), sources: [] });
+  };
+
   const closeTool = useCallback(() => setTool(null), []);
+
+  const keepVoice = async (sound: Blob, start: number, skip: number) => {
+    setTool(null);
+    const number = media.filter(({ isVoice }) => isVoice).length + 1;
+    const file = new File([sound], `${t('Recording {number}', { number })}.wav`, { type: sound.type });
+    const problems = await add({
+      files: [{ file }],
+      isVoice: true,
+      onAdded: (item) => {
+        const result = addVoice(timelineRef.current, item, start, skip);
+        timelineRef.current = result.timeline;
+        change(() => result.timeline);
+        setSelectedId(result.newId);
+      },
+    });
+    noteStep('recorded a voice');
+    player?.seek(start);
+    setMessage(problems.length > 0 ? "Your recording couldn't be used. Try again." : 'Your recording is on the timeline. Press play to hear it.');
+  };
 
   const showResult = () => {
     setTool(null);
@@ -818,6 +882,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     }
   };
 
+  const getTime = useCallback(() => player?.getTime() ?? 0, [player]);
   const editTools = useEditTools({
     timeline,
     name,
@@ -836,14 +901,18 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     onResult: showResult,
     onAddClips: () => void chooseFiles(['video', 'image']),
     onAddAudio: () => void chooseFiles(['audio']),
+    onRecord: openRecorder,
     onAddLayer: () => void chooseFiles(['video', 'image'], 'layer'),
     onSplit: split,
+    onFreeze: freeze,
     onDelete: remove,
     onDuplicate: duplicate,
     onQuickPick: () => openTool('pick'),
     onBeat: () => setIsBeatOpen(true),
     hasVideos: media.some(({ kind }) => kind === 'video'),
     isPlaying,
+    getTime,
+    subscribeTime,
     isBusy: isLoading || progress !== null || waiting.length > 0,
     isComparing,
     onCompare: setIsComparing,
@@ -856,8 +925,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     const hit =
       !isPlaying && !tool
         ? getLayersAt(timeline, player?.getTime() ?? 0).findLast((clip) => {
-            const size = getLayerSize(clip, byId[clip.mediaId], ratio);
-            return clip.place && size && isOnLayer(x, y, clip.place, size, ratio);
+            const held = holdAt(clip, player?.getTime() ?? 0);
+            const size = getLayerSize(held, byId[clip.mediaId], ratio);
+            return held.place && size && isOnLayer(x, y, held.place, size, ratio);
           })
         : undefined;
     if (hit) {
@@ -884,25 +954,35 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       </span>
     </Button>
   );
+  const placeSelected = (changes: Partial<Clip>, group: string) => selected && change((current) => changeClip(current, selected.id, (clip) => changeAt(clip, getTime(), changes)), `${group}-${selected.id}`);
   const inspector = (
-    <Inspector
-      timeline={timeline}
-      clip={selected}
-      media={selected && byId[selected.mediaId]}
-      isMain={selected?.trackId === VIDEO_TRACK_ID}
-      onChange={change}
-      onDone={endStep}
-      onEditTitle={editTools.editTitle}
-      color={editTools.color}
-      captions={editTools.captions}
-      improve={editTools.improve}
-      onSeparate={editTools.separate}
-      onPickPart={editTools.openPart}
-      speeds={editTools.speeds}
-      onMoment={editTools.chooseMoment}
-      onMomentDone={editTools.finishMoment}
-      getCanvas={getCanvas}
-    />
+    <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
+      {(held, time) => (
+        <Inspector
+          timeline={timeline}
+          clip={held}
+          time={time}
+          getTime={getTime}
+          onSeek={(to) => player?.seek(to)}
+          onMove={editTools.chooseMove}
+          onLoop={editTools.setLoop}
+          media={selected && byId[selected.mediaId]}
+          isMain={selected?.trackId === VIDEO_TRACK_ID}
+          onChange={change}
+          onDone={endStep}
+          onEditTitle={editTools.editTitle}
+          color={editTools.color}
+          captions={editTools.captions}
+          improve={editTools.improve}
+          onSeparate={editTools.separate}
+          onPickPart={editTools.openPart}
+          speeds={editTools.speeds}
+          onMoment={editTools.chooseMoment}
+          onMomentDone={editTools.finishMoment}
+          getCanvas={getCanvas}
+        />
+      )}
+    </AtRedLine>
   );
   /** Only pictures of the main video. What is on top of it has a box of its own. */
   const isMovable = selected?.trackId === VIDEO_TRACK_ID && !getTrack(timeline, VIDEO_TRACK_ID)?.isLocked && (byId[selected.mediaId]?.width ?? 0) > 0;
@@ -996,29 +1076,38 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
                 />
               )}
               {selected && !isPlaying && !tool && isMovable && (
-                <FrameBox
-                  key={selected.id}
-                  clip={selected}
-                  media={byId[selected.mediaId]!}
-                  ratio={ratio}
-                  getZoomNow={() => getZoom(selected, player?.getTime() ?? 0)}
-                  onStart={showSelected}
-                  onChange={(view) => change((current) => updateClip(current, selected.id, { view }), `view-${selected.id}`)}
-                  onDone={endStep}
-                  onTap={pressPreview}
-                  onStuck={() => setMessage('All of this picture shows already. Make it larger first, then you can move it.')}
-                />
+                <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
+                  {(held) => (
+                    <FrameBox
+                      key={selected.id}
+                      clip={held}
+                      media={byId[selected.mediaId]!}
+                      ratio={ratio}
+                      getZoomNow={() => getZoom(selected, player?.getTime() ?? 0)}
+                      onStart={showSelected}
+                      onChange={(view) => placeSelected({ view }, 'view')}
+                      onDone={endStep}
+                      onTap={pressPreview}
+                      onStuck={() => setMessage('All of this picture shows already. Make it larger first, then you can move it.')}
+                    />
+                  )}
+                </AtRedLine>
               )}
-              {selected?.place && !isPlaying && !tool && (
-                <LayerBox
-                  clip={selected}
-                  media={byId[selected.mediaId]}
-                  ratio={ratio}
-                  onChange={(place) => change((current) => updateClip(current, selected.id, { place }), `place-${selected.id}`)}
-                  onDone={endStep}
-                  onEdit={selected.text ? editTools.editTitle : null}
-                />
+              {selected?.place && !isPlaying && !tool && !editTools.onPath && (
+                <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
+                  {(held) => (
+                    <LayerBox
+                      clip={held}
+                      media={byId[selected.mediaId]}
+                      ratio={ratio}
+                      onChange={(place) => placeSelected({ place }, 'place')}
+                      onDone={endStep}
+                      onEdit={selected.text ? editTools.editTitle : null}
+                    />
+                  )}
+                </AtRedLine>
               )}
+              {editTools.onPath && !tool && <PathDrawer onDone={editTools.onPath} onCancel={editTools.cancelPath} />}
             </div>
           </div>
           {isEmpty && !progress && !isLoading && (
@@ -1087,6 +1176,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           onFinish={(cuts) => finishTaps(cuts, tool.sources)}
         />
       )}
+      {tool?.name === 'voice' && (
+        <RecordVoice player={player} length={length} isPlaying={isPlaying} subscribeTime={subscribeTime} onCancel={closeTool} onFinish={(...recorded) => void keepVoice(...recorded)} />
+      )}
       {!tool && (
         <div ref={barRef} data-video-tools className="flex shrink-0 flex-col">
           {isSimple && !isCompact ? (
@@ -1106,15 +1198,17 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           ) : (
             <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
               {!isCompact ? (
-                <div className="flex min-w-0 items-center overflow-hidden">
+                <div className="flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]">
                   {clock}
                   <div className="ml-2 flex">
                     {iconButton('Styles', Sparkles, editTools.openStyles)}
                     {iconButton('Quick Pick', Zap, () => openTool('pick'), { isDisabled: !media.some(({ kind }) => kind === 'video') })}
                     {iconButton('Beat', Drum, () => setIsBeatOpen(true), { isDisabled: isEmpty })}
                     {iconButton('Add a title', Type, editTools.openTitle, { isDisabled: isEmpty })}
+                    {iconButton('Stickers', Sticker, editTools.openStickers, { isDisabled: isEmpty })}
                     {editTools.captions.isShown && iconButton('Captions', Captions, editTools.captions.hasLines ? editTools.captions.edit : editTools.captions.open, { isDisabled: isEmpty })}
                     {iconButton('On top', Layers, () => void chooseFiles(['video', 'image'], 'layer'), { isDisabled: isEmpty })}
+                    {iconButton('Record your voice', Mic, openRecorder)}
                     {iconButton('Make it shorter', Scissors, editTools.openShorten, { isDisabled: !editTools.hasSong })}
                   </div>
                 </div>
@@ -1126,6 +1220,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
                 {!isCompact && (
                   <>
                     {iconButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: 'S' })}
+                    {iconButton('Freeze', Snowflake, freeze, { isDisabled: isEmpty })}
                     {iconButton('Duplicate', Copy, duplicate, { isDisabled: !selected })}
                     {iconButton('Delete', Trash2, remove, { isDisabled: !selected })}
                   </>

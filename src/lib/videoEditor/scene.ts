@@ -7,8 +7,10 @@ import { moveAcross } from './framing';
 import { getLight } from './levels';
 import { getItemColor, getLookValues } from './looks';
 import type { OpenMedia } from './media';
+import { getPlaceAt, getViewAt } from './moves';
 import type { Painter, PictureCopy } from './painter';
 import { getSteady } from './steady';
+import { getLoop } from './stickers';
 import { getMediaTime, getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
 import { countShown, drawTitle, getMotionOf, getTitleMotion, hasTitleFonts, isFontLoaded, loadFont, loadTitleFonts } from './titles';
 import { getTransition } from './transitions';
@@ -57,6 +59,7 @@ export const needsScene = (timeline: Timeline, main: Clip | undefined, time: num
   (main !== undefined &&
     (main.zoom !== undefined ||
       main.view !== undefined ||
+      main.points !== undefined ||
       main.effect !== undefined ||
       main.backdrop !== undefined ||
       Boolean(main.steady && media?.motion) ||
@@ -75,8 +78,8 @@ export const getZoom = ({ zoom, start, duration }: Clip, time: number): number =
 /** Where a clip's picture is at a time, with a slow move across. */
 const getView = (timeline: Timeline, clip: Clip, picture: ScenePicture, time: number): SceneItem['view'] =>
   clip.zoom?.across
-    ? moveAcross(clip.view, (picture.width * (picture.part?.[2] ?? 1)) / (picture.height * (picture.part?.[3] ?? 1)), SHAPE_RATIOS[timeline.shape], clip.fit, getZoom(clip, time), clip.zoom.across, clamp((time - clip.start) / clip.duration, 0, 1))
-    : clip.view;
+    ? moveAcross(getViewAt(clip, time), (picture.width * (picture.part?.[2] ?? 1)) / (picture.height * (picture.part?.[3] ?? 1)), SHAPE_RATIOS[timeline.shape], clip.fit, getZoom(clip, time), clip.zoom.across, clamp((time - clip.start) / clip.duration, 0, 1))
+    : getViewAt(clip, time);
 
 /** A clip of the video itself, with its own effect and what a transition does to it. */
 const buildClip = (timeline: Timeline, clip: Clip, picture: ScenePicture, time: number, media: OpenMedia | undefined, motion: ItemMotion): SceneItem => {
@@ -119,7 +122,8 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
     items.push(buildClip(timeline, main, sources.main, time, getMedia(main), after));
   }
   getLayersAt(timeline, time).forEach((clip) => {
-    const { start, duration, fadeIn = 0, fadeOut = 0, place } = clip;
+    const { start, duration, fadeIn = 0, fadeOut = 0 } = clip;
+    const place = getPlaceAt(clip, time);
     if (!place) {
       return;
     }
@@ -128,8 +132,9 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
       const title = art.getTitle(clip, countShown(clip.text, motion, toSeconds(time - start), toSeconds(duration)));
       if (title) {
         const { opacity, zoom, down, across } = getTitleMotion(motion, toSeconds(time - start), toSeconds(duration));
-        const zoomed = zoom * place.size;
-        items.push({ ...title.picture, place: { ...place, x: place.x + across, y: place.y + down, size: title.width * zoomed }, opacity });
+        const loop = getLoop(sources.isStill ? undefined : clip.text.loop, toSeconds(time - start));
+        const zoomed = zoom * loop.zoom * place.size;
+        items.push({ ...title.picture, place: { ...place, x: place.x + across, y: place.y + down + loop.down, size: title.width * zoomed, turn: place.turn + loop.turn }, opacity });
       }
       return;
     }
@@ -177,7 +182,7 @@ export class SceneArt {
       return null;
     }
     const { width, height } = this.painter.getSize();
-    const isReady = hasTitleFonts(text.design);
+    const isReady = text.sticker !== undefined || hasTitleFonts(text.design);
     if (!isReady) {
       void loadTitleFonts(text.design).then(() => hasTitleFonts(text.design) && this.onReady());
     }

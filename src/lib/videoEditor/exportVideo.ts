@@ -22,13 +22,13 @@ import { lendToEncoder, readPictures } from './opening';
 import { createPainter, type Picture, type PictureCopy } from './painter';
 import { createPlaneWriter } from './planeWriter';
 import { findFileRate, findFrameRate, getMixture, getUneven } from './frameRates';
-import { FrameComposer, ForwardReader, readTrack, readUnreadable } from './frameComposer';
+import { FrameComposer, ForwardReader, readBackward, readTrack, readUnreadable } from './frameComposer';
 import { followLevels, getLevelPoints, isAudible, isPlainLevel } from './levels';
 import { needsScene } from './scene';
 import { closeSoftDecoder } from './softDecoder';
 import { createClipVolume, createMix } from './sound';
 import { readStretched } from './stretch';
-import { getLength, getMediaTime, getSpeed, getVideoClips } from './timeline';
+import { changesSound, getLength, getMediaTime, getSpeed, getVideoClips } from './timeline';
 import { TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 type GetMedia = (id: string) => OpenMedia | undefined;
@@ -127,7 +127,7 @@ const mixPart = async (timeline: Timeline, getMedia: GetMedia, from: number, to:
       source.buffer = buffer;
       sources.push({ source, at, skip });
     };
-    if (audio && getSpeed(clip) !== 1) {
+    if (audio && changesSound(clip)) {
       for await (const part of readStretched(context, audio, clip, plays - start, Math.min(to, end) - start)) {
         const skip = Math.max(0, from - start - part.start);
         if (skip < part.buffer.duration) {
@@ -269,7 +269,21 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
         drawn += 1;
         report();
       };
-      if (original && drawn < end) {
+      if (clip.isReversed && video && drawn < end) {
+        const filmed = original ? 0 : await findFileRate(getMedia(clip.mediaId));
+        const uneven = original ? null : getUneven(filmed, getSpeed(clip), rate);
+        const frames = range(drawn, end).map((frame) =>
+          (uneven === null ? [{ time: getTime(frame), weight: 1 }] : getMixture(getTime(frame), filmed, uneven)).map(({ time, weight }) => ({ time: Math.max(firstPicture, time), weight })),
+        );
+        const size = await getTrackSize(video);
+        const readMoments = (times: number[]): AsyncGenerator<Picture | null, void, unknown> =>
+          original
+            ? readUnreadable(original, canvas, composer.getClosest(clip), { from: times[0], moments: Float64Array.from(times) })
+            : readPictures(size, () => new VideoSampleSink(video).samplesAtTimestamps(times));
+        for await (const picture of readBackward(frames, readMoments, painter, composer.getClosest(clip))) {
+          await add(picture);
+        }
+      } else if (original && drawn < end) {
         const moments = Float64Array.from(getTimes());
         for await (const picture of readUnreadable(original, canvas, composer.getClosest(clip), { from: moments[0], moments })) {
           await add(picture);
@@ -281,7 +295,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
           }
         }
         const filmed = await findFileRate(getMedia(clip.mediaId));
-        const uneven = getUneven(filmed, getSpeed(clip), rate);
+        const uneven = clip.isFrozen ? null : getUneven(filmed, getSpeed(clip), rate);
         if (uneven === null) {
           for await (const sample of readPictures(await getTrackSize(video), () => new VideoSampleSink(video).samplesAtTimestamps(getTimes()))) {
             await add(sample);

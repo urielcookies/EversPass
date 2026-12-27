@@ -22,8 +22,10 @@ interface ImproveToolsOptions {
   getOpen: (id: string) => OpenMedia | undefined;
   /** The selected clip, when it has a picture. */
   target: Clip | undefined;
-  /** That one, or the one that shows. */
-  getTarget: () => Clip | undefined;
+  /** The selected clip or voice, when it can be heard. */
+  voice: Clip | undefined;
+  /** That one, or the clip that shows. */
+  getVoice: () => Clip | undefined;
   player: Player | null;
   keep: (id: string, made: Made) => Promise<void>;
   onWorkingChange: (isWorking: boolean) => void;
@@ -41,7 +43,7 @@ const STRENGTHS = [
 ];
 
 /** Repairs what the camera got wrong: hands that shake, and voices in noise. */
-export const useImproveTools = ({ timeline, byId, getOpen, target, getTarget, player, keep, onWorkingChange, change, endStep, onSelect, onMessage }: ImproveToolsOptions) => {
+export const useImproveTools = ({ timeline, byId, getOpen, target, voice, getVoice, player, keep, onWorkingChange, change, endStep, onSelect, onMessage }: ImproveToolsOptions) => {
   const { t } = usePageText();
   const [isTrayOpen, setIsTrayOpen] = useState(false);
   const [work, setWork] = useState<{ title: string; done: number } | null>(null);
@@ -154,10 +156,10 @@ export const useImproveTools = ({ timeline, byId, getOpen, target, getTarget, pl
   const voiceTool: Tool = {
     label: 'Clean voice',
     icon: AudioWaveform,
-    isDisabled: isEmpty,
-    isOn: target?.hasCleanVoice === true,
+    isDisabled: timeline.clips.length === 0,
+    isOn: voice?.hasCleanVoice === true,
     onClick: () => {
-      const clip = getTarget();
+      const clip = getVoice();
       if (clip) {
         void toggleVoice(clip);
       }

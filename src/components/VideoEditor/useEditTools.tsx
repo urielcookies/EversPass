@@ -1,26 +1,29 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDownWideNarrow, AudioLines, Blend, Copy, Drum, Ear, Film, GalleryHorizontal, Gauge, Layers, ListMusic, Moon, Move, Pencil, Scissors, SquareSplitHorizontal, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { ArrowDownWideNarrow, AudioLines, Blend, Copy, Drum, Ear, Film, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, Moon, Move, Pencil, Rewind, Route, Scissors, Snowflake, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { noteStep } from '@/lib/report/lastSteps';
 import type { Player } from '@/lib/videoEditor/player';
-import { getTitlePlace } from '@/lib/videoEditor/layerBox';
+import { getLayerSize, getTitlePlace } from '@/lib/videoEditor/layerBox';
 import { loadTitleFonts } from '@/lib/videoEditor/titles';
 import { getSongPieces } from '@/lib/videoEditor/songCuts';
 import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
 import type { StyledVideo } from '@/lib/videoEditor/styles';
-import { addTitle, getLength, getSpeed, getTrack, getVideoClipAt, getVideoClips, setMoment, setSpeed, takeOutSound, updateClip, updateTrack, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
+import { changeAt, followPath, makeMove } from '@/lib/videoEditor/moves';
+import { addTitle, changeClip, changesSound, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, NO_END, setMoment, setReversed, setSpeed, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
-import { toSeconds, toTicks, type Clip, type Media, type Timeline, type TitleText } from '@/lib/videoEditor/types';
+import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, type Tool } from './controls';
 import ShortenDialog from './ShortenDialog';
 import SongPartDialog from './SongPartDialog';
+import StickerDialog from './StickerDialog';
 import StyleDialog from './StyleDialog';
 import TitleDialog from './TitleDialog';
 import type { ToolTab, ToolTray } from './ToolTabs';
 import { useCaptionTools } from './useCaptionTools';
 import { useColorTools } from './useColorTools';
+import { AtRedLine, LoopChips, MoveChips } from './MoveTools';
 import { EffectChips, PAN_ZOOM, setEveryTransition, TransitionChips } from './MotionChips';
 import MomentPicker from './MomentPicker';
 import PlaceTray from './PlaceTray';
@@ -46,8 +49,10 @@ interface EditToolsOptions {
   onResult: () => void;
   onAddClips: () => void;
   onAddAudio: () => void;
+  onRecord: () => void;
   onAddLayer: () => void;
   onSplit: () => void;
+  onFreeze: () => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onQuickPick: () => void;
@@ -55,12 +60,14 @@ interface EditToolsOptions {
   hasVideos: boolean;
   isPlaying: boolean;
   /** Files are still being read or added. */
+  getTime: () => number;
+  subscribeTime: (onTime: (time: number) => void) => () => void;
   isBusy: boolean;
   isComparing: boolean;
   onCompare: (isComparing: boolean) => void;
 }
 
-type Tray = 'moment' | 'under' | 'place' | 'speed' | 'zoom' | 'blend' | 'effect' | 'fades' | 'volume';
+type Tray = 'length' | 'move' | 'moment' | 'under' | 'place' | 'speed' | 'zoom' | 'blend' | 'effect' | 'fades' | 'volume';
 type ZoomKind = 'none' | 'closer' | 'away' | 'quick' | 'left' | 'right';
 
 const ZOOMS: Record<ZoomKind, Clip['zoom']> = {
@@ -71,6 +78,7 @@ const ZOOMS: Record<ZoomKind, Clip['zoom']> = {
   left: { from: PAN_ZOOM, to: PAN_ZOOM, across: -1 },
   right: { from: PAN_ZOOM, to: PAN_ZOOM, across: 1 },
 };
+const FREEZE_SECONDS = [0.5, 1, 2, 3, 5, 8];
 const ZOOM_NAMES: Record<ZoomKind, string> = { none: 'None', closer: 'Slowly closer', away: 'Slowly away', quick: 'Quick', left: 'To the left', right: 'To the right' };
 const getZoomKind = (zoom: Clip['zoom']): ZoomKind => (zoom?.across ? (zoom.across > 0 ? 'right' : 'left') : !zoom || zoom.from === zoom.to ? 'none' : zoom.over ? 'quick' : zoom.to > zoom.from ? 'closer' : 'away');
 
@@ -82,7 +90,10 @@ export const useEditTools = (options: EditToolsOptions) => {
   const [tray, setTray] = useState<Tray | null>(null);
   const [isStyling, setIsStyling] = useState(false);
   const [isWriting, setIsWriting] = useState<'new' | 'edit' | null>(null);
+  const [isSticking, setIsSticking] = useState<'new' | 'edit' | null>(null);
   const [isShortening, setIsShortening] = useState(false);
+  /** The clip that goes along a path which is drawn right now. */
+  const [pathId, setPathId] = useState<string | null>(null);
   const [isPickingPart, setIsPickingPart] = useState(false);
 
   const isEmpty = getVideoClips(timeline).length === 0;
@@ -91,8 +102,9 @@ export const useEditTools = (options: EditToolsOptions) => {
   /** What a tool changes: the selected clip, or the one that shows. */
   const getTarget = (): Clip | undefined => (selected && !selected.text && !isHeardOnly(selected) ? selected : getVideoClipAt(timeline, player?.getTime() ?? 0));
   const target = selected && !selected.text && !isHeardOnly(selected) ? selected : undefined;
-  /** Clips and the sound that was taken out of them, but not songs. */
-  const getVoice = (): Clip | undefined => (kindOf(selected) === 'sound' ? selected : getTarget());
+  /** Clips, voices and the sound that was taken out of a clip, but not songs. */
+  const voice = kindOf(selected) === 'sound' ? selected : target;
+  const getVoice = (): Clip | undefined => voice ?? getTarget();
   const speeds = useSpeeds(timeline, target, getOpen);
   const songClip = selected && kindOf(selected) === 'music' ? selected : timeline.clips.find((clip) => kindOf(clip) === 'music');
   const song = songClip && byId[songClip.mediaId];
@@ -112,7 +124,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     onCompare: options.onCompare,
   });
 
-  const improve = useImproveTools({ timeline, byId, getOpen, target, getTarget, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
+  const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
 
   const openTray = (next: Tray) => {
     const clip = next === 'volume' ? (selected && !selected.text ? selected : (songClip ?? getTarget())) : getTarget();
@@ -134,12 +146,17 @@ export const useEditTools = (options: EditToolsOptions) => {
       onMessage('A photo has only one moment.');
       return;
     }
-    if (next === 'moment' && clip && clip.duration * getSpeed(clip) >= (byId[clip.mediaId]?.duration ?? 0) - toTicks(0.1)) {
+    if (next === 'moment' && clip && !clip.isFrozen && getSpan(clip) >= (byId[clip.mediaId]?.duration ?? 0) - toTicks(0.1)) {
       onMessage('All of this clip shows already. Make it shorter first, then you can choose which moment shows.');
       return;
     }
     if (next === 'speed' && kindOf(clip) === 'picture') {
       onMessage('Photos have no speed. Drag an edge to change how long it stays.');
+      return;
+    }
+    if (next === 'speed' && clip?.isFrozen) {
+      onSelect(clip.id);
+      setTray('length');
       return;
     }
     if (clip && next !== 'fades' && next !== 'under') {
@@ -179,6 +196,48 @@ export const useEditTools = (options: EditToolsOptions) => {
     void player.play();
   };
 
+  /** A move can't be judged standing still either. */
+  const showMove = (clip: Clip, getChange: (now: Clip) => Partial<Clip> | null) => {
+    const next = changeClip(timeline, clip.id, getChange);
+    change(() => next);
+    player?.setTimeline(next);
+    player?.seek(clip.start);
+    void player?.play();
+  };
+  const editTitle = () => (selected?.text?.sticker ? setIsSticking('edit') : setIsWriting('edit'));
+  const setLoop = ({ id }: Clip, loop: StickerLoop | null) => {
+    const clip = timeline.clips.find((current) => current.id === id);
+    if (clip?.text) {
+      const { text } = clip;
+      showMove(clip, () => ({ text: { ...text, loop: loop ?? undefined } }));
+    }
+  };
+  const chooseMove = ({ id }: Clip, move: MoveId | null) => {
+    const clip = timeline.clips.find((current) => current.id === id);
+    if (!clip) {
+      return;
+    }
+    if (move === 'path') {
+      player?.pause();
+      player?.seek(clip.start);
+      setPathId(id);
+    } else if (move) {
+      const width = getLayerSize(clip, byId[clip.mediaId], SHAPE_RATIOS[timeline.shape])?.width ?? 1;
+      showMove(clip, (now) => makeMove(now, move, width));
+    } else {
+      change((current) => updateClip(current, id, { move: undefined, points: undefined }));
+    }
+  };
+  const drawPath = (drawn: { x: number; y: number }[]) => {
+    const clip = timeline.clips.find(({ id }) => id === pathId);
+    setPathId(null);
+    if (clip && followPath(clip, drawn)) {
+      showMove(clip, (now) => followPath(now, drawn));
+    } else {
+      onMessage('That was only a tap. Draw a line to where it goes.');
+    }
+  };
+
   /** How it was before someone looked for another part, to go back to. */
   const partBeforeRef = useRef<Timeline | null>(null);
   const openPart = () => {
@@ -207,9 +266,13 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
 
   const writeTitle = async (text: TitleText) => {
+    const isChange = isWriting === 'edit' || isSticking === 'edit';
     setIsWriting(null);
-    await loadTitleFonts(text.design);
-    if (isWriting === 'edit' && selected) {
+    setIsSticking(null);
+    if (!text.sticker) {
+      await loadTitleFonts(text.design);
+    }
+    if (isChange && selected) {
       update(selected, { text });
     } else {
       const length = getLength(timeline);
@@ -233,6 +296,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     cut: [
       { label: 'Add clips', icon: Film, onClick: options.onAddClips },
       { label: 'Split', icon: SquareSplitHorizontal, onClick: options.onSplit, isDisabled: isEmpty },
+      { label: 'Freeze', icon: Snowflake, onClick: options.onFreeze, isDisabled: isEmpty },
       { label: 'Delete', icon: Trash2, onClick: options.onDelete, isDisabled: !selected, isRed: true },
       { label: 'Quick Pick', icon: Zap, onClick: options.onQuickPick, isDisabled: !options.hasVideos },
       { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
@@ -249,8 +313,10 @@ export const useEditTools = (options: EditToolsOptions) => {
     ],
     text: [
       { label: 'Add a title', icon: Type, onClick: () => setIsWriting('new'), isDisabled: isEmpty },
+      { label: 'Stickers', icon: Sticker, onClick: () => setIsSticking('new'), isDisabled: isEmpty },
       ...(captions.isShown ? [captions.tool] : []),
-      { label: 'Edit', icon: Pencil, onClick: () => setIsWriting('edit'), isDisabled: !selected?.text },
+      { label: 'Edit', icon: Pencil, onClick: editTitle, isDisabled: !selected?.text },
+      { label: 'Movement', icon: Route, onClick: () => setTray('move'), isDisabled: !selected?.text },
       { label: 'Duplicate', icon: Copy, onClick: options.onDuplicate, isDisabled: !selected?.text },
       { label: 'Delete', icon: Trash2, onClick: options.onDelete, isDisabled: !selected?.text, isRed: true },
     ],
@@ -258,11 +324,12 @@ export const useEditTools = (options: EditToolsOptions) => {
     adjust: [],
     sound: [
       { label: 'Add audio', icon: AudioLines, onClick: options.onAddAudio },
+      { label: 'Record your voice', icon: Mic, onClick: options.onRecord },
       { label: 'Volume', icon: Volume2, onClick: () => openTray('volume'), isDisabled: timeline.clips.length === 0 },
       {
         label: 'Hear this clip',
         icon: Ear,
-        isOn: (kindOf(selected) === 'sound' ? selected : target)?.isHeard === true,
+        isOn: voice?.isHeard === true,
         isDisabled: isEmpty,
         onClick: () => {
           const clip = getVoice();
@@ -292,11 +359,37 @@ export const useEditTools = (options: EditToolsOptions) => {
     ],
   };
 
+  const placeTray = (clip: Clip) => (
+    <AtRedLine clip={clip} isPlaying={options.isPlaying} getTime={options.getTime} subscribeTime={options.subscribeTime}>
+      {(held) => (
+        <PlaceTray
+          clip={held}
+          onChange={(changes, group) => change((current) => changeClip(current, clip.id, (now) => changeAt(now, options.getTime(), changes)), group)}
+          onDone={endStep}
+          moves={clip.place && <MoveChips isRow clip={clip} onChange={(move) => chooseMove(clip, move)} />}
+        />
+      )}
+    </AtRedLine>
+  );
+
   const trays: Record<Tray, () => { title: string; content: ReactNode } | null | undefined | false> = {
     under: () => ({
       title: t('Song under it'),
       content: <Slider label={t('How loud the song stays')} value={timeline.songUnder ?? UNDER_VOICE} min={0} max={1} step={0.01} usual={UNDER_VOICE} format={toPercent} onChange={(songUnder) => change((current) => ({ ...current, songUnder }), 'song-under')} onDone={endStep} />,
     }),
+    length: () =>
+      target?.isFrozen && {
+        title: t('Freeze'),
+        content: (
+          <Chips<number>
+            isRow
+            label={t('How long it stays')}
+            items={FREEZE_SECONDS.map((value) => ({ value, name: t('{count} s', { count: value }) }))}
+            value={toSeconds(target.duration)}
+            onChange={(seconds) => change((current) => trimEnd(current, target.id, target.start + toTicks(seconds), NO_END))}
+          />
+        ),
+      },
     moment: () => {
       const file = target && byId[target.mediaId];
       return (
@@ -307,7 +400,23 @@ export const useEditTools = (options: EditToolsOptions) => {
         }
       );
     },
-    place: () => target && { title: t('Position'), content: <PlaceTray clip={target} onChange={(changes, group) => update(target, changes, group)} onDone={endStep} /> },
+    place: () => target && { title: t('Position'), content: placeTray(target) },
+    move: () =>
+      selected?.text && {
+        title: t('Movement'),
+        content: (
+          <div className="flex items-center gap-4 overflow-x-auto [scrollbar-width:none]">
+            {selected.text.sticker && (
+              <div className="shrink-0">
+                <LoopChips isRow clip={selected} onChange={(loop) => setLoop(selected, loop)} />
+              </div>
+            )}
+            <div className="shrink-0">
+              <MoveChips isRow clip={selected} onChange={(move) => chooseMove(selected, move)} />
+            </div>
+          </div>
+        ),
+      },
     speed: () =>
       target && {
         title: t('Speed'),
@@ -316,10 +425,14 @@ export const useEditTools = (options: EditToolsOptions) => {
             <div className="min-w-0 flex-1">
               <Chips<number> isRow label={t('Speed')} items={speeds} value={getSpeed(target)} onChange={(value) => change((current) => setSpeed(current, target.id, value))} />
             </div>
-            {getSpeed(target) !== 1 && canSoundAt(getSpeed(target)) && byId[target.mediaId]?.hasSound && (
-              <Button variant={target.hasSpeedSound ? 'primary-cta' : 'secondary-cta'} className="h-9 shrink-0 px-3" aria-pressed={target.hasSpeedSound === true} onClick={() => update(target, { hasSpeedSound: target.hasSpeedSound ? undefined : true })}>
+            <Button variant={target.isReversed ? 'primary-cta' : 'secondary-cta'} className="h-9 shrink-0 px-3" aria-pressed={target.isReversed === true} onClick={() => change((current) => setReversed(current, target.id, !target.isReversed))}>
+              <Rewind />
+              {t('Backwards')}
+            </Button>
+            {changesSound(target) && canSoundAt(getSpeed(target)) && byId[target.mediaId]?.hasSound && (
+              <Button variant={target.hasSpeedSound ? 'primary-cta' : 'secondary-cta'} className="h-9 shrink-0 px-3" aria-pressed={target.hasSpeedSound === true} aria-label={t('Keep sound')} title={t('Keep sound')} onClick={() => update(target, { hasSpeedSound: target.hasSpeedSound ? undefined : true })}>
                 {target.hasSpeedSound ? <Volume2 /> : <VolumeX />}
-                {t('Keep sound')}
+                <span className="max-sm:hidden">{t('Keep sound')}</span>
               </Button>
             )}
           </div>
@@ -447,6 +560,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       {color.dialogs}
       {captions.dialogs}
       {improve.dialogs}
+      {isSticking && <StickerDialog text={isSticking === 'edit' ? (selected?.text ?? null) : null} onChoose={(text) => void writeTitle(text)} onClose={() => setIsSticking(null)} />}
       {isWriting && <TitleDialog text={isWriting === 'edit' ? (selected?.text ?? null) : null} onSave={(text) => void writeTitle(text)} onClose={() => setIsWriting(null)} />}
       {isStyling && (
         <StyleDialog
@@ -541,11 +655,21 @@ export const useEditTools = (options: EditToolsOptions) => {
       setIsStyling(true);
     },
     openTitle: () => setIsWriting('new'),
-    editTitle: () => setIsWriting('edit'),
+    openLength: () => {
+      setTab('cut');
+      setTray('length');
+    },
+    openStickers: () => setIsSticking('new'),
+    editTitle,
+    setLoop,
     openShorten: () => setIsShortening(true),
     openPart,
     separate,
     speeds,
+    chooseMove,
+    /** What to do with a path, while someone should draw one. */
+    onPath: pathId ? drawPath : null,
+    cancelPath: () => setPathId(null),
     chooseMoment,
     finishMoment,
     hasSong: song !== undefined,

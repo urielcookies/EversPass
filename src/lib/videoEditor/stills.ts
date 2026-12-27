@@ -92,8 +92,9 @@ export class StillReader {
       }
       packet = await this.packets.getNextPacket(packet);
     }
-    if (!packet && !this.isClosed) {
-      // The end of the file, where nothing comes after to bring out the last pictures
+    const isMissing = !this.frames.some(({ time }) => time === target.microsecondTimestamp);
+    if ((!packet || isMissing) && !this.isClosed) {
+      // The end of the file, where nothing comes after to bring out the last pictures. A busy decoder can be late too
       await job.flush();
       this.last = null;
     }

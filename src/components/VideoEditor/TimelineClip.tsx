@@ -1,8 +1,8 @@
 import { memo, useLayoutEffect, useRef } from 'react';
-import { TriangleAlert } from 'lucide-react';
+import { Rewind, Snowflake, TriangleAlert } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { leaveCopy } from '@/lib/motion';
-import { getSpeed } from '@/lib/videoEditor/timeline';
+import { getSpan, getSpeed } from '@/lib/videoEditor/timeline';
 import { toSeconds, type Clip, type Media } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import ClipPicture from './ClipPicture';
@@ -41,6 +41,8 @@ const TimelineClip = memo(
     const { text } = clip;
     const name = text ? text.title || text.subtitle || t('Title') : media?.name;
     const speed = getSpeed(clip);
+    const isEndless = media?.kind === 'picture' || clip.isFrozen === true;
+    const [isAtFileStart, isAtFileEnd] = [clip.offset === 0, media !== undefined && clip.offset + getSpan(clip) >= media.duration];
 
     const ref = useRef<HTMLDivElement>(null);
     const isOnScreenRef = useRef(false);
@@ -85,7 +87,8 @@ const TimelineClip = memo(
           {media && !isMissing && (
             <ClipPicture
               media={media}
-              offset={toSeconds(clip.offset)}
+              offset={toSeconds(clip.isReversed ? clip.offset + getSpan(clip) : clip.offset)}
+              way={clip.isFrozen ? 0 : clip.isReversed ? -1 : 1}
               pixelsPerSecond={pixelsPerSecond / speed}
               width={width}
               height={height}
@@ -110,23 +113,37 @@ const TimelineClip = memo(
             >
               {(width > 110 || text) && <span className="min-w-0 truncate">{text ? name : name?.replace(/\.[^.]+$/, '')}</span>}
               {!text && <span className="shrink-0 tabular-nums">{duration}</span>}
-              {speed !== 1 && <span className="shrink-0 tabular-nums">{speed}x</span>}
+              {clip.isFrozen && (
+                <span className="flex shrink-0 items-center">
+                  <Snowflake className="h-3 w-3" />
+                </span>
+              )}
+              {clip.isReversed && (
+                <span className="flex shrink-0 items-center">
+                  <Rewind className="h-3 w-3 fill-current" />
+                </span>
+              )}
+              {speed !== 1 && !clip.isFrozen && <span className="shrink-0 tabular-nums">{speed}x</span>}
             </span>
           )}
+          {!clip.move &&
+            clip.points?.map(({ at }) => (
+              <span key={at} aria-hidden className="pointer-events-none absolute bottom-1.5 h-2 w-2 -translate-x-1/2 rotate-45 bg-white ring-1 ring-slate-950/60" style={{ left: toSeconds(at) * pixelsPerSecond }} />
+            ))}
           {isSelected && <span aria-hidden className="pointer-events-none absolute inset-0 border-y-2 border-amber-500 dark:border-amber-300" />}
         </div>
         {isSelected && !isLocked && !isMissing && (
           <>
             <span
               data-handle="start"
-              className={cn(HANDLE_CLASS, 'right-full origin-right rounded-l-[5px]', media && media.kind !== 'picture' && clip.offset === 0 && FULL_HANDLE_CLASS)}
+              className={cn(HANDLE_CLASS, 'right-full origin-right rounded-l-[5px]', media && !isEndless && (clip.isReversed ? isAtFileEnd : isAtFileStart) && FULL_HANDLE_CLASS)}
             />
             <span
               data-handle="end"
               className={cn(
                 HANDLE_CLASS,
                 'left-full origin-left rounded-r-[5px]',
-                media && media.kind !== 'picture' && clip.offset + clip.duration * speed >= media.duration && FULL_HANDLE_CLASS,
+                media && !isEndless && (clip.isReversed ? isAtFileStart : isAtFileEnd) && FULL_HANDLE_CLASS,
               )}
             />
           </>

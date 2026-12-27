@@ -3,6 +3,7 @@ import { AudioBufferSink, type InputVideoTrack, type VideoSample } from 'mediabu
 import { SteadyClock } from './clock';
 import { DecoderPool } from './decoders';
 import { getSound, type OpenMedia } from './media';
+import { getViewAt } from './moves';
 import type { Painter } from './painter';
 import { Reel } from './reel';
 import { Scrubber } from './scrubber';
@@ -15,7 +16,7 @@ import { buildScene, fromCopy, getDissolve, getZoom, needsScene, SceneArt, type 
 import { createClipVolume, createMix } from './sound';
 import { readStretched } from './stretch';
 import { StillReader } from './stills';
-import { getLength, getMediaTime, getSpeed, getVideoClipAt, getVideoClips } from './timeline';
+import { changesSound, getLength, getMediaTime, getSpeed, getVideoClipAt, getVideoClips } from './timeline';
 import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 /** Seconds of sound to have ready, and how early to open the next clip. */
@@ -305,7 +306,7 @@ export class Player {
   private openReel(clip: Clip, time: number): Reel | null {
     const media = this.getMedia(clip.mediaId);
     const speed = getSpeed(clip);
-    const copy = speed > FAST || (media && playsLight(media)) ? media?.copy?.video : null;
+    const copy = speed > FAST || clip.isReversed || (media && playsLight(media)) ? media?.copy?.video : null;
     const video = copy ?? media?.video;
     if (!video) {
       return null;
@@ -314,6 +315,7 @@ export class Player {
     return new Reel(clip.id, video, toSeconds(from), toSeconds(getMediaTime(clip, clip.start + clip.duration)), this.decoders, this.painter, {
       isCopy: Boolean(copy),
       speed,
+      isBackward: clip.isReversed,
     });
   }
 
@@ -540,7 +542,7 @@ export class Player {
     };
 
     try {
-      for await (const { buffer, timestamp } of getSpeed(clip) !== 1 ? readSlowOrFast() : new AudioBufferSink(audio).buffers(offset + from - clipStart, offset + to - clipStart)) {
+      for await (const { buffer, timestamp } of changesSound(clip) ? readSlowOrFast() : new AudioBufferSink(audio).buffers(offset + from - clipStart, offset + to - clipStart)) {
         if (run !== this.run) {
           return;
         }
@@ -773,7 +775,7 @@ export class Player {
     if (this.isPlaying || this.isScrubbing || this.isDisposed || time !== this.shownTime) {
       return;
     }
-    const copy = sample && clip && this.painter.copy(sample, undefined, false, Math.max(1, getZoom(clip, time)) * getViewZoom(clip.view, SHAPE_RATIOS[this.timeline.shape]));
+    const copy = sample && clip && this.painter.copy(sample, undefined, false, Math.max(1, getZoom(clip, time)) * getViewZoom(getViewAt(clip, time), SHAPE_RATIOS[this.timeline.shape]));
     const photo = clip && this.art.getPhoto(this.getMedia(clip.mediaId));
     const before = clip && getDissolve(this.timeline, clip)?.before;
     this.compose(this.timeline, clip, time, {
