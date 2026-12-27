@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
-import { Check, Download, Share2, SlidersHorizontal } from 'lucide-react';
+import { Check, Download, Images, Share2, SlidersHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
+import SendToSession from '@/components/Editor/SendToSession';
 import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -31,6 +32,7 @@ import { toSeconds, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { formatBytes } from './formatBytes';
 import { formatTime } from './formatTime';
+import { useSendVideo } from './useSendVideo';
 import { celebrate } from './videoMotion';
 
 interface ExportDialogProps {
@@ -147,6 +149,8 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
 
   const resultRef = useRef<HTMLVideoElement>(null);
   const isDone = step.is === 'done';
+  const { sending, choose, send, stop: stopSending, reset } = useSendVideo();
+  const isBusy = isExporting || sending.is === 'sending';
   useLayoutEffect(() => {
     if (isDone && resultRef.current) {
       return celebrate(resultRef.current);
@@ -157,7 +161,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
   useEffect(() => () => void (address && URL.revokeObjectURL(address)), [address]);
 
   useEffect(() => {
-    if (!isExporting) {
+    if (!isBusy) {
       return;
     }
     const handleBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -181,7 +185,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
       document.removeEventListener('visibilitychange', keepAwake);
       void lock?.release().catch(() => undefined);
     };
-  }, [isExporting]);
+  }, [isBusy]);
 
   const start = async () => {
     const stop = new AbortController();
@@ -239,6 +243,26 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
   };
 
   if (step.is === 'done') {
+    if (sending.is === 'choosing') {
+      return <SendToSession count={1} videoBytes={step.file.size} onSend={(choice) => void send(step.file, choice)} onClose={reset} />;
+    }
+    if (sending.is === 'sending') {
+      const percent = Math.floor(sending.done * 100);
+      return (
+        <EditorDialog title={t('Sending your video')} description={t('It goes to {name}. Keep this page open until it finishes.', { name: sending.name })} onClose={onClose} canClose={false}>
+          <p className="display text-6xl tabular-nums" role="status">
+            {percent}%
+          </p>
+          <div role="progressbar" aria-label={t('Sending your video')} aria-valuenow={percent} className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div className="h-full origin-left bg-sky-600 transition-transform duration-300 dark:bg-sky-300" style={{ transform: `scaleX(${sending.done})` }} />
+          </div>
+          {sending.done >= 1 && <p className="text-sm text-slate-600 dark:text-slate-400">{t('Almost done. The album is saving it.')}</p>}
+          <Button variant="ghost" className="h-11 w-full" onClick={stopSending}>
+            {t('Stop')}
+          </Button>
+        </EditorDialog>
+      );
+    }
     const canShare = navigator.canShare?.({ files: [step.file] }) === true;
     return (
       <EditorDialog title={t('Your video is ready')} description={`${width} × ${height}, ${formatTime(length)}, ${formatBytes(step.file.size)}`} onClose={onClose}>
@@ -255,6 +279,26 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
             {t('Download')}
           </Button>
         </div>
+        {sending.is === 'sent' ? (
+          <p role="status" className="flex items-center justify-between gap-3 rounded-md bg-slate-100 py-1 pl-3 pr-1 text-sm dark:bg-slate-800">
+            <span className="min-w-0 truncate">{t("It's in {name} now.", { name: sending.name })}</span>
+            <a href={sending.url} target="_blank" rel="noreferrer" className="flex h-10 shrink-0 items-center rounded px-3 font-semibold text-sky-700 dark:text-sky-300">
+              {t('Open the album')}
+            </a>
+          </p>
+        ) : (
+          <>
+            {sending.is === 'failed' && (
+              <p role="alert" className="rounded-md bg-amber-100 px-3 py-2.5 text-sm text-amber-900">
+                {t(sending.reason)} <ReportLink area="video" className="underline" />
+              </p>
+            )}
+            <Button variant="secondary-cta" className="h-11 w-full" onClick={choose}>
+              <Images />
+              {t('Send to album')}
+            </Button>
+          </>
+        )}
       </EditorDialog>
     );
   }

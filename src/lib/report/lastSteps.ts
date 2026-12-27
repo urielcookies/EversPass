@@ -13,6 +13,7 @@ export type Step =
   | 'opened a photo'
   | 'downloaded photos'
   | 'sent photos to an album'
+  | 'sent a video to an album'
   | 'opened a video'
   | 'added clips'
   | 'deleted a clip'

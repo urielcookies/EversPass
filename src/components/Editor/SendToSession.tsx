@@ -23,6 +23,8 @@ import { createSession } from '@/services/createSession';
 
 interface SendToSessionProps {
   count: number;
+  /** Sends one video of this size instead of photos. */
+  videoBytes?: number;
   onSend: (choice: SessionChoice) => void;
   onClose: () => void;
 }
@@ -54,7 +56,7 @@ const describe = ({ session: { total_photos: total }, isShared }: SessionChoice,
   return isShared ? t('Shared with you, {count}', { count }) : count;
 };
 
-const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
+const SendToSession = ({ count, videoBytes, onSend, onClose }: SendToSessionProps) => {
   const { t, localize } = usePageText('editor');
   const { openSignIn } = useClerk();
   const { isLoaded, user } = useUser();
@@ -68,6 +70,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
   const [linkError, setLinkError] = useState<string | null>(null);
   const [isReadingLink, setIsReadingLink] = useState(false);
   const userId = user?.id;
+  const isVideo = videoBytes !== undefined;
 
   const ownerId = userId ?? getLocalDeviceId();
   const choicesKey = linked ? `link ${linked.sessionId}` : ownerId ?? 'guest';
@@ -138,7 +141,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
   const handleSignIn = () => {
     // This dialog blocks clicks outside of it, which would include the login window.
     onClose();
-    const editorPath = localize('/editor');
+    const editorPath = localize(isVideo ? '/video-editor' : '/editor');
     openSignIn({
       fallbackRedirectUrl: editorPath,
       signUpFallbackRedirectUrl: editorPath,
@@ -206,7 +209,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
           <Button variant="secondary-cta" className="w-full" onClick={() => void load()}>
             {t('Try again')}
           </Button>
-          <ReportLink area="photo" className="text-sm" />
+          <ReportLink area={isVideo ? 'video' : 'photo'} className="text-sm" />
         </>
       );
     }
@@ -230,16 +233,24 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
     const usedBytes = sumBy(own, ({ session }) => session.total_photos_bytes);
     const freeMB = Math.floor(Math.max(0, storageLimitGB * 1024 ** 3 - usedBytes) / MB);
     const isSingle = Boolean(linked);
+    // Albums of other people use their own storage, which only the server knows
+    const isTooLarge = isVideo && videoBytes / MB > freeMB;
     return (
       <>
+        {isTooLarge && !isSingle && (
+          <p role="alert" className="rounded-md bg-amber-100 px-3 py-2.5 text-sm text-amber-900">
+            {t("This video needs {size} MB and you have {free} MB left. Delete old albums, or export it smaller.", { size: Math.ceil(videoBytes / MB), free: freeMB })}
+          </p>
+        )}
         {choices.length > 0 ? (
           <ul className="max-h-64 space-y-2 overflow-y-auto">
             {choices.map((choice) => (
               <li key={choice.session.id}>
                 <button
                   type="button"
+                  disabled={isTooLarge && !choice.isShared && !isSingle}
                   onClick={() => onSend(choice)}
-                  className="flex w-full items-center justify-between gap-3 rounded-md border border-slate-300 px-3 py-2.5 text-left text-sm hover:border-sky-500 dark:border-slate-700"
+                  className="flex w-full disabled:opacity-40 items-center justify-between gap-3 rounded-md border border-slate-300 px-3 py-2.5 text-left text-sm hover:border-sky-500 dark:border-slate-700"
                 >
                   <span className="min-w-0 truncate font-medium">{choice.session.name}</span>
                   <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">{describe(choice, t)}</span>
@@ -252,7 +263,9 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
             {isSingle
               ? t('That album has expired or was deleted.')
               : t(
-                  "You don't have an album yet. Name one and your photos go straight into it. Albums are deleted after 24 hours.",
+                  isVideo
+                    ? "You don't have an album yet. Name one and your video goes straight into it."
+                    : "You don't have an album yet. Name one and your photos go straight into it. Albums are deleted after 24 hours.",
                 )}
           </p>
         )}
@@ -269,7 +282,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
               type="submit"
               variant={choices.length > 0 ? 'secondary-cta' : 'primary-cta'}
               loading={isCreating}
-              disabled={!name.trim()}
+              disabled={!name.trim() || isTooLarge}
             >
               {t('Create and send')}
             </Button>
@@ -277,7 +290,7 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
         )}
         <p className="text-xs text-slate-600 dark:text-slate-400">
           {isSingle ? '' : `${t('About {size} MB of storage left.', { size: freeMB })} `}
-          {t('Photos are sent at full size.')}
+          {t(isVideo ? 'Albums are deleted after 24 hours, so download your video too.' : 'Photos are sent at full size.')}
         </p>
       </>
     );
@@ -287,7 +300,9 @@ const SendToSession = ({ count, onSend, onClose }: SendToSessionProps) => {
     <EditorDialog
       title={t('Send to album')}
       description={t(
-        count === 1
+        isVideo
+          ? 'Everyone in the album will see your video.'
+          : count === 1
           ? 'This photo will be sent with any edits you made. Everyone in the album will see it.'
           : "All {count} photos will be sent, even ones you haven't edited. Everyone in the album will see them.",
         { count },

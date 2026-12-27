@@ -159,19 +159,26 @@ const hash = (text: string): string => {
 export const getSessionFileName = (id: string, name: string, edits: Edits): string =>
   getEditedName(name).replace(/\.jpg$/, `-${hash(id + JSON.stringify(edits))}.jpg`);
 
+/** Exporting again makes another file, but sending the same one twice is skipped. */
+export const getVideoFileName = ({ name, size }: File): string => name.replace(/\.mp4$/i, `-${hash(`${name} ${size}`)}.mp4`);
+
 /** Without any progress for this long, the connection is dead even if the phone hasn't noticed. */
 const STALLED_MS = 45_000;
 /** Once it's all sent, it still has to be saved. */
 const SAVING_MS = 90_000;
+/** Videos are much larger, and the server also makes a picture of them. */
+const SAVING_MS_PER_MB = 700;
 const SEND_RETRY_MS = [2000, 5000];
 
-const sendOnce = async (sessionId: string, blob: Blob, name: string, signal: AbortSignal): Promise<SendResult> => {
+type OnSent = (part: number) => void;
+
+const sendOnce = async (sessionId: string, blob: Blob, name: string, signal: AbortSignal, onSent?: OnSent): Promise<SendResult> => {
   const stop = new AbortController();
   const handleAbort = () => stop.abort();
   signal.addEventListener('abort', handleAbort, { once: true });
   let timer = setTimeout(handleAbort, STALLED_MS);
   const body = new FormData();
-  body.append('image', new File([blob], name, { type: 'image/jpeg' }));
+  body.append('image', new File([blob], name, { type: blob.type === 'video/mp4' ? blob.type : 'image/jpeg' }));
   // A full storage arrives as a server error, so every status is read instead of thrown.
   const { data, status } = await axios
     .post<Partial<UploadResponse> & { error?: string }>(`${BACKEND_API}/upload-photos/${encodeURIComponent(sessionId)}`, body, {
@@ -180,7 +187,8 @@ const sendOnce = async (sessionId: string, blob: Blob, name: string, signal: Abo
       signal: stop.signal,
       onUploadProgress: ({ loaded }) => {
         clearTimeout(timer);
-        timer = setTimeout(handleAbort, loaded >= blob.size ? SAVING_MS : STALLED_MS);
+        timer = setTimeout(handleAbort, loaded >= blob.size ? SAVING_MS + (blob.size / 1024 ** 2) * SAVING_MS_PER_MB : STALLED_MS);
+        onSent?.(Math.min(1, loaded / blob.size));
       },
     })
     .finally(() => {
@@ -201,11 +209,11 @@ const sendOnce = async (sessionId: string, blob: Blob, name: string, signal: Abo
 };
 
 /** Tried again when the connection drops. A photo that did arrive is skipped the second time, not doubled. */
-export const sendToSession = async (sessionId: string, blob: Blob, name: string, signal: AbortSignal): Promise<SendResult> => {
+export const sendToSession = async (sessionId: string, blob: Blob, name: string, signal: AbortSignal, onSent?: OnSent): Promise<SendResult> => {
   let tries = 0;
   while (true) {
     try {
-      return await sendOnce(sessionId, blob, name, signal);
+      return await sendOnce(sessionId, blob, name, signal, onSent);
     } catch (error) {
       if (signal.aborted || tries >= SEND_RETRY_MS.length) {
         throw error;

@@ -70,7 +70,7 @@ export const es: Record<string, string> = {
   'Photo and Video Editors': 'Editores de fotos y de video',
   'They work right in your browser': 'Funcionan directo en tu navegador',
   'Original quality, never compressed': 'Calidad original, sin compresión',
-  '1GB Storage': '1 GB de espacio',
+  '3GB Storage': '3 GB de espacio',
   '~300 high-res photos across your albums, fewer with videos': '~300 fotos en alta resolución entre tus álbumes, menos si agregas videos',
   'Unlimited Albums With a Free Account': 'Álbumes ilimitados con una cuenta gratis',
   '3 active albums without one': '3 álbumes activos sin cuenta',
@@ -192,9 +192,9 @@ export const es: Record<string, string> = {
   'Can I delete an album early?': '¿Puedo borrar un álbum antes de tiempo?',
   'Yes. If you made the album, you can delete it any time from your albums page. All its photos and videos are removed right away, for good.': 'Sí. Si tú creaste el álbum, puedes borrarlo cuando quieras desde la página de tus álbumes. Todas sus fotos y videos se eliminan de inmediato y para siempre.',
   'How much storage do I get?': '¿Cuánto espacio tengo?',
-  'Free plan includes 1GB in total (~300 high-res photos, fewer if you add videos), shared by all your albums. Space frees up when you delete photos or albums, and when albums expire. The Standard plan, coming soon, will include 100GB, enough for roughly 10,000 photos or 100+ videos.': 'El plan gratis incluye 1 GB en total (~300 fotos en alta resolución, menos si agregas videos), compartido entre todos tus álbumes. El espacio se libera cuando borras fotos o álbumes, y cuando los álbumes expiran. El plan Estándar, disponible próximamente, incluirá 100 GB: suficiente para unas 10,000 fotos o más de 100 videos.',
+  'Free plan includes 3GB in total (~900 high-res photos, fewer if you add videos), shared by all your albums. Space frees up when you delete photos or albums, and when albums expire. The Standard plan, coming soon, will include 100GB, enough for roughly 10,000 photos or 100+ videos.': 'El plan gratis incluye 3 GB en total (~900 fotos en alta resolución, menos si agregas videos), compartido entre todos tus álbumes. El espacio se libera cuando borras fotos o álbumes, y cuando los álbumes expiran. El plan Estándar, disponible próximamente, incluirá 100 GB: suficiente para unas 10,000 fotos o más de 100 videos.',
   'How many active albums can I have?': '¿Cuántos álbumes activos puedo tener?',
-  'As many as you want with a free account, or 3 at a time without one. Log in and the albums you already made in that browser move into your account. All your albums share your 1GB of storage.': 'Todos los que quieras con una cuenta gratis, o 3 a la vez sin cuenta. Al iniciar sesión, los álbumes que ya creaste en ese navegador pasan a tu cuenta. Todos tus álbumes comparten tu 1 GB de espacio.',
+  'As many as you want with a free account, or 3 at a time without one. Log in and the albums you already made in that browser move into your account. All your albums share your 3GB of storage.': 'Todos los que quieras con una cuenta gratis, o 3 a la vez sin cuenta. Al iniciar sesión, los álbumes que ya creaste en ese navegador pasan a tu cuenta. Todos tus álbumes comparten tus 3 GB de espacio.',
   'Is photo quality preserved?': '¿Se conserva la calidad de las fotos?',
   'Yes, always. Unlike texting or social media, EversPass never compresses your photos. Guests download the exact original files you uploaded: pixel-perfect, full resolution.': 'Sí, siempre. A diferencia de los mensajes o las redes sociales, EversPass nunca comprime tus fotos. Tus invitados descargan los mismos archivos originales que subiste, en resolución completa.',
   'Privacy &': 'Privacidad y',
@@ -1312,6 +1312,22 @@ export const es: Record<string, string> = {
     'Estos dos clips se ven demasiado diferentes. Graba lo mismo con las dos cámaras, con la misma luz.',
   'The cameras match now. It was saved in My LUTs for your next videos.':
     'Las cámaras ya se ven iguales. Se guardó en Mis LUTs para tus próximos videos.',
+  'This video needs {size} MB and you have {free} MB left. Delete old albums, or export it smaller.':
+    'Este video necesita {size} MB y te quedan {free} MB. Borra álbumes anteriores o expórtalo más pequeño.',
+  "You don't have an album yet. Name one and your video goes straight into it.":
+    'Todavía no tienes un álbum. Ponle nombre a uno y tu video va directo ahí.',
+  'Albums are deleted after 24 hours, so download your video too.':
+    'Los álbumes se borran después de 24 horas, así que también descarga tu video.',
+  'Everyone in the album will see your video.': 'Todos en el álbum verán tu video.',
+  'Sending your video': 'Enviando tu video',
+  'It goes to {name}. Keep this page open until it finishes.': 'Va a {name}. Deja esta página abierta hasta que termine.',
+  'Almost done. The album is saving it.': 'Casi listo. El álbum lo está guardando.',
+  "It's in {name} now.": 'Ya está en {name}.',
+  'Open the album': 'Abrir el álbum',
+  "There isn't enough storage left for this video. Delete old albums, or export it smaller.":
+    'No queda suficiente espacio para este video. Borra álbumes anteriores o expórtalo más pequeño.',
+  "Your video couldn't be sent. Check your internet and try again.":
+    'No se pudo enviar tu video. Revisa tu internet e intenta de nuevo.',
   'Slowly closer': 'Acercar despacio',
   'Slowly away': 'Alejar despacio',
   'Quick': 'Rápido',
