@@ -1,6 +1,7 @@
-import { clamp, clone, sortBy } from 'lodash-es';
+import { clamp, clone, compact, sortBy } from 'lodash-es';
 import { cleanGrade } from './grade';
-import { getItemColor } from './looks';
+import { findPairs, matchCameras, type CameraMatch, type Still } from './cameraMatch';
+import { getCamera, getCameraLut, getItemColor } from './looks';
 import { loadLuts } from './luts';
 import { createPainter, type Painter } from './painter';
 import { getStripCell, loadStrip } from './strips';
@@ -171,6 +172,74 @@ const matchTo = async (timeline: Timeline, clip: Clip, media: Media, wanted: Col
     now = (await measure(timeline, clip, media, grade)) ?? now;
   }
   return round(grade);
+};
+
+/** Large enough to see shapes, to lay the pictures of two cameras over each other. */
+const STILL_SIDE = 192;
+const STILLS = 4;
+const MOST_COLORS = 5000;
+
+/** Moments of a clip as its camera shows them, without anyone's color work. */
+const readStills = async (timeline: Timeline, clip: Clip, media: Media): Promise<Still[]> => {
+  if (!media.strip) {
+    return [];
+  }
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas, { width: STILL_SIDE, height: Math.round((STILL_SIDE * media.height) / media.width) });
+  const painter = createPainter(canvas, true);
+  try {
+    const gl = canvas.getContext('webgl2');
+    const strip = await loadStrip(media.strip);
+    const whole = painter.load(strip, strip.width, strip.height);
+    const log = media.log ?? undefined;
+    const camera = getCamera(timeline, clip, log);
+    const plain = { ...clip, look: undefined, grade: undefined, camera: camera && { ...camera, strength: camera.id ? 1 : 0 } };
+    const color = getItemColor({ ...timeline, look: undefined }, plain, log);
+    return Array.from({ length: STILLS }, (_, moment) => {
+      const seconds = toSeconds(clip.offset + clip.duration * getSpeed(clip) * ((moment + 0.5) / STILLS));
+      const { x, y, width, height } = getStripCell(strip, media.stripCount ?? 1, seconds, toSeconds(media.duration));
+      painter.compose([{ ...whole, part: [x / strip.width, y / strip.height, width / strip.width, height / strip.height], fit: 'fill', color }], 1, 0);
+      const pixels = new Uint8Array(canvas.width * canvas.height * 4);
+      gl?.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return { pixels, width: canvas.width, height: canvas.height };
+    });
+  } finally {
+    painter.dispose();
+  }
+};
+
+const join = (parts: Float32Array[]): Float32Array => {
+  const all = new Float32Array(parts.reduce((sum, { length }) => sum + length, 0));
+  parts.reduce((place, part) => {
+    all.set(part, place);
+    return place + part.length;
+  }, 0);
+  return all;
+};
+
+const pickColors = (stills: Still[]): Float32Array =>
+  join(
+    stills.map(({ pixels }) => {
+      const count = Math.floor(MOST_COLORS / stills.length);
+      const step = pixels.length / 4 / count;
+      return Float32Array.from({ length: count * 3 }, (_, index) => pixels[Math.floor(Math.floor(index / 3) * step) * 4 + (index % 3)] / 255);
+    }),
+  );
+
+/** Learns from two clips of the same scene how to make one camera look like the other. */
+export const learnCameraMatch = async (timeline: Timeline, model: Clip, other: Clip, getMedia: (clip: Clip) => Media | undefined): Promise<CameraMatch | null> => {
+  await loadLuts();
+  const [modelMedia, otherMedia] = [getMedia(model), getMedia(other)];
+  const wanted = modelMedia ? await readStills(timeline, model, modelMedia) : [];
+  const from = otherMedia ? await readStills(timeline, other, otherMedia) : [];
+  if (wanted.length === 0 || from.length === 0) {
+    return null;
+  }
+  const log = otherMedia?.log ?? undefined;
+  const camera = getCamera(timeline, other, log);
+  const develop = camera ? getCameraLut(camera, log) : null;
+  const pairs = compact(from.map((still, index) => findPairs(still, wanted[index])));
+  return pairs.length > 0 ? matchCameras(join(pairs.map((pair) => pair.from)), join(pairs.map((pair) => pair.to)), develop, true) : matchCameras(pickColors(from), pickColors(wanted), develop);
 };
 
 type Changes = ReadonlyMap<string, Grade>;

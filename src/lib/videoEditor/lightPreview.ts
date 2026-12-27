@@ -40,6 +40,9 @@ export const learnKind = async (media: OpenMedia): Promise<void> => {
   }
 };
 
+/** Whether two clips are from the same camera, filmed the same way. */
+export const isSameKind = (media: OpenMedia, other: OpenMedia): boolean => kinds.has(media) && kinds.get(media) === kinds.get(other);
+
 export const playsLight = (media: OpenMedia): boolean => {
   const preview = $preview.get();
   return preview === 'light' || (preview === 'auto' && heavyKinds.has(kinds.get(media) ?? ''));

@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Camera, Eye, FolderOpen, Palette, Sparkle, Equal, Wand2 } from 'lucide-react';
+import { uniqBy } from 'lodash-es';
+import { Camera, Cctv, Eye, FolderOpen, Palette, Sparkle, Equal, Wand2 } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { applyGrades, fixAll, matchAll } from '@/lib/videoEditor/autoColor';
 import { noteStep } from '@/lib/report/lastSteps';
@@ -7,11 +8,13 @@ import type { Lut } from '@/lib/videoEditor/cube';
 import { cleanGrade } from '@/lib/videoEditor/grade';
 import { getCamera, LOOKS } from '@/lib/videoEditor/looks';
 import { STANDARD, toLookId } from '@/lib/videoEditor/luts';
+import type { OpenMedia } from '@/lib/videoEditor/media';
 import { getVideoClips, updateClip } from '@/lib/videoEditor/timeline';
 import type { Clip, Look, Media, Timeline } from '@/lib/videoEditor/types';
 import { Chips, type Tool } from './controls';
 import LogDialog from './LogDialog';
 import LutsDialog from './LutsDialog';
+import MatchCamerasDialog from './MatchCamerasDialog';
 import type { ToolTray } from './ToolTabs';
 import { useLutPicker } from './useLutPicker';
 import type { ChangeTimeline } from './useTimelineHistory';
@@ -19,6 +22,7 @@ import type { ChangeTimeline } from './useTimelineHistory';
 interface ColorToolsOptions {
   timeline: Timeline;
   byId: Record<string, Media | undefined>;
+  getOpen: (id: string) => OpenMedia | undefined;
   /** The selected clip, when it has a picture. */
   target: Clip | undefined;
   /** The clip that shows right now. */
@@ -38,10 +42,11 @@ const NONE: Look = { id: '', strength: 0 };
 const ADD = 'add';
 
 /** Looks, LUTs and everything that puts light and color right with one tap. */
-export const useColorTools = ({ timeline, byId, target, getShown, change, endStep, onMessage, isBusy, isComparing, onCompare }: ColorToolsOptions) => {
+export const useColorTools = ({ timeline, byId, getOpen, target, getShown, change, endStep, onMessage, isBusy, isComparing, onCompare }: ColorToolsOptions) => {
   const { t } = usePageText();
   const [tray, setTray] = useState<ColorTray | null>(null);
   const [isListOpen, setIsListOpen] = useState(false);
+  const [isMatching, setIsMatching] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
@@ -185,6 +190,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
     { label: 'Looks', icon: Palette, onClick: () => setTray('looks'), isDisabled: isEmpty },
     { label: 'Fix light', icon: Wand2, onClick: () => void fix(target ? [target] : clips), isDisabled: isEmpty || isWorking },
     { label: 'Match clips', icon: Equal, onClick: match, isDisabled: clips.length < 2 || isWorking },
+    { label: 'Match cameras', icon: Cctv, onClick: () => setIsMatching(true), isDisabled: uniqBy(clips, 'mediaId').length < 2 },
     { label: 'Camera', icon: Camera, onClick: openCamera, isDisabled: isEmpty },
     { label: 'Less grain', icon: Sparkle, onClick: () => setTray('grain'), isDisabled: isEmpty },
     { label: 'My LUTs', icon: FolderOpen, onClick: () => setIsListOpen(true) },
@@ -201,6 +207,9 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
           onAddLut={() => pickLut((id) => change((current) => ({ ...current, camera: { id, strength: 1 } })))}
           onLeave={() => change((current) => ({ ...current, camera: NONE }))}
         />
+      )}
+      {isMatching && (
+        <MatchCamerasDialog timeline={timeline} byId={byId} getOpen={getOpen} first={target} onChange={change} onMessage={onMessage} onClose={() => setIsMatching(false)} />
       )}
       {isListOpen && <LutsDialog luts={luts} onAdd={() => pick()} onClose={() => setIsListOpen(false)} />}
     </>

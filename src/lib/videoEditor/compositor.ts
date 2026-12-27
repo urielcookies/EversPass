@@ -8,10 +8,12 @@ in vec2 corner;
 uniform mat3 toFrame;
 uniform vec4 part;
 uniform bool isUpsideDown;
+uniform mat3 steady;
 out vec2 place;
 out vec2 onFrame;
 void main() {
-  vec2 inPicture = isUpsideDown ? vec2(corner.x, 1.0 - corner.y) : corner;
+  vec2 at = (steady * vec3(corner, 1.0)).xy;
+  vec2 inPicture = isUpsideDown ? vec2(at.x, 1.0 - at.y) : at;
   place = part.xy + inPicture * part.zw;
   vec2 position = (toFrame * vec3(corner - 0.5, 1.0)).xy;
   onFrame = position;
@@ -198,11 +200,14 @@ export interface SceneItem {
   opacity?: number;
   look?: LookValues | null;
   color?: ItemColor | null;
+  /** Which part of the picture shows, to take away shaking. */
+  steady?: Float32Array | null;
 }
 
 const NUMBERS = ['exposure', 'contrast', 'saturation', 'warmth', 'fade', 'vignette', 'grain'] as const;
 const WHOLE = [0, 0, 1, 1] as const;
 const NOTHING = [0, 0, 0] as const;
+const AS_IT_IS = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 /** Every kind of table needs a place of its own on the graphics chip. */
 const [CAMERA_UNIT, TABLE_UNIT, CURVES_UNIT] = [1, 2, 3];
 
@@ -351,11 +356,12 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
       gl.uniform1i(at('table'), TABLE_UNIT);
       gl.uniform1i(at('curves'), CURVES_UNIT);
       items.forEach((item) => {
-        const { texture, part = WHOLE, isUpsideDown = false, opacity = 1, place, look, color } = item;
+        const { texture, part = WHOLE, isUpsideDown = false, opacity = 1, place, look, color, steady } = item;
         useColor(color);
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.uniformMatrix3fv(at('toFrame'), false, getTransform(item, ratio));
         gl.uniform4f(at('part'), part[0], part[1], part[2], part[3]);
+        gl.uniformMatrix3fv(at('steady'), false, steady ?? AS_IT_IS);
         gl.uniform1i(at('isUpsideDown'), isUpsideDown ? 1 : 0);
         gl.uniform1f(at('opacity'), opacity * (place?.opacity ?? 1));
         gl.uniform1i(at('hasLook'), look ? 1 : 0);

@@ -10,6 +10,7 @@ import ColorPanel from './ColorPanel';
 import { Chips, Section, Slider, toPercent } from './controls';
 import type { CaptionTools } from './useCaptionTools';
 import type { ColorTools } from './useColorTools';
+import type { ImproveTools } from './useImproveTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 interface InspectorProps {
@@ -23,6 +24,7 @@ interface InspectorProps {
   onEditTitle: () => void;
   color: ColorTools;
   captions: CaptionTools;
+  improve: ImproveTools;
   /** Where the video shows, to draw a graph of its light. */
   getCanvas: () => HTMLCanvasElement | null;
 }
@@ -32,7 +34,7 @@ const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Ligh
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, captions, getCanvas }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, captions, improve, getCanvas }: InspectorProps) => {
   const { t } = usePageText();
   const preview = useStore($preview);
   const lookItems = [{ value: null, name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...color.lutItems];
@@ -136,6 +138,17 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           {speed !== 1 && <p className="text-xs text-slate-600 dark:text-slate-400">{t('Clips at another speed play without their sound.')}</p>}
         </Section>
       )}
+      {isMoving && (
+        <Section title={t('Shaky video')}>
+          {media?.motion ? (
+            slide('Steady', clip.steady ?? 0, [0, 1, 0.01], 0, toPercent, (steady) => update({ steady: steady || undefined }, 'steady'))
+          ) : (
+            <Button variant="secondary-cta" className="h-10 w-full" onClick={() => improve.makeSteady([clip], 0.6)}>
+              {t('Make it steady')}
+            </Button>
+          )}
+        </Section>
+      )}
       {hasPicture && (
         <Section title={t('Zoom')}>
           {slide('At the start', zoom?.from ?? 1, [1, 2, 0.01], 1, toPercent, (from) => update({ zoom: { to: 1, ...zoom, from } }, 'zoom'))}
@@ -152,6 +165,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           {media.kind === 'video' && (
             <Chips<string> label={t('Hear this clip')} items={[{ value: 'no', name: t('Like the others') }, { value: 'yes', name: t('Hear this clip') }]} value={clip.isHeard ? 'yes' : 'no'} onChange={(value) => update({ isHeard: value === 'yes' || undefined }, 'heard')} />
           )}
+          <Chips<string> label={t('Clean voice')} items={[{ value: 'no', name: t('As filmed') }, { value: 'yes', name: t('Clean voice') }]} value={clip.hasCleanVoice ? 'yes' : 'no'} onChange={(value) => (value === 'yes') !== Boolean(clip.hasCleanVoice) && improve.toggleVoice(clip)} />
         </Section>
       )}
       <Section title={t('Fades')}>

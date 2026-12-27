@@ -9,6 +9,7 @@ import {
   Output,
   StreamTarget,
   VideoSampleSink,
+  type InputAudioTrack,
   type InputVideoTrack,
   type VideoEncodingConfig,
   type VideoSample,
@@ -17,7 +18,7 @@ import { addPicture } from './addPicture';
 import { checkColors, savesMixedColors } from './colorCheck';
 import { hasWrongLabel, labelAsNarrow, savesFullRange } from './colorLabels';
 import { AUDIO_BITRATE, getExportSize, getVideoBitrate, saveSpeed, type ExportSettings } from './exportSettings';
-import { getTrackSize, type OpenMedia } from './media';
+import { getSound, getTrackSize, type OpenMedia } from './media';
 import { lendToEncoder, readPictures } from './opening';
 import { createPainter } from './painter';
 import { createPlaneWriter } from './planeWriter';
@@ -104,15 +105,15 @@ const createDestination = async (): Promise<Destination> => {
 /** One clip's sound for a part of the video, as a single piece so it has no seams. */
 const readSound = async (
   context: BaseAudioContext,
-  media: OpenMedia,
+  audio: InputAudioTrack | null,
   from: number,
   to: number,
 ): Promise<{ buffer: AudioBuffer; from: number } | null> => {
-  if (!media.audio) {
+  if (!audio) {
     return null;
   }
   let whole: AudioBuffer | null = null;
-  for await (const { buffer, timestamp } of new AudioBufferSink(media.audio).buffers(from, to)) {
+  for await (const { buffer, timestamp } of new AudioBufferSink(audio).buffers(from, to)) {
     whole ??= context.createBuffer(Math.min(2, buffer.numberOfChannels), Math.max(1, Math.ceil((to - from) * buffer.sampleRate)), buffer.sampleRate);
     const place = Math.round((timestamp - from) * buffer.sampleRate);
     for (let channel = 0; channel < whole.numberOfChannels; channel += 1) {
@@ -136,7 +137,7 @@ const mixPart = async (timeline: Timeline, getMedia: GetMedia, from: number, to:
     }
     const plays = Math.max(from, start);
     const offset = toSeconds(clip.offset) - start;
-    const sound = await readSound(context, media, plays + offset, Math.min(to, end) + offset);
+    const sound = await readSound(context, getSound(media, clip), plays + offset, Math.min(to, end) + offset);
     if (sound) {
       const source = context.createBufferSource();
       source.buffer = sound.buffer;

@@ -149,7 +149,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const { t } = usePageText();
   const isCompact = useMediaQuery('(max-width: 899px)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
-  const { media, byId, isLoading, drawingIds, progress, isStorageLow, missing, getOpen, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
+  const { media, byId, isLoading, drawingIds, progress, isStorageLow, missing, getOpen, improve, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
   const isSimple = useStore($editorMode) === 'simple';
   const [name, setName] = useState(project.name);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -158,6 +158,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const [isSnapping, setIsSnapping] = useState(true);
   const [isPickingShape, setIsPickingShape] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  /** Something reads whole clips, so background work waits. */
+  const [isImproving, setIsImproving] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [failed, setFailed] = useState<FailedFile[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -268,7 +270,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       noteStep('played');
     }
   }, [isPlaying]);
-  useEffect(() => setIsPaused('busy', isPlaying || isExportOpen), [isExportOpen, isPlaying, setIsPaused]);
+  useEffect(() => setIsPaused('busy', isPlaying || isExportOpen || isImproving), [isExportOpen, isImproving, isPlaying, setIsPaused]);
   const beatMarks = useMemo(() => getBeatMarks(timeline, byId), [byId, timeline]);
   const shown = useMemo(() => tool?.timeline ?? (isComparing ? withoutColors(timeline) : timeline), [isComparing, timeline, tool]);
   useEffect(() => player?.setTimeline(shown), [player, shown]);
@@ -799,6 +801,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     selected,
     player,
     getOpen,
+    improve,
+    onWorkingChange: setIsImproving,
     change,
     endStep,
     undo,
@@ -865,6 +869,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       onEditTitle={editTools.editTitle}
       color={editTools.color}
       captions={editTools.captions}
+      improve={editTools.improve}
       getCanvas={getCanvas}
     />
   );

@@ -1286,6 +1286,32 @@ export const es: Record<string, string> = {
   'Your captions are ready. Tap Edit words to fix what it misheard.':
     'Tus subtítulos están listos. Toca Editar palabras para corregir lo que escuchó mal.',
   'The captions are gone. Undo brings them back.': 'Los subtítulos ya no están. Deshacer los trae de vuelta.',
+  'Shaky video': 'Video movido',
+  'Make it steady': 'Estabilizar',
+  'Steady': 'Estabilidad',
+  'Steady this clip': 'Estabilizar este clip',
+  'Steady every clip': 'Estabilizar todos los clips',
+  'Finding the shakes': 'Buscando los movimientos',
+  'Cleaning the voice': 'Limpiando la voz',
+  'It happens on this device, and only once for each clip.': 'Pasa en este dispositivo, y solo una vez por clip.',
+  'Only videos can shake. Choose a video clip.': 'Solo los videos se mueven. Elige un clip de video.',
+  'Clean voice': 'Limpiar voz',
+  'As filmed': 'Como se grabó',
+  'This clip sounds the way it was filmed again.': 'Este clip vuelve a sonar como se grabó.',
+  'There is less noise around the voice now. Press play to hear it.':
+    'Ahora hay menos ruido alrededor de la voz. Presiona reproducir para oírla.',
+  'Match cameras': 'Igualar cámaras',
+  'Matching': 'Igualando',
+  '{name} like {model}': '{name} como {model}',
+  'Film the same thing with both cameras, in the same light. A few seconds of something colorful is enough.':
+    'Graba lo mismo con las dos cámaras, con la misma luz. Bastan unos segundos de algo con colores.',
+  'Which clip looks right?': '¿Qué clip se ve bien?',
+  'Which one should look like it?': '¿Cuál debe verse igual?',
+  'If a camera films gray, choose its LUT in Camera first.': 'Si una cámara graba gris, primero elige su LUT en Cámara.',
+  'These two clips look too different. Film the same thing with both cameras, in the same light.':
+    'Estos dos clips se ven demasiado diferentes. Graba lo mismo con las dos cámaras, con la misma luz.',
+  'The cameras match now. It was saved in My LUTs for your next videos.':
+    'Las cámaras ya se ven iguales. Se guardó en Mis LUTs para tus próximos videos.',
   'Slowly closer': 'Acercar despacio',
   'Slowly away': 'Alejar despacio',
   'Quick': 'Rápido',

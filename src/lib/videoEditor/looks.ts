@@ -1,4 +1,5 @@
 import type { ItemColor } from './compositor';
+import type { Lut } from './cube';
 import { getStandardLut } from './log';
 import { findLut, STANDARD } from './luts';
 import type { Clip, Look, LogKind, Timeline } from './types';
@@ -77,11 +78,13 @@ export const getLookValues = (timeline: Timeline, clip: Clip): LookValues | null
 /** What develops a clip: its own choice, or the one for every log clip. */
 export const getCamera = (timeline: Timeline, clip: Clip, log: LogKind | undefined): Look | undefined => clip.camera ?? (log ? timeline.camera : undefined);
 
+export const getCameraLut = ({ id }: Look, log: LogKind | undefined): Lut | null => (id === STANDARD ? getStandardLut(log ?? 'slog3-cine') : findLut(id));
+
 /** Everything that happens to a clip's colors before its look, or null when that's nothing. */
 export const getItemColor = (timeline: Timeline, clip: Clip, log: LogKind | undefined): ItemColor | null => {
   const camera = getCamera(timeline, clip, log);
   const look = clip.look ?? timeline.look;
-  const cameraLut = camera && (camera.id === STANDARD ? getStandardLut(log ?? 'slog3-cine') : findLut(camera.id));
+  const cameraLut = camera && getCameraLut(camera, log);
   const table = look && findLut(look.id);
   if (!cameraLut && !table && !clip.grade) {
     return null;

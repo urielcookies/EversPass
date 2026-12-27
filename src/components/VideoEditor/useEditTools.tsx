@@ -17,6 +17,7 @@ import TitleDialog from './TitleDialog';
 import type { ToolTab, ToolTray } from './ToolTabs';
 import { useCaptionTools } from './useCaptionTools';
 import { useColorTools } from './useColorTools';
+import { useImproveTools } from './useImproveTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 interface EditToolsOptions {
@@ -27,6 +28,8 @@ interface EditToolsOptions {
   selected: Clip | undefined;
   player: Player | null;
   getOpen: (id: string) => OpenMedia | undefined;
+  improve: (id: string, made: Pick<Media, 'motion' | 'cleanSound'>) => Promise<void>;
+  onWorkingChange: (isWorking: boolean) => void;
   change: ChangeTimeline;
   endStep: () => void;
   undo: () => void;
@@ -82,6 +85,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const color = useColorTools({
     timeline,
     byId,
+    getOpen,
     target,
     getShown: () => getVideoClipAt(timeline, player?.getTime() ?? 0),
     change,
@@ -91,6 +95,8 @@ export const useEditTools = (options: EditToolsOptions) => {
     isComparing: options.isComparing,
     onCompare: options.onCompare,
   });
+
+  const improve = useImproveTools({ timeline, byId, getOpen, target, getTarget, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
 
   const openTray = (next: Tray) => {
     const clip = next === 'volume' ? (selected && !selected.text ? selected : (songClip ?? getTarget())) : getTarget();
@@ -141,6 +147,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       { label: 'Quick Pick', icon: Zap, onClick: options.onQuickPick, isDisabled: !options.hasVideos },
       { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
       { label: 'Speed', icon: Gauge, onClick: () => openTray('speed'), isDisabled: isEmpty },
+      improve.steadyTool,
       { label: 'Zoom', icon: ZoomIn, onClick: () => openTray('zoom'), isDisabled: isEmpty },
       { label: 'Blend', icon: Blend, onClick: () => openTray('blend'), isDisabled: isEmpty },
       { label: 'Fades', icon: Moon, onClick: () => openTray('fades'), isDisabled: isEmpty },
@@ -175,6 +182,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           onMessage(clip.isHeard ? 'This clip sounds like the others again.' : 'The song gets quieter while this clip plays.');
         },
       },
+      improve.voiceTool,
       { label: 'Make it shorter', icon: Scissors, onClick: () => setIsShortening(true), isDisabled: !song },
       {
         label: videoTrack?.isMuted ? 'Turn clips on' : 'Mute clips',
@@ -269,12 +277,13 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
 
   const opened = tray && trays[tray]();
-  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : tab === 'look' ? color.tray : tab === 'text' ? captions.tray : null;
+  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : tab === 'look' ? color.tray : tab === 'text' ? captions.tray : tab === 'cut' ? improve.tray : null;
 
   const dialogs = (
     <>
       {color.dialogs}
       {captions.dialogs}
+      {improve.dialogs}
       {isWriting && <TitleDialog text={isWriting === 'edit' ? (selected?.text ?? null) : null} onSave={(text) => void writeTitle(text)} onClose={() => setIsWriting(null)} />}
       {isStyling && (
         <StyleDialog
@@ -322,6 +331,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       setTray(null);
       color.closeTray();
       captions.closeTray();
+      improve.closeTray();
       options.onCompare(false);
       if (next === 'adjust' && !selected) {
         onSelect(getTarget()?.id ?? null);
@@ -341,5 +351,6 @@ export const useEditTools = (options: EditToolsOptions) => {
     hasSong: song !== undefined,
     color,
     captions,
+    improve,
   };
 };

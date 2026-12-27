@@ -1,3 +1,5 @@
+import type { Motion } from './steady';
+
 /**
  * Times are whole ticks, so cuts never drift. This many per second divides evenly into
  * frames at 23.976, 24, 25, 29.97, 30, 50 and 60 a second, and into 48 kHz sound.
@@ -109,6 +111,10 @@ export interface Clip {
   /** Turns what the camera filmed into normal colors. It comes before everything else. */
   camera?: Look;
   grade?: Grade;
+  /** How much shaking is taken away, from 0 to 1. */
+  steady?: number;
+  /** Plays the sound with less noise, once that was made for its file. */
+  hasCleanVoice?: boolean;
   /** Another style can replace it. */
   isFromStyle?: boolean;
 }
@@ -200,6 +206,10 @@ export interface Media {
   beats?: Beats;
   /** How it was filmed, when the camera says it was in log. Null means someone looked and it wasn't. */
   log?: LogKind | null;
+  /** How the camera moved, once someone wanted a clip of it steady. */
+  motion?: Motion;
+  /** Its sound with less noise. */
+  cleanSound?: Blob;
   /** The same video, small and quick to read, to follow a finger. */
   copy?: Blob;
 }

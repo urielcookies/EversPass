@@ -48,11 +48,15 @@ const readSaved = async ({ id, size }: Media): Promise<Blob | MissingReason> => 
 
 const openFile = (file: Blob): Promise<OpenMedia> => (isPhoto(file) ? openPhoto(file) : openMedia(file));
 
-const openSaved = async ({ copy: small, log }: Media, file: Blob): Promise<OpenMedia | null> => {
+const openCleanSound = async (sound: Blob): Promise<OpenMedia['cleanAudio']> => (await openMedia(sound).catch(() => null))?.audio ?? undefined;
+
+const openSaved = async ({ copy: small, log, motion, cleanSound }: Media, file: Blob): Promise<OpenMedia | null> => {
   const open = await openFile(file).catch(() => null);
   if (open) {
     await prepareLog(open, log);
     await learnKind(open);
+    open.motion = motion;
+    open.cleanAudio = cleanSound && (await openCleanSound(cleanSound));
     open.copy = small && (await openMedia(small).catch(() => undefined));
   }
   return open;
@@ -155,6 +159,22 @@ export const useProjectMedia = (projectId: string) => {
       }
     },
     [update],
+  );
+
+  /** Keeps something that was worked out from a file, so it's only done once. */
+  const improve = useCallback(
+    async (id: string, made: Pick<Media, 'motion' | 'cleanSound'>) => {
+      const open = openRef.current.get(id);
+      if (open && made.motion) {
+        open.motion = made.motion;
+      }
+      if (open && made.cleanSound) {
+        open.cleanAudio = await openCleanSound(made.cleanSound);
+      }
+      // Without room to keep it, it works until the page closes
+      await change(id, made).catch(() => undefined);
+    },
+    [change],
   );
 
   /** Sliding through a clip is smooth once its copy is ready. The timeline is drawn before. */
@@ -399,5 +419,5 @@ export const useProjectMedia = (projectId: string) => {
   );
 
   const byId = useMemo(() => keyBy(media, 'id'), [media]);
-  return { media, byId, isLoading, drawingIds, progress, isStorageLow, missing, getOpen, add, allowAccess, findAgain, setIsPaused };
+  return { media, byId, isLoading, drawingIds, progress, isStorageLow, missing, getOpen, improve, add, allowAccess, findAgain, setIsPaused };
 };

@@ -6,9 +6,10 @@ import { getLight } from './levels';
 import { getItemColor, getLookValues } from './looks';
 import type { OpenMedia } from './media';
 import type { Painter, PictureCopy } from './painter';
-import { getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
+import { getSteady } from './steady';
+import { getMediaTime, getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
 import { drawTitle, getTitleDesign, getTitleMotion, hasTitleFonts, isFontLoaded, loadFont, loadTitleFonts } from './titles';
-import { toSeconds, type Clip, type LogKind, type Timeline } from './types';
+import { toSeconds, type Clip, type Timeline } from './types';
 
 const MOST_TITLES = 24;
 const MOST_CAPTIONS = 40;
@@ -16,9 +17,16 @@ const MOST_CAPTIONS = 40;
 const POP = 0.12;
 
 /** A picture for the scene, from a video, a photo or the timeline's small pictures. */
-export type ScenePicture = Pick<SceneItem, 'texture' | 'width' | 'height' | 'isUpsideDown' | 'part'>;
+export type ScenePicture = Pick<SceneItem, 'texture' | 'width' | 'height' | 'isUpsideDown' | 'part'> & {
+  /** Its exact moment in the file, when that's known. */
+  seconds?: number;
+};
 
-export const fromCopy = ({ texture, width, height }: PictureCopy): ScenePicture => ({ texture, width, height, isUpsideDown: true });
+export const fromCopy = ({ texture, width, height, timestamp }: PictureCopy): ScenePicture => ({ texture, width, height, isUpsideDown: true, seconds: timestamp });
+
+/** Takes the shaking out of a picture, by where the camera was at that very moment. */
+const steadyClip = (clip: Clip, media: OpenMedia | undefined, picture: ScenePicture, time: number) =>
+  getSteady(media?.motion, clip.steady, picture.seconds ?? toSeconds(getMediaTime(clip, time)));
 
 /** A dissolve can't be longer than half of either clip. */
 export const getDissolve = (timeline: Timeline, clip: Clip): { before: Clip; duration: number } | null => {
@@ -44,7 +52,9 @@ export const needsScene = (timeline: Timeline, main: Clip | undefined, time: num
   getCaptionAt(timeline, time) !== null ||
   getLight(timeline, time) < 1 ||
   (main !== undefined &&
-    (main.zoom !== undefined || getLookValues(timeline, main) !== null || getItemColor(timeline, main, media?.log) !== null || time - main.start < (getDissolve(timeline, main)?.duration ?? 0)));
+    (main.zoom !== undefined ||
+      Boolean(main.steady && media?.motion) ||
+      getLookValues(timeline, main) !== null || getItemColor(timeline, main, media?.log) !== null || time - main.start < (getDissolve(timeline, main)?.duration ?? 0)));
 
 /** How close a clip is at a time. */
 export const getZoom = ({ zoom, start, duration }: Clip, time: number): number => {
@@ -61,7 +71,7 @@ export interface SceneSources {
   /** The clip before, where it goes on under a dissolve. */
   tail: ScenePicture | null;
   getLayer: (clip: Clip) => ScenePicture | null;
-  getLog: (clip: Clip) => LogKind | undefined;
+  getMedia: (id: string) => OpenMedia | undefined;
   /** Nothing plays, so titles show as they are and not on their way in. */
   isStill?: boolean;
 }
@@ -69,19 +79,21 @@ export interface SceneSources {
 /** Everything on a frame, from the bottom to the top. */
 export const buildScene = (timeline: Timeline, main: Clip | undefined, time: number, sources: SceneSources, art: SceneArt): SceneItem[] => {
   const items: SceneItem[] = [];
+  const getMedia = ({ mediaId }: Clip) => sources.getMedia(mediaId);
   if (main && sources.main) {
     const dissolve = getDissolve(timeline, main);
     const passed = time - main.start;
     const isBlending = dissolve !== null && sources.tail !== null && passed < dissolve.duration;
     if (isBlending && sources.tail) {
-      items.push({ ...sources.tail, fit: dissolve.before.fit, zoom: getZoom(dissolve.before, time), look: getLookValues(timeline, dissolve.before), color: getItemColor(timeline, dissolve.before, sources.getLog(dissolve.before)) });
+      items.push({ ...sources.tail, fit: dissolve.before.fit, zoom: getZoom(dissolve.before, time), look: getLookValues(timeline, dissolve.before), color: getItemColor(timeline, dissolve.before, getMedia(dissolve.before)?.log), steady: steadyClip(dissolve.before, getMedia(dissolve.before), sources.tail, time) });
     }
     items.push({
       ...sources.main,
       fit: main.fit,
       zoom: getZoom(main, time),
       look: getLookValues(timeline, main),
-      color: getItemColor(timeline, main, sources.getLog(main)),
+      color: getItemColor(timeline, main, getMedia(main)?.log),
+      steady: steadyClip(main, getMedia(main), sources.main, time),
       opacity: isBlending ? clamp(passed / dissolve.duration, 0, 1) : 1,
     });
   }
@@ -106,7 +118,7 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
       const goes = fadeOut > 0 ? clamp((start + duration - time) / fadeOut, 0, 1) : 1;
       // The look of the whole video isn't for what is on top of it
       const own = { ...timeline, look: undefined };
-      items.push({ ...picture, place, zoom: getZoom(clip, time), opacity: comes * goes, look: getLookValues(own, clip), color: getItemColor(own, clip, sources.getLog(clip)) });
+      items.push({ ...picture, place, zoom: getZoom(clip, time), opacity: comes * goes, look: getLookValues(own, clip), color: getItemColor(own, clip, getMedia(clip)?.log), steady: steadyClip(clip, getMedia(clip), picture, time) });
     }
   });
   const caption = getCaptionAt(timeline, time);

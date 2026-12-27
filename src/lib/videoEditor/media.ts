@@ -26,9 +26,10 @@ import { isAppleTouch, isComputer, isTooSmallFor8K, LARGEST_4K } from './limits'
 import { borrowDecoder, isDecoderWanted, readPictures, waitUntilWanted } from './opening';
 import { createPainter } from './painter';
 import { createPlaneWriter, PLANE_STEP } from './planeWriter';
+import type { Motion } from './steady';
 import { STRIP_COLUMNS } from './strips';
 import { PICTURE_DURATION } from './timeline';
-import { PEAKS_PER_SECOND, toTicks, type LogKind, type Media, type MediaProblem } from './types';
+import { PEAKS_PER_SECOND, toTicks, type Clip, type LogKind, type Media, type MediaProblem } from './types';
 
 /** A file that is ready to be read. */
 export interface OpenMedia {
@@ -43,6 +44,9 @@ export interface OpenMedia {
   picture?: ImageBitmap;
   /** Its pictures are log, with all the detail this browser can keep. */
   log?: LogKind;
+  /** How the camera moved, and its sound with less noise, when those were made. */
+  motion?: Motion;
+  cleanAudio?: InputAudioTrack;
 }
 
 export type MediaInfo = Pick<Media, 'kind' | 'duration' | 'width' | 'height' | 'hasSound' | 'log'>;
@@ -110,6 +114,9 @@ export const prepareLog = async (open: OpenMedia, log: LogKind | null | undefine
 };
 
 export const readLog = async ({ video }: OpenMedia, file: Blob): Promise<LogKind | null> => (video ? findLog(file).catch(() => null) : null);
+
+/** What a clip sounds like, which can be the version with less noise. */
+export const getSound = (media: OpenMedia | undefined, clip: Clip): InputAudioTrack | null => (clip.hasCleanVoice && media?.cleanAudio) || (media?.audio ?? null);
 
 export const getTrackSize = async (track: InputVideoTrack): Promise<number> => {
   const config = await track.getDecoderConfig();

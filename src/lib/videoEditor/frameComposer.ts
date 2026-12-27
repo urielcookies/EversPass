@@ -6,6 +6,7 @@ import { loadLuts } from './luts';
 import type { OpenMedia } from './media';
 import type { Painter, PictureCopy } from './painter';
 import { buildScene, fromCopy, getDissolve, getLayersAt, getZoom, SceneArt } from './scene';
+import { getSteadyZoom } from './steady';
 import { getMediaTime } from './timeline';
 import { loadFont, loadTitleFonts } from './titles';
 import { toSeconds, type Clip, type Timeline } from './types';
@@ -79,7 +80,7 @@ export class FrameComposer {
     if (sample || this.mainId !== clip?.id) {
       this.releaseMain();
       this.mainId = clip?.id ?? null;
-      this.main = sample && clip ? this.painter.copy(sample, undefined, false, Math.max(1, clip.zoom?.from ?? 1, clip.zoom?.to ?? 1)) : null;
+      this.main = sample && clip ? this.painter.copy(sample, undefined, false, Math.max(1, clip.zoom?.from ?? 1, clip.zoom?.to ?? 1) * this.getCrop(clip)) : null;
     }
     const layers = getLayersAt(this.timeline, time).filter(({ text }) => !text);
     const dissolve = clip && getDissolve(this.timeline, clip);
@@ -98,7 +99,7 @@ export class FrameComposer {
     for (const [id, item] of wanted) {
       const picture = await this.read(id, item, time);
       if (picture) {
-        copies.set(id, this.painter.copy(picture, undefined, false, Math.max(1, item.place?.size ?? 1) * getZoom(item, time)));
+        copies.set(id, this.painter.copy(picture, undefined, false, Math.max(1, item.place?.size ?? 1) * getZoom(item, time) * this.getCrop(item)));
       }
     }
     const photo = clip && this.art.getPhoto(this.getMedia(clip.mediaId));
@@ -113,13 +114,18 @@ export class FrameComposer {
       {
         main: photo ?? (this.main && fromCopy(this.main)),
         tail: isBlending ? (this.art.getPhoto(this.getMedia(dissolve.before.mediaId)) ?? getCopy(TAIL)) : null,
-        getLog: ({ mediaId }) => this.getMedia(mediaId)?.log,
+        getMedia: this.getMedia,
         getLayer: ({ id, mediaId }) => this.art.getPhoto(this.getMedia(mediaId)) ?? getCopy(id),
       },
       this.art,
     );
     this.painter.compose(items, getLight(this.timeline, time), time / 10_000);
     copies.forEach((copy) => this.painter.release(copy));
+  }
+
+  /** Steady pictures are a little closer, so they need more pixels. */
+  private getCrop({ mediaId, steady }: Clip): number {
+    return getSteadyZoom(this.getMedia(mediaId)?.motion, steady);
   }
 
   dispose(): void {

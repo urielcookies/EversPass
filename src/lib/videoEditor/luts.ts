@@ -1,5 +1,5 @@
 import { atom } from 'nanostores';
-import type { Lut } from './cube';
+import type { Lut, LutTable } from './cube';
 import { readCube } from './cube';
 import { deleteLut, listLuts, saveLut } from './storage';
 import { createId } from './timeline';
@@ -24,6 +24,15 @@ export const loadLuts = (): Promise<void> => {
       loading = null;
     });
   return loading;
+};
+
+/** Keeps a table that was made here. */
+export const keepLut = async (name: string, table: LutTable): Promise<Lut> => {
+  await loadLuts();
+  const lut = { id: createId(), name, ...table };
+  $luts.set([...$luts.get(), lut]);
+  await saveLut(lut).catch(() => undefined);
+  return lut;
 };
 
 /** Adds .cube files, and says which ones couldn't be read. The same table twice stays one. */

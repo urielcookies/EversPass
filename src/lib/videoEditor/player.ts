@@ -2,7 +2,7 @@ import { clamp } from 'lodash-es';
 import { AudioBufferSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import { SteadyClock } from './clock';
 import { DecoderPool } from './decoders';
-import type { OpenMedia } from './media';
+import { getSound, type OpenMedia } from './media';
 import type { Painter } from './painter';
 import { Reel } from './reel';
 import { Scrubber } from './scrubber';
@@ -423,8 +423,8 @@ export class Player {
     }
   }
 
-  private compose(timeline: Timeline, main: Clip | undefined, time: number, sources: Omit<SceneSources, 'getLog'>): void {
-    const items = buildScene(timeline, main, time, { ...sources, getLog: ({ mediaId }) => this.getMedia(mediaId)?.log }, this.art);
+  private compose(timeline: Timeline, main: Clip | undefined, time: number, sources: Omit<SceneSources, 'getMedia'>): void {
+    const items = buildScene(timeline, main, time, { ...sources, getMedia: this.getMedia }, this.art);
     if (items.length > 0) {
       // A video that comes in from black would only be black at the start, where everyone begins
       const isOpening = sources.isStill && time < (timeline.fadeIn ?? 0) / 2;
@@ -495,7 +495,7 @@ export class Player {
   }
 
   private async playSound(clip: Clip, run: number): Promise<void> {
-    const audio = this.getMedia(clip.mediaId)?.audio;
+    const audio = getSound(this.getMedia(clip.mediaId), clip);
     const { sound, output } = this;
     if (!audio || !sound || !output) {
       return;

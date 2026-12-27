@@ -52,13 +52,13 @@ const PIECE = 30;
 /** Words at a cut are heard better with a little of what's around them. */
 const AROUND = 0.5;
 
-/** One part of a file's sound, the way the speech model wants it. */
-const readSound = async ({ track, from, to }: SpokenPart, signal: AbortSignal): Promise<Float32Array> => {
-  const sound = new Float32Array(Math.ceil((to - from) * RATE));
+/** One part of a file's sound as one channel, the way the speech model wants it. */
+export const readSound = async ({ track, from, to }: Omit<SpokenPart, 'mediaId'>, signal: AbortSignal, rate = RATE): Promise<Float32Array> => {
+  const sound = new Float32Array(Math.ceil((to - from) * rate));
   for (let start = from; start < to; start += PIECE) {
     signal.throwIfAborted();
     const end = Math.min(to, start + PIECE);
-    const context = new OfflineAudioContext(1, Math.max(1, Math.round((end - start) * RATE)), RATE);
+    const context = new OfflineAudioContext(1, Math.max(1, Math.round((end - start) * rate)), rate);
     for await (const { buffer, timestamp } of new AudioBufferSink(track).buffers(start, end)) {
       const source = context.createBufferSource();
       source.buffer = buffer;
@@ -66,7 +66,7 @@ const readSound = async ({ track, from, to }: SpokenPart, signal: AbortSignal): 
       source.start(Math.max(0, timestamp - start), Math.max(0, start - timestamp));
     }
     const piece = (await context.startRendering()).getChannelData(0);
-    const place = Math.round((start - from) * RATE);
+    const place = Math.round((start - from) * rate);
     sound.set(piece.subarray(0, Math.max(0, sound.length - place)), place);
   }
   return sound;
