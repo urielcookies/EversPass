@@ -901,6 +901,8 @@ export const es: Record<string, string> = {
   "This browser can't read HEVC video.": 'Este navegador no puede leer video HEVC.',
   'Open EversPass in Chrome or Edge, or save the clip as an MP4 with H.264.':
     'Abre EversPass en Chrome o Edge, o guarda el clip como MP4 con H.264.',
+  "This device didn't let the browser read this file.": 'Este dispositivo no dejó que el navegador leyera este archivo.',
+  "Try again. If that doesn't help, choose the file again.": 'Intenta de nuevo. Si eso no ayuda, elige el archivo otra vez.',
   'Nothing on your device was changed.': 'No se cambió nada en tu dispositivo.',
   "This device can't read this kind of video.": 'Este dispositivo no puede leer este tipo de video.',
   'Use the small copy your camera makes, or add it on a computer.': 'Usa la copia pequeña que crea tu cámara o agrégalo en una computadora.',

@@ -6,14 +6,17 @@ import { createId } from '@/lib/videoEditor/timeline';
 import { findBeats, NO_BEATS } from '@/lib/videoEditor/beats';
 import { learnKind } from '@/lib/videoEditor/lightPreview';
 import { askForAccess, holdLink, readLink, type AddedFile, type MissingReason } from '@/lib/videoEditor/linkedFiles';
-import { addCopy, inspectMedia, isPhoto, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, playOnlyCopy, prepareLog, readLog, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
-import { isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
+import { addCopy, canRead, holdFile, inspectMedia, isPhoto, isSound, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, playOnlyCopy, prepareLog, readLog, type HeldFile, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
+import { noteError } from '@/lib/report/lastSteps';
+import { deleteFile, isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
 import { toSeconds, toTicks, type Media, type MediaProblem } from '@/lib/videoEditor/types';
 import { useSoftCopies } from './useSoftCopies';
 
 export interface FailedFile extends AddedFile {
   name: string;
   problem: MediaProblem;
+  /** It was meant to go on top of the video. */
+  isLayer?: boolean;
 }
 
 /** A clip that waits for its file. */
@@ -36,8 +39,22 @@ const AFTER_MOVING_MS = 1_000;
 /** Phones can give the same file another size, and then it has to be as long, in ticks, give or take this much. */
 const SAME_LENGTH = toTicks(0.1);
 
+/** Each one that's held open takes some memory. */
+const HELD_AT_ONCE = 100;
+/** Copying more than this first would take too long to see the clip. */
+const COPIED_FIRST_BYTES = 2 ** 30;
+
+export interface AddProgress {
+  done: number;
+  total: number;
+  /** Videos and photos that still get a place at the end of the video. */
+  coming: number;
+}
+
 interface AddOptions {
   files: AddedFile[];
+  /** Goes on top of the video, and not at the end. */
+  isLayer?: boolean;
   /** Someone read that the page could close, and wants to try. */
   allowsRisky?: boolean;
   onAdded: (media: Media) => void;
@@ -49,6 +66,14 @@ const readSaved = async ({ id, size }: Media): Promise<Blob | MissingReason> => 
 };
 
 const openFile = (file: Blob): Promise<OpenMedia> => (isPhoto(file) ? openPhoto(file) : openMedia(file));
+
+const findProblem = async (file: Blob, error: unknown): Promise<MediaProblem> => {
+  const cause = error instanceof MediaError ? error.cause : error;
+  if ((cause instanceof DOMException && cause.name === 'NotReadableError') || !(await canRead(file))) {
+    return 'unread';
+  }
+  return error instanceof MediaError ? error.problem : 'format';
+};
 
 const openCleanSound = async (sound: Blob): Promise<OpenMedia['cleanAudio']> => (await openMedia(sound).catch(() => null))?.audio ?? undefined;
 
@@ -86,7 +111,7 @@ const isSameVideo = async (item: Media, file: File): Promise<boolean> => {
 export const useProjectMedia = (projectId: string) => {
   const [media, setMedia] = useState<Media[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<AddProgress | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isStorageLow, setIsStorageLow] = useState(false);
   /** Clips whose picture on the timeline is still being made. */
@@ -99,6 +124,8 @@ export const useProjectMedia = (projectId: string) => {
   const copyRef = useRef<(id: string, tries?: number) => void>(() => undefined);
   const savesRef = useRef(0);
   const isClosedRef = useRef(false);
+  /** Files that are used without a copy stay open until the editor closes. */
+  const heldRef = useRef<HeldFile[]>([]);
   const pauseRef = useRef<{ promise: Promise<void>; end: () => void } | null>(null);
   const reasonsRef = useRef(new Set<PauseReason>());
   const movedTimerRef = useRef<number | undefined>(undefined);
@@ -325,6 +352,8 @@ export const useProjectMedia = (projectId: string) => {
         small?.input.dispose();
       });
       opened.clear();
+      heldRef.current.forEach(({ letGo }) => letGo());
+      heldRef.current = [];
     };
   }, [draw, projectId, startCopies, updatePause]);
 
@@ -358,6 +387,24 @@ export const useProjectMedia = (projectId: string) => {
       setIsSaving(savesRef.current > 0);
     }
   }, [turns]);
+
+  /** The clip's own copy, or null when this browser can't keep one. */
+  const keep = useCallback(async (id: string, file: File): Promise<Blob | null> => {
+    savesRef.current += 1;
+    setIsSaving(true);
+    try {
+      await saveFile(id, file);
+      return (await loadFile(id))?.file ?? null;
+    } catch (error) {
+      if (isStorageFull(error) || (await canRead(file))) {
+        return null;
+      }
+      throw new MediaError('unread', error);
+    } finally {
+      savesRef.current -= 1;
+      setIsSaving(savesRef.current > 0);
+    }
+  }, []);
 
   /** The file for a clip is here again. */
   const bringBack = useCallback(
@@ -397,15 +444,19 @@ export const useProjectMedia = (projectId: string) => {
   const findAgain = useCallback(
     async (files: AddedFile[]): Promise<number> => {
       let found = 0;
-      for (const added of files) {
-        const { file } = added;
+      const all = await Promise.all(files.map(async ({ file, link }) => ({ held: await holdFile(file), link })));
+      for (const { held, link } of all) {
+        const { file } = held;
         const waiting = mediaRef.current.filter(({ id }) => !openRef.current.has(id));
         const sameName = waiting.find(({ name }) => name === file.name);
         const exact = waiting.find(({ name, size }) => name === file.name && size === file.size) ?? waiting.find(({ size }) => size === file.size);
         const item = exact ?? (sameName && (await isSameVideo(sameName, file)) ? { ...sameName, size: file.size } : undefined);
         if (item && (await bringBack(item, file))) {
           found += 1;
-          void save(item, added);
+          heldRef.current.push(held);
+          void save(item, { file, link });
+        } else {
+          held.letGo();
         }
       }
       return found;
@@ -414,48 +465,84 @@ export const useProjectMedia = (projectId: string) => {
   );
 
   const add = useCallback(
-    async ({ files, allowsRisky, onAdded }: AddOptions): Promise<FailedFile[]> => {
+    async ({ files, isLayer, allowsRisky, onAdded }: AddOptions): Promise<FailedFile[]> => {
       const failed: FailedFile[] = [];
       // Cameras number their files, so this is the order they were filmed in
       const sorted = [...files].sort((a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true }));
-      setProgress({ done: 0, total: sorted.length });
-      void protectStorage();
-      for (const [index, added] of sorted.entries()) {
+      const showProgress = (done: number) =>
+        setProgress({ done, total: sorted.length, coming: isLayer ? 0 : sorted.slice(done).filter(({ file }) => !isSound(file)).length });
+      const readAbout = async (id: string, open: OpenMedia, file: Blob, name: string): Promise<Media> => {
+        const info = await inspectMedia(open, allowsRisky);
+        if (info.isUnreadable) {
+          playOnlyCopy(open, file);
+        }
+        const log = await readLog(open, file);
+        await prepareLog(open, log);
+        await learnKind(open);
+        const camera = info.kind === 'video' ? await findCameraName(file).catch(() => null) : null;
+        return { id, projectId, name, size: file.size, ...info, log, camera };
+      };
+      /** Says whether the clip has a copy now, so the file isn't needed anymore. */
+      const addOne = async (added: AddedFile): Promise<boolean> => {
         const { file } = added;
         const known = mediaRef.current.find(({ name, size }) => name === file.name && size === file.size);
+        if (known && (openRef.current.has(known.id) || (await findAgain([added])) > 0)) {
+          onAdded(known);
+          return true;
+        }
+        const id = createId();
+        // With its own copy, a clip doesn't depend on what the device does with the original
+        const copied = added.link || file.size > COPIED_FIRST_BYTES ? null : await keep(id, file);
+        const source = copied ?? file;
+        let open: OpenMedia | undefined;
         try {
-          if (known && (openRef.current.has(known.id) || (await findAgain([added])) > 0)) {
-            onAdded(known);
+          open = await openFile(source);
+          const item = await readAbout(id, open, source, file.name);
+          openRef.current.set(id, open);
+          update(item);
+          onAdded(item);
+          void (copied ? saveMedia(item).catch(() => undefined) : save(item, added));
+        } catch (error) {
+          open?.input.dispose();
+          if (copied) {
+            await deleteFile(id).catch(() => undefined);
+          }
+          throw error;
+        }
+        draw(id);
+        void startCopies();
+        return copied !== null;
+      };
+      const holding = new Map<AddedFile, Promise<HeldFile>>();
+      const holdNext = (from: number) =>
+        sorted
+          .slice(from, from + HELD_AT_ONCE)
+          .filter((added) => !added.link && !holding.has(added))
+          .forEach((added) => holding.set(added, holdFile(added.file)));
+      showProgress(0);
+      void protectStorage();
+      for (const [index, added] of sorted.entries()) {
+        holdNext(index);
+        const held = await holding.get(added);
+        const file = held?.file ?? added.file;
+        try {
+          const hasCopy = await addOne({ ...added, file });
+          if (held && !hasCopy) {
+            heldRef.current.push(held);
           } else {
-            const open = await openFile(file);
-            const info = await inspectMedia(open, allowsRisky).catch((error: unknown) => {
-              open.input.dispose();
-              throw error;
-            });
-            if (info.isUnreadable) {
-              playOnlyCopy(open, file);
-            }
-            const log = await readLog(open, file);
-            await prepareLog(open, log);
-            await learnKind(open);
-            const camera = info.kind === 'video' ? await findCameraName(file).catch(() => null) : null;
-            const item: Media = { id: createId(), projectId, name: file.name, size: file.size, ...info, log, camera };
-            openRef.current.set(item.id, open);
-            update(item);
-            onAdded(item);
-            void save(item, added);
-            draw(item.id);
-            void startCopies();
+            held?.letGo();
           }
         } catch (error) {
-          failed.push({ ...added, name: file.name, problem: error instanceof MediaError ? error.problem : 'format' });
+          noteError(error instanceof MediaError ? (error.cause ?? error) : error);
+          failed.push({ ...added, file, name: file.name, problem: await findProblem(file, error), isLayer });
+          held?.letGo();
         }
-        setProgress({ done: index + 1, total: sorted.length });
+        showProgress(index + 1);
       }
       setProgress(null);
       return failed;
     },
-    [draw, findAgain, projectId, save, startCopies, update],
+    [draw, findAgain, keep, projectId, save, startCopies, update],
   );
 
   const byId = useMemo(() => keyBy(media, 'id'), [media]);

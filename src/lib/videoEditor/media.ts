@@ -56,8 +56,8 @@ export interface OpenMedia {
 export type MediaInfo = Pick<Media, 'kind' | 'duration' | 'width' | 'height' | 'hasSound' | 'log' | 'isUnreadable'>;
 
 export class MediaError extends Error {
-  constructor(readonly problem: MediaProblem) {
-    super(problem);
+  constructor(readonly problem: MediaProblem, cause?: unknown) {
+    super(problem, { cause });
     this.name = 'MediaError';
   }
 }
@@ -96,6 +96,44 @@ export interface Turns {
 
 const canUseVideo = (): boolean => 'VideoDecoder' in window && 'AudioDecoder' in window;
 
+const isAndroid = navigator.userAgent.includes('Android');
+/** Smaller files fit in the browser's buffer, and then it closes them right away. */
+const SMALL_FILE = 3 * 2 ** 20;
+
+export interface HeldFile {
+  file: File;
+  letGo: () => void;
+}
+
+/**
+ * Android's photo picker can give a file a new date when nothing keeps it open, and browsers refuse
+ * a file whose date changed. So it stays open until there's a copy, or for as long as it's used.
+ */
+export const holdFile = async (file: File): Promise<HeldFile> => {
+  const plain = { file, letGo: () => undefined };
+  if (!isAndroid) {
+    return plain;
+  }
+  try {
+    if (file.size <= SMALL_FILE) {
+      return { ...plain, file: new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified }) };
+    }
+    const reader = file.stream().getReader();
+    await reader.read();
+    return { file, letGo: () => void reader.cancel().catch(() => undefined) };
+  } catch {
+    // Adding it says what is wrong
+    return plain;
+  }
+};
+
+/** Phones can refuse to give out a file, and then nothing is wrong with the file itself. */
+export const canRead = (file: Blob): Promise<boolean> =>
+  file
+    .slice(0, 64)
+    .arrayBuffer()
+    .then(() => true, () => false);
+
 export const openMedia = async (file: Blob): Promise<OpenMedia> => {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: CACHE_BYTES }) });
   try {
@@ -106,9 +144,9 @@ export const openMedia = async (file: Blob): Promise<OpenMedia> => {
       audio: audio && (await audio.canDecode()) ? audio : null,
       firstPicture: video ? await video.getFirstTimestamp() : 0,
     };
-  } catch {
+  } catch (error) {
     input.dispose();
-    throw new MediaError(canUseVideo() ? 'format' : 'browser');
+    throw new MediaError(canUseVideo() ? 'format' : 'browser', error);
   }
 };
 
@@ -195,6 +233,8 @@ const canShow = async (track: InputVideoTrack): Promise<boolean> => {
 
 /** Larger photos would only fill the memory, since no video is that sharp. */
 const LARGEST_PHOTO = 4096;
+
+export const isSound = (file: Blob): boolean => file.type.startsWith('audio/') || (file instanceof File && /\.(mp3|m4a|wav|aac|flac|ogg)$/i.test(file.name));
 
 export const isPhoto = (file: Blob): boolean => file.type.startsWith('image/') || (file instanceof File && /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(file.name));
 

@@ -8,7 +8,7 @@ import {
   type PointerEvent,
   type Ref,
 } from 'react';
-import { clamp } from 'lodash-es';
+import { clamp, times } from 'lodash-es';
 import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Type, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive } from '@/lib/motion';
@@ -51,6 +51,8 @@ interface TimelineProps {
   isLoading: boolean;
   drawingIds: ReadonlySet<string>;
   isFileMissing: (mediaId: string) => boolean;
+  /** How many clips are still being added at the end. */
+  comingClips: number;
   player: Player | null;
   subscribeTime: (onTime: (time: number) => void) => () => void;
   selectedId: string | null;
@@ -97,6 +99,8 @@ const CLOSEST_BEATS = 24;
 const TRACK_GAP = 5;
 const EDGE = 44;
 const MOVE_START = 4;
+/** How long a clip looks, in seconds, before anyone knows how long it is. */
+const COMING_LENGTH = 3;
 
 const buzz = () => navigator.vibrate?.(8);
 
@@ -110,6 +114,7 @@ const Timeline = ({
   isLoading,
   drawingIds,
   isFileMissing,
+  comingClips,
   player,
   subscribeTime,
   selectedId,
@@ -744,6 +749,15 @@ const Timeline = ({
                   visibleTo={visibleFrom + width + PIECE_WIDTH * 2}
                 />
               ))}
+              {track.kind === 'video' && comingClips > 0 && (
+                <div aria-hidden className="pointer-events-none absolute inset-y-0 left-full z-[16] flex motion-safe:animate-pulse">
+                  {times(comingClips, (index) => (
+                    <span key={index} className="h-full shrink-0 px-px" style={{ width: COMING_LENGTH * zoom }}>
+                      <span className="block h-full rounded-[5px] bg-slate-300 dark:bg-slate-700" />
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
           {/* Music past the end of the video isn't in the result */}

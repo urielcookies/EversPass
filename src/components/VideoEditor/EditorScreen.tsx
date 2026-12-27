@@ -35,7 +35,7 @@ import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace }
 import { checkColors } from '@/lib/videoEditor/colorCheck';
 import { $editorMode } from '@/lib/videoEditor/editorMode';
 import { canLink, pickLinkedFiles, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
-import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
+import { isSound, MEDIA_ACCEPT } from '@/lib/videoEditor/media';
 import { getLayerSize, isOnLayer } from '@/lib/videoEditor/layerBox';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { savesPower } from '@/lib/videoEditor/powerSaving';
@@ -545,8 +545,15 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     const musicTime = getPlace('music');
     const wasEmpty = timelineRef.current.clips.length === 0;
     noteStep('added clips');
+    const timeBefore = player?.getTime() ?? 0;
+    const goesToEnd = !wasEmpty && !isLayer && files.some(({ file }) => !isSound(file));
+    if (goesToEnd) {
+      // The clips that are coming show up there
+      player?.seek(firstNew);
+    }
     const problems = await add({
       files,
+      isLayer,
       allowsRisky,
       onAdded: (item) => {
         if (isLayer && item.kind !== 'music') {
@@ -565,8 +572,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     setFailed(problems);
     if (wasEmpty) {
       timelineViewRef.current?.fit();
-    } else if (!isLayer && videoTime > firstNew) {
-      player?.seek(firstNew);
+    } else if (goesToEnd) {
+      player?.seek(videoTime > firstNew ? firstNew : timeBefore);
     }
   };
 
@@ -1146,6 +1153,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
               isLoading={isLoading}
               drawingIds={drawingIds}
               isFileMissing={isFileMissing}
+              comingClips={progress?.coming ?? 0}
               player={player}
               subscribeTime={subscribeTime}
               selectedId={selectedId}
@@ -1196,6 +1204,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
             setFailed([]);
             onRisk();
             void addFiles(files, { allowsRisky: true });
+          }}
+          onTryAgain={(files) => {
+            setFailed([]);
+            void addFiles(files, { isLayer: files[0]?.isLayer });
           }}
         />
       )}

@@ -100,6 +100,12 @@ export const saveLink = async (id: string, link: FileSystemFileHandle): Promise<
   });
 };
 
+export const deleteFile = async (id: string): Promise<void> => {
+  await runTransaction([FILES], 'readwrite', (transaction) => {
+    transaction.objectStore(FILES).delete(id);
+  });
+};
+
 export const loadFile = (id: string): Promise<StoredFile | undefined> =>
   runTransaction<StoredFile | undefined>([FILES], 'readonly', (transaction) => transaction.objectStore(FILES).get(id));
 

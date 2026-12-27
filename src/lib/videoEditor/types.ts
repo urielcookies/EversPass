@@ -211,7 +211,7 @@ export interface VideoProject {
 }
 
 /** Why a file can't be used here. */
-export type MediaProblem = 'format' | 'chroma' | 'device' | 'browser' | 'empty' | 'memory' | 'hevc' | 'picture';
+export type MediaProblem = 'format' | 'chroma' | 'device' | 'browser' | 'empty' | 'memory' | 'hevc' | 'picture' | 'unread';
 
 /** Where a song's beats are. */
 export interface Beats {

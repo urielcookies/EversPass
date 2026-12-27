@@ -10,6 +10,7 @@ interface FailedFilesProps {
   hasOthers: boolean;
   onClose: () => void;
   onTryAnyway: (files: FailedFile[]) => void;
+  onTryAgain: (files: FailedFile[]) => void;
 }
 
 /** Each says what is really in the way, and what to do instead. */
@@ -38,6 +39,10 @@ const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
     reason: 'This is an 8K video, and this iPad may not have enough memory for it. The page could close.',
     fix: 'Use a 4K version, or add it on a computer.',
   },
+  unread: {
+    reason: "This device didn't let the browser read this file.",
+    fix: "Try again. If that doesn't help, choose the file again.",
+  },
   picture: {
     reason: "This browser can't open this kind of photo.",
     fix: 'Save it as a JPG or PNG, then add it again.',
@@ -48,9 +53,10 @@ const REASONS: Record<MediaProblem, { reason: string; fix: string }> = {
   },
 };
 
-const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway }: FailedFilesProps) => {
+const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway, onTryAgain }: FailedFilesProps) => {
   const { t } = usePageText();
   const risky = files.filter(({ problem }) => problem === 'memory');
+  const unread = files.filter(({ problem }) => problem === 'unread');
   return (
     <EditorDialog
       title={files.length === 1 ? t("1 file wasn't added") : t("{count} files weren't added", { count: files.length })}
@@ -66,7 +72,12 @@ const FailedFiles = ({ files, hasOthers, onClose, onTryAnyway }: FailedFilesProp
           </li>
         ))}
       </ul>
-      <Button variant="primary-cta" className="h-11 w-full" onClick={onClose}>
+      {unread.length > 0 && (
+        <Button variant="primary-cta" className="h-11 w-full" onClick={() => onTryAgain(unread)}>
+          {t('Try again')}
+        </Button>
+      )}
+      <Button variant={unread.length > 0 ? 'ghost' : 'primary-cta'} className="h-11 w-full" onClick={onClose}>
         {t('Got it')}
       </Button>
       {risky.length > 0 && (
