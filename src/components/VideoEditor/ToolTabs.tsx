@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { ChevronLeft, Images, Palette, Scissors, Upload, X, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Images, Palette, Scissors, Upload, X, type LucideIcon } from 'lucide-react';
 import { SlidingMarker } from '@/components/Editor/MotionParts';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -25,19 +25,57 @@ export interface ToolTray {
   content: ReactNode;
   /** Only when there's a row of tools to go back to. */
   onClose?: () => void;
+  /** Buttons next to the title. */
+  actions?: ReactNode;
 }
+
+/** A tool that says what it does, where there's room for that. */
+export interface HintedTool extends Tool {
+  hint?: string;
+}
+
+/** Tools under each other, with a few words about each one. */
+export const ToolList = ({ tools }: { tools: HintedTool[] }) => {
+  const { t } = usePageText();
+  return (
+    <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+      {tools.map(({ label, hint, icon: Icon, onClick, isDisabled, isRed, isOn }) => (
+        <li key={label}>
+          <button
+            type="button"
+            disabled={isDisabled}
+            aria-pressed={isOn}
+            onClick={onClick}
+            className={cn(
+              'flex min-h-14 w-full items-center gap-3.5 rounded-md px-1.5 py-2 text-left transition-colors hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:hover:bg-slate-800',
+              isRed && 'text-red-600 dark:text-red-400',
+            )}
+          >
+            <Icon className="h-[21px] w-[21px] shrink-0" strokeWidth={1.75} aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold leading-tight">{t(label)}</span>
+              {hint && <span className="mt-0.5 block truncate text-[13px] leading-tight text-slate-600 dark:text-slate-400">{t(hint)}</span>}
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+};
 
 /** What the tools belong to, or the open tool with the way back. */
 export const ToolHeading = ({ heading, tray, onClear, className }: { heading: string; tray: ToolTray | null; onClear: (() => void) | null; className?: string }) => {
   const { t } = usePageText();
   return (
-    <div className={cn('flex h-9 shrink-0 items-center gap-1', className)}>
+    <div className={cn('flex h-9 shrink-0 items-center gap-1', tray?.actions && '[[data-tool-panel]_&]:h-auto [[data-tool-panel]_&]:flex-wrap', className)}>
       {tray?.onClose && (
         <Button variant="ghost" size="icon" className="-ml-2 h-9 w-9 shrink-0" onClick={tray.onClose} aria-label={t('Back')}>
           <ChevronLeft className="!size-5" />
         </Button>
       )}
-      <h2 className="min-w-0 flex-1 truncate text-sm font-bold [font-stretch:112%]">{tray?.title ?? t(heading)}</h2>
+      <h2 className={cn('min-w-0 flex-1 truncate text-sm font-bold [font-stretch:112%]', tray?.actions && '[[data-tool-panel]_&]:basis-full [[data-tool-panel]_&]:pt-2')}>{tray?.title ?? t(heading)}</h2>
+      {tray?.actions}
       {!tray && onClear && (
         <Button variant="ghost" size="icon" className="-mr-2 h-9 w-9 shrink-0" onClick={onClear} aria-label={t('Select nothing')} title={t('Select nothing')}>
           <X className="!size-[18px]" />
@@ -79,11 +117,11 @@ const ToolTabs = ({ page, heading, tools, tray, onClear, canExport, onTab }: Too
 
   return (
     <>
-      <div className="h-[8.75rem] shrink-0 border-t border-slate-200 px-3 dark:border-slate-800 [@media(max-height:639px)]:flex [@media(max-height:639px)]:h-16 [@media(max-height:639px)]:items-center">
+      <div className={cn('shrink-0 border-t border-slate-200 px-3 dark:border-slate-800 [&:has([data-tall])]:h-[12.75rem] [@media(max-height:639px)]:flex [@media(max-height:639px)]:h-16 [@media(max-height:639px)]:items-center', !tray && tools.length <= 5 ? 'h-[6.25rem]' : 'h-[8.75rem]')}>
         <ToolHeading heading={heading} tray={tray} onClear={onClear} className="[@media(max-height:639px)]:[&>h2]:hidden" />
         {tray ? (
           <div ref={toolsRef} className="min-w-0 flex-1 pt-1.5 [@media(max-height:639px)]:pt-0">
-            <div role="group" aria-label={tray.title}>
+            <div role="group" aria-label={tray.title} data-tall={(page === 'color' && !tray.onClose) || undefined}>
               {tray.content}
             </div>
           </div>
@@ -92,11 +130,12 @@ const ToolTabs = ({ page, heading, tools, tray, onClear, canExport, onTab }: Too
             ref={toolsRef}
             className={cn(
               'grid min-w-0 flex-1 auto-rows-[3.1rem] sm:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] [@media(max-height:639px)]:flex [@media(max-height:639px)]:overflow-x-auto [@media(max-height:639px)]:[scrollbar-width:none]',
-              tools.length > 6 ? 'grid-cols-4' : 'grid-cols-3',
+              tools.length <= 5 && 'auto-rows-[3.75rem]',
+              tools.length === 5 ? 'grid-cols-5' : tools.length > 6 || tools.length === 4 ? 'grid-cols-4' : 'grid-cols-3',
             )}
           >
             {tools.map((tool) => (
-              <ToolButton key={tool.label} {...tool} className="[@media(max-height:639px)]:h-14 [@media(max-height:639px)]:min-w-[4.4rem] [@media(max-height:639px)]:flex-1" />
+              <ToolButton key={tool.label} {...tool} className={cn('[@media(max-height:639px)]:h-14 [@media(max-height:639px)]:min-w-[4.4rem] [@media(max-height:639px)]:flex-1', tools.length <= 5 && 'text-xs [@media(min-height:640px)]:[&>svg]:h-6 [@media(min-height:640px)]:[&>svg]:w-6')} />
             ))}
           </div>
         )}

@@ -1,12 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { sumBy } from 'lodash-es';
-import { Film, Lock, MoreHorizontal } from 'lucide-react';
+import { Film, Lock, MoreHorizontal, Plus, Sparkles } from 'lucide-react';
 import DeviceNote from '@/components/Editor/DeviceNote';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
 import { fadeBetween, useGlide, waitForClosed } from '@/lib/motion';
+import { opensWithoutAsking, pickLinkedFiles, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
+import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
 import type { ProjectToSave } from '@/lib/videoEditor/projectFile';
 import { getFreeSpace, measureProjects, type SpaceUsed } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
@@ -17,10 +19,14 @@ import { formatTime } from './formatTime';
 import OpenProjectFile from './OpenProjectFile';
 import ProjectFileDialog from './ProjectFileDialog';
 import ShapePicker from './ShapePicker';
+import { useMediaQuery } from './useMediaQuery';
 
 interface StartScreenProps {
   projects: VideoProject[];
-  onCreate: (shape: Shape, name: string) => void;
+  /** A new video with these clips. Guided asks a few questions and makes a first version of it. */
+  onCreate: (files: AddedFile[], isGuided: boolean) => void;
+  /** A new video without anything in it yet. */
+  onCreateEmpty: (shape: Shape) => void;
   /** The place is where its picture is on the screen. */
   onOpen: (project: VideoProject, place: DOMRect | null) => void;
   /** A video that came out of a project file. */
@@ -55,13 +61,14 @@ const Thumbnail = ({ id, thumbnail }: { id: string; thumbnail?: Blob }) => {
   );
 };
 
-const StartScreen = ({ projects, onCreate, onOpen, onOpenFile, onRename, onFreeUp, onDelete }: StartScreenProps) => {
+const StartScreen = ({ projects, onCreate, onCreateEmpty, onOpen, onOpenFile, onRename, onFreeUp, onDelete }: StartScreenProps) => {
   const { t } = usePageText();
   const [toDelete, setToDelete] = useState<VideoProject | null>(null);
   const [toFreeUp, setToFreeUp] = useState<VideoProject | null>(null);
   const [toRename, setToRename] = useState<VideoProject | null>(null);
   const [toSave, setToSave] = useState<ProjectToSave | null>(null);
-  const [newShape, setNewShape] = useState<Shape | null>(null);
+  const [isStartingEmpty, setIsStartingEmpty] = useState(false);
+  const [isDropping, setIsDropping] = useState(false);
   const [used, setUsed] = useState<Record<string, SpaceUsed | undefined>>({});
   const [freeSpace, setFreeSpace] = useState<number | null>(null);
 
@@ -86,13 +93,33 @@ const StartScreen = ({ projects, onCreate, onOpen, onOpenFile, onRename, onFreeU
 
   const total = sumBy(Object.values(used), (item) => item?.total ?? 0);
 
-  const create = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-    if (newShape) {
-      onCreate(newShape, name || t('My video'));
+  const isPhone = useMediaQuery('(max-width: 899px)');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const create = (files: AddedFile[], isGuided: boolean) => {
+    if (files.length > 0) {
+      onCreate(files, isGuided);
     }
-    setNewShape(null);
+  };
+  const chooseClips = async () => {
+    // On a phone, songs would open another way to choose files
+    const kinds: FileKind[] = isPhone ? ['video', 'image'] : ['video', 'audio', 'image'];
+    const files = opensWithoutAsking(kinds) ? await pickLinkedFiles(kinds, t('Videos, photos and audio')) : null;
+    if (files) {
+      create(files, true);
+    } else if (inputRef.current) {
+      inputRef.current.accept = isPhone ? 'video/*,image/*' : MEDIA_ACCEPT;
+      inputRef.current.click();
+    }
+  };
+  const handleFiles = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(event.target.files ?? [])].map((file) => ({ file }));
+    event.target.value = '';
+    create(files, true);
+  };
+  const handleDrop = (event: DragEvent) => {
+    event.preventDefault();
+    setIsDropping(false);
+    void readDroppedFiles(event.dataTransfer).then((files) => create(files, false));
   };
 
   const rename = (event: FormEvent<HTMLFormElement>) => {
@@ -115,9 +142,38 @@ const StartScreen = ({ projects, onCreate, onOpen, onOpenFile, onRename, onFreeU
         {t('Your clips stay on this device.')}
       </p>
 
-      <h2 className={cn(HEADING_CLASS, 'mt-8 lg:mt-9')}>{t('New video')}</h2>
-      <ShapePicker className="mt-5 max-w-sm" onChange={setNewShape} />
-      <OpenProjectFile onOpened={onOpenFile} />
+      <input ref={inputRef} type="file" multiple accept={MEDIA_ACCEPT} onChange={handleFiles} className="hidden" />
+      <button
+        type="button"
+        data-make-video
+        onClick={() => setIsStartingEmpty(true)}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setIsDropping(true);
+        }}
+        onDragLeave={() => setIsDropping(false)}
+        onDrop={handleDrop}
+        className={cn(
+          'mt-8 flex h-52 w-full flex-col items-center justify-center rounded-lg bg-sky-600 px-6 text-center text-white transition-colors hover:bg-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 motion-safe:active:scale-[0.99] dark:focus-visible:ring-offset-slate-950 lg:mt-9 lg:max-w-2xl',
+          isDropping && 'bg-sky-700 ring-2 ring-sky-500 ring-offset-2 dark:ring-offset-slate-950',
+        )}
+      >
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-sky-700">
+          <Plus className="h-7 w-7" aria-hidden />
+        </span>
+        <span className="mt-4 text-2xl font-bold [font-stretch:115%]">{t('Make a video')}</span>
+        <span className="mt-1 text-sm">
+          <span className="[@media(hover:none)]:hidden">{t('Pick a shape, or drop your clips here')}</span>
+          <span className="[@media(hover:hover)]:hidden">{t('Pick a shape and add your clips')}</span>
+        </span>
+      </button>
+      <div className="flex flex-wrap items-center gap-x-2">
+        <Button variant="ghost" className="mt-3 h-11 px-3" onClick={() => void chooseClips()}>
+          <Sparkles />
+          {t('Start guided mode')}
+        </Button>
+        <OpenProjectFile onOpened={onOpenFile} />
+      </div>
 
       {projects.length > 0 && (
         <>
@@ -189,14 +245,9 @@ const StartScreen = ({ projects, onCreate, onOpen, onOpenFile, onRename, onFreeU
         advice={t("If you clear this browser's data or switch devices, they won't be there. Export the ones you want to keep, or save them as a project file.")}
       />
 
-      {newShape && (
-        <EditorDialog title={t('Name your video')} description={t('You can change it any time.')} onClose={() => setNewShape(null)}>
-          <form onSubmit={create} className="space-y-4">
-            <input name="name" placeholder={t('My video')} autoFocus autoComplete="off" aria-label={t('Name of this video')} className={NAME_CLASS} />
-            <Button type="submit" variant="primary-cta" className="h-11 w-full">
-              {t('Create')}
-            </Button>
-          </form>
+      {isStartingEmpty && (
+        <EditorDialog title={t('Make a video')} description={t('Choose a shape. You can change it when you export.')} onClose={() => setIsStartingEmpty(false)}>
+          <ShapePicker onChange={onCreateEmpty} />
         </EditorDialog>
       )}
 

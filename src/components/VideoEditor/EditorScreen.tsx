@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type MouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import {
   ArrowLeft,
+  ArrowRightToLine,
+  BoxSelect,
+  ClipboardPaste,
   Copy,
+  CopyPlus,
   FolderOpen,
   FolderPlus,
+  Gauge,
   Magnet,
+  Maximize2,
   PanelLeftClose,
   PanelLeftOpen,
   Pause,
+  Pencil,
   Play,
   Plus,
   Redo2,
@@ -15,17 +22,19 @@ import {
   SquareSplitHorizontal,
   Trash2,
   Undo2,
+  Volume2,
   X,
   ZoomIn,
   ZoomOut,
   type LucideIcon,
 } from 'lucide-react';
-import { compact, partition, sumBy } from 'lodash-es';
+import { clamp, compact, keyBy, partition, sumBy, union, without } from 'lodash-es';
 import { useStore } from '@nanostores/react';
 import { DropIn } from '@/components/Editor/MotionParts';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace } from '@/lib/videoEditor/beatCuts';
+import { findFrameRate } from '@/lib/videoEditor/frameRates';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
 import { $editorMode, changeEditorMode, type EditorMode } from '@/lib/videoEditor/editorMode';
 import { canAddFolders, opensWithoutAsking, pickFolder, pickLinkedFiles, readChosenFolder, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
@@ -47,7 +56,7 @@ import { withoutColors } from '@/lib/videoEditor/looks';
 import { $luts } from '@/lib/videoEditor/luts';
 import { findStripCell } from '@/lib/videoEditor/strips';
 import type { ProjectToSave } from '@/lib/videoEditor/projectFile';
-import { deleteProject, getFreeSpace, updateProject } from '@/lib/videoEditor/storage';
+import { clearRemoved, deleteProject, getFreeSpace, isRemoved, updateProject } from '@/lib/videoEditor/storage';
 import {
   addLayer,
   addMedia,
@@ -55,35 +64,43 @@ import {
   canSplit,
   createReel,
   changeClip,
-  duplicateClip,
-  pasteClip,
+  duplicateClips,
+  pasteClips,
   type CopiedClip,
   freezeFrame,
   getLength,
   getSources,
   getTrack,
+  getTrackClips,
   getVideoClipAt,
   getVideoClips,
   hasOnlyWholeClips,
   removeClips,
+  removeFile,
   removeVideos,
   setShape,
+  sortClips,
   setVideos,
   silence,
   splitClip,
   updateClip,
   VIDEO_TRACK_ID,
+  type FilePart,
+  type NewClip,
   type VideoPart,
 } from '@/lib/videoEditor/timeline';
-import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, type Clip, type Media, type Timeline, type VideoProject } from '@/lib/videoEditor/types';
+import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, type Clip, type Media, type Timeline, type VideoProject, type Shape } from '@/lib/videoEditor/types';
 import { releaseScreen, turnScreen, type Way } from '@/lib/videoEditor/turnScreen';
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
+import ClipMenu, { type MenuAction } from './ClipMenu';
 import ExportDialog from './ExportDialog';
 import ClipsLoading from './ClipsLoading';
 import FailedFiles from './FailedFiles';
-import { formatTime } from './formatTime';
+import FilePreview, { EmptyPreview, pressPlayerKey, type FilePreviewHandle } from './FilePreview';
+import { formatFrames, formatTime } from './formatTime';
 import FrameBox from './FrameBox';
+import { useGuide } from './Guide';
 import { SidePanel, SideTabs } from './LandscapeTools';
 import LayerBox from './LayerBox';
 import { AtRedLine, PathDrawer } from './MoveTools';
@@ -107,6 +124,11 @@ import { growFrom, tellWhenPainted } from './videoMotion';
 
 interface EditorScreenProps {
   project: VideoProject;
+  /** What a new video begins with. */
+  firstFiles?: AddedFile[];
+  /** The questions that make a first version of the video come first. */
+  isGuided: boolean;
+  onGuideEnd: () => void;
   /** Where its picture was in the list. */
   from: DOMRect | null;
   /** Right away, while saving can take a moment. */
@@ -114,8 +136,8 @@ interface EditorScreenProps {
   /** Something could close the page, so it shouldn't open this video again by itself. */
   onRisk: () => void;
   onClose: () => void;
-  /** Leaves like the arrow does, for the phone's back button. */
-  leaveRef: RefObject<(() => void) | null>;
+  /** Goes back like the arrow does, for the phone's back button. Says whether the video is still open. */
+  leaveRef: RefObject<(() => boolean) | null>;
 }
 
 const SAVE_DELAY_MS = 400;
@@ -138,8 +160,47 @@ const SIDEWAYS = ['(max-height: 500px)', '(max-width: 899px)']
   .map((small) => `(orientation: landscape) and ${small} and (min-width: 540px) and (pointer: coarse)`)
   .join(', ');
 
+/** How much one press of an arrow key moves the line above the timeline, in pixels. */
+const LINE_STEP = 24;
+const LOWEST_TIMELINE = 72;
+const HEIGHT_KEY = 'everspass-video-editor-timeline-height';
+
+const readTimelineHeight = (): number | null => {
+  try {
+    return Number(localStorage.getItem(HEIGHT_KEY)) || null;
+  } catch {
+    return null;
+  }
+};
+const saveTimelineHeight = (height: number | null): void => {
+  try {
+    if (height === null) {
+      localStorage.removeItem(HEIGHT_KEY);
+    } else {
+      localStorage.setItem(HEIGHT_KEY, String(height));
+    }
+  } catch {
+    // Still used until the page closes
+  }
+};
+
+/** A file that was just taken out of the list, and how the video was right after it. */
+interface RemovedFile {
+  id: string;
+  timeline: Timeline;
+  /** Its clips went too, which is a step in the history. */
+  hadClips: boolean;
+}
+
 /** What someone chooses files for. */
-type FilePurpose = 'add' | 'song' | 'layer' | 'missing';
+type FilePurpose = 'add' | 'song' | 'new song' | 'layer' | 'missing';
+
+/** What the menu belongs to: a file of the list, or the selected clip and the timeline. */
+interface OpenMenu {
+  x: number;
+  y: number;
+  file?: Media;
+}
 
 const isTyping = (target: EventTarget | null): boolean =>
   target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type !== 'range');
@@ -160,20 +221,22 @@ interface OpenTool {
   sources: VideoPart[];
 }
 
-const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: EditorScreenProps) => {
-  const { t } = usePageText();
+const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChange, onRisk, onClose, leaveRef }: EditorScreenProps) => {
+  const { t, lang } = usePageText();
   const isSideways = useMediaQuery(SIDEWAYS);
   const isNarrow = useMediaQuery('(max-width: 899px)');
   const isCompact = isNarrow || isSideways;
   const canTurn = useMediaQuery('(pointer: coarse)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
-  const { media, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, improve, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
+  const { media: allMedia, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, improve, setIsRemoved, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
   const isUpright = isCompact && !isSideways;
   const savedMode = useStore($editorMode);
   // Upright there's no room for every control. Sideways there is, also for people who only turned their phone
   const isSimple = isUpright || (savedMode === 'simple' && !isSideways);
   const [name, setName] = useState(project.name);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** The one that was clicked last is the last one. */
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const setSelectedId = useCallback((id: string | null) => setSelectedIds(id ? [id] : []), []);
   const [player, setPlayer] = useState<Player | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSnapping, setIsSnapping] = useState(true);
@@ -185,6 +248,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [failed, setFailed] = useState<FailedFile[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  /** The shape most of the first clips have, when the video has another one. */
+  const [offeredShape, setOfferedShape] = useState<Shape | null>(null);
   const [isFindingOpen, setIsFindingOpen] = useState(false);
   const [hasWrongFiles, setHasWrongFiles] = useState(false);
   const [isBeatOpen, setIsBeatOpen] = useState(false);
@@ -198,11 +263,29 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   /** Only a tap can turn the screen again, so someone who was in Pro gets a button for it. */
   const [offersPro, setOffersPro] = useState(false);
   /** What is on its way from the list to the timeline. */
-  const [dragged, setDragged] = useState<Media | null>(null);
+  const [dragged, setDragged] = useState<(Media & NewClip) | null>(null);
+  /** The file of the list that was clicked last. */
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  /** The keys are for that file, and not for the timeline. */
+  const [isOnFile, setIsOnFile] = useState(false);
+  /** The piece that someone chose of each file, for as long as the video is open. */
+  const [parts, setParts] = useState<Record<string, FilePart | undefined>>({});
+  const [removed, setRemoved] = useState<RemovedFile | null>(null);
+  /** Pictures a second of the video, for the clock. */
+  const [videoRate, setVideoRate] = useState(30);
+  /** How high someone made the timeline, so the video gets the rest. */
+  const [timelineHeight, setTimelineHeight] = useState(readTimelineHeight);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  /** A tool that opens as soon as the tools show. */
+  const [askedTool, setAskedTool] = useState<string | null>(null);
   const [isComparing, setIsComparing] = useState(false);
   const [tool, setTool] = useState<OpenTool | null>(null);
+  /** The questions stay until someone leaves them, also when the video is made. */
+  const [isInGuide, setIsInGuide] = useState(isGuided);
+  /** The files of a new video that aren't in it yet. */
+  const [toAdd, setToAdd] = useState(firstFiles?.length ? firstFiles : null);
   /** Clips that need more room than there is. */
-  const [tooLarge, setTooLarge] = useState<{ files: AddedFile[]; isLayer: boolean; isSong: boolean; isForList: boolean; needed: number; free: number } | null>(null);
+  const [tooLarge, setTooLarge] = useState<{ files: AddedFile[]; isLayer: boolean; isSong: boolean; replacesSong: boolean; isFirst: boolean; isForList: boolean; needed: number; free: number } | null>(null);
 
   /** Its picture from the list stays over the preview until that has one of its own. */
   const [cover, setCover] = useState<string | null>(null);
@@ -220,19 +303,37 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const timelineViewRef = useRef<TimelineHandle>(null);
+  const previewRef = useRef<FilePreviewHandle>(null);
   const timeListenersRef = useRef(new Set<(time: number) => void>());
   const byIdRef = useRef(byId);
   byIdRef.current = byId;
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
 
-  const selected = timeline.clips.find(({ id }) => id === selectedId);
+  const selectedClips = useMemo(() => timeline.clips.filter(({ id }) => selectedIds.includes(id)), [selectedIds, timeline.clips]);
+  /** Only when it's the only one, because most tools change one clip. */
+  const selected = selectedClips.length === 1 ? selectedClips[0] : undefined;
+  const usedIds = useMemo(() => new Set(timeline.clips.map(({ mediaId }) => mediaId)), [timeline.clips]);
+  // Undo can bring back a clip of a file that was removed, and then the file is there again too
+  const media = useMemo(() => allMedia.filter((item) => !isRemoved(item) || usedIds.has(item.id)), [allMedia, usedIds]);
   const length = getLength(timeline);
   const isEmpty = timeline.clips.length === 0;
   const ratio = SHAPE_RATIOS[timeline.shape];
   /** Files that were added but aren't used don't have to be found. */
   const waiting = missing.filter(({ id }) => timeline.clips.some(({ mediaId }) => mediaId === id));
   const needsAccess = waiting.some(({ reason }) => reason === 'access');
+
+  /** In the pro mode the clock counts every picture. */
+  const formatClock = (time: number): string => (isSimple ? formatTime(time, true) : formatFrames(time, videoRate));
+  const formatClockRef = useRef(formatClock);
+  formatClockRef.current = formatClock;
+  useEffect(() => {
+    let isCurrent = true;
+    void findFrameRate(timeline, getOpen).then((rate) => isCurrent && setVideoRate(rate));
+    return () => {
+      isCurrent = false;
+    };
+  }, [getOpen, isLoading, timeline]);
 
   const getCanvas = useCallback(() => canvasRef.current, []);
   const subscribeTime = useCallback((onTime: (time: number) => void) => {
@@ -256,7 +357,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       }), getOpen, timelineRef.current, {
         onTime: (time) => {
           if (clockRef.current) {
-            clockRef.current.textContent = formatTime(time, true);
+            clockRef.current.textContent = formatClockRef.current(time);
           }
           timeListenersRef.current.forEach((listener) => listener(time));
         },
@@ -305,8 +406,29 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     }
   }, [isPlaying]);
   useEffect(() => setIsPaused('busy', isPlaying || isExportOpen || isImproving), [isExportOpen, isImproving, isPlaying, setIsPaused]);
+  const isGuideOpen = isInGuide && !(isEmpty && !toAdd && !progress && !isLoading);
+  const guide = useGuide({
+    isOpen: isGuideOpen,
+    timeline,
+    byId,
+    player,
+    isPlaying,
+    isAdding: isLoading || toAdd !== null || progress !== null,
+    change,
+    onAddSong: () => void chooseFiles(['audio'], 'song'),
+    onMade: (title) => {
+      endStep();
+      onGuideEnd();
+      if (title && name === madeNameRef.current) {
+        setName(title);
+      }
+    },
+    onLeave: () => leaveGuide(),
+    onClose: () => void close(),
+    onExport: () => openExport(),
+  });
   const beatMarks = useMemo(() => getBeatMarks(timeline, byId), [byId, timeline]);
-  const shown = useMemo(() => tool?.timeline ?? (isComparing ? withoutColors(timeline) : timeline), [isComparing, timeline, tool]);
+  const shown = useMemo(() => guide.timeline ?? tool?.timeline ?? (isComparing ? withoutColors(timeline) : timeline), [guide.timeline, isComparing, timeline, tool]);
   useEffect(() => player?.setTimeline(shown), [player, shown]);
   // Tables are read from storage, which can be after the first picture
   useEffect(() => $luts.listen(() => player?.redraw()), [player]);
@@ -345,9 +467,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   // Every layout has a clock of its own, which starts at zero
   useLayoutEffect(() => {
     if (clockRef.current && player) {
-      clockRef.current.textContent = formatTime(player.getTime(), true);
+      clockRef.current.textContent = formatClockRef.current(player.getTime());
     }
-  }, [isCompact, isSideways, isSimple, player]);
+  }, [isCompact, isSideways, isSimple, player, videoRate]);
 
   useEffect(() => {
     if (!isLoading && needsAccess) {
@@ -496,7 +618,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   }, [flushSave]);
 
   // Someone can close the browser without leaving the video first
-  const needsCover = !project.thumbnail && !isEmpty && !isPlaying && !tool;
+  const needsCover = !project.thumbnail && !isEmpty && !isPlaying && !tool && !isGuideOpen;
   useEffect(() => {
     if (!needsCover || !player) {
       return;
@@ -522,7 +644,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
 
   const close = async () => {
     player?.pause();
-    if (isEmpty && !isLoading && media.length === 0) {
+    if (isEmpty && !isLoading && allMedia.length === 0) {
       // Nothing was ever added, so there's nothing to keep
       pendingRef.current = null;
       await deleteProject(project.id).catch(() => undefined);
@@ -530,7 +652,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       return;
     }
     // Leaving doesn't wait for any of this, because it can take seconds with large clips
-    void flushSave();
+    void flushSave()
+      .then(() => clearRemoved(project.id))
+      .catch(() => undefined);
     const canvas = canvasRef.current;
     const making = canvas && !isEmpty && hasPaintedRef.current ? makeThumbnail(canvas).catch(() => null) : null;
     onClose();
@@ -541,7 +665,13 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     }
   };
   useEffect(() => {
-    leaveRef.current = () => void close();
+    leaveRef.current = () => {
+      const isStaying = guide.goBack();
+      if (!isStaying) {
+        void close();
+      }
+      return isStaying;
+    };
     return () => {
       leaveRef.current = null;
     };
@@ -585,7 +715,28 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     return getLength(timelineRef.current);
   };
 
-  const addFiles = async (all: AddedFile[], { allowsRisky = false, isLayer = false, isSong = false, isSure = false, isForList = !isSimple || all.some((added) => added.folder) } = {}) => {
+  /** What a video is called until someone names it. */
+  const madeNameRef = useRef(project.name);
+  /** When it was filmed says more than another "My video". */
+  const nameAfter = (items: Media[]) => {
+    const filmed = compact(items.map(({ filmedAt }) => filmedAt));
+    if (filmed.length > 0 && name === madeNameRef.current) {
+      madeNameRef.current = new Intl.DateTimeFormat(lang, { month: 'long', day: 'numeric' }).format(Math.min(...filmed));
+      setName(madeNameRef.current);
+    }
+  };
+
+  const leaveGuide = () => {
+    setIsInGuide(false);
+    onGuideEnd();
+    endStep();
+    player?.pause();
+    player?.seek(0);
+    editTools.setTab('edit');
+    requestAnimationFrame(() => timelineViewRef.current?.fit());
+  };
+
+  const addFiles = async (all: AddedFile[], { allowsRisky = false, isLayer = false, isSong = false, isSure = false, isFirst = false, replacesSong = false, isForList = !isSimple || all.some((added) => added.folder) } = {}) => {
     const [tables, files] = partition(all, ({ file }) => /\.cube$/i.test(file.name));
     if (tables.length > 0) {
       const added = await editTools.color.addLutFiles(tables.map(({ file }) => file));
@@ -600,7 +751,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     const needed = sumBy(files, ({ file, link }) => (link ? 0 : file.size));
     const free = needed > 0 && !isSure ? await getFreeSpace() : null;
     if (free !== null && needed > free) {
-      setTooLarge({ files, isLayer, isSong, isForList, needed, free });
+      setTooLarge({ files, isLayer, isSong, replacesSong, isFirst, isForList, needed, free });
       return;
     }
     player?.pause();
@@ -610,10 +761,17 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       editTools.setTab('media');
       setWantsMoreRoom(false);
       const hadFiles = media.length > 0;
-      const problems = await add({ files, allowsRisky, isForList, onAdded: () => undefined });
+      const added: Media[] = [];
+      const problems = await add({ files, allowsRisky, isForList, onAdded: (item) => added.push(item) });
       setFailed(problems);
+      if (isFirst) {
+        nameAfter(added);
+        const [tall, wide] = partition(added.filter(({ width }) => width > 0), ({ width, height }) => height > width);
+        change((current) => setShape(current, wide.length > tall.length ? 'landscape' : 'portrait'));
+        endStep();
+      }
       if (!isCompact && !hadFiles && problems.length < files.length) {
-        setMessage('Your files are in the list. Click one to add it, or drag it to the timeline.');
+        setMessage(canTurn ? 'Your files are in the list. Tap one to add it, or drag it to the timeline.' : 'Your files are in the list. Drag one to the timeline, or double click it.');
       }
       return;
     }
@@ -630,11 +788,21 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       // The clips that are coming show up there
       player?.seek(firstNew);
     }
+    const added: Media[] = [];
+    const newIds: string[] = [];
+    const isNewSong = replacesSong || (isSong && isInGuide);
     const problems = await add({
-      files,
+      files: isNewSong ? files.slice(0, 1) : files,
       isLayer,
       allowsRisky,
       onAdded: (item) => {
+        added.push(item);
+        if (isNewSong && item.kind === 'music') {
+          const old = timelineRef.current.clips.filter(({ mediaId }) => isSongFile(byIdRef.current[mediaId]));
+          timelineRef.current = removeClips(timelineRef.current, old.map(({ id }) => id));
+          place(item, 0, group);
+          return;
+        }
         if (isLayer && item.kind !== 'music') {
           const result = addLayer(timelineRef.current, item, player?.getTime() ?? 0);
           timelineRef.current = result.timeline;
@@ -642,13 +810,28 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           setSelectedId(result.newId);
         } else if (item.kind !== 'music') {
           videoTime = place(item, videoTime, group);
+          const newest = getVideoClips(timelineRef.current).find(({ start, duration }) => start + duration === videoTime);
+          if (newest) {
+            newIds.push(newest.id);
+            const inOrder = sortClips(timelineRef.current, 'date', keyBy(added, 'id'), newIds);
+            timelineRef.current = inOrder;
+            change(() => inOrder, group);
+          }
         } else {
           place(item, musicTime, group);
         }
       },
     });
+    if (isFirst) {
+      nameAfter(added);
+    }
     endStep();
     setFailed(problems);
+    if (wasEmpty && !isInGuide) {
+      const [tall, wide] = partition(added.filter(({ width }) => width > 0), ({ width, height }) => height > width);
+      const theirs: Shape = wide.length > tall.length ? 'landscape' : 'portrait';
+      setOfferedShape(tall.length !== wide.length && theirs !== timelineRef.current.shape ? theirs : null);
+    }
     if (wasEmpty) {
       timelineViewRef.current?.fit();
     } else if (goesToEnd) {
@@ -667,14 +850,33 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   /** New files go into the folder that is open in the list. */
   const intoRef = useRef('');
   const moveInto = (files: AddedFile[], into: string): AddedFile[] => (into ? files.map((added) => ({ ...added, folder: compact([into, added.folder]).join('/') })) : files);
-  const receiveFiles = (files: AddedFile[]) => (purposeRef.current === 'missing' ? find(files) : addFiles(moveInto(files, intoRef.current), { isLayer: purposeRef.current === 'layer', isSong: purposeRef.current === 'song', isForList: isForListRef.current }));
+  const receiveFiles = (files: AddedFile[]) => (purposeRef.current === 'missing' ? find(files) : addFiles(moveInto(files, intoRef.current), { isLayer: purposeRef.current === 'layer', isSong: purposeRef.current === 'song' || purposeRef.current === 'new song', ...(purposeRef.current === 'new song' && { replacesSong: true }), isForList: isForListRef.current }));
 
-  const usedIds = useMemo(() => new Set(timeline.clips.map(({ mediaId }) => mediaId)), [timeline.clips]);
+  // A new video adds its clips as soon as it's open
+  const hasAddedFirstRef = useRef(false);
+  const addFirstRef = useRef<() => void>(() => undefined);
+  addFirstRef.current = () => {
+    if (toAdd && !hasAddedFirstRef.current) {
+      hasAddedFirstRef.current = true;
+      void addFiles(toAdd, { isFirst: true, isForList: savedMode === 'pro' && !isUpright }).finally(() => setToAdd(null));
+    }
+  };
+  useEffect(() => {
+    if (!isLoading && player) {
+      addFirstRef.current();
+    }
+  }, [isLoading, player]);
+
   /** Files are here, but nobody put one in the video yet. */
   const hasOnlyList = isEmpty && media.some(({ kind }) => kind !== 'music');
 
+  const withPart = (item: Media): Media & NewClip => {
+    const part = parts[item.id];
+    return part ? { ...item, part } : item;
+  };
+
   /** Puts files from the list into the video: songs at the red line, and everything else at the end. */
-  const putInVideo = (items: Media[]) => {
+  const putInVideo = (items: Media[], isAtHead = false) => {
     const [first] = items;
     if (!first) {
       return;
@@ -683,13 +885,16 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       setMessage('That track is locked.');
       return;
     }
-    const time = getPlace(first.kind);
+    const time = isAtHead ? (player?.getTime() ?? 0) : getPlace(first.kind);
     const wasEmpty = timelineRef.current.clips.length === 0;
-    const result = addMedia(timelineRef.current, items, time);
+    const result = addMedia(timelineRef.current, items.map(withPart), time);
     timelineRef.current = result.timeline;
     change(() => result.timeline);
-    if (first.kind !== 'music') {
-      player?.seek(time);
+    const last = result.timeline.clips.find(({ id }) => id === result.ids.at(-1));
+    if (first.kind !== 'music' && last) {
+      player?.setTimeline(result.timeline);
+      // The next one goes right after it
+      player?.seek(isAtHead ? last.start + last.duration : time);
     }
     if (wasEmpty) {
       requestAnimationFrame(() => timelineViewRef.current?.fit());
@@ -776,9 +981,20 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const handleDrop = (event: DragEvent) => {
     event.preventDefault();
     setIsDraggingFiles(false);
+    if (dragged) {
+      setDragged(null);
+      // Letting go over the picture means the same as adding it
+      if (event.target instanceof Node && stageRef.current?.parentElement?.contains(event.target)) {
+        putInVideo([dragged]);
+      }
+      return;
+    }
     const into = isWideMedia ? folder : '';
     void readDroppedFiles(event.dataTransfer).then((files) => (files.length > 0 ? addFiles(moveInto(files, into)) : setMessage('There are no videos, photos or audio in that folder.')));
   };
+
+  /** Selecting a clip closed the list, so it comes back after deleting it. */
+  const cameFromMediaRef = useRef(false);
 
   const split = () => {
     const time = player?.getTime() ?? 0;
@@ -833,54 +1049,109 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   };
 
   const remove = () => {
-    if (selected) {
-      change((current) => removeClips(current, [selected.id]));
+    const ids = selectedClips.filter(({ trackId }) => selectedClips.length === 1 || !getTrack(timeline, trackId)?.isLocked).map(({ id }) => id);
+    if (ids.length > 0) {
+      change((current) => removeClips(current, ids));
       setSelectedId(null);
+      if (cameFromMediaRef.current) {
+        editTools.setTab('media');
+      }
+      cameFromMediaRef.current = false;
     }
   };
 
   const duplicate = () => {
-    const result = selected && duplicateClip(timeline, selected.id);
-    if (result) {
+    if (selectedClips.length > 0) {
+      const result = duplicateClips(timeline, selectedClips.map(({ id }) => id));
       change(() => result.timeline);
-      setSelectedId(result.newId);
+      setSelectedIds(result.newIds);
     }
   };
 
-  const copiedRef = useRef<CopiedClip | null>(null);
+  /** Everything that isn't locked. */
+  const selectAll = () => {
+    setIsOnFile(false);
+    setSelectedIds(timeline.clips.filter(({ trackId }) => !getTrack(timeline, trackId)?.isLocked).map(({ id }) => id));
+  };
+  const selectMore = (id: string, isRange: boolean) => {
+    setIsOnFile(false);
+    const clip = timeline.clips.find((item) => item.id === id);
+    const last = timeline.clips.find((item) => item.id === selectedIds.at(-1));
+    if (isRange && clip && last && clip.trackId === last.trackId) {
+      const row = getTrackClips(timeline, clip.trackId).map((item) => item.id);
+      const [from, to] = [row.indexOf(id), row.indexOf(last.id)].sort((a, b) => a - b);
+      // The same one stays the start of the next range
+      setSelectedIds([...without(union(selectedIds, row.slice(from, to + 1)), last.id), last.id]);
+    } else {
+      setSelectedIds(selectedIds.includes(id) && !isRange ? without(selectedIds, id) : union(selectedIds, [id]));
+    }
+  };
+
+  const takeOut = (file: Media) => {
+    const clips = timeline.clips.filter(({ mediaId }) => mediaId === file.id);
+    if (clips.some(({ trackId }) => getTrack(timeline, trackId)?.isLocked)) {
+      setMessage('That track is locked.');
+      return;
+    }
+    const next = removeFile(timeline, file.id);
+    change(() => next);
+    void setIsRemoved(file.id, true);
+    setPickedId(null);
+    setIsOnFile(false);
+    setRemoved({ id: file.id, timeline: next, hadClips: next !== timeline });
+    if (file.isVoice) {
+      setMessage('Your recording is out of this video.');
+    } else {
+      setMessage(clips.length > 0 ? 'The file and its clips are out of this video. The original stays on your device.' : 'The file is out of this video. The original stays on your device.');
+    }
+  };
+  const canPutBack = removed !== null && removed.timeline === timeline;
+  /** A file that was removed last comes back first. */
+  const undoStep = () => {
+    if (!canPutBack) {
+      undo();
+      return;
+    }
+    void setIsRemoved(removed.id, false);
+    if (removed.hadClips) {
+      undo();
+    }
+    setRemoved(null);
+    setMessage(null);
+  };
+
+  const copiedRef = useRef<CopiedClip[]>([]);
   const copy = (): boolean => {
-    const track = selected && getTrack(timeline, selected.trackId);
     // Selected words on the page are copied like everywhere else
-    if (!selected || !track || window.getSelection()?.toString()) {
+    if (selectedClips.length === 0 || window.getSelection()?.toString()) {
       return false;
     }
-    copiedRef.current = { clip: selected, kind: track.kind };
+    copiedRef.current = selectedClips.map((clip) => ({ clip, kind: getTrack(timeline, clip.trackId)?.kind ?? 'music' }));
     setMessage('Copied. Paste it at the red line.');
     return true;
   };
   const paste = (): boolean => {
-    const copied = copiedRef.current;
-    if (!copied) {
+    if (copiedRef.current.length === 0) {
       return false;
     }
-    if (copied.clip.trackId === VIDEO_TRACK_ID && isVideoLocked) {
+    const copied = copiedRef.current.filter(({ clip }) => !clip.mediaId || byId[clip.mediaId]);
+    if (copied.length === 0) {
+      return true;
+    }
+    if (isVideoLocked && copied.some(({ clip }) => clip.trackId === VIDEO_TRACK_ID)) {
       setMessage('That track is locked.');
       return true;
     }
-    if (copied.clip.mediaId && !byId[copied.clip.mediaId]) {
-      return true;
-    }
-    const result = pasteClip(timeline, copied, player?.getTime() ?? 0);
-    const added = result.timeline.clips.find(({ id }) => id === result.newId);
+    const result = pasteClips(timeline, copied, player?.getTime() ?? 0);
+    const added = result.timeline.clips.filter(({ id }) => result.newIds.includes(id));
+    const [videos, others] = partition(added, ({ trackId }) => trackId === VIDEO_TRACK_ID);
     change(() => result.timeline);
-    setSelectedId(result.newId);
+    setSelectedIds(result.newIds);
     setMessage(null);
-    if (added) {
-      // The next one goes right after it
-      player?.pause();
-      player?.setTimeline(result.timeline);
-      player?.seek(added.start + added.duration);
-    }
+    // The next one goes right after it
+    player?.pause();
+    player?.setTimeline(result.timeline);
+    player?.seek(Math.max(...(videos.length > 0 ? videos : others).map(({ start, duration }) => start + duration)));
     return true;
   };
 
@@ -984,10 +1255,23 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     if (tool) {
       return false;
     }
+    if (isGuideOpen) {
+      return !isExportOpen && pressPlayerKey(player, event, TICKS_PER_SECOND / videoRate);
+    }
     const isCommand = event.metaKey || event.ctrlKey;
     const key = event.key.toLowerCase();
+    const file = isOnFile && !isCompact && editTools.page === 'media' ? media.find(({ id }) => id === pickedId) : undefined;
+    if (file && isWideMedia && previewRef.current?.pressKey(event)) {
+      return true;
+    }
+    // Sliders have these keys too
+    if (event.target instanceof HTMLInputElement && (key === 'home' || key === 'end')) {
+      return false;
+    }
     if (isCommand && key === 'z') {
-      (event.shiftKey ? redo : undo)();
+      (event.shiftKey ? redo : undoStep)();
+    } else if (isCommand && key === 'a') {
+      selectAll();
     } else if (event.ctrlKey && key === 'y') {
       // How it's done on Windows
       redo();
@@ -999,19 +1283,21 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       return paste();
     } else if (isCommand || event.altKey) {
       return false;
-    } else if (key === ' ') {
-      player?.toggle();
     } else if (key === 's') {
       split();
+    } else if ((key === 'delete' || key === 'backspace') && file) {
+      if (usedIds.has(file.id)) {
+        // One key would take more away than anyone sees
+        setMessage('This file is in your video. Right click it to remove it with its clips.');
+      } else {
+        takeOut(file);
+      }
     } else if (key === 'delete' || key === 'backspace') {
       remove();
     } else if (key === 'escape') {
       setSelectedId(null);
-    } else if (key === 'arrowleft' || key === 'arrowright') {
-      const step = event.shiftKey ? TICKS_PER_SECOND : TICKS_PER_SECOND / 24;
-      player?.seek(player.getTime() + (key === 'arrowleft' ? -step : step));
     } else {
-      return false;
+      return pressPlayerKey(player, event, TICKS_PER_SECOND / videoRate);
     }
     return true;
   };
@@ -1036,7 +1322,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const mediaIds = useMemo(() => new Set(media.map(({ id }) => id)), [media]);
+  const mediaIds = useMemo(() => new Set(allMedia.map(({ id }) => id)), [allMedia]);
   /** Where the browser only has to ask first, the timeline looks the same as always. */
   const isFileMissing = useCallback(
     (id: string) => !mediaIds.has(id) || missing.some((item) => item.id === id && item.reason === 'gone'),
@@ -1066,11 +1352,11 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   );
 
   const clock = (
-    <p className="pl-1.5 text-[13px] tabular-nums text-slate-500 dark:text-slate-400">
+    <p title={isSimple ? undefined : t('Minutes, seconds and pictures')} className="whitespace-nowrap pl-1.5 text-[13px] tabular-nums text-slate-500 dark:text-slate-400">
       <span ref={clockRef} className="font-semibold text-slate-950 dark:text-white">
-        0:00.0
+        {isSimple ? '0:00.0' : '0:00:00'}
       </span>{' '}
-      / {formatTime(length)}
+      / {isSimple || isSideways ? formatTime(length) : formatFrames(length, videoRate)}
     </p>
   );
 
@@ -1104,12 +1390,14 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     onMessage: setMessage,
     onResult: showResult,
     onAddSong: () => void chooseFiles(['audio'], 'song'),
+    onChangeSong: () => void chooseFiles(['audio'], 'new song'),
     onRecord: openRecorder,
     onAddLayer: () => void chooseFiles(['video', 'image'], 'layer'),
     onSplit: split,
     onFreeze: freeze,
     onDelete: remove,
     onDuplicate: duplicate,
+    selectedCount: selectedClips.length,
     onQuickPick: () => openTool('pick'),
     onBeat: () => setIsBeatOpen(true),
     hasVideos: media.some(({ kind }) => kind === 'video'),
@@ -1122,12 +1410,17 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     getCanvas,
   });
 
+  /** Something else has the place of the tools and the timeline. */
+  const hidesTools = tool !== null || isGuideOpen;
+  /** The questions are next to the video, and not under it. */
+  const isGuideWide = isGuideOpen && !isUpright;
   /** On phones the height is the limit, so the video wouldn't get any larger. */
   const canHidePanel = !isSimple && !isCompact;
   /** Only the tabs stay next to the video. */
   const isPanelHidden = wantsMoreRoom && canHidePanel;
   /** With room for it, the list takes the place of the video. The timeline stays, to drag files to it. */
-  const isWideMedia = !isCompact && !isSimple && !tool && !isPanelHidden && editTools.page === 'media' && media.length > 0;
+  const isWideMedia = !isCompact && !isSimple && !hidesTools && !isPanelHidden && editTools.page === 'media' && media.length > 0;
+  const watched = isWideMedia ? media.find(({ id }) => id === pickedId) : undefined;
   const { setTab } = editTools;
   useEffect(() => {
     if (isPlaying && isWideMedia) {
@@ -1146,6 +1439,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   /** On a phone, songs would open another way to choose files. */
   const chooseFirstFiles = () => void chooseFiles(isCompact ? ['video', 'image'] : ['video', 'audio', 'image']);
   const pressTab = (tab: ToolTab) => {
+    cameFromMediaRef.current = false;
     if (tab === 'export') {
       openExport();
     } else if (tab === editTools.page && canHidePanel && !isPanelHidden && !editTools.tray) {
@@ -1164,13 +1458,35 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       chooseFirstFiles();
     }
   };
+  /** With a mouse the list stays, and a double click opens the tools. */
+  const keepsMedia = !isCompact && !(canTurn && isSimple);
   /** A tap on a clip means that someone wants to change it. */
   const selectToEdit = (id: string | null) => {
+    setIsOnFile(false);
+    // Next to the preview of a file, someone only moves the red line to where it goes
+    if (!isWideMedia) {
+      setPickedId(null);
+    }
     select(id);
-    if (id && editTools.page === 'media') {
+    if (!id) {
+      cameFromMediaRef.current = false;
+    } else if (editTools.page === 'media' && !keepsMedia) {
+      cameFromMediaRef.current = true;
       editTools.setTab('edit');
     }
   };
+  const openTools = (id: string) => {
+    select(id);
+    if (editTools.page === 'media') {
+      editTools.setTab('edit');
+    }
+  };
+  useEffect(() => {
+    if (askedTool && editTools.page === 'edit') {
+      setAskedTool(null);
+      editTools.tools.find(({ label }) => label === askedTool)?.onClick();
+    }
+  }, [askedTool, editTools.page, editTools.tools]);
   const tabs = { page: editTools.page, canExport: length > 0 && progress === null, onTab: pressTab };
 
   const mediaList = {
@@ -1182,21 +1498,113 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     folder,
     onFolder: setFolder,
     onUse: (item: Media) => putInVideo([item]),
-    onUseAll: putInVideo,
+    onUseAll: (items: Media[]) => putInVideo(items),
+    getPart: (id: string) => parts[id],
+  };
+  const pickFile = (id: string) => {
+    setSelectedId(null);
+    setPickedId(id);
+    setIsOnFile(true);
+  };
+  /** Next to the timeline, files can be dragged there. */
+  const besideTimeline = {
+    onDrag: (file: Media | null) => setDragged(file && withPart(file)),
+    onPick: canTurn ? undefined : pickFile,
+    // The keys are for a file or for a clip, so only one of them looks selected
+    pickedId: isOnFile ? pickedId : null,
+    onMenu: (file: Media, event: MouseEvent) => {
+      event.preventDefault();
+      if (!canTurn) {
+        pickFile(file.id);
+      }
+      setMenu({ x: event.clientX, y: event.clientY, file });
+    },
+  };
+
+  const openFromMenu = (label: string) => {
+    editTools.setTab('edit');
+    setWantsMoreRoom(false);
+    setAskedTool(label);
+  };
+  const pasteAction: MenuAction = { label: 'Paste', icon: ClipboardPaste, onSelect: paste, shortcut: { key: 'V', hasCommand: true }, isDisabled: copiedRef.current.length === 0 };
+  const selectAllAction: MenuAction = { label: 'Select all clips', icon: BoxSelect, onSelect: selectAll, shortcut: { key: 'A', hasCommand: true }, isDisabled: isEmpty };
+  const getClipActions = (clip: Clip): MenuAction[][] => {
+    const file = byId[clip.mediaId];
+    const isLocked = getTrack(timeline, clip.trackId)?.isLocked === true;
+    const isHeard = clip.isSound === true || file?.kind === 'music';
+    const isVideo = !clip.text && !isHeard && file?.kind === 'video';
+    const hasSound = isHeard || (isVideo && file.hasSound === true && !clip.isFrozen);
+    return [
+      [
+        ...(clip.text ? [] : [{ label: 'Split', icon: SquareSplitHorizontal, onSelect: split, shortcut: { key: 'S' }, isDisabled: isLocked || !canSplit(clip, player?.getTime() ?? 0) }]),
+        { label: 'Copy', icon: Copy, onSelect: () => void copy(), shortcut: { key: 'C', hasCommand: true } },
+        pasteAction,
+        { label: 'Duplicate', icon: CopyPlus, onSelect: duplicate, shortcut: { key: 'D', hasCommand: true }, isDisabled: isLocked },
+      ],
+      [
+        ...(clip.text && !clip.text.sticker ? [{ label: 'Edit words', icon: Pencil, onSelect: editTools.editTitle, isDisabled: isLocked }] : []),
+        ...(isVideo && !clip.isFrozen ? [{ label: 'Speed', icon: Gauge, onSelect: () => openFromMenu('Speed'), isDisabled: isLocked }] : []),
+        ...(hasSound ? [{ label: 'Volume', icon: Volume2, onSelect: () => openFromMenu('Volume'), isDisabled: isLocked }] : []),
+        ...(isVideo && !clip.isFrozen && !isSimple ? [{ label: 'Freeze', icon: Snowflake, onSelect: freeze, isDisabled: isLocked }] : []),
+      ],
+      [{ label: 'Delete', icon: Trash2, onSelect: remove, shortcut: { key: '⌫' }, isDisabled: isLocked, isRed: true }],
+    ];
+  };
+  const getMenuGroups = ({ file }: OpenMenu): MenuAction[][] => {
+    if (file) {
+      const isUsed = usedIds.has(file.id);
+      return [
+        [
+          ...(file.kind === 'music' ? [] : [{ label: 'Add at the end', icon: Plus, onSelect: () => putInVideo([file]) }]),
+          { label: 'Add at the red line', icon: ArrowRightToLine, onSelect: () => putInVideo([file], true) },
+        ],
+        [{ label: isUsed ? 'Remove with its clips' : 'Remove', icon: Trash2, onSelect: () => takeOut(file), shortcut: isUsed ? undefined : { key: '⌫' }, isRed: true }],
+      ];
+    }
+    if (selectedClips.length > 1) {
+      return [
+        [
+          { label: 'Copy', icon: Copy, onSelect: () => void copy(), shortcut: { key: 'C', hasCommand: true } },
+          pasteAction,
+          { label: 'Duplicate', icon: CopyPlus, onSelect: duplicate, shortcut: { key: 'D', hasCommand: true } },
+        ],
+        [selectAllAction],
+        [{ label: 'Delete', icon: Trash2, onSelect: remove, shortcut: { key: '⌫' }, isRed: true }],
+      ];
+    }
+    return selected
+      ? getClipActions(selected)
+      : [
+          [pasteAction, selectAllAction],
+          [
+            { label: 'Add clips or audio', icon: FolderPlus, onSelect: () => void chooseFiles(['video', 'audio', 'image']), isDisabled: progress !== null },
+            { label: 'See the whole video', icon: Maximize2, onSelect: () => timelineViewRef.current?.fit(), isDisabled: isEmpty },
+          ],
+        ];
+  };
+
+  const findOnTop = (event: MouseEvent<HTMLElement>): Clip | undefined => {
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    const [x, y] = [(event.clientX - left) / width, (event.clientY - top) / height];
+    return getLayersAt(timeline, player?.getTime() ?? 0).findLast((clip) => {
+      const held = holdAt(clip, player?.getTime() ?? 0);
+      const size = getLayerSize(held, byId[clip.mediaId], ratio);
+      return held.place && size && isOnLayer(x, y, held.place, size, ratio);
+    });
+  };
+  const openPreviewMenu = (event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    if (tool || isEmpty || isGuideOpen) {
+      return;
+    }
+    player?.pause();
+    selectToEdit((findOnTop(event) ?? getVideoClipAt(timeline, player?.getTime() ?? 0))?.id ?? null);
+    setMenu({ x: event.clientX, y: event.clientY });
   };
 
   /** A tap on something on top of the video selects it, and anywhere else it plays. */
   const pressPreview = (event: MouseEvent<HTMLElement>) => {
-    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
-    const [x, y] = [(event.clientX - left) / width, (event.clientY - top) / height];
-    const hit =
-      !isPlaying && !tool
-        ? getLayersAt(timeline, player?.getTime() ?? 0).findLast((clip) => {
-            const held = holdAt(clip, player?.getTime() ?? 0);
-            const size = getLayerSize(held, byId[clip.mediaId], ratio);
-            return held.place && size && isOnLayer(x, y, held.place, size, ratio);
-          })
-        : undefined;
+    const hit = !isPlaying && !tool && !isGuideOpen ? findOnTop(event) : undefined;
     if (hit) {
       selectToEdit(hit.id);
     } else {
@@ -1223,16 +1631,60 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   );
   const historyButtons = (
     <>
-      {iconButton('Undo', Undo2, undo, { isDisabled: !canUndo })}
+      {iconButton('Undo', Undo2, undoStep, { isDisabled: !canUndo && !canPutBack })}
       {iconButton('Redo', Redo2, redo, { isDisabled: !canRedo })}
     </>
   );
   const snapButton = iconButton('Snap to edges', Magnet, () => setIsSnapping((current) => !current), { isPressed: isSnapping });
   const loadingNotice = copyProgress && <ClipsLoading progress={copyProgress} onStop={stopCopies} onContinue={() => void startCopies()} />;
   const sidePanel = (
-    <SidePanel side={isSideways ? 'right' : 'left'} page={editTools.page} heading={editTools.heading} tools={editTools.tools} tray={editTools.tray} onClear={editTools.onClear} notice={loadingNotice}>
-      {editTools.page === 'media' && <MediaList {...mediaList} onDrag={isCompact || isSimple ? undefined : setDragged} className={isSideways ? 'flex-none overflow-visible' : undefined} />}
+    <SidePanel side={isSideways ? 'right' : 'left'} page={editTools.page} heading={editTools.heading} tools={editTools.tools} tray={editTools.tray} onClear={editTools.onClear} isList={isSimple} notice={loadingNotice}>
+      {editTools.page === 'media' && <MediaList {...mediaList} {...(!isCompact && besideTimeline)} className={isSideways ? 'flex-none overflow-visible' : undefined} />}
     </SidePanel>
+  );
+  /** The line above the timeline. A higher timeline leaves less for the video. */
+  const lineRef = useRef<{ y: number; height: number } | null>(null);
+  const getTimelineHeight = (): number => barRef.current?.querySelector('section')?.clientHeight ?? 0;
+  const resizeTimeline = (height: number) => {
+    const next = Math.round(clamp(height, LOWEST_TIMELINE, window.innerHeight * 0.7));
+    setTimelineHeight(next);
+    saveTimelineHeight(next);
+  };
+  const pressLine = (event: ReactKeyboardEvent) => {
+    const way = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0;
+    if (way !== 0) {
+      event.preventDefault();
+      resizeTimeline(getTimelineHeight() + way * LINE_STEP);
+    }
+  };
+  const resizeLine = !isCompact && (
+    <div
+      role="separator"
+      tabIndex={0}
+      aria-orientation="horizontal"
+      aria-label={t('Height of the timeline')}
+      aria-valuenow={timelineHeight ?? undefined}
+      title={t('Drag to make the video larger or smaller. Double click to reset.')}
+      onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+        if (event.button === 0) {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          lineRef.current = { y: event.clientY, height: getTimelineHeight() };
+        }
+      }}
+      onPointerMove={(event) => lineRef.current && resizeTimeline(lineRef.current.height + lineRef.current.y - event.clientY)}
+      onLostPointerCapture={() => {
+        lineRef.current = null;
+      }}
+      onDoubleClick={() => {
+        setTimelineHeight(null);
+        saveTimelineHeight(null);
+      }}
+      onKeyDown={pressLine}
+      className="group/line absolute inset-x-0 -top-1.5 z-20 h-3 cursor-row-resize touch-none focus-visible:outline-none [@media(pointer:coarse)]:-top-3 [@media(pointer:coarse)]:h-5"
+    >
+      <span aria-hidden className="absolute inset-x-0 top-1/2 h-0.5 bg-sky-500 opacity-0 transition-opacity group-hover/line:opacity-100 group-focus-visible/line:opacity-100 group-active/line:opacity-100" />
+      <span aria-hidden className="absolute left-1/2 top-1/2 h-1 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-400 dark:bg-slate-600" />
+    </div>
   );
   const placeSelected = (changes: Partial<Clip>, group: string) => selected && change((current) => changeClip(current, selected.id, (clip) => changeAt(clip, getTime(), changes)), `${group}-${selected.id}`);
   /** Only pictures of the main video. What is on top of it has a box of its own. */
@@ -1257,18 +1709,26 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
         }
       }}
       onDrop={handleDrop}
+      onContextMenu={(event) => {
+        // Text and finished videos keep the menu of the browser, because it can do more there
+        if (!isTyping(event.target) && !(event.target instanceof Element && event.target.closest('video, a'))) {
+          event.preventDefault();
+        }
+      }}
       data-sideways={isSideways || undefined}
+      data-guide-wide={isGuideWide || undefined}
       className={cn(
         'editor-layout video-layout fixed inset-0 z-40 bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100',
-        tool || isUpright ? 'flex' : 'grid grid-rows-[auto_minmax(0,1fr)_auto]',
-        !tool && !isUpright && (isSideways ? 'grid-cols-[3.75rem_minmax(0,1fr)]' : 'grid-cols-[4.5rem_minmax(0,1fr)]'),
+        isGuideWide ? 'grid grid-cols-[minmax(0,1fr)_min(26rem,45%)] grid-rows-[auto_minmax(0,1fr)]' : hidesTools || isUpright ? 'flex' : 'grid grid-rows-[auto_minmax(0,1fr)_auto]',
+        !hidesTools && !isUpright && (isSideways ? 'grid-cols-[3.75rem_minmax(0,1fr)]' : 'grid-cols-[4.5rem_minmax(0,1fr)]'),
         !isSideways && 'flex-col',
       )}
     >
       <input ref={fileInputRef} type="file" multiple accept={MEDIA_ACCEPT} onChange={handleFiles} className="hidden" />
       <input ref={folderInputRef} type="file" multiple {...{ webkitdirectory: '' }} onChange={handleFolder} className="hidden" />
 
-      {!tool && (
+      {isGuideOpen && guide.header}
+      {!hidesTools && (
         <header className={cn('flex shrink-0 items-center gap-0.5 px-2', !isUpright && 'relative col-span-2 border-b border-slate-200 dark:border-slate-800', isSideways ? 'h-11' : 'h-14 lg:px-3')}>
           {iconButton('All videos', ArrowLeft, () => void close())}
           {!isCompact && (
@@ -1302,28 +1762,52 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           </div>
         </header>
       )}
-      {!tool && isUpright && loadingNotice}
+      {(!hidesTools || isGuideOpen) && isUpright && loadingNotice}
 
       <div
         data-video-main
         className={cn(
           'grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)]',
           tool?.name === 'tap' && 'hidden',
-          !tool && !isUpright && 'col-start-2 row-start-2',
-          !tool && isSideways && 'grid-cols-[minmax(0,1fr)_21rem]',
-          !tool && !isCompact && !isPanelHidden && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
+          isGuideWide && 'col-start-1 row-start-2',
+          !hidesTools && !isUpright && 'col-start-2 row-start-2',
+          !hidesTools && isSideways && 'grid-cols-[minmax(0,1fr)_21rem]',
+          !hidesTools && !isCompact && !isPanelHidden && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
         )}
       >
-        {!isCompact && !tool && !isWideMedia && !isPanelHidden && sidePanel}
+        {!isCompact && !hidesTools && !isWideMedia && !isPanelHidden && sidePanel}
         {isWideMedia && (
           <section data-video-media aria-label={t('Media')} className="z-[5] col-span-full col-start-1 row-start-1 flex min-h-0 flex-col bg-white dark:bg-slate-950">
             {loadingNotice}
-            <MediaList {...mediaList} onDrag={setDragged} isWide />
+            <div className="flex min-h-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <MediaList {...mediaList} {...besideTimeline} onWatch={canTurn ? pickFile : undefined} isWide />
+              </div>
+              {watched && (
+                <FilePreview
+                  ref={previewRef}
+                  media={watched}
+                  part={parts[watched.id]}
+                  onPart={(part) => setParts((current) => ({ ...current, [watched.id]: part }))}
+                  getOpen={getOpen}
+                  isActive={isOnFile}
+                  onActive={() => pickFile(watched.id)}
+                  onPlay={() => player?.pause()}
+                  onAdd={() => putInVideo([watched])}
+                  onAddAtHead={() => putInVideo([watched], true)}
+                  onClose={() => {
+                    setPickedId(null);
+                    setIsOnFile(false);
+                  }}
+                />
+              )}
+              {!watched && !canTurn && <EmptyPreview />}
+            </div>
           </section>
         )}
         <div className={cn('relative min-h-0 bg-slate-100 dark:bg-[#0d0f0d]', isSideways ? 'p-1.5' : 'p-2.5 sm:p-4', isWideMedia && 'col-start-2 row-start-1')}>
           <div ref={stageRef} data-editor-area inert={isWideMedia} className="isolate flex h-full min-h-0 items-center justify-center overflow-hidden">
-            <div ref={frameRef} data-editor-frame className="relative">
+            <div ref={frameRef} data-editor-frame className="relative" onContextMenu={openPreviewMenu}>
               <canvas ref={canvasRef} aria-label={t('Video preview')} onClick={pressPreview} className={cn('block bg-black motion-safe:transition-opacity motion-safe:duration-300', isEmpty && 'opacity-0')} />
               {cover && !isEmpty && (
                 <img
@@ -1333,7 +1817,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
                   className={cn('pointer-events-none absolute inset-0 h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-200', !isCovered && 'opacity-0')}
                 />
               )}
-              {selected && !isPlaying && !tool && isMovable && (
+              {selected && !isPlaying && !hidesTools && isMovable && (
                 <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
                   {(held) => (
                     <FrameBox
@@ -1351,7 +1835,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
                   )}
                 </AtRedLine>
               )}
-              {selected?.place && !isPlaying && !tool && !editTools.onPath && (
+              {selected?.place && !isPlaying && !hidesTools && !editTools.onPath && (
                 <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
                   {(held) => (
                     <LayerBox
@@ -1365,15 +1849,19 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
                   )}
                 </AtRedLine>
               )}
-              {editTools.onPath && !tool && <PathDrawer onDone={editTools.onPath} onCancel={editTools.cancelPath} />}
+              {guide.titleClip && !isPlaying && (
+                <LayerBox clip={guide.titleClip} media={undefined} ratio={ratio} onChange={guide.moveTitle} onDone={endStep} onEdit={null} written={guide.written} />
+              )}
+              {guide.cover}
+              {editTools.onPath && !hidesTools && <PathDrawer onDone={editTools.onPath} onCancel={editTools.cancelPath} />}
             </div>
           </div>
           {hasOnlyList && !isCompact && !isWideMedia && !isPanelHidden && editTools.page === 'media' && (
             <p className="video-welcome absolute inset-2.5 flex items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 text-center text-sm leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-400 sm:inset-4">
-              {t('Click a file in the list to add it, or drag it to the timeline.')}
+              {t(canTurn ? 'Tap a file in the list to add it, or drag it to the timeline.' : 'Drag a file from the list to the timeline, or double click it.')}
             </p>
           )}
-          {isEmpty && !progress && !isLoading && !isWideMedia && !(hasOnlyList && !isCompact && !isPanelHidden && editTools.page === 'media') && (
+          {isEmpty && !progress && !isLoading && !isGuideOpen && !isWideMedia && !(hasOnlyList && !isCompact && !isPanelHidden && editTools.page === 'media') && (
             <button
               type="button"
               onClick={() => (hasOnlyList ? pressTab('media') : chooseFirstFiles())}
@@ -1397,7 +1885,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
               </Button>
             </div>
           )}
-          {isPanelHidden && !tool && <div className="absolute inset-x-0 top-0 z-10 bg-white dark:bg-slate-950">{loadingNotice}</div>}
+          {(isGuideWide || (isPanelHidden && !hidesTools)) && <div className="absolute inset-x-0 top-0 z-10 bg-white dark:bg-slate-950">{loadingNotice}</div>}
           <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', isWideMedia ? 'bottom-4' : 'top-4')}>
             {progress && (
               <DropIn key="progress">
@@ -1414,10 +1902,36 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
                 </Button>
               </DropIn>
             )}
+            {!progress && !message && !hidesTools && offeredShape && offeredShape !== timeline.shape && (
+              <DropIn key="shape">
+                <p role="status" className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md bg-slate-950/85 py-1 pl-3 text-sm font-medium text-white">
+                  {t(offeredShape === 'landscape' ? 'Your clips are landscape.' : 'Your clips are portrait.')}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      change((current) => setShape(current, offeredShape));
+                      endStep();
+                      setOfferedShape(null);
+                    }}
+                    className="ml-1 shrink-0 rounded px-2 py-1.5 font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    {t('Change the video too')}
+                  </button>
+                  <button type="button" onClick={() => setOfferedShape(null)} aria-label={t('Close')} className="p-2.5 opacity-80 hover:opacity-100">
+                    <X className="h-4 w-4" />
+                  </button>
+                </p>
+              </DropIn>
+            )}
             {!progress && message && (
               <DropIn key={message}>
                 <p role="status" className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md bg-slate-950/85 py-1 pl-3 text-sm font-medium text-white">
                   {t(message)}
+                  {canPutBack && (
+                    <button type="button" onClick={undoStep} className="ml-1 shrink-0 rounded px-2 py-1.5 font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                      {t('Undo')}
+                    </button>
+                  )}
                   <button type="button" onClick={() => setMessage(null)} aria-label={t('Close')} className="p-2.5 opacity-80 hover:opacity-100">
                     <X className="h-4 w-4" />
                   </button>
@@ -1426,15 +1940,16 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
             )}
           </div>
         </div>
-        {editTools.values && !tool && !isPanelHidden && (
+        {editTools.values && !hidesTools && !isPanelHidden && (
           <aside data-video-values aria-label={t('Every value')} inert={isWideMedia} className={cn('min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800', isWideMedia && 'col-start-3 row-start-1')}>
             {editTools.values}
           </aside>
         )}
-        {isSideways && !tool && sidePanel}
+        {isSideways && !hidesTools && sidePanel}
       </div>
-      {!isUpright && !tool && <SideTabs {...tabs} />}
+      {!isUpright && !hidesTools && <SideTabs {...tabs} />}
 
+      {isGuideOpen && guide.panel}
       {tool?.name === 'pick' && (
         <QuickPick reel={tool.timeline} byId={byId} player={player} isPlaying={isPlaying} subscribeTime={subscribeTime} onCancel={closeTool} onFinish={finishPick} />
       )}
@@ -1453,8 +1968,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       {tool?.name === 'voice' && (
         <RecordVoice player={player} length={length} isPlaying={isPlaying} subscribeTime={subscribeTime} onCancel={closeTool} onFinish={(...recorded) => void keepVoice(...recorded)} />
       )}
-      {!tool && (
-        <div ref={barRef} data-video-tools className={cn('flex min-w-0 shrink-0 flex-col', !isUpright && 'col-start-2 row-start-3', isSideways && 'border-t border-slate-200 dark:border-slate-800')}>
+      {!hidesTools && (
+        <div ref={barRef} data-video-tools className={cn('relative flex min-w-0 shrink-0 flex-col', !isUpright && 'col-start-2 row-start-3', isSideways && 'border-t border-slate-200 dark:border-slate-800')}>
+          {resizeLine}
           {!isSideways && (
             <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
               <div className="flex items-center">
@@ -1467,8 +1983,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
                   <>
                     {iconButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: 'S' })}
                     {iconButton('Freeze', Snowflake, freeze, { isDisabled: isEmpty })}
-                    {iconButton('Duplicate', Copy, duplicate, { isDisabled: !selected })}
-                    {iconButton('Delete', Trash2, remove, { isDisabled: !selected })}
+                    {iconButton('Duplicate', Copy, duplicate, { isDisabled: selectedClips.length === 0 })}
+                    {iconButton('Delete', Trash2, remove, { isDisabled: selectedClips.length === 0 })}
                     {snapButton}
                   </>
                 )}
@@ -1488,7 +2004,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
             onDropMedia={dropMedia}
             player={player}
             subscribeTime={subscribeTime}
-            selectedId={selectedId}
+            selectedIds={selectedIds}
             isCompact={isCompact}
             isCentered={isCompact || canTurn}
             hasNames={!canTurn}
@@ -1496,8 +2012,14 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
             beatMarks={isSimple ? NO_MARKS : beatMarks}
             stickyMarks={beatMarks}
             isLow={isSideways}
+            height={isCompact ? null : timelineHeight}
             isSimple={isSimple}
+            onAddSong={() => void chooseFiles(['audio'], 'song')}
+            onAddTitle={editTools.addTitle}
             onSelect={selectToEdit}
+            onSelectMore={selectMore}
+            onOpen={openTools}
+            onMenu={(x, y) => setMenu({ x, y })}
             onChange={change}
             onStepEnd={endStep}
             onCancel={undo}
@@ -1514,6 +2036,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           <p className="rounded-md bg-sky-600 px-3 py-2 text-sm font-medium text-white">{t('Let go to add your clips')}</p>
         </div>
       )}
+      {menu && <ClipMenu key={`${menu.x}-${menu.y}`} x={menu.x} y={menu.y} groups={getMenuGroups(menu)} onClose={() => setMenu(null)} />}
       {isMediaOpen && isUpright && <MediaDialog {...mediaList} onClose={() => setIsMediaOpen(false)} />}
       {isExportOpen && (
         <ExportDialog
@@ -1554,7 +2077,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           onClose={() => setTooLarge(null)}
           onAdd={() => {
             setTooLarge(null);
-            void addFiles(tooLarge.files, { isLayer: tooLarge.isLayer, isSong: tooLarge.isSong, isForList: tooLarge.isForList, isSure: true });
+            void addFiles(tooLarge.files, { isLayer: tooLarge.isLayer, isSong: tooLarge.isSong, replacesSong: tooLarge.replacesSong, isFirst: tooLarge.isFirst, isForList: tooLarge.isForList, isSure: true });
           }}
         />
       )}

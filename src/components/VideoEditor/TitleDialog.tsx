@@ -22,7 +22,7 @@ interface DesignButtonProps {
 }
 
 /** A design shows its own name in its own letters. */
-const DesignButton = ({ id, name, color, isChosen, onChoose }: DesignButtonProps) => {
+export const DesignButton = ({ id, name, color, isChosen, onChoose }: DesignButtonProps) => {
   const text = useMemo<TitleText>(() => ({ title: name, subtitle: '', design: id, color }), [color, id, name]);
   return (
     <button
@@ -31,7 +31,7 @@ const DesignButton = ({ id, name, color, isChosen, onChoose }: DesignButtonProps
       aria-pressed={isChosen}
       onClick={onChoose}
       className={cn(
-        'w-28 rounded-md border border-slate-700 bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500',
+        'w-28 shrink-0 rounded-md border border-slate-700 bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500',
         isChosen && 'border-amber-400 ring-1 ring-inset ring-amber-400',
       )}
     >
@@ -74,6 +74,10 @@ export const ColorDots = ({ color, onChange }: { color: string | null; onChange:
 interface TitleDialogProps {
   /** A title that is there already, or null for a new one. */
   text: TitleText | null;
+  /** What the preview shows right now, to see the title on it. */
+  picture?: HTMLCanvasElement | null;
+  /** Leaves out what most titles don't need. */
+  isSimple?: boolean;
   onSave: (text: TitleText) => void;
   onClose: () => void;
 }
@@ -81,7 +85,7 @@ interface TitleDialogProps {
 const FIELD_CLASS =
   'w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950';
 
-const TitleDialog = ({ text, onSave, onClose }: TitleDialogProps) => {
+const TitleDialog = ({ text, picture = null, isSimple = false, onSave, onClose }: TitleDialogProps) => {
   const { t } = usePageText();
   const [draft, setDraft] = useState<TitleText>(text ?? { title: '', subtitle: '', design: 'wide', color: '#ffffff' });
   const update = (change: Partial<TitleText>) => setDraft((current) => ({ ...current, ...change }));
@@ -107,9 +111,13 @@ const TitleDialog = ({ text, onSave, onClose }: TitleDialogProps) => {
           }
         }}
       >
-        <div className="rounded-md bg-gradient-to-b from-slate-600 to-slate-800">
-          <TitlePreview text={shown} isMoving className="h-28" />
-        </div>
+        {picture ? (
+          <TitlePreview text={shown} isMoving picture={picture} />
+        ) : (
+          <div className="rounded-md bg-gradient-to-b from-slate-600 to-slate-800">
+            <TitlePreview text={shown} isMoving className="h-28" />
+          </div>
+        )}
         <div className="space-y-2">
           <textarea
             value={draft.title}
@@ -133,14 +141,18 @@ const TitleDialog = ({ text, onSave, onClose }: TitleDialogProps) => {
             <DesignButton key={id} id={id} name={t(name)} color={color} isChosen={draft.design === id} onChoose={() => chooseDesign(id)} />
           ))}
         </div>
-        <div className="space-y-1.5">
-          <p className="text-sm">{t('How it comes in')}</p>
-          <Chips<TitleMotion> isRow label={t('How it comes in')} items={TITLE_MOTIONS.map((value) => ({ value, name: t(MOTION_NAMES[value]) }))} value={getMotionOf(draft)} onChange={(motion) => update({ motion })} />
-        </div>
-        <div className="space-y-1.5">
-          <p className="text-sm">{t('Behind the letters')}</p>
-          <Chips<TitleBacking> isRow label={t('Behind the letters')} items={TITLE_BACKINGS.map((value) => ({ value, name: t(BACKING_NAMES[value]) }))} value={getBackingOf(draft)} onChange={(backing) => update({ backing })} />
-        </div>
+        {!isSimple && (
+          <>
+            <div className="space-y-1.5">
+              <p className="text-sm">{t('How it comes in')}</p>
+              <Chips<TitleMotion> isRow label={t('How it comes in')} items={TITLE_MOTIONS.map((value) => ({ value, name: t(MOTION_NAMES[value]) }))} value={getMotionOf(draft)} onChange={(motion) => update({ motion })} />
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-sm">{t('Behind the letters')}</p>
+              <Chips<TitleBacking> isRow label={t('Behind the letters')} items={TITLE_BACKINGS.map((value) => ({ value, name: t(BACKING_NAMES[value]) }))} value={getBackingOf(draft)} onChange={(backing) => update({ backing })} />
+            </div>
+          </>
+        )}
         <ColorDots color={draft.color} onChange={(color) => update({ color })} />
         <Button type="submit" variant="primary-cta" className="h-11 w-full" disabled={isEmpty}>
           {text ? t('Save') : t('Add it')}

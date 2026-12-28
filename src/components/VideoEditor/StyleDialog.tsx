@@ -5,16 +5,19 @@ import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { getTitlePlace } from '@/lib/videoEditor/layerBox';
 import { loadTitleFonts } from '@/lib/videoEditor/titles';
-import { applyStyle, getStyleSources, learnStyle, readMyStyles, saveMyStyles, VIDEO_STYLES, type StyledVideo, type VideoStyle } from '@/lib/videoEditor/styles';
-import { createId, getVideoClips } from '@/lib/videoEditor/timeline';
+import { addStyleTitle, applyStyle, findUsedStyle, getStyleSources, learnStyle, readMyStyles, saveMyStyles, VIDEO_STYLES, type StyledVideo, type VideoStyle } from '@/lib/videoEditor/styles';
+import { createId, getTrack, getVideoClips, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
 import { isSongFile, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { Chips } from './controls';
+import { describeFit, getUsualLength, LengthChoices, SoundChoices, StyleCards, type WantedLength } from './Guide';
 
 interface StyleDialogProps {
   timeline: Timeline;
   byId: Record<string, Media | undefined>;
+  /** Asks what matters most, and leaves the rest to the style. */
+  isSimple: boolean;
   /** The song's beats are still being looked for. */
   isListening: boolean;
   onApply: (video: StyledVideo) => void;
@@ -24,7 +27,39 @@ interface StyleDialogProps {
 const FIELD_CLASS =
   'h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-base focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950';
 
-const StyleDialog = ({ timeline, byId, isListening, onApply, onClose }: StyleDialogProps) => {
+interface SimpleStylesProps extends Omit<StyleDialogProps, 'isSimple'> {
+  styles: VideoStyle[];
+}
+
+/** The same questions as for a new video. The title stays the way it is. */
+const SimpleStyles = ({ timeline, byId, styles, isListening, onApply, onClose }: SimpleStylesProps) => {
+  const { t } = usePageText();
+  const [style, setStyle] = useState(() => findUsedStyle(timeline, styles) ?? VIDEO_STYLES[0]);
+  const [sources] = useState(() => getStyleSources(timeline, byId));
+  const [length, setLength] = useState<WantedLength>(() => getUsualLength(sources, byId));
+  const [keepsSound, setKeepsSound] = useState(!getTrack(timeline, VIDEO_TRACK_ID)?.isMuted);
+  const asksForSound = timeline.clips.some(({ mediaId }) => isSongFile(byId[mediaId])) && sources.some(({ mediaId }) => byId[mediaId]?.hasSound);
+  const styled = useMemo(() => {
+    const written = timeline.clips.find(({ isFromStyle, text }) => isFromStyle && text);
+    const made = applyStyle(timeline, sources, byId, style, { title: '', subtitle: '', pace: 1, length, keepsSound: asksForSound && keepsSound });
+    return written?.text ? { ...made, timeline: addStyleTitle(made.timeline, byId, style, written.text, written.place) } : made;
+  }, [asksForSound, byId, keepsSound, length, sources, style, timeline]);
+  return (
+    <EditorDialog title={t('Style')} description={t('It puts your clips together again, so cuts you made yourself are replaced.')} onClose={onClose}>
+      <StyleCards styles={styles} value={style.id} timeline={timeline} sources={sources} byId={byId} onChoose={setStyle} />
+      <LengthChoices value={length} sources={sources} byId={byId} onChange={setLength} />
+      <p role="status" className="text-sm text-slate-600 dark:text-slate-400">
+        {describeFit(t, styled.unused, sources.length)}
+      </p>
+      {asksForSound && <SoundChoices keepsSound={keepsSound} onChange={setKeepsSound} />}
+      <Button variant="primary-cta" className="h-12 w-full text-base" disabled={isListening} onClick={() => onApply(styled)}>
+        {isListening ? t('Listening to your song') : t('Make my video')}
+      </Button>
+    </EditorDialog>
+  );
+};
+
+const StyleDialog = ({ timeline, byId, isSimple, isListening, onApply, onClose }: StyleDialogProps) => {
   const { t } = usePageText();
   const written = timeline.clips.find(({ isFromStyle, text }) => isFromStyle && text)?.text;
   const [mine, setMine] = useState(readMyStyles);
@@ -53,6 +88,10 @@ const StyleDialog = ({ timeline, byId, isListening, onApply, onClose }: StyleDia
         </Button>
       </EditorDialog>
     );
+  }
+
+  if (isSimple) {
+    return <SimpleStyles timeline={timeline} byId={byId} styles={styles} isListening={isListening} onApply={onApply} onClose={onClose} />;
   }
 
   return (

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useStore } from '@nanostores/react';
-import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, ChevronLeft, Film, FolderPlus, ListPlus, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, ChevronLeft, Film, FolderPlus, ListPlus, Play, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
 import { useGlide } from '@/lib/motion';
 import { $mediaSort, changeMediaSort, SORT_KEYS, sortMedia, type SortKey } from '@/lib/videoEditor/sortMedia';
 import { STRIP_COLUMNS } from '@/lib/videoEditor/strips';
+import type { FilePart } from '@/lib/videoEditor/timeline';
 import type { Media } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import FolderTree, { FolderTile, FolderTrail, findTrail, getFilesIn, getFilesWithin, listFolders } from './FolderList';
@@ -31,9 +32,18 @@ export interface MediaListProps {
   onUseAll: (media: Media[]) => void;
   /** Something is being dragged to the timeline, or not anymore. Without it, nothing can be dragged. */
   onDrag?: (media: Media | null) => void;
+  /** For a mouse, where one click only picks a file. Without it, a tap puts the file in the video. */
+  onPick?: (id: string) => void;
+  pickedId?: string | null;
+  /** For fingers, where a tap puts the file in the video: plays it by itself first. */
+  onWatch?: (id: string) => void;
+  /** The piece of a file that someone chose, if there is one. */
+  getPart?: (id: string) => FilePart | undefined;
+  /** Someone right clicked a file. */
+  onMenu?: (media: Media, event: MouseEvent) => void;
 }
 
-interface FilesProps extends Pick<MediaListProps, 'media' | 'usedIds' | 'folder' | 'onFolder' | 'onUse' | 'onDrag'> {
+interface FilesProps extends Pick<MediaListProps, 'media' | 'usedIds' | 'folder' | 'onFolder' | 'onUse' | 'onDrag' | 'onPick' | 'pickedId' | 'onWatch' | 'getPart' | 'onMenu'> {
   isWide: boolean;
   className?: string;
 }
@@ -99,7 +109,7 @@ const SortControls = () => {
 };
 
 /** What is in the folder that is open: its own folders first, and then its files. */
-const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, isWide, className }: FilesProps) => {
+const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, pickedId, onWatch, getPart, onMenu, isWide, className }: FilesProps) => {
   const { t } = usePageText();
   const listRef = useRef<HTMLDivElement>(null);
   const folders = listFolders(media, folder);
@@ -122,35 +132,75 @@ const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, isWide, classN
         <section key={camera ?? ''} className="mb-3">
           {camera !== undefined && <h3 className="mb-1.5 truncate text-xs font-semibold text-slate-600 dark:text-slate-400">{camera ?? t('Camera unknown')}</h3>}
           <ul className={gridClass}>
-            {items.map((item) => (
-              <li key={item.id} data-glide={item.id} className="min-w-0">
-                <button
-                  type="button"
-                  title={t(item.kind === 'music' ? 'Add {name} at the red line' : 'Add {name} at the end', { name: item.name })}
-                  draggable={onDrag !== undefined}
-                  onDragStart={(event) => {
-                    event.dataTransfer.effectAllowed = 'copy';
-                    event.dataTransfer.setData('text/plain', item.name);
-                    onDrag?.(item);
-                  }}
-                  onDragEnd={() => onDrag?.(null)}
-                  onClick={() => onUse(item)}
-                  className="relative block w-full rounded text-left hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-                >
-                  <Picture media={item} />
-                  {usedIds.has(item.id) && (
-                    <span title={t('In your video')} className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-sky-600 text-white motion-safe:animate-in motion-safe:zoom-in-50">
-                      <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
-                      <span className="sr-only">{t('In your video')}</span>
+            {items.map((item) => {
+              const addLabel = t(item.kind === 'music' ? 'Add {name} at the red line' : 'Add {name} at the end', { name: item.name });
+              const isPicked = item.id === pickedId;
+              const part = getPart?.(item.id);
+              return (
+                <li key={item.id} data-glide={item.id} className="group/file relative min-w-0" onContextMenu={onMenu && ((event) => onMenu(item, event))}>
+                  <button
+                    type="button"
+                    title={onPick ? item.name : addLabel}
+                    aria-pressed={onPick && isPicked}
+                    draggable={onDrag !== undefined}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'copy';
+                      event.dataTransfer.setData('text/plain', item.name);
+                      onDrag?.(item);
+                    }}
+                    onDragEnd={() => onDrag?.(null)}
+                    // Enter on the keyboard is a click without a count
+                    onClick={({ detail }) => (onPick && detail > 0 ? onPick(item.id) : onUse(item))}
+                    onDoubleClick={onPick && (() => onUse(item))}
+                    className="relative block w-full rounded text-left hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                  >
+                    <Picture media={item} />
+                    {isPicked && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 aspect-video rounded border-2 border-amber-500 dark:border-amber-300" />}
+                    {usedIds.has(item.id) && (
+                      <span title={t('In your video')} className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-sky-600 text-white motion-safe:animate-in motion-safe:zoom-in-50">
+                        <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
+                        <span className="sr-only">{t('In your video')}</span>
+                      </span>
+                    )}
+                    <span className="mt-1 flex gap-1.5 text-xs">
+                      <span className="min-w-0 flex-1 truncate font-medium">{item.name.replace(/\.[^.]+$/, '')}</span>
+                      <span className={cn('shrink-0 tabular-nums', part ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400')}>{formatDuration(part?.duration ?? item.duration)}</span>
+                    </span>
+                  </button>
+                  {onWatch && (
+                    <span className="pointer-events-none absolute inset-x-0 top-0 flex aspect-video items-end justify-end">
+                      <button
+                        type="button"
+                        aria-label={t('Watch {name}', { name: item.name })}
+                        onClick={() => onWatch(item.id)}
+                        className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                      >
+                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-950/75">
+                          <Play className="ml-0.5 h-3.5 w-3.5 fill-current" aria-hidden />
+                        </span>
+                      </button>
                     </span>
                   )}
-                  <span className="mt-1 flex gap-1.5 text-xs">
-                    <span className="min-w-0 flex-1 truncate font-medium">{item.name.replace(/\.[^.]+$/, '')}</span>
-                    <span className="shrink-0 tabular-nums text-slate-500 dark:text-slate-400">{formatDuration(item.duration)}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
+                  {onPick && (
+                    // As high as the picture, so the button sits in its corner
+                    <span className="pointer-events-none absolute inset-x-0 top-0 flex aspect-video items-end justify-end p-1">
+                      <button
+                        type="button"
+                        aria-label={addLabel}
+                        title={addLabel}
+                        onClick={() => onUse(item)}
+                        className={cn(
+                          'pointer-events-auto flex h-7 w-7 items-center justify-center rounded-full bg-sky-600 text-white shadow transition-opacity hover:bg-sky-700 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white group-hover/file:opacity-100',
+                          !isPicked && 'opacity-0',
+                        )}
+                      >
+                        <Plus className="h-4 w-4" strokeWidth={2.5} aria-hidden />
+                      </button>
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       ))}
@@ -159,7 +209,7 @@ const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, isWide, classN
 };
 
 /** Everything added to this video, with what to do with it. With room for it, the folders get a place of their own. */
-const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, onFolder, onUse, onUseAll, onDrag, isWide = false, className }: MediaListProps & { isWide?: boolean; className?: string }) => {
+const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, onFolder, onUse, onUseAll, onDrag, onPick, pickedId, onWatch, getPart, onMenu, isWide = false, className }: MediaListProps & { isWide?: boolean; className?: string }) => {
   const { t } = usePageText();
   const sort = useStore($mediaSort);
   // Its last file can be gone
@@ -171,7 +221,7 @@ const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, 
   /** Sideways there's only room for one row of them. */
   const buttonClass = 'h-10 w-full [[data-sideways]_&]:min-w-0 [[data-sideways]_&]:flex-1 [[data-sideways]_&]:gap-1 [[data-sideways]_&]:px-1.5 [[data-sideways]_&]:text-xs';
   const isBusy = progress !== null;
-  const files = <Files key={open} media={media} usedIds={usedIds} folder={open} onFolder={onFolder} onUse={onUse} onDrag={onDrag} isWide={isWide} className={className} />;
+  const files = <Files key={open} media={media} usedIds={usedIds} folder={open} onFolder={onFolder} onUse={onUse} onDrag={onDrag} onPick={onPick} pickedId={pickedId} onWatch={onWatch} getPart={getPart} onMenu={onMenu} isWide={isWide} className={className} />;
 
   const addButton = (
     <Button variant="primary-cta" className={cn(buttonClass, !isWide && 'min-w-0 flex-1')} disabled={isBusy} onClick={onAddFiles}>

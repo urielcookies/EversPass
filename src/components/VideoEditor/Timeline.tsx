@@ -6,11 +6,12 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type MouseEvent,
   type PointerEvent,
   type Ref,
 } from 'react';
 import { clamp, times } from 'lodash-es';
-import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Type, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
+import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Type, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive } from '@/lib/motion';
 import { startsBar, type BeatMark } from '@/lib/videoEditor/beatCuts';
@@ -28,12 +29,14 @@ import {
   getTrackClips,
   getVideoClips,
   moveMusicClip,
-  moveVideoClip,
+  moveTogether,
+  moveVideoClips,
   NO_END,
   trimEnd,
   trimStart,
   updateTrack,
   VIDEO_TRACK_ID,
+  type NewClip,
 } from '@/lib/videoEditor/timeline';
 import { toSeconds, toTicks, type Clip, type Media, type Timeline as TimelineData, type Track } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
@@ -58,12 +61,12 @@ interface TimelineProps {
   /** How many clips are still being added at the end. */
   comingClips: number;
   /** A file from the list that someone is dragging right now. */
-  dragged: Media | null;
+  dragged: (Media & NewClip) | null;
   /** The video with that file in it, where it begins, and its new clip. */
   onDropMedia: (next: TimelineData, start: number, newId: string) => void;
   player: Player | null;
   subscribeTime: (onTime: (time: number) => void) => () => void;
-  selectedId: string | null;
+  selectedIds: string[];
   /** The controls of each track are next to its clips, for phones. */
   isCompact: boolean;
   /** The playhead stays in the middle and the timeline moves under it, for fingers. */
@@ -77,9 +80,19 @@ interface TimelineProps {
   stickyMarks: BeatMark[];
   /** Only as high as it has to be, for a phone that is held sideways. */
   isLow?: boolean;
+  /** How high someone made it, in pixels. Without it, it's as high as its tracks. */
+  height?: number | null;
   /** Shows only the most used controls. */
   isSimple: boolean;
+  onAddSong: () => void;
+  onAddTitle: () => void;
   onSelect: (id: string | null) => void;
+  /** Someone clicked with Shift, for everything up to there, or with Command or Control, for one more. */
+  onSelectMore: (id: string, isRange: boolean) => void;
+  /** Someone double clicked a clip. */
+  onOpen: (id: string) => void;
+  /** A right click, or a finger that stays in one place. The clip under it is already selected then. */
+  onMenu: (x: number, y: number) => void;
   onChange: ChangeTimeline;
   onStepEnd: () => void;
   onCancel: () => void;
@@ -88,6 +101,8 @@ interface TimelineProps {
 interface Gesture {
   type: 'scrub' | 'pan' | 'move' | 'start' | 'end' | 'pinch';
   clipId: string | null;
+  /** Every clip that moves with it, and itself. */
+  movingIds: string[];
   /** Where the finger began, on the screen and along the timeline. */
   startX: number;
   startPlace: number;
@@ -115,8 +130,11 @@ const LEFT_SPACE = 16;
 /** In pixels. */
 const CLOSEST_BEATS = 24;
 const TRACK_GAP = 5;
+const OFFER_HEIGHT = 36;
 const EDGE = 44;
 const MOVE_START = 4;
+/** How long a finger stays in one place to open the menu. */
+const HOLD_MS = 450;
 /** How long a clip looks, in seconds, before anyone knows how long it is. */
 const COMING_LENGTH = 3;
 
@@ -137,7 +155,7 @@ const Timeline = ({
   onDropMedia,
   player,
   subscribeTime,
-  selectedId,
+  selectedIds,
   isCompact,
   isCentered,
   hasNames,
@@ -145,8 +163,14 @@ const Timeline = ({
   beatMarks,
   stickyMarks,
   isLow,
+  height = null,
   isSimple,
+  onAddSong,
+  onAddTitle,
   onSelect,
+  onSelectMore,
+  onOpen,
+  onMenu,
   onChange,
   onStepEnd,
   onCancel,
@@ -170,13 +194,34 @@ const Timeline = ({
   const pointersRef = useRef(new Map<number, number>());
   const gestureRef = useRef<Gesture | null>(null);
   const glideRef = useRef(0);
+  const holdRef = useRef<number | undefined>(undefined);
   const snappedRef = useRef<number | null>(null);
   const hasFitRef = useRef(false);
 
   const heights: Record<Track['kind'], number> = isLow ? { video: 38, music: 24, layer: 28, text: 24 } : isCompact ? { video: 58, music: 44, layer: 40, text: 32 } : { video: 66, music: 48, layer: 44, text: 34 };
+  /** Empty rows say what could go there. */
+  const offers =
+    isSimple && getTrackClips(timeline, VIDEO_TRACK_ID).length > 0
+      ? {
+          song: !timeline.tracks.some(({ id, kind }) => kind === 'music' && getTrackClips(timeline, id).length > 0),
+          title: !timeline.clips.some(({ text }) => text && !text.sticker),
+        }
+      : { song: false, title: false };
+  const tracks = offers.song ? timeline.tracks.filter(({ id, kind }) => kind !== 'music' || getTrackClips(timeline, id).length > 0) : timeline.tracks;
+  const offerButton = (label: string, onClick: () => void) => (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{ height: OFFER_HEIGHT, marginBottom: TRACK_GAP }}
+      className="relative z-[17] mx-3 flex items-center gap-2.5 rounded-md border border-dashed border-slate-400 bg-slate-100 px-3 text-left text-sm font-medium text-slate-700 transition-colors hover:border-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-[#0f120f] dark:text-slate-300 dark:hover:border-slate-500 dark:hover:text-white"
+    >
+      <Plus className="h-4 w-4 shrink-0" aria-hidden />
+      {t(label)}
+    </button>
+  );
   const length = getLength(timeline);
-  const latestRef = useRef({ timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, selectedId, length });
-  latestRef.current = { timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, selectedId, length };
+  const latestRef = useRef({ timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, length });
+  latestRef.current = { timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, length };
 
   const getLeft = useCallback((): number => {
     const { time, held, scroll, width: areaWidth, zoom: scale } = viewRef.current;
@@ -244,11 +289,14 @@ const Timeline = ({
       subscribeTime((time) => {
         const view = viewRef.current;
         const hasAdvanced = time > view.time;
+        const hasGoneBack = time < view.time;
         view.time = time;
-        if (!latestRef.current.isCentered && !gestureRef.current && hasAdvanced) {
+        if (!latestRef.current.isCentered && !gestureRef.current && (hasAdvanced || hasGoneBack)) {
           const head = getLeft() + toSeconds(time) * view.zoom;
-          if (head > view.width * 0.9) {
+          if (hasAdvanced && head > view.width * 0.9) {
             view.scroll += head - view.width * 0.25;
+          } else if (hasGoneBack && head < 0) {
+            view.scroll = Math.max(0, view.scroll + head - view.width * 0.75);
           }
         }
         place();
@@ -341,7 +389,13 @@ const Timeline = ({
     return () => area.removeEventListener('wheel', handleWheel);
   }, [setScroll, zoomTo]);
 
-  useEffect(() => () => cancelAnimationFrame(glideRef.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(glideRef.current);
+      window.clearTimeout(holdRef.current);
+    },
+    [],
+  );
 
   /** Beats that are too close together on the screen would hold on to every move, so only the starts of bars count then. */
   const getSticky = (): number[] => {
@@ -351,12 +405,12 @@ const Timeline = ({
   };
 
   /** Sticks to edges nearby, and says so with a line and a tiny buzz. */
-  const snap = (time: number, clipId: string, origin: TimelineData): number | null => {
+  const snap = (time: number, movingIds: string[], origin: TimelineData): number | null => {
     if (!latestRef.current.isSnapping) {
       return null;
     }
     const reach = toTicks(9 / viewRef.current.zoom);
-    const points = getSnapPoints(origin, clipId, viewRef.current.time);
+    const points = getSnapPoints(origin, movingIds, viewRef.current.time);
     return findSnap(time, points.concat(getSticky()), reach);
   };
 
@@ -382,7 +436,7 @@ const Timeline = ({
   };
 
   const dragClip = (gesture: Gesture, x: number) => {
-    const { clipId, origin, group } = gesture;
+    const { clipId, movingIds, origin, group } = gesture;
     const clip = origin.clips.find(({ id }) => id === clipId);
     if (!clip) {
       return;
@@ -394,7 +448,7 @@ const Timeline = ({
 
     if (gesture.type === 'move' && isVideo) {
       const left = clip.start + moved;
-      const index = getDropIndex(origin, clip.id, left + clip.duration / 2);
+      const index = getDropIndex(origin, movingIds, left + clip.duration / 2);
       setDrag((current) => {
         const next = { id: clip.id, left: toSeconds(left) * view.zoom };
         return current?.left === next.left ? current : next;
@@ -402,16 +456,20 @@ const Timeline = ({
       if (index !== gesture.gap) {
         gesture.gap = index;
         buzz();
-        onChange(() => moveVideoClip(origin, clip.id, index), group);
+        const next = moveVideoClips(origin, movingIds, index);
+        const start = next.clips.find(({ id }) => id === clip.id)?.start ?? clip.start;
+        // What is over the video and selected too goes along
+        const all = movingIds.length > 1 ? moveTogether(next, movingIds, start - clip.start) : next;
+        onChange(() => all, group);
       }
       return;
     }
     if (gesture.type === 'move') {
       const wanted = clip.start + moved;
-      const byStart = snap(wanted, clip.id, origin);
-      const byEnd = byStart === null ? snap(wanted + clip.duration, clip.id, origin) : null;
+      const byStart = snap(wanted, movingIds, origin);
+      const byEnd = byStart === null ? snap(wanted + clip.duration, movingIds, origin) : null;
       const start = byStart ?? (byEnd === null ? wanted : byEnd - clip.duration);
-      const next = moveMusicClip(origin, clip.id, start);
+      const next = movingIds.length > 1 ? moveTogether(origin, movingIds, start - clip.start) : moveMusicClip(origin, clip.id, start);
       const isStuck = next.clips.find(({ id }) => id === clip.id)?.start === start;
       showGuide(isStuck ? (byStart ?? byEnd) : null);
       onChange(() => next, group);
@@ -420,7 +478,7 @@ const Timeline = ({
     }
 
     const edge = gesture.type === 'end' ? clip.start + clip.duration + moved : clip.start + moved;
-    const stuck = gesture.type === 'start' && isVideo ? null : snap(edge, clip.id, origin);
+    const stuck = gesture.type === 'start' && isVideo ? null : snap(edge, [clip.id], origin);
     const next =
       gesture.type === 'end'
         ? trimEnd(origin, clip.id, stuck ?? edge, isEndless ? NO_END : (byId[clip.mediaId]?.duration ?? clip.offset + getSpan(clip)))
@@ -466,9 +524,31 @@ const Timeline = ({
 
   const getX = (event: PointerEvent): number => event.clientX - (areaRef.current?.getBoundingClientRect().left ?? 0);
 
+  const openMenu = (clipId: string | null, x: number, y: number) => {
+    if (!clipId || !selectedIds.includes(clipId)) {
+      onSelect(clipId);
+    }
+    onMenu(x, y);
+  };
+
+  const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    // A finger that stays in one place opened the menu already
+    if (pointersRef.current.size > 0 || ('pointerType' in event.nativeEvent && event.nativeEvent.pointerType === 'touch')) {
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest('button')) {
+      player?.pause();
+      openMenu(target?.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? null, event.clientX, event.clientY);
+    }
+  };
+
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
-    if (event.button !== 0 || !player || target?.closest('button')) {
+    window.clearTimeout(holdRef.current);
+    // On a Mac, Control and a click is a right click
+    if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || !player || target?.closest('button')) {
       return;
     }
     cancelAnimationFrame(glideRef.current);
@@ -495,15 +575,17 @@ const Timeline = ({
         return handle;
       }
       // On phones the first touch picks a clip, so sliding the timeline never moves one by accident
-      if (clip && !isLocked && (!isCentered || selectedId === clipId)) {
+      if (clip && !isLocked && (!isCentered || (clipId !== null && selectedIds.includes(clipId)))) {
         return 'move';
       }
       return isCentered || clip ? 'pan' : 'scrub';
     };
     const view = viewRef.current;
+    const isWithOthers = clipId !== null && selectedIds.length > 1 && selectedIds.includes(clipId);
     const gesture: Gesture = {
       type: getType(),
       clipId,
+      movingIds: isWithOthers ? selectedIds : clipId ? [clipId] : [],
       startX: x,
       startPlace: x - getLeft(),
       lastX: x,
@@ -514,9 +596,21 @@ const Timeline = ({
       hasMoved: false,
       origin: timeline,
       group: `drag-${event.timeStamp}`,
-      gap: getVideoClips(timeline).findIndex(({ id }) => id === clipId),
+      gap: isWithOthers ? -1 : getVideoClips(timeline).findIndex(({ id }) => id === clipId),
     };
     gestureRef.current = gesture;
+    if (event.pointerType !== 'mouse') {
+      const { clientX, clientY } = event;
+      holdRef.current = window.setTimeout(() => {
+        if (gestureRef.current !== gesture || gesture.hasMoved) {
+          return;
+        }
+        gestureRef.current = null;
+        finishDrag(gesture);
+        navigator.vibrate?.(12);
+        openMenu(clipId, clientX, clientY);
+      }, HOLD_MS);
+    }
     if (gesture.type === 'scrub') {
       player.seek(toTicks(gesture.startPlace / view.zoom));
     } else if (gesture.type !== 'pan') {
@@ -548,7 +642,9 @@ const Timeline = ({
       }
       gesture.hasMoved = true;
       if (gesture.clipId && gesture.type !== 'pan') {
-        onSelect(gesture.clipId);
+        if (gesture.movingIds.length === 1) {
+          onSelect(gesture.clipId);
+        }
         setIsStill(gesture.type !== 'move');
       }
     }
@@ -619,6 +715,7 @@ const Timeline = ({
   };
 
   const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    window.clearTimeout(holdRef.current);
     pointersRef.current.delete(event.pointerId);
     const gesture = gestureRef.current;
     if (!gesture) {
@@ -634,7 +731,12 @@ const Timeline = ({
     finishDrag(gesture);
     if (!gesture.hasMoved) {
       if (event.type === 'pointerup') {
-        onSelect(gesture.clipId);
+        const isMore = event.shiftKey || event.metaKey || event.ctrlKey;
+        if (gesture.clipId && isMore) {
+          onSelectMore(gesture.clipId, event.shiftKey);
+        } else {
+          onSelect(gesture.clipId);
+        }
       }
       return;
     }
@@ -688,7 +790,7 @@ const Timeline = ({
     if (isMain && getTrack(timeline, VIDEO_TRACK_ID)?.isLocked) {
       return null;
     }
-    const guide = isMain ? null : snap(time, '', timeline);
+    const guide = isMain ? null : snap(time, [], timeline);
     const added = isLayer ? addLayer(timeline, media, guide ?? time) : addMedia(timeline, [media], guide ?? time);
     const newId = 'newId' in added ? added.newId : added.ids[0];
     const clip = added.timeline.clips.find(({ id }) => id === newId);
@@ -776,12 +878,13 @@ const Timeline = ({
         }
       }}
       onDrop={handleDrop}
-      className={cn('flex shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]', isLow ? 'max-h-[6.75rem]' : 'max-h-[42dvh]')}
+      className={cn('flex shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]', height === null && (isLow ? 'max-h-[6.75rem]' : 'max-h-[42dvh]'))}
+      style={height === null ? undefined : { height: `clamp(4.5rem, ${height}px, max(4.5rem, 100dvh - 17rem))` }}
     >
       {!isCompact && (
         <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', hasNames ? (isSimple ? 'w-32' : 'w-40') : isSimple && !timeline.tracks.some(({ isLocked }) => isLocked) ? 'w-[4.25rem]' : 'w-[6.5rem]')}>
           <div style={{ height: RULER_HEIGHT }} />
-          {timeline.tracks.map((track) => {
+          {tracks.map((track) => {
             const Icon = TRACK_ICONS[track.kind];
             const lockLabel = t(track.isLocked ? 'Unlock' : 'Lock');
             return (
@@ -812,13 +915,24 @@ const Timeline = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
+        onContextMenu={handleContextMenu}
+        onDoubleClick={({ clientX, clientY, shiftKey, metaKey, ctrlKey }) => {
+          if (shiftKey || metaKey || ctrlKey) {
+            return;
+          }
+          // The first click holds on to the pointer, so the clip isn't the target
+          const clipId = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-clip]')?.dataset.clip;
+          if (clipId) {
+            onOpen(clipId);
+          }
+        }}
         onKeyDown={(event) => {
           const clipId = event.target instanceof HTMLElement ? event.target.dataset.clip : undefined;
           if (event.key === 'Enter' && clipId) {
             onSelect(clipId);
           }
         }}
-        className="relative min-w-0 flex-1 touch-pan-y select-none self-start overflow-hidden pb-2"
+        className={cn('relative min-w-0 flex-1 touch-pan-y select-none self-start overflow-hidden pb-2', height !== null && 'min-h-full')}
       >
         <canvas
           ref={rulerRef}
@@ -827,7 +941,7 @@ const Timeline = ({
           style={{ height: RULER_HEIGHT }}
         />
         <div ref={contentRef} className="relative will-change-transform" style={{ width: toSeconds(length) * zoom }}>
-          {timeline.tracks.map((track) => (
+          {tracks.map((track) => (
             <div key={track.id} className={cn('relative', track.isMuted && track.kind !== 'video' && 'opacity-40')} style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
               {isCompact &&
                 muteButton(
@@ -843,7 +957,8 @@ const Timeline = ({
                   isDrawing={isLoading || drawingIds.has(clip.mediaId)}
                   pixelsPerSecond={zoom}
                   height={heights[track.kind]}
-                  isSelected={selectedId === clip.id}
+                  isSelected={selectedIds.includes(clip.id)}
+                  isOneOfMany={selectedIds.length > 1}
                   isLocked={track.isLocked === true}
                   dragLeft={drag?.id === clip.id ? drag.left : null}
                   isStill={isStill || isZooming}
@@ -875,6 +990,12 @@ const Timeline = ({
             className="pointer-events-none absolute inset-y-0 left-full z-[15] w-[200vw] bg-slate-100/80 dark:bg-[#0f120f]/80"
           />
         </div>
+        {(offers.song || offers.title) && (
+          <div className="flex flex-col">
+            {offers.song && offerButton('Add a song', onAddSong)}
+            {offers.title && offerButton('Add a title', onAddTitle)}
+          </div>
+        )}
         <div
           ref={guideRef}
           hidden

@@ -29,15 +29,9 @@ const ClipsLoading = ({ progress: { isWorking, done, total, share, secondsLeft }
           </p>
           <p className="tabular-nums text-slate-600 dark:text-slate-400">
             {isWorking
-              ? [
-                  total > 1 && t('{done} of {total} clips', { done, total }),
-                  secondsLeft === null ? t('Getting started') : t('{time} left', { time: describeTime(t, secondsLeft) }),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
+              ? `${secondsLeft === null ? t('Getting started') : t('{time} left', { time: describeTime(t, secondsLeft) })}. ${t('You can already edit.')}`
               : t('They show up black until then.')}
           </p>
-          {isWorking && <p className="text-slate-600 dark:text-slate-400">{t("You can start editing now. Clips that aren't ready show up black, and you can export when all are done.")}</p>}
         </div>
         <Button variant="ghost" className="h-10 shrink-0 px-3" onClick={isWorking ? onStop : onContinue}>
           {isWorking ? t('Stop') : t('Go on')}

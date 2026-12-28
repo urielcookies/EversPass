@@ -8,6 +8,13 @@ export const formatTime = (ticks: number, hasTenths = false): string => {
   return hasTenths ? `${clock}.${tenths % 10}` : clock;
 };
 
+/** Minutes, seconds and then the picture in that second, like 0:04:12. */
+export const formatFrames = (ticks: number, rate: number): string => {
+  const seconds = Math.floor(toSeconds(ticks) + 1e-6);
+  const frame = Math.min(Math.ceil(rate) - 1, Math.floor(Math.max(0, toSeconds(ticks) - seconds) * rate + 1e-3));
+  return `${formatTime(ticks)}:${String(frame).padStart(2, '0')}`;
+};
+
 /** How long a clip is, like 4.2s. */
 export const formatDuration = (ticks: number): string => {
   const seconds = toSeconds(ticks);

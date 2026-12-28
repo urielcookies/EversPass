@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDownWideNarrow, Blend, ChartSpline, CircleDot, ClipboardCopy, Copy, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SlidersHorizontal, Snowflake, Sparkles, Spline, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, ChartSpline, Ellipsis, CircleDot, ClipboardCopy, Copy, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SlidersHorizontal, Snowflake, Sparkles, Spline, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { prefersLessMotion } from '@/lib/preferences';
@@ -10,9 +11,9 @@ import { loadTitleFonts } from '@/lib/videoEditor/titles';
 import { getSongPieces } from '@/lib/videoEditor/songCuts';
 import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
-import type { StyledVideo } from '@/lib/videoEditor/styles';
+import { findUsedStyle, VIDEO_STYLES, type StyledVideo } from '@/lib/videoEditor/styles';
 import { changeAt, followPath, makeMove } from '@/lib/videoEditor/moves';
-import { addTitle, changeClip, changesSound, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, NO_END, resetClip, setMoment, setReversed, setSpeed, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
+import { addTitle, changeClip, changesSound, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, NO_END, resetClip, setMoment, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
 import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, TRAY_ROW, type Tool } from './controls';
@@ -22,7 +23,7 @@ import SongPartDialog from './SongPartDialog';
 import StickerDialog from './StickerDialog';
 import StyleDialog from './StyleDialog';
 import TitleDialog from './TitleDialog';
-import type { ToolPage, ToolTray } from './ToolTabs';
+import { ToolList, type HintedTool, type ToolPage, type ToolTray } from './ToolTabs';
 import { useCaptionTools } from './useCaptionTools';
 import { useColorTools } from './useColorTools';
 import { AtRedLine, LoopChips, MoveChips } from './MoveTools';
@@ -52,7 +53,11 @@ interface EditToolsOptions {
   onSelect: (id: string | null) => void;
   onMessage: (message: string) => void;
   onResult: () => void;
+  /** How many clips are selected. With more than one, none of them is the selected one. */
+  selectedCount: number;
   onAddSong: () => void;
+  /** Another song instead of the one there is. */
+  onChangeSong: () => void;
   onRecord: () => void;
   onAddLayer: () => void;
   onSplit: () => void;
@@ -107,6 +112,11 @@ const ZOOMS: Record<ZoomKind, Clip['zoom']> = {
   left: { from: PAN_ZOOM, to: PAN_ZOOM, across: -1 },
   right: { from: PAN_ZOOM, to: PAN_ZOOM, across: 1 },
 };
+const SORT_TOOLS: (Omit<HintedTool, 'onClick'> & { order: ClipOrder })[] = [
+  { order: 'date', label: 'By date filmed', icon: CalendarDays, hint: 'Oldest first' },
+  { order: 'name', label: 'By name', icon: ArrowDownAZ, hint: 'Like the numbers of your camera' },
+  { order: 'reversed', label: 'Reversed', icon: ArrowUpDown, hint: 'Last clip first' },
+];
 const FREEZE_SECONDS = [0.5, 1, 2, 3, 5, 8];
 const ZOOM_NAMES: Record<ZoomKind, string> = { none: 'None', closer: 'Slowly closer', away: 'Slowly away', quick: 'Quick', left: 'To the left', right: 'To the right' };
 const getZoomKind = (zoom: Clip['zoom']): ZoomKind => (zoom?.across ? (zoom.across > 0 ? 'right' : 'left') : !zoom || zoom.from === zoom.to ? 'none' : zoom.over ? 'quick' : zoom.to > zoom.from ? 'closer' : 'away');
@@ -121,6 +131,9 @@ export const useEditTools = (options: EditToolsOptions) => {
   const [isWriting, setIsWriting] = useState<'new' | 'edit' | null>(null);
   const [isSticking, setIsSticking] = useState<'new' | 'edit' | null>(null);
   const [isShortening, setIsShortening] = useState(false);
+  /** The rest of the tools, in the simple mode. */
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [isSorting, setIsSorting] = useState(false);
   /** The clip that goes along a path which is drawn right now. */
   const [pathId, setPathId] = useState<string | null>(null);
   const [isPickingPart, setIsPickingPart] = useState(false);
@@ -348,7 +361,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     setIsStyling(false);
     change(() => styled);
     player?.seek(0);
-    onMessage(unused > 0 ? t('Your video is ready. {count} clips at the end were too many for the song.', { count: unused }) : 'Your video is ready. Press play, and change anything you like.');
+    onMessage(unused > 0 ? t(isPro ? 'Your video is ready. {count} clips at the end were too many for the song.' : "Your video is ready. {count} clips didn't fit and stay in Media.", { count: unused }) : 'Your video is ready. Press play, and change anything you like.');
     onResult();
   };
 
@@ -410,8 +423,84 @@ export const useEditTools = (options: EditToolsOptions) => {
   const hearTool: Tool = { label: 'Hear this clip', icon: Ear, isOn: voice?.isHeard === true, onClick: hearClip };
   const underTools: Tool[] = song && timeline.clips.some(({ isHeard }) => isHeard) ? pro({ label: 'Song under it', icon: ArrowDownWideNarrow, onClick: () => openTray('under') }) : [];
 
+  const moreTool: HintedTool = { label: 'More', icon: Ellipsis, onClick: () => setIsMoreOpen(true) };
+  const usedStyle = findUsedStyle(timeline, VIDEO_STYLES);
+
+  /** The simple mode: a few tools that say what they do, and the rest in More. */
+  const getSimpleTools = (): { main: HintedTool[]; more: HintedTool[] } => {
+    if (options.selectedCount > 1) {
+      return { main: [duplicateTool, deleteTool], more: [] };
+    }
+    if (!selected) {
+      return {
+        main: [
+          { label: 'Style', icon: Sparkles, hint: usedStyle?.name ?? 'Puts your clips together', onClick: openStyles, isDisabled: isEmpty },
+          { label: 'Song', icon: Music, hint: song ? song.name.replace(/\.[^.]+$/, '') : 'Add music', onClick: () => (songClip ? onSelect(songClip.id) : options.onAddSong()) },
+          { label: 'Title', icon: Type, hint: 'Add words on the video', onClick: () => setIsWriting('new'), isDisabled: isEmpty },
+          ...(captions.isShown ? [{ ...captions.tool, hint: 'Write what people say' }] : []),
+          { ...moreTool, hint: 'Stickers, voice, sort clips', isDisabled: isEmpty },
+        ],
+        more: [
+          { label: 'Stickers', icon: Sticker, hint: 'Emoji, arrows and shapes', onClick: () => setIsSticking('new') },
+          { label: 'Voice', icon: Mic, hint: 'Talk while your video plays', onClick: options.onRecord },
+          { label: 'Sort clips', icon: ArrowDownWideNarrow, hint: 'By date, by name or reversed', onClick: () => setIsSorting(true), isDisabled: getVideoClips(timeline).length < 2 },
+        ],
+      };
+    }
+    if (selected.text) {
+      return {
+        main: [
+          { label: selected.text.sticker ? 'Another sticker' : 'Edit words', icon: Pencil, hint: selected.text.sticker ? 'Choose a different one' : 'Letters and colors too', onClick: editTitle },
+          { label: 'Movement', icon: Route, hint: 'How it comes in and moves', onClick: () => openTray('move') },
+          { ...duplicateTool, hint: 'Another one like it' },
+          deleteTool,
+        ],
+        more: [],
+      };
+    }
+    if (isHeardOnly(selected)) {
+      const isSong = kindOf(selected) === 'music';
+      return {
+        main: [
+          { ...volumeTool, hint: 'Louder or quieter' },
+          ...(isSong
+            ? [
+                { label: 'Choose the part', icon: ListMusic, hint: 'Where the song begins', onClick: openPart },
+                { label: 'Make it shorter', icon: Scissors, hint: 'Ends well with your video', onClick: () => setIsShortening(true) },
+                { label: 'Change song', icon: Music, hint: 'Another one instead', onClick: options.onChangeSong },
+              ]
+            : []),
+          deleteTool,
+        ],
+        more: [],
+      };
+    }
+    const isVideo = kindOf(selected) === 'video';
+    const hasSound = byId[selected.mediaId]?.hasSound === true && !selected.isFrozen;
+    return {
+      main: [
+        { ...splitTool, hint: 'Cut it at the red line' },
+        ...(hasSound ? [{ ...volumeTool, hint: 'Louder or quieter' }] : []),
+        ...(isVideo ? [{ label: selected.isFrozen ? 'Length' : 'Speed', icon: Gauge, hint: selected.isFrozen ? 'How long it stays' : 'Slower, faster or backwards', onClick: () => openTray('speed') }] : []),
+        deleteTool,
+        moreTool,
+      ],
+      more: [
+        { label: 'Position', icon: Move, hint: 'Move or zoom the picture', onClick: () => openTray('place') },
+        ...(selected.trackId === VIDEO_TRACK_ID ? [{ label: 'Transition', icon: Blend, hint: 'How it follows the clip before', onClick: () => openTray('blend'), isDisabled: getVideoClips(timeline).length < 2 }] : []),
+        { label: 'Reset', icon: RotateCcw, hint: 'Back to how it was filmed', onClick: () => reset(selected), isDisabled: resetClip(timeline, selected.id) === timeline },
+      ],
+    };
+  };
+  const simple = getSimpleTools();
+  /** Next to the video there's room for all of a clip's tools. */
+  const simpleTools = options.hasList && selected ? [...simple.main.filter((tool) => tool !== moreTool && tool !== deleteTool), ...simple.more, ...(simple.main.includes(deleteTool) ? [deleteTool] : [])] : simple.main;
+
   /** What can be done with the selected thing, or what can be added when nothing is selected. */
   const getEditTools = (): Tool[] => {
+    if (options.selectedCount > 1) {
+      return [duplicateTool, deleteTool];
+    }
     if (!selected) {
       return [
         splitTool,
@@ -506,7 +595,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       : [];
   const tools: Record<ToolPage, Tool[]> = {
     media: [],
-    edit: page === 'edit' ? getEditTools() : [],
+    edit: page !== 'edit' ? [] : isPro ? getEditTools() : simpleTools,
     color: [...color.tools, ...colorValues],
   };
   const getSelectedName = (clip: Clip): string => {
@@ -516,7 +605,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     return kindOf(clip) === 'music' ? 'This song' : clip.isSound ? 'This sound' : 'This clip';
   };
   // Colors of a title or a song don't exist, so there it's about the whole video
-  const heading = page === 'color' ? (target ? 'This clip' : 'Whole video') : selected ? getSelectedName(selected) : 'Add to your video';
+  const heading = page === 'color' ? (target ? 'This clip' : 'Whole video') : options.selectedCount > 1 ? t('{count} clips selected', { count: options.selectedCount }) : selected ? getSelectedName(selected) : isPro ? 'Add to your video' : 'Your video';
 
   const placeTray = (clip: Clip) => (
     <AtRedLine clip={clip} isPlaying={options.isPlaying} getTime={options.getTime} subscribeTime={options.subscribeTime}>
@@ -739,11 +828,39 @@ export const useEditTools = (options: EditToolsOptions) => {
       {captions.dialogs}
       {improve.dialogs}
       {isSticking && <StickerDialog text={isSticking === 'edit' ? (selected?.text ?? null) : null} onChoose={(text) => void writeTitle(text)} onClose={() => setIsSticking(null)} />}
-      {isWriting && <TitleDialog text={isWriting === 'edit' ? (selected?.text ?? null) : null} onSave={(text) => void writeTitle(text)} onClose={() => setIsWriting(null)} />}
+      {isWriting && <TitleDialog text={isWriting === 'edit' ? (selected?.text ?? null) : null} picture={isPro ? null : options.getCanvas()} isSimple={!isPro} onSave={(text) => void writeTitle(text)} onClose={() => setIsWriting(null)} />}
+      {isMoreOpen && simple.more.length > 0 && (
+        <EditorDialog title={t(selected ? 'More for this clip' : 'More')} description={t(selected ? 'What fewer videos need.' : 'More to put on your video.')} onClose={() => setIsMoreOpen(false)}>
+          <ToolList
+            tools={simple.more.map((tool) => ({
+              ...tool,
+              onClick: () => {
+                setIsMoreOpen(false);
+                tool.onClick();
+              },
+            }))}
+          />
+        </EditorDialog>
+      )}
+      {isSorting && (
+        <EditorDialog title={t('Sort clips')} description={t('Your cuts stay the way they are.')} onClose={() => setIsSorting(false)}>
+          <ToolList
+            tools={SORT_TOOLS.map(({ order, ...tool }) => ({
+              ...tool,
+              onClick: () => {
+                setIsSorting(false);
+                change((current) => sortClips(current, order, byId));
+                endStep();
+              },
+            }))}
+          />
+        </EditorDialog>
+      )}
       {isStyling && (
         <StyleDialog
           timeline={timeline}
           byId={byId}
+          isSimple={!isPro}
           isListening={timeline.clips.some((clip) => kindOf(clip) === 'music' && !byId[clip.mediaId]?.beats)}
           onApply={applyStyled}
           onClose={() => setIsStyling(false)}
@@ -817,7 +934,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     },
     heading,
     /** Back to what can be added, when something is selected. */
-    onClear: selected
+    onClear: options.selectedCount > 0
       ? () => {
           closeTrays();
           onSelect(null);
@@ -832,6 +949,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       showTray('length');
     },
     editTitle,
+    addTitle: () => setIsWriting('new'),
     /** What to do with a path, while someone should draw one. */
     onPath: pathId ? drawPath : null,
     cancelPath: () => setPathId(null),

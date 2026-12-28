@@ -1,4 +1,4 @@
-import { clamp, countBy, maxBy, mean, range } from 'lodash-es';
+import { clamp, countBy, maxBy, mean, range, sumBy } from 'lodash-es';
 import { getBeatMarks, type BeatMark } from './beatCuts';
 import { addTitle, getLength, getMediaLength, getSpeed, getTrack, getVideoClips, setVideos, updateTrack, VIDEO_TRACK_ID, type VideoPart } from './timeline';
 import { isSongFile, PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText } from './types';
@@ -140,6 +140,10 @@ export interface StyleOptions {
   pace: number;
   /** Where a title goes. It has to be measured, which only works on a page. */
   placeTitle?: (text: TitleText, shape: Shape) => Place;
+  /** How long the video should be, in ticks, or all of every clip. Without it, the style and the song decide. */
+  length?: number | 'all';
+  /** Whether people hear the clips too when there's a song, which is quieter then. Without it, only clips that were chosen for that. */
+  keepsSound?: boolean;
 }
 
 export interface StyledVideo {
@@ -154,15 +158,67 @@ const fitBeats = (beats: number, pace: number): number => {
   return [1, 2, 4, 6, 8, 12, 16].reduce((near, item) => (Math.abs(item - wanted) < Math.abs(near - wanted) ? item : near));
 };
 
-/** Puts the shots in the time there is. Later tries go faster, so more of them fit. */
-const placeShots = (sources: VideoPart[], byId: MediaById, style: VideoStyle, song: Song, pace: number): VideoPart[] => {
+type GetBeats = (beats: number, isLast: boolean) => number;
+
+/** Later tries go faster, so more shots fit. */
+const atPace = (pace: number): GetBeats => (beats, isLast) => (isLast ? beats : fitBeats(beats, pace));
+
+/** Shots that are this many times as long. Many clips never turn them into flashes, unless the style has those. */
+const stretchedBy = (times: number, gap: number): GetBeats => (beats) => {
+  const wanted = beats * times;
+  const fitting = wanted > 16 ? Math.round(wanted / 4) * 4 : fitBeats(wanted, 1);
+  return Math.max(fitting, Math.min(beats, Math.ceil(SHORTEST_SHOT / gap)));
+};
+const SHORTEST_SHOT = toTicks(0.9);
+const STRETCHES = [0.35, 0.5, 0.7, 0.85, 1, 1.2, 1.4, 1.7, 2, 2.4, 2.8, 3.4, 4, 5, 6, 7, 8, 10, 12, 16, 23, 32, 64];
+
+/** The same song for a video that ends at this time. Its rhythm goes on when the song is over before that. */
+const endSongAt = (song: Song, end: number): Song => {
+  const last = song.marks.at(-1) ?? { time: 0, count: 0 };
+  const more = range(1, Math.max(1, Math.ceil((end - last.time) / song.gap))).map((index) => ({ time: last.time + index * song.gap, count: last.count + index }));
+  return { ...song, end, marks: [...[...song.marks, ...more].filter(({ time }) => time < end - song.gap / 2), { time: end, count: 0 }] };
+};
+
+/** Fills the time with as many of the clips as fit, and only makes shots longer when there's time left. */
+const fillTime = (sources: VideoPart[], byId: MediaById, style: VideoStyle, song: Song): VideoPart[] => {
+  const tries = STRETCHES.map((times) => {
+    const parts = placeShots(sources, byId, style, song, stretchedBy(times, song.gap));
+    return { parts, length: sumBy(parts, 'duration') };
+  });
+  const longest = Math.max(...tries.map(({ length }) => length));
+  // The first of the best ones has the most even shots
+  return maxBy(tries.filter(({ length }) => length >= longest * 0.95), ({ parts }) => parts.length)?.parts ?? [];
+};
+
+/** When not every clip fits, they come from all of what was filmed, and not only from the beginning. */
+const fillLength = (sources: VideoPart[], byId: MediaById, style: VideoStyle, song: Song): VideoPart[] => {
+  const parts = fillTime(sources, byId, style, song);
+  const { length: count } = parts;
+  if (count < 2 || count >= sources.length) {
+    return parts;
+  }
+  const spread = range(count).map((index) => sources[Math.round((index * (sources.length - 1)) / (count - 1))]);
+  const spreadParts = fillTime(spread, byId, style, song);
+  return sumBy(spreadParts, 'duration') >= sumBy(parts, 'duration') * 0.95 ? spreadParts : parts;
+};
+
+/** All of every clip, only with the style's blends and slow zooms on photos. */
+const keepWhole = (sources: VideoPart[], byId: MediaById, { dissolve, slowZoom }: VideoStyle): VideoPart[] =>
+  sources.map((source, index) => ({
+    ...source,
+    zoom: source.zoom ?? (byId[source.mediaId]?.kind === 'picture' && slowZoom > 0 ? { from: 1, to: 1 + slowZoom } : undefined),
+    dissolve: source.dissolve ?? (index > 0 && dissolve > 0 ? toTicks(dissolve) : undefined),
+  }));
+
+/** Puts the shots in the time there is. */
+const placeShots = (sources: VideoPart[], byId: MediaById, style: VideoStyle, song: Song, getBeats: GetBeats): VideoPart[] => {
   const parts: VideoPart[] = [];
   let start = 0;
   for (const [index, source] of sources.entries()) {
     const isLast = index === sources.length - 1;
     const isOpening = style.openingBeats !== null && song.start !== null && start < song.start - song.gap;
     const level = song.getLevel(start);
-    const beats = isLast ? style.lastBeats : fitBeats(isOpening ? (style.openingBeats ?? 4) : style.beats[level], pace);
+    const beats = getBeats(isLast ? style.lastBeats : isOpening ? (style.openingBeats ?? 4) : style.beats[level], isLast);
     const isPhoto = byId[source.mediaId]?.kind === 'picture' || source.isFrozen === true;
     const speed = getSpeed(source);
     const room = isPhoto ? Infinity : source.duration;
@@ -227,12 +283,35 @@ const moveSong = (timeline: Timeline, byId: MediaById, skipsIntro: boolean): Tim
   };
 };
 
-/** Makes a first version of the whole video. Clips keep their order, because only people know what's in them. */
-export const applyStyle = (before: Timeline, sources: VideoPart[], byId: MediaById, style: VideoStyle, { title, subtitle, pace, placeTitle }: StyleOptions): StyledVideo => {
-  const timeline = moveSong(before, byId, style.skipsIntro);
+/** Puts the title where the style wants it, which can be the moment the song takes off. */
+export const addStyleTitle = (timeline: Timeline, byId: MediaById, style: VideoStyle, text: TitleText, place?: Place): Timeline => {
   const song = readSong(timeline, byId);
-  const tries = [pace, pace * 2, pace * 4].map((speed) => placeShots(sources, byId, style, song, speed));
-  const parts = tries.find(({ length }) => length === sources.length) ?? maxBy(tries, 'length') ?? [];
+  const length = getLength(timeline);
+  const canWait = song.start !== null && song.start + toTicks(2) < length;
+  const start = style.waitsForSong && song.start !== null && canWait ? song.start : Math.min(toTicks(0.4), length / 4);
+  const added = addTitle(timeline, text, start, Math.min(toTicks(TITLE_SECONDS), length - start), place);
+  return { ...added.timeline, clips: added.timeline.clips.map((clip) => (clip.id === added.newId ? { ...clip, isFromStyle: true } : clip)) };
+};
+
+/** The style a video has, as long as nobody changed how it comes in and goes away. */
+export const findUsedStyle = ({ styledFrom, fadeIn, fadeOut }: Timeline, styles: VideoStyle[]): VideoStyle | undefined =>
+  styledFrom && styles.find((style) => toTicks(style.fadeIn) === (fadeIn ?? 0) && toTicks(style.fadeOut) === (fadeOut ?? 0));
+
+/** Makes a first version of the whole video. Clips keep their order, because only people know what's in them. */
+export const applyStyle = (before: Timeline, sources: VideoPart[], byId: MediaById, style: VideoStyle, { title, subtitle, pace, placeTitle, length, keepsSound }: StyleOptions): StyledVideo => {
+  const timeline = moveSong(before, byId, style.skipsIntro);
+  const getParts = (): VideoPart[] => {
+    if (length === 'all') {
+      return keepWhole(sources, byId, style);
+    }
+    const song = readSong(timeline, byId);
+    if (length !== undefined) {
+      return fillLength(sources, byId, style, endSongAt(song, length));
+    }
+    const tries = [pace, pace * 2, pace * 4].map((speed) => placeShots(sources, byId, style, song, atPace(speed)));
+    return tries.find((parts) => parts.length === sources.length) ?? maxBy(tries, 'length') ?? [];
+  };
+  const parts = getParts();
   const hasSong = timeline.clips.some(({ mediaId }) => isSongFile(byId[mediaId]));
   const clean: Timeline = { ...timeline, clips: timeline.clips.filter(({ isFromStyle }) => !isFromStyle) };
   let next = setVideos(clean, parts);
@@ -244,15 +323,17 @@ export const applyStyle = (before: Timeline, sources: VideoPart[], byId: MediaBy
     fadeOut: toTicks(style.fadeOut) || undefined,
   };
   if (hasSong) {
-    next = updateTrack(next, VIDEO_TRACK_ID, { isMuted: true });
+    next = updateTrack(next, VIDEO_TRACK_ID, { isMuted: !keepsSound });
+    if (keepsSound !== undefined) {
+      next = { ...next, clips: next.clips.map((clip) => (clip.trackId === VIDEO_TRACK_ID ? { ...clip, isHeard: (keepsSound && byId[clip.mediaId]?.hasSound) || undefined } : clip)) };
+    }
+  } else if (before.styledFrom) {
+    // The style before this one could have turned the clips off for a song that is gone now
+    next = updateTrack(next, VIDEO_TRACK_ID, { isMuted: false });
   }
   if (title.trim() || subtitle.trim()) {
-    const canWait = song.start !== null && song.start + toTicks(2) < getLength(next);
-    const start = style.waitsForSong && song.start !== null && canWait ? song.start : Math.min(toTicks(0.4), getLength(next) / 4);
-    const duration = Math.min(toTicks(TITLE_SECONDS), getLength(next) - start);
     const text: TitleText = { title: title.trim(), subtitle: subtitle.trim(), design: style.title, color: '#ffffff' };
-    const added = addTitle(next, text, start, duration, placeTitle?.(text, next.shape));
-    next = { ...added.timeline, clips: added.timeline.clips.map((clip) => (clip.id === added.newId ? { ...clip, isFromStyle: true } : clip)) };
+    next = addStyleTitle(next, byId, style, text, placeTitle?.(text, next.shape));
   }
   return { timeline: next, unused: sources.length - parts.length };
 };

@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { getTitlePlace } from '@/lib/videoEditor/layerBox';
 import { countShown, drawTitle, getMotionOf, getTitleMotion, hasTitleFonts, loadTitleFonts } from '@/lib/videoEditor/titles';
-import type { TitleText } from '@/lib/videoEditor/types';
+import type { Shape, TitleText } from '@/lib/videoEditor/types';
 import { prefersLessMotion } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 
@@ -8,6 +9,8 @@ interface TitlePreviewProps {
   text: TitleText;
   /** Shows how it comes in, again and again. */
   isMoving?: boolean;
+  /** The video's own picture, to show the title at its real size and place. */
+  picture?: HTMLCanvasElement | null;
   className?: string;
 }
 
@@ -16,10 +19,24 @@ const LENGTH = 3.4;
 const PAUSE = 0.35;
 /** The frame it's drawn for, like a wide video. */
 const FRAME = { width: 960, height: 540 };
+/** Enough for a picture in a window, in pixels. */
+const LONGEST = 900;
 
 /** A title in its own letters, the way it looks on the video. */
-const TitlePreview = ({ text, isMoving = false, className }: TitlePreviewProps) => {
+const TitlePreview = ({ text, isMoving = false, picture = null, className }: TitlePreviewProps) => {
   const ref = useRef<HTMLCanvasElement>(null);
+  // The preview goes on changing, and this picture shouldn't
+  const behind = useMemo(() => {
+    const copy = document.createElement('canvas');
+    if (!picture?.width) {
+      return null;
+    }
+    const scale = Math.min(1, LONGEST / Math.max(picture.width, picture.height));
+    copy.width = Math.round(picture.width * scale);
+    copy.height = Math.round(picture.height * scale);
+    copy.getContext('2d')?.drawImage(picture, 0, 0, copy.width, copy.height);
+    return copy;
+  }, [picture]);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -30,24 +47,35 @@ const TitlePreview = ({ text, isMoving = false, className }: TitlePreviewProps) 
     let frame = 0;
     let isGone = false;
     const scale = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(canvas.clientWidth * scale);
-    canvas.height = Math.round(canvas.clientHeight * scale);
+    canvas.width = behind?.width ?? Math.round(canvas.clientWidth * scale);
+    canvas.height = behind?.height ?? Math.round(canvas.clientHeight * scale);
+    const frameSize = behind ?? FRAME;
     const motion = isMoving && !prefersLessMotion() ? getMotionOf(text) : 'none';
     let drawn: { shown: number | undefined; title: ReturnType<typeof drawTitle> } | null = null;
-    const whole = () => drawTitle(text, FRAME.width, FRAME.height);
+    const whole = () => drawTitle(text, frameSize.width, frameSize.height);
     let fit = 1;
+    let middle = { x: 0.5, y: 0.5 };
     const measure = () => {
+      if (behind) {
+        const ratio = behind.width / behind.height;
+        const shape: Shape = ratio > 1.1 ? 'landscape' : ratio < 0.9 ? 'portrait' : 'square';
+        middle = getTitlePlace(text, shape);
+        return;
+      }
       const title = whole();
       fit = title ? Math.min((canvas.width * 0.94) / title.canvas.width, (canvas.height * 0.94) / title.canvas.height, canvas.width / 420) : 1;
     };
     const draw = (seconds: number) => {
       context.clearRect(0, 0, canvas.width, canvas.height);
+      if (behind) {
+        context.drawImage(behind, 0, 0);
+      }
       if (seconds > LENGTH) {
         return;
       }
       const shown = countShown(text, motion, seconds, LENGTH);
       if (!drawn || drawn.shown !== shown) {
-        drawn = { shown, title: drawTitle(text, FRAME.width, FRAME.height, shown) };
+        drawn = { shown, title: drawTitle(text, frameSize.width, frameSize.height, shown) };
       }
       if (!drawn.title) {
         return;
@@ -55,7 +83,7 @@ const TitlePreview = ({ text, isMoving = false, className }: TitlePreviewProps) 
       const { opacity, zoom, down, across } = getTitleMotion(motion, seconds, LENGTH);
       const { width, height } = drawn.title.canvas;
       context.globalAlpha = opacity;
-      context.drawImage(drawn.title.canvas, canvas.width / 2 - (width * fit * zoom) / 2 + across * canvas.width, canvas.height / 2 - (height * fit * zoom) / 2 + down * FRAME.height * fit, width * fit * zoom, height * fit * zoom);
+      context.drawImage(drawn.title.canvas, canvas.width * middle.x - (width * fit * zoom) / 2 + across * canvas.width, canvas.height * middle.y - (height * fit * zoom) / 2 + down * frameSize.height * fit, width * fit * zoom, height * fit * zoom);
       context.globalAlpha = 1;
     };
     const begin = () => {
@@ -81,9 +109,9 @@ const TitlePreview = ({ text, isMoving = false, className }: TitlePreviewProps) 
       isGone = true;
       cancelAnimationFrame(frame);
     };
-  }, [isMoving, text]);
+  }, [behind, isMoving, text]);
 
-  return <canvas ref={ref} aria-hidden className={cn('block w-full', className)} />;
+  return <canvas ref={ref} aria-hidden className={cn('block', behind ? 'mx-auto max-h-[36dvh] max-w-full rounded-md' : 'w-full', className)} />;
 };
 
 export default TitlePreview;

@@ -158,9 +158,30 @@ const mixPart = async (timeline: Timeline, getMedia: GetMedia, from: number, to:
   return context.startRendering();
 };
 
+let savingAac: Promise<boolean> | null = null;
+
+/** Some phones say they can make AAC, and then every export with sound fails. Only trying it tells. */
+const savesAac = (): Promise<boolean> => {
+  savingAac ??= (async () => {
+    const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
+    try {
+      const source = new AudioBufferSource({ codec: 'aac', bitrate: AUDIO_BITRATE });
+      output.addAudioTrack(source);
+      await output.start();
+      await source.add(new AudioBuffer({ length: SAMPLE_RATE / 10, numberOfChannels: 2, sampleRate: SAMPLE_RATE }));
+      await output.finalize();
+      return true;
+    } catch {
+      await output.cancel().catch(() => undefined);
+      return false;
+    }
+  })();
+  return savingAac;
+};
+
 /** Nearly every app plays AAC. Browsers that can't make it get an encoder, only when they need it. */
 export const canSaveAac = async (): Promise<boolean> => {
-  if (await canEncodeAudio('aac')) {
+  if ((await canEncodeAudio('aac')) && (await savesAac())) {
     return true;
   }
   try {

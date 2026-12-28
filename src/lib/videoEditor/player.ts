@@ -82,6 +82,8 @@ export class Player {
   private timeline: Timeline;
   private time = 0;
   private isPlaying = false;
+  /** How fast only the pictures move, where less than zero is backward. Zero when they don't. */
+  private pictureRate = 0;
   /** Changes on every start and stop, so work from an earlier one knows to end. */
   private run = 0;
   private sound: AudioContext | null = null;
@@ -164,8 +166,46 @@ export class Player {
     }
   }
 
+  /** How fast the video moves right now, or zero. */
+  getRate(): number {
+    return this.isPlaying ? 1 : this.pictureRate;
+  }
+
+  /** Plays faster or backward, only with pictures. */
+  shuttle(rate: number): void {
+    this.pause();
+    if (rate === 1) {
+      void this.play();
+      return;
+    }
+    const length = getLength(this.timeline);
+    if (length === 0 || (rate < 0 ? this.time === 0 : this.time >= length)) {
+      return;
+    }
+    this.run += 1;
+    const { run } = this;
+    this.pictureRate = rate;
+    this.peeked = null;
+    this.handlers.onPlayingChange(true);
+    let last = performance.now();
+    const step = (now: number) => {
+      if (run !== this.run) {
+        return;
+      }
+      this.setTime(this.time + toTicks((clamp(now - last, 0, LONGEST_REFRESH * 1000) / 1000) * rate));
+      last = now;
+      this.move();
+      if (rate < 0 ? this.time <= 0 : this.time >= getLength(this.timeline)) {
+        this.pause();
+        return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   toggle(): void {
-    if (this.isPlaying) {
+    if (this.getRate() !== 0) {
       this.pause();
     } else {
       void this.play();
@@ -173,6 +213,12 @@ export class Player {
   }
 
   pause(): void {
+    if (this.pictureRate !== 0) {
+      this.run += 1;
+      this.pictureRate = 0;
+      this.handlers.onPlayingChange(false);
+      return;
+    }
     if (!this.isPlaying) {
       return;
     }
@@ -193,6 +239,9 @@ export class Player {
   }
 
   async play(): Promise<void> {
+    if (this.pictureRate !== 0) {
+      this.pause();
+    }
     const length = getLength(this.timeline);
     if (this.isPlaying || length === 0) {
       return;

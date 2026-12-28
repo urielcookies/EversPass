@@ -18,6 +18,8 @@ interface TimelineClipProps {
   pixelsPerSecond: number;
   height: number;
   isSelected: boolean;
+  /** Others are selected too, so its edges can't be dragged. */
+  isOneOfMany: boolean;
   isLocked: boolean;
   /** Where it is being dragged to, in pixels. */
   dragLeft: number | null;
@@ -32,7 +34,7 @@ const HANDLE_CLASS =
 const FULL_HANDLE_CLASS = 'after:h-3/5 after:bg-red-600 dark:after:bg-red-600';
 
 const TimelineClip = memo(
-  ({ clip, media, isMissing, isDrawing, pixelsPerSecond, height, isSelected, isLocked, dragLeft, isStill, visibleFrom, visibleTo }: TimelineClipProps) => {
+  ({ clip, media, isMissing, isDrawing, pixelsPerSecond, height, isSelected, isOneOfMany, isLocked, dragLeft, isStill, visibleFrom, visibleTo }: TimelineClipProps) => {
     const { t } = usePageText();
     const left = dragLeft ?? toSeconds(clip.start) * pixelsPerSecond;
     const width = toSeconds(clip.duration) * pixelsPerSecond;
@@ -78,7 +80,7 @@ const TimelineClip = memo(
             'absolute inset-x-px inset-y-0 overflow-hidden rounded-[5px] group-focus-visible:ring-2 group-focus-visible:ring-sky-500',
             text ? 'bg-amber-200 text-amber-950 dark:bg-amber-900 dark:text-amber-100' : isMusic ? 'bg-sky-200 text-sky-800 dark:bg-sky-800 dark:text-sky-300' : 'bg-slate-200 dark:bg-slate-800',
             dragLeft !== null && 'scale-[1.03] shadow-2xl',
-            isSelected && 'rounded-none',
+            isSelected && !isOneOfMany && 'rounded-none',
           )}
         >
           {isDrawing && !isMissing && !media?.strip && !media?.peaks && (
@@ -130,9 +132,9 @@ const TimelineClip = memo(
             clip.points?.map(({ at }) => (
               <span key={at} aria-hidden className="pointer-events-none absolute bottom-1.5 h-2 w-2 -translate-x-1/2 rotate-45 bg-white ring-1 ring-slate-950/60" style={{ left: toSeconds(at) * pixelsPerSecond }} />
             ))}
-          {isSelected && <span aria-hidden className="pointer-events-none absolute inset-0 border-y-2 border-amber-500 dark:border-amber-300" />}
+          {isSelected && <span aria-hidden className={cn('pointer-events-none absolute inset-0 border-amber-500 dark:border-amber-300', isOneOfMany ? 'rounded-[5px] border-[3px]' : 'border-y-2')} />}
         </div>
-        {isSelected && !isLocked && !isMissing && (
+        {isSelected && !isOneOfMany && !isLocked && !isMissing && (
           <>
             <span
               data-handle="start"

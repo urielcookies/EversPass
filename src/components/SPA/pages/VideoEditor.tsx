@@ -7,6 +7,8 @@ import { getPageLang, usePageText } from '@/i18n/usePageText';
 import { findClosed } from '@/lib/report/closedEarly';
 import { noteStep } from '@/lib/report/lastSteps';
 import { clearExports } from '@/lib/videoEditor/exportVideo';
+import { changeEditorMode } from '@/lib/videoEditor/editorMode';
+import type { AddedFile } from '@/lib/videoEditor/linkedFiles';
 import { needsReload } from '@/lib/videoEditor/ownParts';
 import { deleteProject, listProjects, removeCopies, saveProject, updateProject } from '@/lib/videoEditor/storage';
 import { createId, createTimeline } from '@/lib/videoEditor/timeline';
@@ -35,6 +37,28 @@ const readOpen = (): string | null => {
   }
 };
 
+const GUIDED_KEY = 'everspass-guided-video';
+
+/** The video whose questions aren't all answered yet, so they come back after leaving in the middle. */
+const readGuided = (): string | null => {
+  try {
+    return localStorage.getItem(GUIDED_KEY);
+  } catch {
+    return null;
+  }
+};
+const saveGuided = (id: string | null): void => {
+  try {
+    if (id) {
+      localStorage.setItem(GUIDED_KEY, id);
+    } else {
+      localStorage.removeItem(GUIDED_KEY);
+    }
+  } catch {
+    // The questions are still there until the page closes
+  }
+};
+
 const isVideoStep = (state: unknown): boolean =>
   typeof state === 'object' && state !== null && 'isEditorVideo' in state && state.isEditorVideo === true;
 
@@ -54,7 +78,10 @@ const VideoEditor = () => {
   const latestRef = useRef<VideoProject | null>(null);
   /** Where its picture was in the list, so it grows out of there. */
   const placeRef = useRef<DOMRect | null>(null);
-  const leaveRef = useRef<(() => void) | null>(null);
+  const leaveRef = useRef<(() => boolean) | null>(null);
+  const [guidedId, setGuidedId] = useState(readGuided);
+  /** What a new video begins with. */
+  const firstRef = useRef<{ id: string; files: AddedFile[] } | null>(null);
 
   const refresh = useCallback(async () => {
     const saved = await listProjects();
@@ -130,21 +157,44 @@ const VideoEditor = () => {
       event.preventDefault();
       // The language can have changed since this step was made
       setHistoryStep('replaceState', false, localizePath('/video-editor', getPageLang()));
-      leaveRef.current?.();
+      if (leaveRef.current?.()) {
+        // It only went one question back
+        setHistoryStep('pushState', true);
+      }
     };
     document.addEventListener('everspass:back', handleBack);
     return () => document.removeEventListener('everspass:back', handleBack);
   }, []);
 
-  const create = async (shape: Shape, name: string) => {
+  // Opening the same video again would add them twice
+  useEffect(() => {
+    if (!open) {
+      firstRef.current = null;
+    }
+  }, [open]);
+
+  const changeGuided = useCallback((id: string | null) => {
+    saveGuided(id);
+    setGuidedId(id);
+  }, []);
+
+  /** Without a shape, the clips decide it. */
+  const create = async (files: AddedFile[], { shape = 'portrait', isGuided = false }: { shape?: Shape; isGuided?: boolean } = {}) => {
     const project: VideoProject = {
       id: createId(),
-      name,
+      name: t('My video'),
       timeline: createTimeline(shape),
       updatedAt: Date.now(),
     };
     // Without storage it can still be edited, just not kept
     await saveProject(project).catch(() => setIsBlocked(true));
+    placeRef.current = null;
+    firstRef.current = { id: project.id, files };
+    if (isGuided) {
+      // The questions only exist there
+      changeEditorMode('simple');
+      changeGuided(project.id);
+    }
     setOpen(project);
   };
 
@@ -174,7 +224,20 @@ const VideoEditor = () => {
     return null;
   }
   if (open) {
-    return <EditorScreen key={open.id} project={open} from={placeRef.current} onChange={change} onRisk={() => rememberOpen(null)} onClose={() => void close()} leaveRef={leaveRef} />;
+    return (
+      <EditorScreen
+        key={open.id}
+        project={open}
+        firstFiles={firstRef.current?.id === open.id ? firstRef.current.files : undefined}
+        isGuided={guidedId === open.id}
+        onGuideEnd={() => changeGuided(null)}
+        from={placeRef.current}
+        onChange={change}
+        onRisk={() => rememberOpen(null)}
+        onClose={() => void close()}
+        leaveRef={leaveRef}
+      />
+    );
   }
   return (
     <>
@@ -185,7 +248,8 @@ const VideoEditor = () => {
       )}
       <StartScreen
         projects={projects}
-        onCreate={(shape, name) => void create(shape, name)}
+        onCreate={(files, isGuided) => void create(files, { isGuided })}
+        onCreateEmpty={(shape) => void create([], { shape })}
         onOpen={(project, place) => {
           placeRef.current = place;
           noteStep('opened a video');

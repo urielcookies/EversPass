@@ -4,7 +4,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { arrive, arriveInTurn } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { ToolButton, type Tool } from './controls';
-import { TabButtons, ToolHeading, type ToolPage, type ToolTab, type ToolTray } from './ToolTabs';
+import { TabButtons, ToolHeading, ToolList, type ToolPage, type ToolTab, type ToolTray } from './ToolTabs';
 
 interface SideTabsProps {
   page: ToolPage;
@@ -31,6 +31,8 @@ interface SidePanelProps {
   tools: Tool[];
   tray: ToolTray | null;
   onClear: (() => void) | null;
+  /** Under each other with a few words, instead of next to each other. */
+  isList?: boolean;
   /** Something that is still going on, above everything else. */
   notice?: ReactNode;
   /** Takes the whole panel instead of the tools. */
@@ -38,7 +40,7 @@ interface SidePanelProps {
 }
 
 /** The tools and what they open, next to the video, so nothing covers it. */
-export const SidePanel = ({ side, page, heading, tools, tray, onClear, notice, children }: SidePanelProps) => {
+export const SidePanel = ({ side, page, heading, tools, tray, onClear, isList, notice, children }: SidePanelProps) => {
   const toolsRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -70,6 +72,10 @@ export const SidePanel = ({ side, page, heading, tools, tray, onClear, notice, c
         {tray ? (
           <div ref={contentRef} role="group" aria-label={tray.title} className="pt-1">
             {tray.content}
+          </div>
+        ) : isList ? (
+          <div ref={contentRef}>
+            <ToolList tools={tools} />
           </div>
         ) : (
           <div ref={toolsRef} className="-mx-1.5 grid grid-cols-[repeat(auto-fill,minmax(4.4rem,1fr))]">

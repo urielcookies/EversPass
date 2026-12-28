@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
 import { clamp } from 'lodash-es';
 import { usePageText } from '@/i18n/usePageText';
 import { getLayerSize } from '@/lib/videoEditor/layerBox';
-import { hasTitleFonts, loadTitleFonts } from '@/lib/videoEditor/titles';
-import type { Clip, Media, Place } from '@/lib/videoEditor/types';
+import { getBackingOf, getFont, getTitleDesign, hasTitleFonts, loadTitleFonts } from '@/lib/videoEditor/titles';
+import type { Clip, Media, Place, TitleText } from '@/lib/videoEditor/types';
+import type { WrittenTitle } from './Guide';
 
 interface LayerBoxProps {
   clip: Clip;
@@ -14,17 +15,70 @@ interface LayerBoxProps {
   onDone: () => void;
   /** A double tap on a title changes its words. */
   onEdit: (() => void) | null;
+  /** A tap writes the title right here. */
+  written?: WrittenTitle;
 }
 
 /** Sticks to the middle within this part of the frame. */
 const STICKY = 0.015;
+/** A finger that moves less than this, in pixels, only tapped. */
+const TAP = 10;
+/** How wide a title gets, as a part of the frame's width. */
+const WIDEST = 0.88;
+/** The room around the letters of a title, as parts of the frame's short side. */
+const PADDING = { box: 0.032, other: 0.05 };
 const SMALLEST = 0.05;
 const LARGEST = 3;
 
+/** The canvas draws the letters. This one is invisible over them, so the cursor is where the next letter goes. */
+const TitleField = ({ ref, written, text, scale, ratio }: { ref: Ref<HTMLTextAreaElement>; written: WrittenTitle; text: TitleText; scale: number; ratio: number }) => {
+  const { t } = usePageText();
+  const { title: line, align } = getTitleDesign(text.design);
+  const widest = WIDEST * Math.max(1, ratio);
+  const padding = getBackingOf(text) === 'box' ? PADDING.box : PADDING.other;
+  const size = useMemo(() => {
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) {
+      return line.size;
+    }
+    context.font = getFont(line, 100);
+    const words = (line.isUpper ? text.title.toLocaleUpperCase() : text.title).split(/\s+/);
+    const longest = Math.max(...words.map((word) => context.measureText(word).width / 100 + line.spacing * Math.max(0, word.length - 1)));
+    return Math.min(line.size, widest / longest);
+  }, [line, text.title, widest]);
+  const [weight, , ...family] = getFont(line, 1).split(' ');
+  return (
+    <textarea
+      ref={ref}
+      value={written.value}
+      onChange={(event) => written.onChange(event.target.value)}
+      placeholder={written.placeholder}
+      aria-label={t('Title')}
+      maxLength={120}
+      autoComplete="off"
+      spellCheck={false}
+      className="pointer-events-none absolute inset-y-0 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-amber-400 placeholder:text-white/70 focus:outline-none"
+      style={{
+        // As wide as a title gets, or its lines would break somewhere else. The last bit is for rounding
+        width: `${(widest + 2 * line.spacing * size + 0.002) * 100 * scale}cqmin`,
+        ...(align === 'left' ? { left: `${padding * 100 * scale}cqmin` } : { left: '50%', transform: 'translateX(-50%)', paddingLeft: `${line.spacing * size * 100 * scale}cqmin` }),
+        paddingTop: `${padding * 100 * scale}cqmin`,
+        font: `${weight} ${size * 100 * scale}cqmin/1.12 ${family.join(' ')}`,
+        letterSpacing: `${line.spacing}em`,
+        textAlign: align === 'left' ? 'left' : 'center',
+        textTransform: line.isUpper ? 'uppercase' : 'none',
+      }}
+    />
+  );
+};
+
 /** The frame around what's selected on top of the video, to move it and change its size. */
-const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit }: LayerBoxProps) => {
+const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: LayerBoxProps) => {
   const { t } = usePageText();
   const frameRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const pressedRef = useRef<{ x: number; y: number } | null>(null);
+  const isTapRef = useRef(false);
   const dragRef = useRef<{ kind: 'move' | 'size'; x: number; y: number; place: Place; distance: number } | null>(null);
   /** Two fingers change its size and turn it. */
   const pinchRef = useRef<{ points: Map<number, { x: number; y: number }>; from: { distance: number; angle: number; place: Place } | null }>({ points: new Map(), from: null });
@@ -63,6 +117,8 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit }: LayerBoxProp
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = getPoint(event);
+    pressedRef.current = kind === 'move' ? { x: event.clientX, y: event.clientY } : null;
+    isTapRef.current = false;
     setIsMoving(true);
     pinchRef.current.points.set(event.pointerId, point);
     if (pinchRef.current.points.size === 2) {
@@ -88,6 +144,11 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit }: LayerBoxProp
     if (!drag) {
       return;
     }
+    const pressed = pressedRef.current;
+    if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < TAP) {
+      return;
+    }
+    pressedRef.current = null;
     const point = getPoint(event);
     if (drag.kind === 'size') {
       onChange({ ...place, size: clamp((drag.place.size * getDistance(point, place)) / drag.distance, SMALLEST, LARGEST) });
@@ -104,6 +165,8 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit }: LayerBoxProp
   };
 
   const end = (event: PointerEvent) => {
+    isTapRef.current = pressedRef.current !== null && event.type === 'pointerup';
+    pressedRef.current = null;
     pinchRef.current.points.delete(event.pointerId);
     const wasPinching = pinchRef.current.from !== null;
     if (pinchRef.current.points.size === 0) {
@@ -118,7 +181,7 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit }: LayerBoxProp
   };
 
   return (
-    <div ref={frameRef} className="pointer-events-none absolute inset-0">
+    <div ref={frameRef} className="pointer-events-none absolute inset-0 [container-type:size]">
       {isMoving && ratio < 0.7 && (
         <>
           {/* Where Reels, TikTok and Shorts put their own names and buttons */}
@@ -137,6 +200,13 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit }: LayerBoxProp
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={end}
+        // After a touch the browser also sends a mouse press, which would take the cursor out of the title again
+        onMouseDown={(event) => written && event.preventDefault()}
+        onClick={() => {
+          if (isTapRef.current) {
+            fieldRef.current?.focus();
+          }
+        }}
         onDoubleClick={() => onEdit?.()}
         className="pointer-events-auto absolute cursor-move touch-none border-2 border-amber-400"
         style={{
@@ -147,6 +217,7 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit }: LayerBoxProp
           transform: `translate(-50%, -50%) rotate(${place.turn}deg)`,
         }}
       >
+        {written && text && <TitleField ref={fieldRef} written={written} text={text} scale={place.size} ratio={ratio} />}
         {['-left-3 -top-3 cursor-nwse-resize', '-right-3 -top-3 cursor-nesw-resize', '-bottom-3 -left-3 cursor-nesw-resize', '-bottom-3 -right-3 cursor-nwse-resize'].map((corner) => (
           <span
             key={corner}

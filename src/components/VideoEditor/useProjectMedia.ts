@@ -9,7 +9,7 @@ import { askForAccess, holdLink, readSaved, type AddedFile, type MissingReason }
 import { addCopy, canRead, holdFile, inspectMedia, isPhoto, isSound, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, playOnlyCopy, prepareLog, readLog, type HeldFile, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { noteError } from '@/lib/report/lastSteps';
 import { holdParts, needsReload } from '@/lib/videoEditor/ownParts';
-import { deleteFile, isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
+import { clearRemoved, deleteFile, isRemoved, isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia, type StoredMedia } from '@/lib/videoEditor/storage';
 import { findFilmedAt } from '@/lib/videoEditor/sortMedia';
 import { isSongFile, toSeconds, toTicks, type Media, type MediaProblem } from '@/lib/videoEditor/types';
 import { useSoftCopies } from './useSoftCopies';
@@ -205,7 +205,7 @@ export const useProjectMedia = (projectId: string) => {
   }, []);
 
   const change = useCallback(
-    async (id: string, changes: Partial<Media>) => {
+    async (id: string, changes: Partial<StoredMedia>) => {
       const find = () => mediaRef.current.find((item) => item.id === id);
       const before = find();
       const held = needsReload && before ? await holdParts(before) : before;
@@ -219,6 +219,9 @@ export const useProjectMedia = (projectId: string) => {
     },
     [update],
   );
+
+  /** Takes a file out of the list, or puts it back. */
+  const setIsRemoved = useCallback((id: string, isGone: boolean) => change(id, { isRemoved: isGone || undefined }).catch(() => undefined), [change]);
 
   /** Keeps something that was worked out from a file, so it's only done once. */
   const improve = useCallback(
@@ -339,7 +342,14 @@ export const useProjectMedia = (projectId: string) => {
         return learned;
       };
       try {
-        const saved = await listMedia(projectId);
+        const listed = await listMedia(projectId);
+        // The page could have closed before what was removed was gone
+        const saved = listed.some(isRemoved)
+          ? await clearRemoved(projectId).then(
+              () => listMedia(projectId),
+              () => listed,
+            )
+          : listed;
         const saveAgain = async (index: number) => {
           saved[index] = await holdParts(saved[index]);
           void saveMedia(saved[index]).catch(() => undefined);
@@ -557,6 +567,9 @@ export const useProjectMedia = (projectId: string) => {
         const { file } = added;
         const known = mediaRef.current.find(({ name, size }) => name === file.name && size === file.size);
         if (known && (openRef.current.has(known.id) || (await findAgain([added], allowsRisky)) > 0)) {
+          if (isRemoved(known)) {
+            await setIsRemoved(known.id, false);
+          }
           if (added.folder && !known.folder) {
             await change(known.id, getFolder(added)).catch(() => undefined);
           }
@@ -617,9 +630,9 @@ export const useProjectMedia = (projectId: string) => {
       setProgress(null);
       return failed;
     },
-    [draw, findAgain, keep, projectId, save, startCopies, update],
+    [change, draw, findAgain, keep, projectId, save, setIsRemoved, startCopies, update],
   );
 
   const byId = useMemo(() => keyBy(media, 'id'), [media]);
-  return { media, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, improve, add, allowAccess, findAgain, setIsPaused };
+  return { media, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, improve, setIsRemoved, add, allowAccess, findAgain, setIsPaused };
 };

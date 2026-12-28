@@ -1,4 +1,4 @@
-import { groupBy, mapValues, orderBy, sumBy } from 'lodash-es';
+import { groupBy, mapValues, omit, orderBy, sumBy } from 'lodash-es';
 import type { Lut } from './cube';
 import type { Media, VideoProject } from './types';
 
@@ -80,6 +80,36 @@ export const listMedia = async (projectId: string): Promise<Media[]> => {
     transaction.objectStore(MEDIA).getAll(),
   );
   return orderBy((media ?? []).filter((item) => item.projectId === projectId), 'id');
+};
+
+/** Someone took it out of the list. It only goes for good when the video closes, so undo can still bring its clips back. */
+export type StoredMedia = Media & { isRemoved?: boolean };
+export const isRemoved = (media: StoredMedia): boolean => media.isRemoved === true;
+
+/** Deletes what was taken out of the list and isn't in the video. */
+export const clearRemoved = async (projectId: string): Promise<void> => {
+  const removed = (await listMedia(projectId)).filter(isRemoved);
+  if (removed.length === 0) {
+    return;
+  }
+  await runTransaction([PROJECTS, MEDIA, FILES], 'readwrite', (transaction) => {
+    const request: IDBRequest<VideoProject | undefined> = transaction.objectStore(PROJECTS).get(projectId);
+    request.onsuccess = () => {
+      if (!request.result) {
+        return;
+      }
+      const { clips, styledFrom = [] } = request.result.timeline;
+      const used = new Set([...clips, ...styledFrom].map(({ mediaId }) => mediaId));
+      removed.forEach((item) => {
+        if (used.has(item.id)) {
+          transaction.objectStore(MEDIA).put(omit(item, 'isRemoved'));
+        } else {
+          transaction.objectStore(MEDIA).delete(item.id);
+          transaction.objectStore(FILES).delete(item.id);
+        }
+      });
+    };
+  });
 };
 
 export const saveMedia = async (media: Media): Promise<void> => {
