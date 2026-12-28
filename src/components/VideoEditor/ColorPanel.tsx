@@ -1,11 +1,13 @@
+import type { ReactNode } from 'react';
 import { atom } from 'nanostores';
 import { useStore } from '@nanostores/react';
 import { ClipboardPaste, Copy, Equal, FileUp, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { cleanGrade } from '@/lib/videoEditor/grade';
+import { GRADES, withoutKeys } from '@/lib/videoEditor/keyPoints';
 import { getCamera } from '@/lib/videoEditor/looks';
-import type { Clip, Grade, Look, Media, Timeline, Wheel } from '@/lib/videoEditor/types';
+import type { Clip, Grade, KeyName, Look, Media, Timeline, Wheel } from '@/lib/videoEditor/types';
 import ColorWheel from './ColorWheel';
 import { Chips, Section, Slider, toPercent } from './controls';
 import CurveEditor from './CurveEditor';
@@ -23,6 +25,8 @@ interface ColorPanelProps {
   tools: ColorTools;
   onChange: (change: Partial<Clip>, group: string) => void;
   onChangeAll: (change: Partial<Clip>) => void;
+  /** The button that remembers a value at the red line. */
+  getKeyButton: (label: string, name: KeyName) => ReactNode;
   onDone: () => void;
   getCanvas: () => HTMLCanvasElement | null;
   shows: (part: ValuePart) => boolean;
@@ -42,7 +46,7 @@ const SLIDERS = [
 ] as const;
 
 /** All the color work on one clip, in the order it happens. */
-const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, onDone, getCanvas, shows }: ColorPanelProps) => {
+const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, getKeyButton, onDone, getCanvas, shows }: ColorPanelProps) => {
   const { t } = usePageText();
   const copied = useStore($copied);
   const grade = clip.grade ?? {};
@@ -78,7 +82,7 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, onDon
                   <Copy />
                   {t('Copy color')}
                 </Button>
-                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChange(copied, 'paste')}>
+                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChange({ ...copied, keys: withoutKeys(clip) }, 'paste')}>
                   <ClipboardPaste />
                   {t('Paste color')}
                 </Button>
@@ -103,9 +107,13 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, onDon
       {shows('light') && (
         <Section part="light" title={t('Light and color')}>
           {SLIDERS.map(({ name, label, reach, step, format }) => (
-            <Slider key={name} label={t(label)} value={grade[name] ?? 0} min={-reach} max={reach} step={step} usual={0} format={format} onChange={(value) => setGrade({ [name]: value })} onDone={onDone} />
+            <Slider key={name} label={t(label)} value={grade[name] ?? 0} min={-reach} max={reach} step={step} usual={0} format={format} onChange={(value) => setGrade({ [name]: value })} onDone={onDone} extra={getKeyButton(label, name)} />
           ))}
-          <Slider label={t('Less grain')} value={grade.clean ?? 0} min={0} max={1} step={0.01} usual={0} format={toPercent} onChange={(clean) => setGrade({ clean })} onDone={onDone} />
+        </Section>
+      )}
+      {(shows('grain') || (shows('light') && !shows('graph'))) && (
+        <Section part="grain" title={t('Less grain')}>
+          <Slider label={t('Strength')} value={grade.clean ?? 0} min={0} max={1} step={0.01} usual={0} format={toPercent} onChange={(clean) => setGrade({ clean })} onDone={onDone} />
         </Section>
       )}
       {shows('wheels') && (
@@ -128,7 +136,7 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, onDon
             variant="secondary-cta"
             className="h-10 w-full"
             onClick={() => {
-              onChange({ grade: undefined }, 'grade-reset');
+              onChange({ grade: undefined, keys: withoutKeys(clip, GRADES) }, 'grade-reset');
               onDone();
             }}
           >

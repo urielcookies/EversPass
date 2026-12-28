@@ -1,6 +1,6 @@
 import { clamp } from 'lodash-es';
 import { drawSticker } from './stickers';
-import type { TitleBacking, TitleMotion, TitleText } from './types';
+import type { TitleAway, TitleBacking, TitleMotion, TitleText } from './types';
 
 export const DARK_BOX = 'rgb(12 14 12 / 0.72)';
 const LIGHT_BOX = 'rgb(255 255 255 / 0.86)';
@@ -52,6 +52,11 @@ export interface TitleDesign {
   y: number;
   motion: TitleMotion;
   backing: TitleBacking;
+  away?: TitleAway;
+  /** Every line gets as wide as the widest one. */
+  isEven?: boolean;
+  /** Light in the middle that gets lost toward the edges, like on metal. */
+  isMetal?: boolean;
   /** The color of the box, for designs with a color of their own there. */
   box?: string;
   color: string;
@@ -99,6 +104,13 @@ export const TITLE_DESIGNS: TitleDesign[] = [
     title: { font: 'bebas', weight: 400, size: 0.23, spacing: 0.02, isUpper: true },
     subtitle: { font: 'montserrat', weight: 600, size: 0.034, spacing: 0.3, isUpper: true },
     gap: 0.012, align: 'middle', y: 0.5, motion: 'open', backing: 'shadow', color: '#ffffff',
+  },
+  {
+    id: 'dramatic',
+    name: 'Dramatic',
+    title: { font: 'bebas', weight: 400, size: 0.2, spacing: 0, isUpper: true },
+    subtitle: { font: 'montserrat', weight: 600, size: 0.032, spacing: 0.3, isUpper: true },
+    gap: 0.03, align: 'middle', y: 0.5, motion: 'type', away: 'cut', isEven: true, isMetal: true, backing: 'none', color: '#ffffff',
   },
   {
     id: 'neon',
@@ -209,6 +221,19 @@ const splitLines = (context: CanvasRenderingContext2D, text: string, line: Line,
   return lines.map((item) => getLetters(item, line));
 };
 
+/** Even lines with nothing to say where they end get about as many letters each. */
+const splitEvenly = (text: string): string[] => {
+  if (text.includes('\n')) {
+    return text.split('\n').map((line) => line.trim()).filter(Boolean);
+  }
+  const words = text.split(/\s+/);
+  const least = Math.max(...words.map(({ length }) => length)) * 0.6;
+  return words.reduce<string[]>((lines, word) => {
+    const last = lines[lines.length - 1];
+    return last !== undefined && last.length < least ? [...lines.slice(0, -1), `${last} ${word}`] : [...lines, word];
+  }, []);
+};
+
 export interface DrawnTitle {
   canvas: HTMLCanvasElement;
   /** As a part of the frame's width and height. */
@@ -217,7 +242,11 @@ export interface DrawnTitle {
 }
 
 export const getMotionOf = ({ design, motion }: TitleText): TitleMotion => motion ?? getTitleDesign(design).motion;
+export const getAwayOf = (text: TitleText): TitleAway => text.away ?? getTitleDesign(text.design).away ?? (getMotionOf(text) === 'none' ? 'cut' : 'soft');
 export const getBackingOf = ({ design, backing }: TitleText): TitleBacking => backing ?? getTitleDesign(design).backing;
+
+/** The same color with less light. */
+const mixDark = (color: string, part: number): string => `rgb(${[1, 3, 5].map((at) => Math.round((Number.parseInt(color.slice(at, at + 2), 16) || 0) * part)).join(' ')})`;
 
 /** Dark letters need something bright around them, and bright ones something dark. */
 const isDark = (color: string): boolean => {
@@ -225,8 +254,26 @@ const isDark = (color: string): boolean => {
   return red * 0.3 + green * 0.59 + blue * 0.11 < 110;
 };
 
-/** Draws a title for a frame of this size. Shown is how many letters are there already, without the ones to come changing its size. */
-export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: number, shown = Infinity): DrawnTitle | null => {
+/** Short words between long ones would get too large otherwise. */
+const LARGEST_EVEN = 2.2;
+/** Capital letters under each other need less room. */
+const EVEN_LEADING = 0.8;
+
+const makeMetal = (context: CanvasRenderingContext2D, color: string, width: number, height: number): CanvasGradient => {
+  const light = context.createRadialGradient(width / 2, height * 0.42, 0, width / 2, height * 0.42, Math.max(width, height) * 0.62);
+  light.addColorStop(0, color);
+  light.addColorStop(0.45, mixDark(color, 0.8));
+  light.addColorStop(1, mixDark(color, 0.34));
+  return light;
+};
+
+/** How far the letters drift apart, as a part of their size. */
+const DRIFT = 0.16;
+/** How many letters are on their way in at once, when each one fades in. */
+const FADING = 4;
+
+/** Draws a title for a frame of this size. Shown is how many letters are there already, without the ones to come changing its size. Apart is how far they drifted, from 0 to 1. */
+export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: number, shown = Infinity, apart = 0.5): DrawnTitle | null => {
   if (text.sticker) {
     return drawSticker(text, frameWidth, frameHeight);
   }
@@ -241,25 +288,49 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
   const backing = getBackingOf(text);
   const padding = Math.ceil(unit * (backing === 'box' ? 0.032 : 0.05));
   const widest = frameWidth * 0.88;
-  const blocks = [
+  const motion = getMotionOf(text);
+  // There has to be room for the letters where they are the farthest apart
+  const drift = motion === 'drift' ? DRIFT : 0;
+  const unevenLines = [
     { text: title.trim(), line: design.title },
     { text: subtitle.trim(), line: design.subtitle },
-  ]
-    .filter(({ text }) => text)
-    .map(({ text, line }) => {
-      let size = line.size * unit;
+  ].filter(({ text }) => text);
+  const texts = design.isEven && title.trim() ? [...splitEvenly(title.trim()).map((text) => ({ text, line: design.title })), ...unevenLines.slice(1)] : unevenLines;
+  const evenLines = design.isEven ? texts.filter(({ line }) => line === design.title) : [];
+  const evenWidths = evenLines.map(({ text, line }) => {
+    context.font = getFont(line, line.size * unit);
+    return Math.max(1, measure(context, getLetters(text, line), (line.spacing + drift) * line.size * unit));
+  });
+  const widestEven = Math.min(widest, Math.max(0, ...evenWidths));
+  // Many lines have to fit under each other too
+  const evenHeight = evenWidths.reduce((total, width) => total + EVEN_LEADING * design.title.size * unit * Math.min(LARGEST_EVEN, widestEven / width), 0);
+  const evenWidth = widestEven * Math.min(1, (frameHeight * 0.8) / Math.max(1, evenHeight));
+  const blocks = texts.map(({ text, line: { spacing, ...rest } }, order) => {
+    const line = { ...rest, spacing: spacing + drift };
+    const isEven = order < evenLines.length;
+    let size = line.size * unit;
+    context.font = getFont(line, size);
+    // One long word gets smaller instead of leaving the frame
+    const longest = Math.max(...text.split(/\s+/).map((word) => measure(context, getLetters(word, line), line.spacing * size)));
+    size *= Math.min(1, widest / longest);
+    if (isEven) {
       context.font = getFont(line, size);
-      // One long word gets smaller instead of leaving the frame
-      const longest = Math.max(...text.split(/\s+/).map((word) => measure(context, getLetters(word, line), line.spacing * size)));
-      size *= Math.min(1, widest / longest);
-      context.font = getFont(line, size);
-      const room = line.spacing * size;
-      const lines = splitLines(context, text, line, room, widest);
-      return { line, size, room, lines, widths: lines.map((letters) => measure(context, letters, room)), leading: size * 1.12 };
-    });
+      const now = measure(context, getLetters(text, line), line.spacing * size);
+      size *= Math.min(LARGEST_EVEN, evenWidth / Math.max(1, now));
+    }
+    context.font = getFont(line, size);
+    const room = line.spacing * size;
+    const lines = isEven ? [getLetters(text, line)] : splitLines(context, text, line, room, widest);
+    return {
+      line, size, lines,
+      widths: lines.map((letters) => measure(context, letters, room)),
+      room: room - drift * size * (1 - apart),
+      leading: size * (isEven ? EVEN_LEADING : 1.12),
+      gap: order < evenLines.length - 1 ? 0 : design.gap * unit,
+    };
+  });
   const width = Math.max(...blocks.flatMap(({ widths }) => widths));
-  const gap = design.gap * unit;
-  const height = blocks.reduce((total, { lines, leading }) => total + lines.length * leading, 0) + (blocks.length > 1 ? gap : 0);
+  const height = blocks.reduce((total, { lines, leading, gap }, index) => total + lines.length * leading + (index < blocks.length - 1 ? gap : 0), 0);
   canvas.width = Math.ceil(width + padding * 2);
   canvas.height = Math.ceil(height + padding * 2);
 
@@ -276,22 +347,27 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
   context.lineJoin = 'round';
   let y = padding;
   let left = shown;
-  blocks.forEach(({ line, size, room, lines, widths, leading }) => {
+  const paint = design.isMetal ? makeMetal(context, color, canvas.width, canvas.height) : color;
+  blocks.forEach(({ line, size, room, lines, leading, gap }) => {
     context.font = getFont(line, size);
-    const placed: { letter: string; x: number; y: number }[] = [];
-    lines.forEach((letters, index) => {
-      let x = padding + (design.align === 'left' ? 0 : (width - widths[index]) / 2);
+    const placed: { letter: string; x: number; y: number; part: number }[] = [];
+    lines.forEach((letters) => {
+      let x = padding + (design.align === 'left' ? 0 : (width - measure(context, letters, room)) / 2);
       letters.forEach((letter) => {
         if (left > 0) {
-          placed.push({ letter, x, y: y + leading * 0.5 + size * 0.36 });
+          placed.push({ letter, x, y: y + leading * 0.5 + size * 0.36, part: motion === 'letters' ? clamp(left / FADING, 0, 1) : 1 });
         }
         left -= letter.trim() ? 1 : 0;
         x += context.measureText(letter).width + room;
       });
       y += leading;
     });
-    const fill = () => placed.forEach(({ letter, x, y: down }) => context.fillText(letter, x, down));
-    context.fillStyle = color;
+    const fill = () =>
+      placed.forEach(({ letter, x, y: down, part }) => {
+        context.globalAlpha = part;
+        context.fillText(letter, x, down);
+      });
+    context.fillStyle = paint;
     if (backing === 'shadow') {
       context.shadowColor = isDark(color) ? 'rgb(255 255 255 / 0.5)' : 'rgb(0 0 0 / 0.45)';
       context.shadowBlur = Math.max(2, unit * 0.014);
@@ -300,7 +376,10 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
     if (backing === 'outline') {
       context.strokeStyle = isDark(color) ? '#ffffff' : 'rgb(0 0 0 / 0.88)';
       context.lineWidth = Math.max(2, size * 0.13);
-      placed.forEach(({ letter, x, y: down }) => context.strokeText(letter, x, down));
+      placed.forEach(({ letter, x, y: down, part }) => {
+        context.globalAlpha = part;
+        context.strokeText(letter, x, down);
+      });
     }
     if (backing === 'glow') {
       context.shadowColor = color;
@@ -313,6 +392,7 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
       context.fillStyle = `color-mix(in srgb, ${color} 35%, white)`;
     }
     fill();
+    context.globalAlpha = 1;
     y += gap;
   });
   return { canvas, width: canvas.width / frameWidth, height: canvas.height / frameHeight };
@@ -324,35 +404,76 @@ const ease = (part: number): number => 1 - (1 - clamp(part, 0, 1)) ** 3;
 
 /** Letters a second, for titles that get written. */
 const LETTERS = 18;
+const FAST_LETTERS = 34;
+/** How far out of focus a title begins or ends, as a part of the frame. */
+const OUT_OF_FOCUS = 0.03;
+const SLAM = 0.22;
 const WORDS = 4;
 
 const countLetters = (text: string): number => [...text.replace(/\s/g, '')].length;
 
 /** How many letters a title shows already, or undefined when all of them come together. */
 export const countShown = ({ title, subtitle }: TitleText, motion: TitleMotion, seconds: number, duration: number): number | undefined => {
-  if (motion !== 'type' && motion !== 'words') {
+  if (motion !== 'type' && motion !== 'words' && motion !== 'fast' && motion !== 'letters') {
     return undefined;
   }
   const words = `${title.trim()} ${subtitle.trim()}`.trim().split(/\s+/);
   const letters = countLetters(words.join(''));
   // Everyone needs some time to read it once it's all there
-  const time = Math.min(duration * 0.5, motion === 'type' ? letters / LETTERS : words.length / WORDS);
+  const time = Math.min(duration * 0.5, motion === 'words' ? words.length / WORDS : letters / (motion === 'fast' ? FAST_LETTERS : LETTERS));
   const part = clamp(seconds / Math.max(time, 0.01), 0, 1);
   if (part === 1) {
     return undefined;
   }
-  return motion === 'type' ? Math.floor(part * letters) : countLetters(words.slice(0, Math.floor(part * words.length) + 1).join(''));
+  if (motion === 'letters') {
+    // The last ones still have to get all of their color, and steps this small can't be seen
+    return Math.round(part * (letters + FADING) * 8) / 8;
+  }
+  return motion !== 'words' ? Math.floor(part * letters) : countLetters(words.slice(0, Math.floor(part * words.length) + 1).join(''));
 };
 
+/** How far the letters of a title drifted apart by then, from 0 to 1. */
+export const getApart = (motion: TitleMotion, seconds: number, duration: number): number | undefined => (motion === 'drift' ? clamp(seconds / duration, 0, 1) : undefined);
+
+export interface TitleMoment {
+  opacity: number;
+  zoom: number;
+  down: number;
+  across: number;
+  /** Out of focus, as a part of the frame. */
+  soft: number;
+}
+
 /** How a title looks at a moment. Times are in seconds. */
-export const getTitleMotion = (motion: TitleMotion, seconds: number, duration: number): { opacity: number; zoom: number; down: number; across: number } => {
-  const comes = ease(seconds / Math.min(COME_IN, duration / 3));
-  const goes = clamp((duration - seconds) / Math.min(GO_AWAY, duration / 3), 0, 1);
-  const isWritten = motion === 'type' || motion === 'words';
+export const getTitleMotion = (motion: TitleMotion, seconds: number, duration: number, away: TitleAway = 'soft'): TitleMoment => {
+  const isSlow = motion === 'slow' || motion === 'drift';
+  const comes = ease(seconds / Math.min(isSlow ? 1.8 : motion === 'focus' ? 1.1 : COME_IN, duration / 3));
+  const goes = away === 'cut' ? 1 : clamp((duration - seconds) / Math.min(GO_AWAY, duration / 3), 0, 1);
+  const isWritten = motion === 'type' || motion === 'words' || motion === 'fast' || motion === 'letters';
+  const through = seconds / duration;
+  // It falls faster and faster, and goes on growing a little once it's there
+  const slam = clamp(seconds / Math.min(SLAM, duration / 4), 0, 1) ** 2;
+  const getComing = (): number => (motion === 'none' || isWritten ? 1 : motion === 'slam' ? 0.25 + 0.75 * slam : comes);
+  const getZoom = (): number => {
+    switch (motion) {
+      case 'open':
+        return 0.94 + 0.06 * comes + 0.03 * through;
+      case 'pop':
+        return 1.18 - 0.18 * comes;
+      case 'slam':
+        return 3.4 - 2.4 * slam + 0.06 * through;
+      case 'slow':
+      case 'focus':
+        return 1 + 0.04 * through;
+      default:
+        return 1;
+    }
+  };
   return {
-    opacity: motion === 'none' ? 1 : isWritten ? goes : comes * goes,
-    zoom: motion === 'open' ? 0.94 + 0.06 * comes + 0.03 * (seconds / duration) : motion === 'pop' ? 1.18 - 0.18 * comes : 1,
+    opacity: getComing() * goes,
+    zoom: getZoom(),
     down: motion === 'rise' ? 0.018 * (1 - comes) : 0,
     across: motion === 'slide' ? -0.12 * (1 - comes) : 0,
+    soft: Math.max(motion === 'focus' ? OUT_OF_FOCUS * (1 - comes) : 0, away === 'blur' ? OUT_OF_FOCUS * (1 - goes) : 0),
   };
 };

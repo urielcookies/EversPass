@@ -6,7 +6,8 @@ import { getZoom } from './scene';
 import { loadLuts } from './luts';
 import { createPainter, type Painter } from './painter';
 import { getStripCell, loadStrip } from './strips';
-import { getSpan, updateClip } from './timeline';
+import { GRADES, withoutKeys } from './keyPoints';
+import { changeClip, getSpan } from './timeline';
 import { toSeconds, type Clip, type Grade, type Media, type Shape, type Timeline } from './types';
 
 /** Small pictures say enough about light and color. They have the video's shape, so only what people see counts. */
@@ -256,7 +257,7 @@ export const learnCameraMatch = async (timeline: Timeline, model: Clip, other: C
 type Changes = ReadonlyMap<string, Grade>;
 
 export const applyGrades = (timeline: Timeline, grades: Changes): Timeline =>
-  [...grades].reduce((current, [id, grade]) => updateClip(current, id, { grade: cleanGrade(grade) }), timeline);
+  [...grades].reduce((current, [id, grade]) => changeClip(current, id, (clip) => ({ grade: cleanGrade(grade), keys: withoutKeys(clip, GRADES) })), timeline);
 
 /** One tap for one clip or for many. */
 export const fixAll = async (timeline: Timeline, clips: readonly Clip[], getMedia: (clip: Clip) => Media | undefined): Promise<Changes> => {

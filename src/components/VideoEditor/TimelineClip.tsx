@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { Gauge, Rewind, Snowflake, TriangleAlert } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { leaveCopy } from '@/lib/motion';
+import { getKeyTimes } from '@/lib/videoEditor/keyPoints';
 import { getMediaTime, getSpan, getSpeed } from '@/lib/videoEditor/timeline';
 import { toSeconds, toTicks, type Clip, type Media } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
@@ -140,12 +141,21 @@ const TimelineClip = memo(
               {speed !== 1 && !clip.isFrozen && <span className="shrink-0 tabular-nums">{speed}x</span>}
             </span>
           )}
-          {!clip.move &&
-            clip.points?.map(({ at }) => (
-              <span key={at} aria-hidden className="pointer-events-none absolute bottom-1.5 h-2 w-2 -translate-x-1/2 rotate-45 bg-white ring-1 ring-slate-950/60" style={{ left: toSeconds(at) * pixelsPerSecond }} />
-            ))}
           {isSelected && <span aria-hidden className={cn('pointer-events-none absolute inset-0 border-amber-500 dark:border-amber-300', isOneOfMany ? 'rounded-[5px] border-[3px]' : 'border-y-2')} />}
         </div>
+        <span aria-hidden className="pointer-events-none absolute inset-0 z-[11] [clip-path:inset(0_-6px)]">
+          {getKeyTimes(clip).map((at, index) => (
+            <span
+              key={index}
+              data-key={at}
+              className={cn(
+                'absolute bottom-1.5 h-2 w-2 -translate-x-1/2 rotate-45 bg-white ring-1 ring-slate-950/60',
+                isSelected && !isOneOfMany && !isLocked && "pointer-events-auto h-2.5 w-2.5 cursor-ew-resize touch-none bg-amber-300 before:absolute before:-inset-1.5 before:content-[''] [@media(pointer:coarse)]:before:-inset-3",
+              )}
+              style={{ left: toSeconds(at) * pixelsPerSecond }}
+            />
+          ))}
+        </span>
         {isSelected && !isOneOfMany && !isLocked && !isMissing && (
           <>
             <span

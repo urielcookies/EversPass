@@ -1,3 +1,4 @@
+import { isEqual } from 'lodash-es';
 import { useStore } from '@nanostores/react';
 import { usePageText } from '@/i18n/usePageText';
 import { Button } from '@/components/ui/button';
@@ -13,8 +14,10 @@ import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { LOOKS } from '@/lib/videoEditor/looks';
 import { changeAt, removePoint, setPoint, stopMoving } from '@/lib/videoEditor/moves';
 import { changeClip, changesSound, getSpan, getSpeed, getVideoClips, NO_END, setRamp, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
-import { isSongFile, toSeconds, toTicks, type Clip, type Look, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
+import { isSongFile, toSeconds, toTicks, type Clip, type Crop, type KeyName, type Look, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
+import { NO_CROP, withoutKeys } from '@/lib/videoEditor/keyPoints';
 import ColorPanel from './ColorPanel';
+import { KeyButton } from './KeyPoints';
 import { Chips, NumberField, Section, Slider, toPercent } from './controls';
 import { startLook, type ColorTools } from './useColorTools';
 import SpeedCurve, { RampChips, type ChangeRamp } from './SpeedCurve';
@@ -30,6 +33,8 @@ interface InspectorProps {
   onChange: ChangeTimeline;
   onDone: () => void;
   onEditTitle: () => void;
+  /** Missing where this device can't do it. */
+  onBehind?: () => void;
   color: ColorTools;
   improve: ImproveTools;
   /** Takes the sound out of the clip. */
@@ -52,11 +57,13 @@ interface InspectorProps {
   parts: readonly ValuePart[];
 }
 
+/** Something always has to be left of the picture. */
+const MOST_CROP = 0.95;
 /** In seconds. The slider only goes to 20, where it's still easy to aim. */
 const LONGEST_FREEZE = 600;
 /** What shows with the color tools. Everything else belongs to the editing tools. */
-const COLOR_PARTS = ['graph', 'copy', 'camera', 'light', 'wheels', 'curves', 'look'] as const;
-const EDIT_PARTS = ['title', 'place', 'movement', 'moment', 'position', 'freeze', 'speed', 'steady', 'zoom', 'sound', 'transition', 'effect', 'fades', 'video-fades', 'preview'] as const;
+const COLOR_PARTS = ['graph', 'copy', 'camera', 'light', 'grain', 'wheels', 'curves', 'look'] as const;
+const EDIT_PARTS = ['title', 'speed', 'freeze', 'moment', 'transition', 'steady', 'position', 'place', 'crop', 'opacity', 'zoom', 'movement', 'effect', 'sound', 'fades', 'video-fades', 'preview'] as const;
 export type ValuePart = (typeof COLOR_PARTS)[number] | (typeof EDIT_PARTS)[number];
 export const VALUE_PAGES: Record<'edit' | 'color', readonly ValuePart[]> = { edit: EDIT_PARTS, color: COLOR_PARTS };
 
@@ -65,11 +72,15 @@ const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Ligh
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
   const lookItems = [{ value: null, name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...color.lutItems];
+
+  /** Sounds and pictures alike: every value with one of these can change while the clip plays. */
+  const getKeyButton = (label: string, name: KeyName) =>
+    clip && <KeyButton label={t(label)} name={name} clip={clip} time={time} getTime={getTime} onChange={(getChange) => onChange((current) => changeClip(current, clip.id, getChange))} />;
 
   const lookFields = (look: Look | undefined, group: string, save: (look: Look | undefined) => void) => (
     <>
@@ -85,7 +96,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
         }}
       />
       {look && (
-        <Slider key={group} label={t('Strength')} value={look.strength} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => save({ ...look, strength })} onDone={onDone} />
+        <Slider key={group} label={t('Strength')} value={look.strength} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => save({ ...look, strength })} onDone={onDone} extra={getKeyButton('Strength', 'look')} />
       )}
     </>
   );
@@ -112,12 +123,17 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
   const { id, place, zoom, text } = clip;
   const update = (change: Partial<Clip>, group: string) => onChange((current) => changeClip(current, id, (now) => changeAt(now, getTime(), change)), `${group}-${id}`);
   const changeNow = (getChange: (now: Clip) => Partial<Clip>) => onChange((current) => changeClip(current, id, getChange));
-  const slide = (label: string, value: number, range: [number, number, number], usual: number, format: (value: number) => string, save: (value: number) => void) => (
-    <Slider label={t(label)} value={value} min={range[0]} max={range[1]} step={range[2]} usual={usual} format={format} onChange={save} onDone={onDone} />
+  const slide = (label: string, value: number, range: [number, number, number], usual: number, format: (value: number) => string, save: (value: number) => void, key?: KeyName) => (
+    <Slider extra={key && getKeyButton(label, key)} label={t(label)} value={value} min={range[0]} max={range[1]} step={range[2]} usual={usual} format={format} onChange={save} onDone={onDone} />
   );
   const view = clip.view ?? USUAL_VIEW;
   const setView = (change: Partial<View>) => update({ view: cleanView({ ...view, ...change }) }, 'view');
   const setPlace = (change: Partial<Place>) => place && update({ place: { ...place, ...change } }, 'place');
+  const crop = clip.crop ?? NO_CROP;
+  const setCrop = (change: Partial<Crop>) => {
+    const next = { ...crop, ...change };
+    update({ crop: isEqual(next, NO_CROP) ? undefined : next }, 'crop');
+  };
   const hasPicture = !clip.isSound && (media?.kind === 'video' || media?.kind === 'picture');
   const isMoving = !clip.isSound && media?.kind === 'video';
   const speed = getSpeed(clip);
@@ -132,74 +148,12 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           <Button variant="secondary-cta" className="h-10 w-full" onClick={onEditTitle}>
             {t(text.sticker ? 'Change the sticker' : 'Edit the title')}
           </Button>
+          {onBehind && (
+            <Button variant="secondary-cta" className="h-10 w-full" onClick={onBehind}>
+              {t(clip.behind ? 'Change what it is behind' : 'Behind something')}
+            </Button>
+          )}
           {text.sticker && <LoopChips clip={clip} onChange={(loop) => onLoop(clip, loop)} />}
-        </Section>
-      )}
-      {shows('place') && place && (
-        <Section part="place" title={t('Place')}>
-          {slide('Left and right', place.x, [0, 1, 0.005], 0.5, toPercent, (x) => setPlace({ x }))}
-          {slide('Up and down', place.y, [0, 1, 0.005], 0.5, toPercent, (y) => setPlace({ y }))}
-          {slide('Size', place.size, [0.05, 2, 0.01], 1, toPercent, (size) => setPlace({ size }))}
-          {slide('Turn', place.turn, [-180, 180, 1], 0, (value) => `${value}°`, (turn) => setPlace({ turn }))}
-          {slide('Opacity', place.opacity, [0, 1, 0.01], 1, toPercent, (opacity) => setPlace({ opacity }))}
-        </Section>
-      )}
-      {shows('movement') && (place || (isMain && hasPicture)) && (
-        <Section part="movement" title={t('Movement')}>
-          {place && <MoveChips clip={clip} onChange={(move) => onMove(clip, move)} />}
-          <MovePoints
-            clip={clip}
-            time={time}
-            onSet={() => changeNow((now) => setPoint(now, getTime()))}
-            onRemove={() => changeNow((now) => removePoint(now, getTime()))}
-            onRemoveAll={() => changeNow((now) => stopMoving(now, getTime()))}
-            onSeek={onSeek}
-          />
-        </Section>
-      )}
-      {shows('moment') && isMoving && media && (clip.isFrozen || toSeconds(media.duration - getSpan(clip)) > 0.1) && (
-        <Section part="moment" title={t('Other moment')}>
-          <MomentPicker clip={clip} media={media} onChange={(offset) => onMoment(clip, offset)} onDone={onMomentDone} />
-          <p className="text-xs text-slate-600 dark:text-slate-400">{t('Drag the frame to show another part of this file. The clip keeps its length and its place.')}</p>
-        </Section>
-      )}
-      {shows('position') && isMain && hasPicture && (
-        <Section part="position" title={t('Position')}>
-          <Chips<Clip['fit'] | 'blur'>
-            label={t('Shape')}
-            items={[
-              { value: 'fill', name: t('Fill the frame') },
-              { value: 'fit', name: t('Show all of it') },
-              { value: 'blur', name: t('Blurred edges') },
-            ]}
-            value={clip.fit === 'fit' && clip.backdrop ? 'blur' : clip.fit}
-            onChange={(next) => update({ ...setFit(clip, next === 'fill' ? 'fill' : 'fit'), backdrop: next === 'blur' ? next : undefined }, 'fit')}
-          />
-          {slide('Size', view.size, [getSmallestView(clip.fit), LARGEST_VIEW, 0.01], 1, toPercent, (size) => setView({ size }))}
-          {slide('Left and right', view.x, [-1, 1, 0.01], 0, toPercent, (x) => setView({ x }))}
-          {slide('Up and down', view.y, [-1, 1, 0.01], 0, toPercent, (y) => setView({ y }))}
-          {slide('Straighten', view.turn, [-MOST_TURN, MOST_TURN, 0.5], 0, (value) => `${value}°`, (turn) => setView({ turn }))}
-          <p className="text-xs text-slate-600 dark:text-slate-400">{t('You can also drag the picture itself, and pinch or scroll to make it larger.')}</p>
-        </Section>
-      )}
-      {hasPicture && media && (
-        <ColorPanel
-          timeline={timeline}
-          clip={clip}
-          media={media}
-          tools={color}
-          onChange={update}
-          onChangeAll={(change) => onChange((current) => getVideoClips(current).reduce((result, item) => updateClip(result, item.id, change), current))}
-          onDone={onDone}
-          getCanvas={getCanvas}
-          shows={shows}
-        />
-      )}
-      {shows('look') && hasPicture && <Section part="look" title={t('Creative look')}>{lookFields(clip.look, `look-${id}`, (look) => update({ look }, 'look'))}</Section>}
-      {shows('freeze') && clip.isFrozen && (
-        <Section part="freeze" title={t('Freeze')}>
-          {slide('How long it stays', toSeconds(clip.duration), [0.1, 20, 0.1], 2, toTime, (seconds) => onChange((current) => trimEnd(current, id, clip.start + toTicks(seconds), NO_END), `length-${id}`))}
-          <NumberField label={t('Exact length')} value={toSeconds(clip.duration)} min={0.1} max={LONGEST_FREEZE} unit={t('seconds')} onChange={(seconds) => onChange((current) => trimEnd(current, id, clip.start + toTicks(seconds), NO_END))} />
         </Section>
       )}
       {shows('speed') && isMoving && !clip.isFrozen && (
@@ -235,6 +189,31 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           )}
         </Section>
       )}
+      {shows('freeze') && clip.isFrozen && (
+        <Section part="freeze" title={t('Freeze')}>
+          {slide('How long it stays', toSeconds(clip.duration), [0.1, 20, 0.1], 2, toTime, (seconds) => onChange((current) => trimEnd(current, id, clip.start + toTicks(seconds), NO_END), `length-${id}`))}
+          <NumberField label={t('Exact length')} value={toSeconds(clip.duration)} min={0.1} max={LONGEST_FREEZE} unit={t('seconds')} onChange={(seconds) => onChange((current) => trimEnd(current, id, clip.start + toTicks(seconds), NO_END))} />
+        </Section>
+      )}
+      {shows('moment') && isMoving && media && (clip.isFrozen || toSeconds(media.duration - getSpan(clip)) > 0.1) && (
+        <Section part="moment" title={t('Other moment')}>
+          <MomentPicker clip={clip} media={media} onChange={(offset) => onMoment(clip, offset)} onDone={onMomentDone} />
+          <p className="text-xs text-slate-600 dark:text-slate-400">{t('Drag the frame to show another part of this file. The clip keeps its length and its place.')}</p>
+        </Section>
+      )}
+      {shows('transition') && isMain && hasPicture && !isFirst && (
+        <Section part="transition" title={t('Transition from the clip before')}>
+          <TransitionChips clip={clip} onChange={(changes) => update(changes, 'transition')} />
+          {clip.dissolve !== undefined && (
+            <>
+              {slide('Takes', toSeconds(clip.dissolve), [0.1, 2, 0.05], getTransitionSeconds(clip.transition ?? 'blend'), toTime, (seconds) => update({ dissolve: toTicks(seconds) }, 'dissolve'))}
+              <Button variant="secondary-cta" className="h-10 w-full" onClick={() => onChange((current) => setEveryTransition(current, clip))}>
+                {t('Use it on every cut')}
+              </Button>
+            </>
+          )}
+        </Section>
+      )}
       {shows('steady') && isMoving && (
         <Section part="steady" title={t('Shaky video')}>
           {media?.motion ? (
@@ -244,6 +223,48 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
               {t('Make it steady')}
             </Button>
           )}
+        </Section>
+      )}
+      {shows('position') && isMain && hasPicture && (
+        <Section part="position" title={t('Position')}>
+          <Chips<Clip['fit'] | 'blur'>
+            label={t('Shape')}
+            items={[
+              { value: 'fill', name: t('Fill the frame') },
+              { value: 'fit', name: t('Show all of it') },
+              { value: 'blur', name: t('Blurred edges') },
+            ]}
+            value={clip.fit === 'fit' && clip.backdrop ? 'blur' : clip.fit}
+            onChange={(next) => update({ ...setFit(clip, next === 'fill' ? 'fill' : 'fit'), backdrop: next === 'blur' ? next : undefined }, 'fit')}
+          />
+          {slide('Size', view.size, [getSmallestView(clip.fit), LARGEST_VIEW, 0.01], 1, toPercent, (size) => setView({ size }))}
+          {slide('Left and right', view.x, [-1, 1, 0.01], 0, toPercent, (x) => setView({ x }))}
+          {slide('Up and down', view.y, [-1, 1, 0.01], 0, toPercent, (y) => setView({ y }))}
+          {slide('Straighten', view.turn, [-MOST_TURN, MOST_TURN, 0.5], 0, (value) => `${value}°`, (turn) => setView({ turn }))}
+          <p className="text-xs text-slate-600 dark:text-slate-400">{t('You can also drag the picture itself, and pinch or scroll to make it larger.')}</p>
+        </Section>
+      )}
+      {shows('place') && place && (
+        <Section part="place" title={t('Place')}>
+          {slide('Left and right', place.x, [0, 1, 0.005], 0.5, toPercent, (x) => setPlace({ x }))}
+          {slide('Up and down', place.y, [0, 1, 0.005], 0.5, toPercent, (y) => setPlace({ y }))}
+          {slide('Size', place.size, [0.05, 2, 0.01], 1, toPercent, (size) => setPlace({ size }))}
+          {slide('Turn', place.turn, [-180, 180, 1], 0, (value) => `${value}°`, (turn) => setPlace({ turn }))}
+          {slide('Opacity', place.opacity, [0, 1, 0.01], 1, toPercent, (opacity) => setPlace({ opacity }), 'opacity')}
+        </Section>
+      )}
+      {shows('crop') && hasPicture && (
+        <Section part="crop" title={t('Crop')}>
+          {slide('Left', crop.left, [0, MOST_CROP, 0.005], 0, toPercent, (left) => setCrop({ left }), 'cropLeft')}
+          {slide('Right', crop.right, [0, MOST_CROP, 0.005], 0, toPercent, (right) => setCrop({ right }), 'cropRight')}
+          {slide('Top', crop.top, [0, MOST_CROP, 0.005], 0, toPercent, (top) => setCrop({ top }), 'cropTop')}
+          {slide('Bottom', crop.bottom, [0, MOST_CROP, 0.005], 0, toPercent, (bottom) => setCrop({ bottom }), 'cropBottom')}
+        </Section>
+      )}
+      {shows('opacity') && (text || hasPicture) && (
+        <Section part="opacity" title={t(place ? 'Blur' : 'Opacity and blur')}>
+          {!place && slide('Opacity', clip.opacity ?? 1, [0, 1, 0.01], 1, toPercent, (opacity) => update({ opacity: opacity === 1 ? undefined : opacity }, 'opacity'), 'opacity')}
+          {slide('Blur', clip.blur ?? 0, [0, 1, 0.01], 0, toPercent, (blur) => update({ blur: blur || undefined }, 'blur'), 'blur')}
         </Section>
       )}
       {shows('zoom') && hasPicture && (
@@ -263,9 +284,43 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           {zoom && slide('Takes', toSeconds(zoom.over ?? clip.duration), [0.1, Math.max(0.2, toSeconds(clip.duration)), 0.05], toSeconds(clip.duration), toTime, (over) => update({ zoom: { ...zoom, over: over >= toSeconds(clip.duration) - 0.03 ? undefined : toTicks(over) } }, 'zoom'))}
         </Section>
       )}
+      {shows('movement') && (place || (isMain && hasPicture)) && (
+        <Section part="movement" title={t('Movement')}>
+          {place && <MoveChips clip={clip} onChange={(move) => onMove(clip, move)} />}
+          <MovePoints
+            clip={clip}
+            time={time}
+            onSet={() => changeNow((now) => setPoint(now, getTime()))}
+            onRemove={() => changeNow((now) => removePoint(now, getTime()))}
+            onRemoveAll={() => changeNow((now) => stopMoving(now, getTime()))}
+            onSeek={onSeek}
+          />
+        </Section>
+      )}
+      {hasPicture && media && (
+        <ColorPanel
+          timeline={timeline}
+          clip={clip}
+          media={media}
+          tools={color}
+          onChange={update}
+          onChangeAll={(change) => onChange((current) => getVideoClips(current).reduce((result, item) => updateClip(result, item.id, { ...change, keys: withoutKeys(item) }), current))}
+          getKeyButton={getKeyButton}
+          onDone={onDone}
+          getCanvas={getCanvas}
+          shows={shows}
+        />
+      )}
+      {shows('look') && hasPicture && <Section part="look" title={t('Creative look')}>{lookFields(clip.look, `look-${id}`, (look) => update({ look }, 'look'))}</Section>}
+      {shows('effect') && isMain && hasPicture && (
+        <Section part="effect" title={t('Effect')}>
+          <EffectChips clip={clip} onChange={(changes) => update(changes, 'effect')} />
+          {clip.effect && slide('Strength', clip.effect.strength, [0.05, 1, 0.01], USUAL_STRENGTH, toPercent, (strength) => clip.effect && update({ effect: { ...clip.effect, strength } }, 'effect-strength'), 'effect')}
+        </Section>
+      )}
       {shows('sound') && !text && media?.hasSound && !clip.isFrozen && (!changesSound(clip) || clip.hasSpeedSound) && (
         <Section part="sound" title={t('Sound')}>
-          {slide('Volume', clip.volume ?? 1, [0, 2, 0.01], 1, toPercent, (volume) => update({ volume: volume === 1 ? undefined : volume }, 'volume'))}
+          {slide('Volume', clip.volume ?? 1, [0, 2, 0.01], 1, toPercent, (volume) => update({ volume: volume === 1 ? undefined : volume }, 'volume'), 'volume')}
           {isSongFile(media) && (
             <Button variant="secondary-cta" className="h-10 w-full" onClick={onPickPart}>
               {t('Choose the part')}
@@ -275,31 +330,12 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
             <Chips<string> label={t('Hear this clip')} items={[{ value: 'no', name: t('Like the others') }, { value: 'yes', name: t('Hear this clip') }]} value={clip.isHeard ? 'yes' : 'no'} onChange={(value) => update({ isHeard: value === 'yes' || undefined }, 'heard')} />
           )}
           {clip.isHeard && slide('How loud the song stays', timeline.songUnder ?? UNDER_VOICE, [0, 1, 0.01], UNDER_VOICE, toPercent, (songUnder) => onChange((current) => ({ ...current, songUnder }), 'song-under'))}
-          {isMoving && clip.volume !== 0 && (
+          {isMoving && (clip.volume !== 0 || clip.keys?.volume) && (
             <Button variant="secondary-cta" className="h-10 w-full" onClick={onSeparate}>
               {t('Separate sound')}
             </Button>
           )}
           <Chips<string> label={t('Clean voice')} items={[{ value: 'no', name: t('As filmed') }, { value: 'yes', name: t('Clean voice') }]} value={clip.hasCleanVoice ? 'yes' : 'no'} onChange={(value) => (value === 'yes') !== Boolean(clip.hasCleanVoice) && improve.toggleVoice(clip)} />
-        </Section>
-      )}
-      {shows('transition') && isMain && hasPicture && !isFirst && (
-        <Section part="transition" title={t('Transition from the clip before')}>
-          <TransitionChips clip={clip} onChange={(changes) => update(changes, 'transition')} />
-          {clip.dissolve !== undefined && (
-            <>
-              {slide('Takes', toSeconds(clip.dissolve), [0.1, 2, 0.05], getTransitionSeconds(clip.transition ?? 'blend'), toTime, (seconds) => update({ dissolve: toTicks(seconds) }, 'dissolve'))}
-              <Button variant="secondary-cta" className="h-10 w-full" onClick={() => onChange((current) => setEveryTransition(current, clip))}>
-                {t('Use it on every cut')}
-              </Button>
-            </>
-          )}
-        </Section>
-      )}
-      {shows('effect') && isMain && hasPicture && (
-        <Section part="effect" title={t('Effect')}>
-          <EffectChips clip={clip} onChange={(changes) => update(changes, 'effect')} />
-          {clip.effect && slide('Strength', clip.effect.strength, [0.05, 1, 0.01], USUAL_STRENGTH, toPercent, (strength) => clip.effect && update({ effect: { ...clip.effect, strength } }, 'effect-strength'))}
         </Section>
       )}
       {shows('fades') && (

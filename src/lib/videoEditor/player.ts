@@ -69,7 +69,7 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setT
 
 /** Plays a timeline. The sound keeps the time, and pictures follow it. */
 /** What only changes how a video looks, so it can go on playing. */
-const LOOKS_ONLY = ['look', 'match', 'camera', 'grade', 'view', 'fit', 'zoom', 'steady', 'place', 'text'] as const;
+const LOOKS_ONLY = ['look', 'match', 'camera', 'grade', 'view', 'fit', 'zoom', 'steady', 'place', 'opacity', 'blur', 'crop', 'text'] as const;
 
 const playsTheSame = (before: Timeline, after: Timeline): boolean =>
   before.shape === after.shape &&

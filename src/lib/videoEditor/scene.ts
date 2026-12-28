@@ -1,18 +1,19 @@
-import { clamp } from 'lodash-es';
+import { clamp, partition } from 'lodash-es';
+import { DRAFT_ID, findMask, type Mask, type Point } from './behind';
 import { drawCaption } from './captionArt';
 import { getCaptionAt, getCaptionPlace, getCaptionStyle, type CaptionLine } from './captions';
-import type { ItemMotion, SceneItem } from './compositor';
+import { findInPicture, type ItemMotion, type SceneItem } from './compositor';
 import { getEffect, joinMotions } from './effects';
 import { moveAcross } from './framing';
 import { getLight } from './levels';
 import { getItemColor, getLookValues } from './looks';
 import type { OpenMedia } from './media';
-import { getPlaceAt, getViewAt } from './moves';
+import { getViewAt, holdAt } from './moves';
 import type { Painter, PictureCopy } from './painter';
 import { getSteady } from './steady';
 import { getLoop } from './stickers';
 import { getMediaTime, getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
-import { countShown, drawTitle, getMotionOf, getTitleMotion, hasTitleFonts, isFontLoaded, loadFont, loadTitleFonts } from './titles';
+import { countShown, drawTitle, getApart, getAwayOf, getMotionOf, getTitleMotion, hasTitleFonts, isFontLoaded, loadFont, loadTitleFonts } from './titles';
 import { getTransition } from './transitions';
 import { SHAPE_RATIOS, toSeconds, type Clip, type Timeline } from './types';
 
@@ -60,6 +61,10 @@ export const needsScene = (timeline: Timeline, main: Clip | undefined, time: num
     (main.zoom !== undefined ||
       main.view !== undefined ||
       main.points !== undefined ||
+      main.keys !== undefined ||
+      main.opacity !== undefined ||
+      main.blur !== undefined ||
+      main.crop !== undefined ||
       main.effect !== undefined ||
       main.backdrop !== undefined ||
       Boolean(main.steady && media?.motion) ||
@@ -81,8 +86,17 @@ const getView = (timeline: Timeline, clip: Clip, picture: ScenePicture, time: nu
     ? moveAcross(getViewAt(clip, time), (picture.width * (picture.part?.[2] ?? 1)) / (picture.height * (picture.part?.[3] ?? 1)), SHAPE_RATIOS[timeline.shape], clip.fit, getZoom(clip, time), clip.zoom.across, clamp((time - clip.start) / clip.duration, 0, 1))
     : getViewAt(clip, time);
 
+/** The largest blur there is, as a part of the frame. */
+const MOST_BLUR = 0.07;
+/** Letters can't be read anymore long before that, and there is only a little room around them. */
+const MOST_TITLE_BLUR = 0.035;
+/** Strong blur needs smaller steps at the beginning, where every bit shows. */
+const getSoft = ({ blur = 0, text }: Clip, other = 0): number => Math.hypot((text ? MOST_TITLE_BLUR : MOST_BLUR) * blur ** 1.5, other);
+
 /** A clip of the video itself, with its own effect and what a transition does to it. */
-const buildClip = (timeline: Timeline, clip: Clip, picture: ScenePicture, time: number, media: OpenMedia | undefined, motion: ItemMotion): SceneItem => {
+const buildClip = (timeline: Timeline, source: Clip, picture: ScenePicture, time: number, media: OpenMedia | undefined, motion: ItemMotion): SceneItem => {
+  // Its view goes on by itself, because a slow move across needs the time too
+  const clip = { ...holdAt(source, time), view: source.view };
   const moved = clip.effect ? joinMotions(getEffect(clip.effect, toSeconds(time - clip.start)), motion) : motion;
   return {
     ...picture,
@@ -94,8 +108,19 @@ const buildClip = (timeline: Timeline, clip: Clip, picture: ScenePicture, time: 
     color: getItemColor(timeline, clip, media?.log),
     steady: steadyClip(clip, media, picture, time),
     hasBackdrop: clip.backdrop === 'blur',
+    opacity: (moved.opacity ?? 1) * (clip.opacity ?? 1),
+    soft: getSoft(clip, moved.soft),
+    crop: clip.crop,
   };
 };
+
+/** Which place of a clip's own picture someone tapped in the frame. */
+export const findTapped = (timeline: Timeline, clip: Clip, size: { width: number; height: number }, media: OpenMedia | undefined, time: number, tap: Point): Point =>
+  findInPicture(
+    { ...size, fit: clip.fit, view: getViewAt(clip, time), zoom: getZoom(clip, time), steady: getSteady(media?.motion, clip.steady, toSeconds(getMediaTime(clip, time))) },
+    SHAPE_RATIOS[timeline.shape],
+    tap,
+  );
 
 export interface SceneSources {
   main: ScenePicture | null;
@@ -111,30 +136,49 @@ export interface SceneSources {
 export const buildScene = (timeline: Timeline, main: Clip | undefined, time: number, sources: SceneSources, art: SceneArt): SceneItem[] => {
   const items: SceneItem[] = [];
   const getMedia = ({ mediaId }: Clip) => sources.getMedia(mediaId);
+  /** The clips of the video in this frame, and how much of each one is there. */
+  const under: { item: SceneItem; mediaId: string; seconds: number; part: number }[] = [];
+  const addUnder = (clip: Clip, picture: ScenePicture, motion: ItemMotion, part: number) => {
+    const item = buildClip(timeline, clip, picture, time, getMedia(clip), motion);
+    items.push(item);
+    under.push({ item, mediaId: clip.mediaId, seconds: picture.seconds ?? toSeconds(getMediaTime(clip, time)), part });
+  };
   if (main && sources.main) {
     const dissolve = getDissolve(timeline, main);
     const passed = time - main.start;
     const isBlending = dissolve !== null && sources.tail !== null && passed < dissolve.duration;
     const { before, after } = isBlending ? getTransition(main.transition ?? 'blend', clamp(passed / dissolve.duration, 0, 1)) : { before: {}, after: {} };
     if (isBlending && sources.tail) {
-      items.push(buildClip(timeline, dissolve.before, sources.tail, time, getMedia(dissolve.before), before));
+      addUnder(dissolve.before, sources.tail, before, 1 - clamp(passed / dissolve.duration, 0, 1));
     }
-    items.push(buildClip(timeline, main, sources.main, time, getMedia(main), after));
+    addUnder(main, sources.main, after, 1);
   }
-  getLayersAt(timeline, time).forEach((clip) => {
-    const { start, duration, fadeIn = 0, fadeOut = 0 } = clip;
-    const place = getPlaceAt(clip, time);
+  const findFront = (clip: Clip): { mask: Mask; item: SceneItem; part: number }[] =>
+    clip.behind
+      ? under.flatMap(({ item, mediaId, seconds, part }) => {
+          const mask = findMask(clip, mediaId, seconds);
+          return mask ? [{ mask, item, part }] : [];
+        })
+      : [];
+  const layers = getLayersAt(timeline, time).map((clip) => ({ clip, front: findFront(clip) }));
+  // What is behind someone in the video is also under everything else on top of it
+  const [behind, others] = partition(layers, ({ front }) => front.length > 0);
+  [...behind, ...others].forEach(({ clip: source, front }) => {
+    const clip = holdAt(source, time);
+    const { start, duration, fadeIn = 0, fadeOut = 0, place } = clip;
     if (!place) {
       return;
     }
     if (clip.text) {
       const motion = sources.isStill ? 'none' : getMotionOf(clip.text);
-      const title = art.getTitle(clip, countShown(clip.text, motion, toSeconds(time - start), toSeconds(duration)));
+      const title = art.getTitle(clip, countShown(clip.text, motion, toSeconds(time - start), toSeconds(duration)), getApart(motion, toSeconds(time - start), toSeconds(duration)));
       if (title) {
-        const { opacity, zoom, down, across } = getTitleMotion(motion, toSeconds(time - start), toSeconds(duration));
+        const { opacity, zoom, down, across, soft } = getTitleMotion(motion, toSeconds(time - start), toSeconds(duration), sources.isStill ? 'cut' : getAwayOf(clip.text));
         const loop = getLoop(sources.isStill ? undefined : clip.text.loop, toSeconds(time - start));
         const zoomed = zoom * loop.zoom * place.size;
-        items.push({ ...title.picture, place: { ...place, x: place.x + across, y: place.y + down + loop.down, size: title.width * zoomed, turn: place.turn + loop.turn }, opacity });
+        items.push({ ...title.picture, place: { ...place, x: place.x + across, y: place.y + down + loop.down, size: title.width * zoomed, turn: place.turn + loop.turn }, opacity, soft: getSoft(clip, soft) });
+        // The same picture again, but only the person or the thing that is in front
+        front.forEach(({ mask, item, part }) => items.push({ ...item, mask, hasBackdrop: false, opacity: (item.opacity ?? 1) * part, isLit: mask.cutout.id === DRAFT_ID }));
       }
       return;
     }
@@ -144,7 +188,7 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
       const goes = fadeOut > 0 ? clamp((start + duration - time) / fadeOut, 0, 1) : 1;
       // The look of the whole video isn't for what is on top of it
       const own = { ...timeline, look: undefined };
-      items.push({ ...picture, place, zoom: getZoom(clip, time), opacity: comes * goes, look: getLookValues(own, clip), color: getItemColor(own, clip, getMedia(clip)?.log), steady: steadyClip(clip, getMedia(clip), picture, time) });
+      items.push({ ...picture, place, zoom: getZoom(clip, time), opacity: comes * goes, look: getLookValues(own, clip), color: getItemColor(own, clip, getMedia(clip)?.log), steady: steadyClip(clip, getMedia(clip), picture, time), soft: getSoft(clip), crop: clip.crop });
     }
   });
   const caption = getCaptionAt(timeline, time);
@@ -177,7 +221,7 @@ export class SceneArt {
   ) {}
 
   /** Shown is how many letters are there already, or undefined for all of them. */
-  getTitle({ text }: Clip, shown?: number): TitlePicture | null {
+  getTitle({ text }: Clip, shown?: number, apart?: number): TitlePicture | null {
     if (!text) {
       return null;
     }
@@ -186,12 +230,12 @@ export class SceneArt {
     if (!isReady) {
       void loadTitleFonts(text.design).then(() => hasTitleFonts(text.design) && this.onReady());
     }
-    const key = JSON.stringify([text, width, height, isReady, shown]);
+    const key = JSON.stringify([text, width, height, isReady, shown, apart]);
     const known = this.titles.get(key);
     if (known && this.painter.holds(known.copy)) {
       return known;
     }
-    const drawn = drawTitle(text, width, height, shown);
+    const drawn = drawTitle(text, width, height, shown, apart);
     if (!drawn) {
       return null;
     }

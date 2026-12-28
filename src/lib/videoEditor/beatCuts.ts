@@ -1,4 +1,4 @@
-import { findLast, maxBy, minBy, range } from 'lodash-es';
+import { findLast, maxBy, minBy, pick, range } from 'lodash-es';
 import { shiftPoints } from './moves';
 import { getLongest, getMediaLength, getSpan, getTrack, getVideoClips, MIN_DURATION, setVideos, withDuration, type VideoPart } from './timeline';
 import { toTicks, type Media, type Timeline } from './types';
@@ -98,7 +98,7 @@ export const fillCuts = (timeline: Timeline, sources: VideoPart[], cuts: number[
     const duration = Math.min(length, source.duration);
     parts.push(withDuration(source, duration));
     source.offset += source.isReversed ? 0 : getSpan({ ...source, duration });
-    source.points = shiftPoints(source, duration).points;
+    Object.assign(source, pick(shiftPoints(source, duration), ['points', 'keys']));
     source.duration -= duration;
     next = left.indexOf(source) + 1;
     start += duration;

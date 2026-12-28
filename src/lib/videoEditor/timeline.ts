@@ -1,5 +1,6 @@
 import { clamp, isEqual, isUndefined, minBy, omit, omitBy, orderBy, partition, sortBy, sumBy, uniq } from 'lodash-es';
-import { fitPoints, getPlaceAt, getViewAt, shiftPoints, stretchPoints } from './moves';
+import { withoutKeys } from './keyPoints';
+import { fitPoints, holdAt, shiftPoints, stretchPoints } from './moves';
 import { getRampSpeed, getRampTime, moveInRamp, shiftRamp, type RampPart } from './speedRamp';
 import { SHAPE_RATIOS, toTicks, type Clip, type Media, type Place, type RampPoint, type Shape, type Timeline, type TitleText, type Track, type TrackKind } from './types';
 
@@ -29,7 +30,7 @@ export const createTimeline = (shape: Shape): Timeline => ({
 
 const getNewPart = ({ kind, duration, part }: NewClip): FilePart => (kind === 'picture' ? { offset: 0, duration: PICTURE_DURATION } : (part ?? { offset: 0, duration }));
 
-const getEnd = ({ start, duration }: Clip): number => start + duration;
+export const getEnd = ({ start, duration }: Clip): number => start + duration;
 
 export const getSpeed = ({ speed = 1 }: Pick<Clip, 'speed'>): number => speed;
 
@@ -216,8 +217,8 @@ export const liftClip = (timeline: Timeline, id: string, start: number, trackId:
     return placeFree(rest, { ...clip, start: Math.round(start) }, clip.text ? 'text' : 'layer', trackId);
   }
   // Blending with the clip before it and moving inside the frame only exist in the main video
-  const own = omit(clip, ['dissolve', 'transition', 'view', 'points', 'move', 'backdrop']);
-  return placeFree(rest, { ...own, start: Math.round(start), fit: 'fit', place }, 'layer', trackId);
+  const own = omit(clip, ['dissolve', 'transition', 'view', 'points', 'move', 'backdrop', 'opacity']);
+  return placeFree(rest, { ...own, start: Math.round(start), fit: 'fit', place: { ...place, opacity: place.opacity * (clip.opacity ?? 1) } }, 'layer', trackId);
 };
 
 /** Puts something from the top of the video between the main clips. */
@@ -228,7 +229,7 @@ export const lowerClip = (timeline: Timeline, id: string, index: number): Timeli
   }
   const rest = removeClips(timeline, [id]);
   const others = getVideoClips(rest);
-  const own: Clip = { ...omit(clip, ['place', 'points', 'move']), trackId: VIDEO_TRACK_ID, fit: 'fill' };
+  const own: Clip = { ...omit(clip, ['place', 'points', 'move']), trackId: VIDEO_TRACK_ID, fit: 'fill', ...(clip.place && clip.place.opacity < 1 && { opacity: clip.place.opacity }) };
   return layOut(rest, [...others.slice(0, index), own, ...others.slice(index)]);
 };
 
@@ -325,7 +326,7 @@ export const setReversed = (timeline: Timeline, id: string, isReversed: boolean)
 });
 
 /** Nothing can be heard, so nothing gets in the way of someone who talks. */
-export const silence = (timeline: Timeline): Timeline => ({ ...timeline, clips: timeline.clips.map((clip) => ({ ...clip, volume: 0, isHeard: undefined })) });
+export const silence = (timeline: Timeline): Timeline => ({ ...timeline, clips: timeline.clips.map((clip) => ({ ...clip, volume: 0, keys: withoutKeys(clip, ['volume']), isHeard: undefined })) });
 
 /** Another part of the file, with the same length and at the same place. */
 export const setMoment = (timeline: Timeline, id: string, offset: number, fileLength: number): Timeline => {
@@ -347,8 +348,8 @@ export const takeOutSound = (timeline: Timeline, id: string): { timeline: Timeli
   const { mediaId, start, offset, speed, isReversed, volume, isHeard, hasCleanVoice, hasSpeedSound, fadeIn, fadeOut } = clip;
   // Without the ramp, because it would be silent with it
   const duration = clip.ramp ? Math.min(clip.duration, getSpan(clip)) : clip.duration;
-  const sound: Clip = { id: createId(), trackId: '', mediaId, start, duration, offset, fit: 'fill', speed, isReversed, volume, isHeard, hasCleanVoice, hasSpeedSound, fadeIn, fadeOut, isSound: true };
-  const silent = updateClip(timeline, id, { volume: 0, isHeard: undefined });
+  const sound: Clip = { id: createId(), trackId: '', mediaId, start, duration, offset, fit: 'fill', speed, isReversed, volume, isHeard, hasCleanVoice, hasSpeedSound, fadeIn, fadeOut, isSound: true, ...(clip.keys?.volume && { keys: { volume: clip.keys.volume } }) };
+  const silent = updateClip(timeline, id, { volume: 0, keys: withoutKeys(clip, ['volume']), isHeard: undefined });
   return { timeline: placeFree(silent, sound, 'music'), newId: sound.id };
 };
 
@@ -432,9 +433,7 @@ export const freezeFrame = (timeline: Timeline, id: string, time: number, durati
   const { zoom } = clip;
   const close = zoom && !zoom.over ? zoom.from + ((zoom.to - zoom.from) * (at - clip.start)) / clip.duration : 1;
   const still: Clip = {
-    ...omit(clip, ['speed', 'ramp', 'isReversed', 'hasSpeedSound', 'isHeard', 'hasCleanVoice', 'dissolve', 'transition', 'fadeIn', 'fadeOut', 'tail', 'points', 'move']),
-    place: getPlaceAt(clip, at),
-    view: getViewAt(clip, at),
+    ...omit(holdAt(clip, at), ['speed', 'ramp', 'isReversed', 'hasSpeedSound', 'isHeard', 'hasCleanVoice', 'dissolve', 'transition', 'fadeIn', 'fadeOut', 'tail', 'points', 'keys', 'move']),
     id: createId(),
     start,
     duration: Math.round(duration),

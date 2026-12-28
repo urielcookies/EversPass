@@ -31,7 +31,7 @@ const Navbar = ({ currentPage = "/" }) => {
     setIsMobileMenuOpen(false);
   };
 
-  const handleAuthRedirect = (type) => {
+  const handleAuthRedirect = (type: string) => {
     const isDev = import.meta.env.DEV;
     const baseUrl = isDev ? 'http://app.localhost:4321' : 'https://app.everspass.com';
     window.location.href = `${baseUrl}/${type}`;
@@ -45,7 +45,7 @@ const Navbar = ({ currentPage = "/" }) => {
   const loginButtonClasses = "text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800";
   const signupButtonClasses = "bg-sky-600 text-white hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600";
 
-  const getLinkClassName = (page) => {
+  const getLinkClassName = (page: string) => {
     return `${linkClasses} ${currentPage === page ? activeLinkClasses : inactiveLinkClasses}`;
   };
 

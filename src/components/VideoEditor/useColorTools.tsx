@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isEqual, partition } from 'lodash-es';
-import { Camera, Check, ChevronDown, Eye, FolderOpen, Palette, Sparkle, Equal, Wand2 } from 'lucide-react';
+import { Camera, ChartSpline, Check, ChevronDown, CircleDot, ClipboardCopy, Eye, FolderOpen, Palette, SlidersHorizontal, Sparkle, Spline, Equal, Wand2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -13,7 +13,8 @@ import { getCamera, getItemColor, getLog, getLookValues, LOOKS } from '@/lib/vid
 import { loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { getStripCell, loadStrip } from '@/lib/videoEditor/strips';
-import { getSpan, getVideoClips, updateClip, type VideoPart } from '@/lib/videoEditor/timeline';
+import { changeAt } from '@/lib/videoEditor/moves';
+import { changeClip, getSpan, getVideoClips, updateClip, type VideoPart } from '@/lib/videoEditor/timeline';
 import { toSeconds, type Clip, type Look, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { Chips, Range, type Tool, TRAY_ROW } from './controls';
@@ -30,6 +31,8 @@ interface ColorToolsOptions {
   target: Clip | undefined;
   /** The clip that shows right now. */
   getShown: () => Clip | undefined;
+  /** Where the red line is. */
+  getTime: () => number;
   change: ChangeTimeline;
   endStep: () => void;
   onMessage: (message: string) => void;
@@ -41,6 +44,14 @@ interface ColorToolsOptions {
 }
 
 type ColorTray = 'looks' | 'camera' | 'grain';
+export type ColorPart = 'graph' | 'copy' | 'camera' | 'light' | 'grain' | 'wheels' | 'curves' | 'look';
+
+interface ProToolsOptions {
+  /** Every value shows next to the video already. */
+  hasValues: boolean;
+  isShown: (part: ColorPart) => boolean;
+  onShow: (part: ColorPart) => void;
+}
 
 const NONE: Look = { id: '', strength: 0 };
 const ADD = 'add';
@@ -187,7 +198,7 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
 };
 
 /** Looks, LUTs and everything that puts light and color right with one tap. */
-export const useColorTools = ({ timeline, byId, target, getShown, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare }: ColorToolsOptions) => {
+export const useColorTools = ({ timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare }: ColorToolsOptions) => {
   const { t } = usePageText();
   const [tray, setTray] = useState<ColorTray | null>(null);
   const [isListOpen, setIsListOpen] = useState(false);
@@ -247,7 +258,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
   const saveLook = (next: Look | undefined, group: string | null) =>
     // A selected clip gets a look of its own, and without one it's for everything
     target
-      ? change((current) => updateClip(current, target.id, { look: next ?? (timeline.look ? NONE : undefined) }), group)
+      ? change((current) => changeClip(current, target.id, (now) => changeAt(now, getTime(), { look: next ?? (timeline.look ? NONE : undefined) })), group)
       : change((current) => ({ ...current, look: next }), group);
   const saveCamera = (next: Look, group: string | null = null) => {
     if (target) {
@@ -450,21 +461,39 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
     ),
   });
   const cameraTool: Tool = { label: 'Camera', icon: Camera, onClick: () => setTray('camera'), isDisabled: isEmpty };
-  const mainTools: Tool[] = [
-    { label: 'Fix light', icon: Wand2, onClick: () => void fix(target ? [target] : clips), isDisabled: isEmpty || isWorking },
-    { label: 'Creative look', icon: Palette, onClick: () => setTray('looks'), isDisabled: isEmpty },
-  ];
+  const fixTool: Tool = { label: 'Fix light', icon: Wand2, onClick: () => void fix(target ? [target] : clips), isDisabled: isEmpty || isWorking };
   const beforeTool: Tool = { label: 'Before', icon: Eye, onClick: () => onCompare(!isComparing), isOn: isComparing, isDisabled: isEmpty };
   // Clips that were filmed in log would stay gray without their camera
-  const simpleTools = [...(filmed.some(isLog) ? [cameraTool] : []), mainTools[0], beforeTool];
-  const proTools: Tool[] = [
-    cameraTool,
-    ...mainTools,
-    { label: 'Less grain', icon: Sparkle, onClick: () => setTray('grain'), isDisabled: isEmpty },
-    ...(clips.length > 1 ? [{ label: 'Even out clips', icon: Equal, onClick: () => setIsEveningOut(true), isDisabled: isWorking }] : []),
-    { label: 'My LUTs', icon: FolderOpen, onClick: () => setIsListOpen(true) },
-    beforeTool,
-  ];
+  const simpleTools = [...(filmed.some(isLog) ? [cameraTool] : []), fixTool, beforeTool];
+  /** In the order of a colorist: look at the light, repair it, and the creative look comes last. Next to the values, a tool only shows where they are. */
+  const getProTools = ({ hasValues, isShown, onShow }: ProToolsOptions): Tool[] => {
+    const part = (label: string, icon: LucideIcon, name: ColorPart, ownTray?: ColorTray): Tool => ({
+      label,
+      icon,
+      isDisabled: isEmpty,
+      isShown: hasValues && isShown(name),
+      onClick: () => {
+        setTray(hasValues || !ownTray ? null : ownTray);
+        if (hasValues || !ownTray) {
+          onShow(name);
+        }
+      },
+    });
+    return [
+      part('Light graph', ChartSpline, 'graph'),
+      ...(hasValues ? [] : [part('Copy color', ClipboardCopy, 'copy')]),
+      fixTool,
+      ...(clips.length > 1 ? [{ label: 'Even out clips', icon: Equal, onClick: () => setIsEveningOut(true), isDisabled: isWorking }] : []),
+      part('Camera', Camera, 'camera', 'camera'),
+      part('Light and color', SlidersHorizontal, 'light'),
+      part('Less grain', Sparkle, 'grain', 'grain'),
+      part('Color wheels', CircleDot, 'wheels'),
+      part('Curves', Spline, 'curves'),
+      part('Creative look', Palette, 'look', 'looks'),
+      { label: 'My LUTs', icon: FolderOpen, onClick: () => setIsListOpen(true) },
+      beforeTool,
+    ];
+  };
 
   const dialogs = (
     <>
@@ -482,7 +511,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
   };
 
   return {
-    tools: isPro ? proTools : simpleTools,
+    getTools: (options: ProToolsOptions) => (isPro ? getProTools(options) : simpleTools),
     tray: getTray(),
     closeTray: () => setTray(null),
     dialogs,

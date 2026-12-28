@@ -1,4 +1,5 @@
 import { sumBy } from 'lodash-es';
+import { shiftKeys } from './keyPoints';
 import type { SongPlan } from './shortenSong';
 import { createId } from './timeline';
 import { toTicks, type Clip, type Timeline } from './types';
@@ -38,7 +39,7 @@ export const joinSong = (timeline: Timeline, songId: string, songLength: number,
       fadeOut: undefined,
     };
     start += piece.duration;
-    return piece;
+    return shiftKeys(piece, piece.start - first.start);
   });
   return { timeline: replacePieces(timeline, old, pieces), times: pieces.slice(1).map((piece) => piece.start) };
 };

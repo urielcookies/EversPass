@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { getTitlePlace } from '@/lib/videoEditor/layerBox';
-import { countShown, drawTitle, getMotionOf, getTitleMotion, hasTitleFonts, loadTitleFonts } from '@/lib/videoEditor/titles';
+import { countShown, drawTitle, getApart, getAwayOf, getMotionOf, getTitleMotion, hasTitleFonts, loadTitleFonts } from '@/lib/videoEditor/titles';
 import type { Shape, TitleText } from '@/lib/videoEditor/types';
 import { prefersLessMotion } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
@@ -51,7 +51,7 @@ const TitlePreview = ({ text, isMoving = false, picture = null, className }: Tit
     canvas.height = behind?.height ?? Math.round(canvas.clientHeight * scale);
     const frameSize = behind ?? FRAME;
     const motion = isMoving && !prefersLessMotion() ? getMotionOf(text) : 'none';
-    let drawn: { shown: number | undefined; title: ReturnType<typeof drawTitle> } | null = null;
+    let drawn: { shown: number | undefined; apart: number | undefined; title: ReturnType<typeof drawTitle> } | null = null;
     const whole = () => drawTitle(text, frameSize.width, frameSize.height);
     let fit = 1;
     let middle = { x: 0.5, y: 0.5 };
@@ -74,17 +74,20 @@ const TitlePreview = ({ text, isMoving = false, picture = null, className }: Tit
         return;
       }
       const shown = countShown(text, motion, seconds, LENGTH);
-      if (!drawn || drawn.shown !== shown) {
-        drawn = { shown, title: drawTitle(text, frameSize.width, frameSize.height, shown) };
+      const apart = getApart(motion, seconds, LENGTH);
+      if (!drawn || drawn.shown !== shown || drawn.apart !== apart) {
+        drawn = { shown, apart, title: drawTitle(text, frameSize.width, frameSize.height, shown, apart) };
       }
       if (!drawn.title) {
         return;
       }
-      const { opacity, zoom, down, across } = getTitleMotion(motion, seconds, LENGTH);
+      const { opacity, zoom, down, across, soft } = getTitleMotion(motion, seconds, LENGTH, motion === 'none' ? 'cut' : getAwayOf(text));
       const { width, height } = drawn.title.canvas;
       context.globalAlpha = opacity;
+      context.filter = soft > 0 ? `blur(${(soft * frameSize.height * fit) / 2}px)` : 'none';
       context.drawImage(drawn.title.canvas, canvas.width * middle.x - (width * fit * zoom) / 2 + across * canvas.width, canvas.height * middle.y - (height * fit * zoom) / 2 + down * frameSize.height * fit, width * fit * zoom, height * fit * zoom);
       context.globalAlpha = 1;
+      context.filter = 'none';
     };
     const begin = () => {
       cancelAnimationFrame(frame);

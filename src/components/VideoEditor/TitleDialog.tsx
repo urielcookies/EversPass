@@ -2,15 +2,16 @@ import { useMemo, useState } from 'react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
-import { getBackingOf, getMotionOf, getTitleDesign, TITLE_DESIGNS } from '@/lib/videoEditor/titles';
-import { TITLE_BACKINGS, TITLE_MOTIONS, type TitleBacking, type TitleMotion, type TitleText } from '@/lib/videoEditor/types';
+import { getAwayOf, getBackingOf, getMotionOf, getTitleDesign, TITLE_DESIGNS } from '@/lib/videoEditor/titles';
+import { TITLE_AWAYS, TITLE_BACKINGS, TITLE_MOTIONS, type TitleAway, type TitleBacking, type TitleMotion, type TitleText } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { Chips } from './controls';
 import TitlePreview from './TitlePreview';
 
 export const TITLE_COLORS = ['#ffffff', '#111411', '#f4c95d', '#f08a6b', '#8fd0ac', '#8fb8e8'];
 
-const MOTION_NAMES: Record<TitleMotion, string> = { rise: 'Rises', open: 'Opens', pop: 'Pops', soft: 'Fades in', slide: 'From the side', words: 'Word after word', type: 'Letter by letter', none: 'Just there' };
+const MOTION_NAMES: Record<TitleMotion, string> = { rise: 'Rises', open: 'Opens', pop: 'Pops', slam: 'Slams in', soft: 'Fades in', slow: 'Slow fade', focus: 'Out of the blur', slide: 'From the side', words: 'Word after word', type: 'Letter by letter', fast: 'Fast letters', letters: 'Letters fade in', drift: 'Drifts apart', none: 'Just there' };
+const AWAY_NAMES: Record<TitleAway, string> = { soft: 'Fades out', cut: 'Hard cut', blur: 'Into the blur' };
 const BACKING_NAMES: Record<TitleBacking, string> = { shadow: 'Shadow', outline: 'Outline', glow: 'Glow', box: 'Box', none: 'Nothing' };
 
 interface DesignButtonProps {
@@ -141,17 +142,19 @@ const TitleDialog = ({ text, picture = null, isSimple = false, onSave, onClose }
             <DesignButton key={id} id={id} name={t(name)} color={color} isChosen={draft.design === id} onChoose={() => chooseDesign(id)} />
           ))}
         </div>
+        <div className="space-y-1.5">
+          <p className="text-sm">{t('How it comes in')}</p>
+          <Chips<TitleMotion> isRow label={t('How it comes in')} items={TITLE_MOTIONS.map((value) => ({ value, name: t(MOTION_NAMES[value]) }))} value={getMotionOf(draft)} onChange={(motion) => update({ motion })} />
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-sm">{t('How it goes away')}</p>
+          <Chips<TitleAway> isRow label={t('How it goes away')} items={TITLE_AWAYS.map((value) => ({ value, name: t(AWAY_NAMES[value]) }))} value={getAwayOf(draft)} onChange={(away) => update({ away })} />
+        </div>
         {!isSimple && (
-          <>
-            <div className="space-y-1.5">
-              <p className="text-sm">{t('How it comes in')}</p>
-              <Chips<TitleMotion> isRow label={t('How it comes in')} items={TITLE_MOTIONS.map((value) => ({ value, name: t(MOTION_NAMES[value]) }))} value={getMotionOf(draft)} onChange={(motion) => update({ motion })} />
-            </div>
-            <div className="space-y-1.5">
-              <p className="text-sm">{t('Behind the letters')}</p>
-              <Chips<TitleBacking> isRow label={t('Behind the letters')} items={TITLE_BACKINGS.map((value) => ({ value, name: t(BACKING_NAMES[value]) }))} value={getBackingOf(draft)} onChange={(backing) => update({ backing })} />
-            </div>
-          </>
+          <div className="space-y-1.5">
+            <p className="text-sm">{t('Behind the letters')}</p>
+            <Chips<TitleBacking> isRow label={t('Behind the letters')} items={TITLE_BACKINGS.map((value) => ({ value, name: t(BACKING_NAMES[value]) }))} value={getBackingOf(draft)} onChange={(backing) => update({ backing })} />
+          </div>
         )}
         <ColorDots color={draft.color} onChange={(color) => update({ color })} />
         <Button type="submit" variant="primary-cta" className="h-11 w-full" disabled={isEmpty}>

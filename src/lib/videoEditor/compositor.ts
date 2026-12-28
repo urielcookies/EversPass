@@ -1,8 +1,9 @@
 import type { Lut, LutTable } from './cube';
+import type { Mask, Point } from './behind';
 import { getViewTransform, type View } from './framing';
 import { CURVE_STEPS, getCurveTable } from './grade';
 import type { LookValues } from './looks';
-import type { Clip, Curves, Grade, Place } from './types';
+import type { Clip, Crop, Curves, Grade, Place } from './types';
 
 const VERTEX = `#version 300 es
 in vec2 corner;
@@ -11,9 +12,11 @@ uniform vec4 part;
 uniform bool isUpsideDown;
 uniform mat3 steady;
 out vec2 place;
+out vec2 inWhole;
 out vec2 onFrame;
 void main() {
   vec2 at = (steady * vec3(corner, 1.0)).xy;
+  inWhole = at;
   vec2 inPicture = isUpsideDown ? vec2(at.x, 1.0 - at.y) : at;
   place = part.xy + inPicture * part.zw;
   vec2 position = (toFrame * vec3(corner - 0.5, 1.0)).xy;
@@ -26,6 +29,7 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp sampler3D;
 in vec2 place;
+in vec2 inWhole;
 in vec2 onFrame;
 uniform sampler2D picture;
 uniform float opacity;
@@ -82,7 +86,12 @@ uniform float aged;
 uniform float tape;
 uniform float bars;
 uniform float seconds;
+uniform bool hasMask;
+uniform bool isLit;
+uniform sampler2D mask;
 uniform vec4 inside;
+/** What is left of the picture, from left, top, right and bottom. */
+uniform vec4 crop;
 out vec4 color;
 const vec3 LIGHT = vec3(0.2126, 0.7152, 0.0722);
 float random(vec2 at) {
@@ -188,14 +197,17 @@ vec4 pick(vec2 at) {
 }
 /** Points on a spiral, so every distance from the middle gets its share. */
 vec4 around(vec2 at, vec2 reach) {
-  vec4 sum = pick(at);
+  // Without their alpha, the empty places around letters would make them darker
+  vec4 first = pick(at);
+  vec4 sum = vec4(first.rgb * first.a, first.a);
   float turn = random(gl_FragCoord.xy) * 0.6;
   for (int index = 1; index < 40; index += 1) {
     float far = sqrt(float(index) / 40.0);
     float angle = float(index) * 2.3999632 + turn;
-    sum += pick(at + vec2(cos(angle), sin(angle)) * far * reach);
+    vec4 one = pick(at + vec2(cos(angle), sin(angle)) * far * reach);
+    sum += vec4(one.rgb * one.a, one.a);
   }
-  return sum / 40.0;
+  return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / 40.0);
 }
 vec4 along(vec2 at, vec2 way) {
   vec4 sum = vec4(0.0);
@@ -266,6 +278,9 @@ vec3 decorate(vec3 rgb) {
 void main() {
   if (reveal == 1 && onFrame.x > revealed * 1.06) { discard; }
   if (reveal == 2 && length((onFrame - 0.5) * vec2(ratio, 1.0)) > revealed * length(vec2(ratio, 1.0)) * 0.51) { discard; }
+  if (inWhole.x < crop.x || inWhole.y < crop.y || inWhole.x > crop.z || inWhole.y > crop.w) { discard; }
+  float seen = hasMask ? texture(mask, inWhole).r : 1.0;
+  if (seen == 0.0) { discard; }
   vec4 texel = readPicture();
   vec3 rgb = clean > 0.0 && soft.x == 0.0 && blur == vec2(0.0) && split == 0.0 && torn == 0.0 && tape == 0.0 ? takeOutGrain(texel.rgb) : texel.rgb;
   if (hasColor) { rgb = grade(rgb); }
@@ -282,6 +297,7 @@ void main() {
   // Skies would show steps in eight bits, and half a step of noise hides them
   if (hasColor || soft.x > 0.0) { rgb += (random(gl_FragCoord.xy) + random(gl_FragCoord.yx + 0.5) - 1.0) / 255.0; }
   if (bars > 0.0 && abs(onFrame.y - 0.5) > 0.5 - 0.2 * bars) { rgb = vec3(0.0); }
+  if (isLit) { rgb = mix(rgb, vec3(0.05, 0.65, 0.95), 0.5); }
   rgb *= light;
   if (isNarrow) {
     // From 0 to 255 into 16 to 235, where color itself has a little more room than brightness
@@ -289,7 +305,7 @@ void main() {
     rgb = (16.0 + 219.0 * brightness + 224.0 * (rgb - brightness)) / 255.0;
   }
   float edge = reveal == 1 ? smoothstep(revealed * 1.06, revealed * 1.06 - 0.05, onFrame.x) : 1.0;
-  color = vec4(rgb, texel.a * opacity * edge);
+  color = vec4(rgb, texel.a * opacity * edge * seen);
 }`;
 
 /** What happens to a clip's colors before its look. */
@@ -323,6 +339,12 @@ export interface SceneItem extends ItemMotion {
   steady?: Float32Array | null;
   /** The same picture, large and blurred, is behind it. */
   hasBackdrop?: boolean;
+  /** Only this part of the picture shows. */
+  mask?: Mask;
+  /** How much of it is gone at every side. */
+  crop?: Crop;
+  /** Someone is choosing it right now. */
+  isLit?: boolean;
 }
 
 /** What transitions and effects do to a picture. Distances are parts of the frame. */
@@ -360,6 +382,7 @@ const AS_IT_IS = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 const [CAMERA_UNIT, TABLE_UNIT, CURVES_UNIT] = [1, 2, 3];
 /** After the three that the painter uses for our own decoder. */
 const MATCH_UNIT = 7;
+const MASK_UNIT = 8;
 
 /** How much light each color gets. Warmth and tint keep the picture as bright as it was. */
 const getGains = ({ exposure = 0, warmth = 0, tint = 0 }: Grade): [number, number, number] => {
@@ -390,6 +413,46 @@ const getTransform = (item: SceneItem, ratio: number): Float32Array => {
   transform[6] += item.shift?.[0] ?? 0;
   transform[7] += item.shift?.[1] ?? 0;
   return transform;
+};
+
+/** Which place of its picture shows at a place of the frame. */
+export const findInPicture = (item: Pick<SceneItem, 'width' | 'height' | 'fit' | 'view' | 'zoom' | 'shift' | 'steady'>, ratio: number, { x, y }: Point): Point => {
+  const [a, b, , c, d, , left, top] = getTransform(item as SceneItem, ratio);
+  const [across, down] = [x - left, y - top];
+  const size = a * d - b * c;
+  const corner = { x: (d * across - c * down) / size + 0.5, y: (a * down - b * across) / size + 0.5 };
+  const steady = item.steady ?? AS_IT_IS;
+  return { x: steady[0] * corner.x + steady[3] * corner.y + steady[6], y: steady[1] * corner.x + steady[4] * corner.y + steady[7] };
+};
+
+/** Unpacks one picture of a cutout. */
+export const readMask = ({ cutout, index }: Mask): Uint8Array => {
+  const { masks, starts, width, height } = cutout;
+  const pixels = new Uint8Array(width * height);
+  const end = starts[index + 1] ?? masks.length;
+  let from = starts[index];
+  let to = 0;
+  while (from < end) {
+    const value = masks[from];
+    from += 1;
+    if (value !== 0 && value !== 255) {
+      pixels[to] = value;
+      to += 1;
+      continue;
+    }
+    let count = 0;
+    let bits = 0;
+    let part = 128;
+    while (part > 127 && from < end) {
+      part = masks[from];
+      count += (part & 127) * 2 ** bits;
+      bits += 7;
+      from += 1;
+    }
+    pixels.fill(value, to, to + count);
+    to += count;
+  }
+  return pixels;
 };
 
 /** The short side of what's behind a picture. It's so blurred that more pixels wouldn't show. */
@@ -470,6 +533,24 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     setUp(gl.TEXTURE_2D);
     gl.activeTexture(gl.TEXTURE0);
   };
+  let mask: { of: Mask; texture: WebGLTexture } | null = null;
+  const useMask = (of: Mask | undefined) => {
+    gl.uniform1i(at('hasMask'), of ? 1 : 0);
+    if (!of) {
+      return;
+    }
+    const isNew = mask?.of.cutout !== of.cutout || mask.of.index !== of.index;
+    gl.activeTexture(gl.TEXTURE0 + MASK_UNIT);
+    mask = { of, texture: mask?.texture ?? gl.createTexture() };
+    gl.bindTexture(gl.TEXTURE_2D, mask.texture);
+    if (isNew) {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, of.cutout.width, of.cutout.height, 0, gl.RED, gl.UNSIGNED_BYTE, readMask(of));
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      setUp(gl.TEXTURE_2D);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+  };
   const useColor = (color: ItemColor | null | undefined) => {
     gl.uniform1i(at('hasColor'), color ? 1 : 0);
     gl.uniform1f(at('clean'), color?.grade?.clean ?? 0);
@@ -499,11 +580,16 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
   const drawItem = (item: SceneItem, light: number, ratio: number) => {
     const { texture, width, height, part = WHOLE, isUpsideDown = false, opacity = 1, place, look, color, steady, blur, soft = 0, reveal } = item;
     useColor(color);
+    useMask(item.mask);
+    gl.uniform1i(at('isLit'), item.isLit ? 1 : 0);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     const toFrame = getTransform(item, ratio);
     gl.uniformMatrix3fv(at('toFrame'), false, toFrame);
     gl.uniform4f(at('part'), part[0], part[1], part[2], part[3]);
     gl.uniform4f(at('inside'), part[0] + 0.5 / width, part[1] + 0.5 / height, part[0] + part[2] - 0.5 / width, part[1] + part[3] - 0.5 / height);
+    const { crop } = item;
+    // Without a crop, nothing at the very edge may get lost
+    gl.uniform4f(at('crop'), crop?.left || -9, crop?.top || -9, crop?.right ? 1 - crop.right : 9, crop?.bottom ? 1 - crop.bottom : 9);
     gl.uniformMatrix3fv(at('steady'), false, steady ?? AS_IT_IS);
     gl.uniform1i(at('isUpsideDown'), isUpsideDown ? 1 : 0);
     gl.uniform1f(at('opacity'), opacity * (place?.opacity ?? 1));
@@ -588,6 +674,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
       gl.uniform1i(at('camera'), CAMERA_UNIT);
       gl.uniform1i(at('table'), TABLE_UNIT);
       gl.uniform1i(at('curves'), CURVES_UNIT);
+      gl.uniform1i(at('mask'), MASK_UNIT);
       items.forEach((item) => {
         if (item.hasBackdrop) {
           drawBackdrop(item, light, ratio);

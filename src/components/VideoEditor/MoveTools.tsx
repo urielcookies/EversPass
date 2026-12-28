@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from '
 import { ChevronLeft, ChevronRight, Diamond } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
+import { getKeyTimes } from '@/lib/videoEditor/keyPoints';
 import { getPoint, holdAt, MOVES } from '@/lib/videoEditor/moves';
 import { STICKER_LOOPS } from '@/lib/videoEditor/stickers';
 import type { Clip, MoveId, StickerLoop } from '@/lib/videoEditor/types';
@@ -19,7 +20,7 @@ interface AtRedLineProps<T extends Clip | undefined> {
 /** Shows a clip that moves the way it is at the red line. */
 export const AtRedLine = <T extends Clip | undefined>({ clip, isPlaying, getTime, subscribeTime, children }: AtRedLineProps<T>) => {
   const [time, setTime] = useState(getTime);
-  const isFollowing = Boolean(clip?.points?.length) && !isPlaying;
+  const isFollowing = Boolean(clip?.points?.length || clip?.keys) && !isPlaying;
   useEffect(() => {
     if (!isFollowing) {
       return;
@@ -77,7 +78,7 @@ interface MovePointsProps {
 export const MovePoints = ({ clip, time, onSet, onRemove, onRemoveAll, onSeek }: MovePointsProps) => {
   const { t } = usePageText();
   const isOnPoint = getPoint(clip, time) !== undefined;
-  const times = (clip.points ?? []).map(({ at }) => clip.start + at).filter((at) => at >= clip.start && at < clip.start + clip.duration);
+  const times = getKeyTimes({ ...clip, move: undefined }).map((at) => clip.start + at).filter((at) => at >= clip.start && at < clip.start + clip.duration);
   const margin = 5_000;
   const [before, after] = [times.findLast((at) => at < time - margin), times.find((at) => at > time + margin)];
   const jump = (label: string, Icon: typeof ChevronLeft, to: number | undefined) => (

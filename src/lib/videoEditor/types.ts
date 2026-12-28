@@ -48,6 +48,8 @@ export interface TitleText {
   color: string;
   /** How it comes in, where that's not how the design does it. */
   motion?: TitleMotion;
+  /** How it goes away, where that's not how the design does it. */
+  away?: TitleAway;
   /** What helps to read it on a bright or busy picture, where that's not what the design has. */
   backing?: TitleBacking;
   /** A picture instead of words: one of the shapes, or an emoji. The title is only its name then. */
@@ -58,8 +60,10 @@ export interface TitleText {
 
 export type StickerLoop = 'wiggle' | 'beat' | 'float' | 'spin';
 
-export const TITLE_MOTIONS = ['rise', 'open', 'pop', 'soft', 'slide', 'words', 'type', 'none'] as const;
+export const TITLE_MOTIONS = ['rise', 'open', 'pop', 'slam', 'soft', 'slow', 'focus', 'slide', 'words', 'type', 'fast', 'letters', 'drift', 'none'] as const;
 export type TitleMotion = (typeof TITLE_MOTIONS)[number];
+export const TITLE_AWAYS = ['soft', 'cut', 'blur'] as const;
+export type TitleAway = (typeof TITLE_AWAYS)[number];
 export const TITLE_BACKINGS = ['shadow', 'outline', 'glow', 'box', 'none'] as const;
 export type TitleBacking = (typeof TITLE_BACKINGS)[number];
 
@@ -119,6 +123,33 @@ export interface Grade {
 export interface MovePoint extends Place {
   /** From the start of the clip, in ticks. It can be outside of the clip after a cut, so the move goes on like before. */
   at: number;
+  ease?: KeyEase;
+}
+
+/** What can change while a clip plays, besides where it is and how fast it is. */
+export const KEY_NAMES = [
+  'opacity', 'blur', 'volume', 'look', 'effect', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom',
+  'exposure', 'contrast', 'highlights', 'shadows', 'warmth', 'tint', 'saturation',
+] as const;
+export type KeyName = (typeof KEY_NAMES)[number];
+
+/** How a value gets to its next point: always equally fast, with a slow start, with a slow end, or not until it's there. Missing means soft on both sides. */
+export const KEY_EASES = ['even', 'start', 'end', 'hold'] as const;
+export type KeyEase = (typeof KEY_EASES)[number];
+
+/** A value at one moment, in ticks from the start of the clip, like a move point. */
+export interface KeyPoint {
+  at: number;
+  value: number;
+  ease?: KeyEase;
+}
+
+/** How much of the picture is gone at every side, from 0 to 1. */
+export interface Crop {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
 }
 
 export type MoveId = 'slide' | 'grow' | 'shrink' | 'path';
@@ -177,9 +208,18 @@ export interface Clip {
   place?: Place;
   /** In order. They decide where it is while there are any. */
   points?: MovePoint[];
+  /** Values that change while it plays, each with points of its own, in order. */
+  keys?: Partial<Record<KeyName, KeyPoint[]>>;
+  /** How much of a clip of the video itself is there. What is on top has that in its place. */
+  opacity?: number;
+  /** From 0 to 1. */
+  blur?: number;
+  crop?: Crop;
   /** The points come from a ready-made move. */
   move?: MoveId;
   text?: TitleText;
+  /** What a title is behind, as the ids of cutouts. A title over several clips can have one for each. */
+  behind?: string[];
   look?: Look;
   match?: CameraMatch;
   /** Turns what the camera filmed into normal colors. It comes before all other color work. */
@@ -214,6 +254,23 @@ export interface Captions {
   color?: string;
   /** For the word that is being said, when the style lights it up. */
   activeColor?: string;
+}
+
+/** Where a person or a thing is in every picture of a part of a file, so a title can go behind it. */
+export interface Cutout {
+  id: string;
+  mediaId: string;
+  width: number;
+  height: number;
+  /** In seconds into the file, in order. Photos have none, because they are one picture for as long as they show. */
+  times: number[];
+  /** Where each picture begins in the masks. */
+  starts: number[];
+  /**
+   * From 0, which isn't part of it, to 255, and in between for soft edges. After a 0 or a 255 comes how often it repeats,
+   * seven bits at a time with the smallest first, where the eighth bit says that more follow.
+   */
+  masks: Uint8Array;
 }
 
 export interface Timeline {

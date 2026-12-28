@@ -1,6 +1,6 @@
-import { groupBy, mapValues, omit, orderBy, sumBy } from 'lodash-es';
+import { compact, groupBy, mapValues, omit, orderBy, sumBy } from 'lodash-es';
 import type { Lut } from './cube';
-import type { Media, VideoProject } from './types';
+import type { Cutout, Media, VideoProject } from './types';
 
 // Its own database, so it never touches the photo editor's.
 const DATABASE_NAME = 'everspass-video-editor';
@@ -16,7 +16,12 @@ interface StoredFile {
   id: string;
   file?: Blob;
   link?: FileSystemFileHandle;
+  cutout?: Cutout;
 }
+
+/** Cutouts are with the files, under the name of their project, so all of them can be found and deleted together. */
+const getCutoutKey = (projectId: string, id = ''): string => `cutout:${projectId}:${id}`;
+const getCutoutKeys = (projectId: string): IDBKeyRange => IDBKeyRange.bound(getCutoutKey(projectId), getCutoutKey(projectId, '\uffff'));
 
 const openDatabase = (): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
@@ -139,6 +144,21 @@ export const deleteFile = async (id: string): Promise<void> => {
 export const loadFile = (id: string): Promise<StoredFile | undefined> =>
   runTransaction<StoredFile | undefined>([FILES], 'readonly', (transaction) => transaction.objectStore(FILES).get(id));
 
+export const saveCutout = async (projectId: string, cutout: Cutout): Promise<void> => {
+  await runTransaction([FILES], 'readwrite', (transaction) => {
+    transaction.objectStore(FILES).put({ id: getCutoutKey(projectId, cutout.id), cutout } satisfies StoredFile);
+  });
+};
+
+export const listCutouts = async (projectId: string): Promise<Cutout[]> =>
+  compact(((await runTransaction<StoredFile[]>([FILES], 'readonly', (transaction) => transaction.objectStore(FILES).getAll(getCutoutKeys(projectId)))) ?? []).map(({ cutout }) => cutout));
+
+export const deleteCutouts = async (projectId: string, ids: string[]): Promise<void> => {
+  await runTransaction([FILES], 'readwrite', (transaction) => {
+    ids.forEach((id) => transaction.objectStore(FILES).delete(getCutoutKey(projectId, id)));
+  });
+};
+
 /** Color tables belong to the person, and not to one video. */
 export const listLuts = async (): Promise<Lut[]> =>
   orderBy((await runTransaction<Lut[]>([LUTS], 'readonly', (transaction) => transaction.objectStore(LUTS).getAll())) ?? [], ({ name }) => name.toLowerCase());
@@ -169,9 +189,11 @@ export const measureProjects = async (): Promise<Record<string, SpaceUsed>> => {
     runTransaction<StoredFile[]>([FILES], 'readonly', (transaction) => transaction.objectStore(FILES).getAll()),
   ]);
   const sizes = new Map((files ?? []).map(({ id, file }) => [id, file?.size ?? 0]));
-  return mapValues(groupBy(media ?? [], 'projectId'), (items) => {
+  const outlines = (files ?? []).filter(({ cutout }) => cutout);
+  return mapValues(groupBy(media ?? [], 'projectId'), (items, projectId) => {
+    const own = outlines.filter(({ id }) => id.startsWith(getCutoutKey(projectId)));
     const copies = sumBy(items, ({ id }) => sizes.get(id) ?? 0);
-    return { copies, total: copies + sumBy(items, ({ strip, copy, peaks }) => (strip?.size ?? 0) + (copy?.size ?? 0) + (peaks?.length ?? 0)) };
+    return { copies, total: copies + sumBy(own, ({ cutout }) => cutout?.masks.length ?? 0) + sumBy(items, ({ strip, copy, peaks }) => (strip?.size ?? 0) + (copy?.size ?? 0) + (peaks?.length ?? 0)) };
   });
 };
 
@@ -195,6 +217,7 @@ export const deleteProject = async (id: string): Promise<void> => {
   const media = await listMedia(id);
   await runTransaction([PROJECTS, MEDIA, FILES], 'readwrite', (transaction) => {
     transaction.objectStore(PROJECTS).delete(id);
+    transaction.objectStore(FILES).delete(getCutoutKeys(id));
     media.forEach((item) => {
       transaction.objectStore(MEDIA).delete(item.id);
       transaction.objectStore(FILES).delete(item.id);

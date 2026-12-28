@@ -15,6 +15,7 @@ import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Type, Volu
 import { usePageText } from '@/i18n/usePageText';
 import { arrive } from '@/lib/motion';
 import { startsBar, type BeatMark } from '@/lib/videoEditor/beatCuts';
+import { moveKeys } from '@/lib/videoEditor/keyPoints';
 import type { Player } from '@/lib/videoEditor/player';
 import {
   addLayer,
@@ -38,6 +39,7 @@ import {
   NO_END,
   trimEnd,
   trimStart,
+  updateClip,
   updateTrack,
   VIDEO_TRACK_ID,
   type NewClip,
@@ -46,6 +48,7 @@ import { toSeconds, toTicks, type Clip, type Media, type Timeline as TimelineDat
 import { cn } from '@/lib/utils';
 import { PIECE_WIDTH } from './ClipPicture';
 import { drawRuler, RULER_HEIGHT } from './drawRuler';
+import { KeyMenu, type KeySpot } from './KeyPoints';
 import TimelineClip from './TimelineClip';
 import type { TitleSpot } from './useEditTools';
 import type { ChangeTimeline } from './useTimelineHistory';
@@ -107,8 +110,10 @@ interface TimelineProps {
 }
 
 interface Gesture {
-  type: 'scrub' | 'pan' | 'move' | 'start' | 'end' | 'pinch';
+  type: 'scrub' | 'pan' | 'move' | 'start' | 'end' | 'pinch' | 'key';
   clipId: string | null;
+  /** Which of the clip's points it is, as a time from the clip's start. */
+  keyAt: number | null;
   /** Every clip that moves with it, and itself. */
   movingIds: string[];
   /** Where the finger began, on the screen and along the timeline. */
@@ -159,6 +164,12 @@ const TRACK_GAP = 5;
 const OFFER_HEIGHT = 36;
 const EDGE = 44;
 const MOVE_START = 4;
+
+const getKeyAt = (target: Element | null): number | null => {
+  const at = target?.closest<HTMLElement>('[data-key]')?.dataset.key;
+  return at === undefined ? null : Number(at);
+};
+
 /** A right click this close to the red line is on it. */
 const HEAD_REACH = 9;
 /** How long a finger stays in one place to open the menu. */
@@ -425,7 +436,9 @@ const Timeline = ({
       if (amount === 0) {
         return;
       }
-      event.preventDefault();
+      if (event.cancelable) {
+        event.preventDefault();
+      }
       const { player: current, isCentered } = latestRef.current;
       if (isCentered) {
         current?.seek(viewRef.current.time + toTicks(amount / viewRef.current.zoom));
@@ -640,6 +653,9 @@ const Timeline = ({
 
   const getX = (event: PointerEvent): number => event.clientX - (areaRef.current?.getBoundingClientRect().left ?? 0);
 
+  const [keySpot, setKeySpot] = useState<KeySpot | null>(null);
+  const spotClip = timeline.clips.find(({ id }) => id === keySpot?.clipId);
+
   const openMenu = (clipId: string | null, x: number, y: number, isOnHead = false) => {
     const time = viewRef.current.time;
     const [first] = selectedIds.length === 1 ? timeline.clips.filter(({ id }) => id === selectedIds[0]) : [];
@@ -651,6 +667,18 @@ const Timeline = ({
     onMenu(x, y, isOnHead);
   };
 
+  /** Moves everything a clip remembers at one moment. It sticks to the red line. */
+  const dragKey = ({ origin, clipId, keyAt, group }: Gesture, x: number) => {
+    const clip = origin.clips.find(({ id }) => id === clipId);
+    if (!clip || keyAt === null) {
+      return;
+    }
+    const { time, zoom: perSecond } = viewRef.current;
+    const [at, head] = [toTicks((x - getLeft()) / perSecond) - clip.start, time - clip.start];
+    const isNearHead = Math.abs(toSeconds(at - head)) * perSecond <= HEAD_REACH;
+    onChange(() => updateClip(origin, clip.id, moveKeys(clip, keyAt, isNearHead ? head : at)), group);
+  };
+
   const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
     // A finger that stays in one place opened the menu already
@@ -658,6 +686,13 @@ const Timeline = ({
       return;
     }
     const target = event.target instanceof Element ? event.target : null;
+    const keyAt = getKeyAt(target);
+    const keyClip = keyAt !== null && target?.closest<HTMLElement>('[data-clip]')?.dataset.clip;
+    if (keyClip) {
+      player?.pause();
+      setKeySpot({ clipId: keyClip, at: keyAt, x: event.clientX, y: event.clientY });
+      return;
+    }
     if (!target?.closest('button')) {
       player?.pause();
       const { time, zoom: perSecond, width: viewWidth } = viewRef.current;
@@ -692,8 +727,12 @@ const Timeline = ({
     const clipId = target?.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? null;
     const handle = target?.closest<HTMLElement>('[data-handle]')?.dataset.handle;
     const clip = timeline.clips.find(({ id }) => id === clipId);
+    const keyAt = getKeyAt(target);
     const isLocked = clip !== undefined && getTrack(timeline, clip.trackId)?.isLocked === true;
     const getType = (): Gesture['type'] => {
+      if (clip && !isLocked && keyAt !== null) {
+        return 'key';
+      }
       if (clip && !isLocked && (handle === 'start' || handle === 'end')) {
         return handle;
       }
@@ -708,6 +747,7 @@ const Timeline = ({
     const gesture: Gesture = {
       type: getType(),
       clipId,
+      keyAt,
       movingIds: isWithOthers ? selectedIds : clipId ? [clipId] : [],
       startX: x,
       startPlace: x - getLeft(),
@@ -735,12 +775,16 @@ const Timeline = ({
         gestureRef.current = null;
         finishDrag(gesture);
         navigator.vibrate?.(12);
+        if (gesture.type === 'key' && clipId && keyAt !== null) {
+          setKeySpot({ clipId, at: keyAt, x: clientX, y: clientY });
+          return;
+        }
         openMenu(clipId, clientX, clientY);
       }, HOLD_MS);
     }
     if (gesture.type === 'scrub') {
       player.seek(toTicks(gesture.startPlace / view.zoom));
-    } else if (gesture.type !== 'pan') {
+    } else if (gesture.type !== 'pan' && gesture.type !== 'key') {
       view.held = view.time;
       glideRef.current = requestAnimationFrame(followEdge);
     }
@@ -794,6 +838,8 @@ const Timeline = ({
       player?.seek(gesture.startTime - toTicks((x - gesture.startX) / view.zoom));
     } else if (gesture.type === 'pan') {
       setScroll(gesture.startScroll - (x - gesture.startX));
+    } else if (gesture.type === 'key') {
+      dragKey(gesture, x);
     } else {
       dragClip(gesture, x);
     }
@@ -831,7 +877,7 @@ const Timeline = ({
     setDrag(null);
     setDrop(null);
     setNewRow(null);
-    if (!gesture.hasMoved || !['move', 'start', 'end'].includes(gesture.type)) {
+    if (!gesture.hasMoved || !['move', 'start', 'end', 'key'].includes(gesture.type)) {
       setIsStill(false);
       return;
     }
@@ -873,6 +919,12 @@ const Timeline = ({
     finishDrag(gesture);
     if (!gesture.hasMoved) {
       if (event.type === 'pointerup') {
+        const keyClip = gesture.type === 'key' ? timeline.clips.find(({ id }) => id === gesture.clipId) : undefined;
+        if (keyClip && gesture.keyAt !== null) {
+          // The very end of a clip shows the next one already
+          player?.seek(keyClip.start + Math.min(gesture.keyAt, keyClip.duration - 1));
+          return;
+        }
         const isMore = event.shiftKey || event.metaKey || event.ctrlKey;
         if (gesture.clipId && isMore) {
           onSelectMore(gesture.clipId, event.shiftKey);
@@ -913,7 +965,7 @@ const Timeline = ({
   /** The browser took over, so what was being dragged goes back. */
   const handlePointerCancel = (event: PointerEvent<HTMLDivElement>) => {
     const gesture = gestureRef.current;
-    const hasChanged = gesture?.hasMoved && ['move', 'start', 'end'].includes(gesture.type) && timeline !== gesture.origin;
+    const hasChanged = gesture?.hasMoved && ['move', 'start', 'end', 'key'].includes(gesture.type) && timeline !== gesture.origin;
     handlePointerUp(event);
     if (hasChanged) {
       onCancel();
@@ -1196,6 +1248,7 @@ const Timeline = ({
           <span className="absolute -left-1.5 top-1.5 h-3 w-3 rounded-b-md rounded-t-[3px] bg-red-500 dark:bg-red-400" />
         </div>
       </div>
+      {keySpot && spotClip && <KeyMenu key={`${keySpot.x}-${keySpot.y}`} clip={spotClip} spot={keySpot} onChange={(change) => onChange((current) => updateClip(current, spotClip.id, change))} onClose={() => setKeySpot(null)} />}
     </section>
   );
 };

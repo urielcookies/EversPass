@@ -35,6 +35,7 @@ import { useStore } from '@nanostores/react';
 import { DropIn } from '@/components/Editor/MotionParts';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
+import { canPutBehind, DRAFT_ID, holdCutout, holdCutouts, isBehindThroughout, putBehind } from '@/lib/videoEditor/behind';
 import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace } from '@/lib/videoEditor/beatCuts';
 import { findFrameRate } from '@/lib/videoEditor/frameRates';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
@@ -59,7 +60,7 @@ import { $luts } from '@/lib/videoEditor/luts';
 import { findStripCell } from '@/lib/videoEditor/strips';
 import type { ProjectToSave } from '@/lib/videoEditor/projectFile';
 import { $mediaSort } from '@/lib/videoEditor/sortMedia';
-import { clearRemoved, deleteProject, getFreeSpace, isRemoved, updateProject } from '@/lib/videoEditor/storage';
+import { clearRemoved, deleteCutouts, deleteProject, getFreeSpace, isRemoved, isStorageFull, listCutouts, saveCutout, updateProject } from '@/lib/videoEditor/storage';
 import {
   addLayer,
   addMedia,
@@ -71,6 +72,7 @@ import {
   pasteClips,
   type CopiedClip,
   freezeFrame,
+  getEnd,
   getLength,
   getRoomToGrow,
   getSources,
@@ -95,7 +97,7 @@ import {
   type NewClip,
   type VideoPart,
 } from '@/lib/videoEditor/timeline';
-import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media, type Timeline, type VideoProject, type Shape } from '@/lib/videoEditor/types';
+import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Cutout, type Media, type Timeline, type VideoProject, type Shape } from '@/lib/videoEditor/types';
 import { releaseScreen, turnScreen, type Way } from '@/lib/videoEditor/turnScreen';
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
@@ -116,6 +118,7 @@ import MediaList, { listShown } from './MediaPanel';
 import MissingClips from './MissingClips';
 import ModeSwitch from './ModeSwitch';
 import QuickPick from './QuickPick';
+import BehindTool from './BehindTool';
 import RecordVoice from './RecordVoice';
 import SpaceDialog from './SpaceDialog';
 import TapCuts from './TapCuts';
@@ -246,11 +249,16 @@ const makeThumbnail = (canvas: HTMLCanvasElement): Promise<Blob | null> => {
 
 /** Takes over the bottom of the screen, and plays something of its own instead of the video. */
 interface OpenTool {
-  name: 'pick' | 'tap' | 'voice';
+  name: 'pick' | 'tap' | 'voice' | 'behind';
   timeline: Timeline;
   /** What it can fill the video with. */
   sources: VideoPart[];
+  /** The title that goes behind something, and the moment that shows first. */
+  title?: { clip: Clip; start: number };
 }
+
+/** These happen at the red line, so it stays there. */
+const STAYS_AT_LINE: (OpenTool['name'] | undefined)[] = ['voice', 'behind'];
 
 const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd, guideAnswers, onGuideAnswers, from, onChange, onRisk, onClose, leaveRef }: EditorScreenProps) => {
   const { t, lang } = usePageText();
@@ -319,6 +327,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   /** A tool that opens as soon as the tools show. */
   const [askedTool, setAskedTool] = useState<string | null>(null);
   const [isComparing, setIsComparing] = useState(false);
+  const [hasBehind, setHasBehind] = useState(false);
   const [tool, setTool] = useState<OpenTool | null>(null);
   /** The questions stay until someone leaves them, also when the video is made. */
   const [isInGuide, setIsInGuide] = useState(isGuided);
@@ -491,12 +500,44 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   useEffect(() => addReportDetails(() => describeClips(compact(byIdRef.current ? Object.keys(byIdRef.current).map(getOpen) : []))), [getOpen]);
   // What waits at the red line was made the other way
   useEffect(() => $preview.listen(() => player?.refresh()), [player]);
+  // Swiping sideways with two fingers would go back a page, and out of the video, in the middle of an edit
+  useEffect(() => {
+    const { style } = document.documentElement;
+    const before = style.overscrollBehaviorX;
+    style.overscrollBehaviorX = 'none';
+    return () => {
+      style.overscrollBehaviorX = before;
+    };
+  }, []);
+
+  useEffect(() => void canPutBehind().then(setHasBehind), []);
+  useEffect(() => {
+    let isCurrent = true;
+    const used = new Set(project.timeline.clips.flatMap(({ behind = [] }) => behind));
+    void listCutouts(project.id)
+      .then((all) => {
+        const [kept, old] = partition(all, ({ id }) => used.has(id));
+        if (isCurrent) {
+          holdCutouts(kept);
+          player?.redraw();
+        }
+        // Undo can't bring these back anymore, since the video was opened again
+        return old.length > 0 ? deleteCutouts(project.id, old.map(({ id }) => id)) : undefined;
+      })
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+    // Only when the video opens, or what was made since then would be gone
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id, player]);
+
   const lastToolRef = useRef(tool);
   useEffect(() => {
     const last = lastToolRef.current;
     lastToolRef.current = tool;
     // Talking happens at the red line, so it stays there
-    if (last !== tool && (tool ?? last)?.name !== 'voice') {
+    if (last !== tool && !STAYS_AT_LINE.includes((tool ?? last)?.name)) {
       player?.seek(0);
     }
   }, [player, tool]);
@@ -1266,6 +1307,48 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     setTool({ name: 'voice', timeline: silence(timeline), sources: [] });
   };
 
+  const openBehind = () => {
+    const title = selected?.text ? selected : undefined;
+    if (!title) {
+      return;
+    }
+    player?.pause();
+    if (getTrack(timeline, title.trackId)?.isLocked) {
+      setMessage('That track is locked.');
+      return;
+    }
+    const time = player?.getTime() ?? 0;
+    // Titles come in softly, so a little later shows more of it
+    const start = time >= title.start && time < getEnd(title) ? time : title.start + Math.min(title.duration / 2, toTicks(0.5));
+    if (!getVideoClipAt(timeline, start)) {
+      setMessage('Put the title over a clip first.');
+      return;
+    }
+    setTool({ name: 'behind', timeline: updateClip(timeline, title.id, { behind: [DRAFT_ID] }), sources: [], title: { clip: title, start } });
+    player?.seek(start);
+  };
+  const keepBehind = async (title: Clip, cutout: Cutout) => {
+    try {
+      await saveCutout(project.id, cutout);
+    } catch (error) {
+      setMessage(isStorageFull(error) ? 'There is no room left in this browser for that.' : "That couldn't be saved in this browser.");
+      setTool(null);
+      return;
+    }
+    holdCutout(cutout);
+    const next = changeClip(timelineRef.current, title.id, (clip) => ({ behind: putBehind(clip, cutout) }));
+    timelineRef.current = next;
+    change(() => next);
+    setTool(null);
+    const kept = next.clips.find(({ id }) => id === title.id);
+    setMessage(kept && !isBehindThroughout(next, kept) ? 'It is behind it now. The rest of the title is over another clip, so do the same there.' : 'It is behind it now. Press play to see it.');
+    player?.seek(title.start);
+  };
+  const putInFront = (title: Clip) => {
+    change((current) => updateClip(current, title.id, { behind: undefined }));
+    setTool(null);
+  };
+
   const closeTool = useCallback(() => setTool(null), []);
 
   const keepVoice = async (sound: Blob, start: number, skip: number) => {
@@ -1505,6 +1588,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     onAddSong: () => void chooseFiles(['audio'], 'song'),
     onChangeSong: () => void chooseFiles(['audio'], 'new song'),
     onRecord: openRecorder,
+    onBehind: hasBehind ? openBehind : undefined,
     onAddLayer: () => void chooseFiles(['video', 'image'], 'layer'),
     onDragTitle: isCompact || canTurn ? undefined : setIsTitleDragged,
     onSplit: split,
@@ -2083,7 +2167,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           </div>
         </div>
         {editTools.values && !hidesTools && !isPanelHidden && (
-          <aside data-video-values aria-label={t('Every value')} inert={isWideMedia} className={cn('min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800', isWideMedia && 'col-start-3 row-start-1')}>
+          <aside data-video-values aria-label={t('Every value')} inert={isWideMedia} onScroll={editTools.onValuesScroll} className={cn('min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800', editTools.page !== 'media' && "after:block after:h-[calc(100%-7rem)] after:content-['']", isWideMedia && 'col-start-3 row-start-1')}>
             {editTools.values}
           </aside>
         )}
@@ -2109,6 +2193,20 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       )}
       {tool?.name === 'voice' && (
         <RecordVoice player={player} length={length} isPlaying={isPlaying} subscribeTime={subscribeTime} onCancel={closeTool} onFinish={(...recorded) => void keepVoice(...recorded)} />
+      )}
+      {tool?.name === 'behind' && tool.title && (
+        <BehindTool
+          timeline={tool.timeline}
+          title={tool.title.clip}
+          start={tool.title.start}
+          byId={byId}
+          getOpen={getOpen}
+          player={player}
+          frame={frameRef.current}
+          onCancel={closeTool}
+          onFinish={(cutout) => keepBehind(tool.title!.clip, cutout)}
+          onRemove={tool.title.clip.behind ? () => putInFront(tool.title!.clip) : undefined}
+        />
       )}
       {!hidesTools && (
         <div ref={barRef} data-video-tools className={cn('relative flex min-w-0 shrink-0 flex-col', !isUpright && 'col-start-2 row-start-3', isSideways && 'border-t border-slate-200 dark:border-slate-800')}>

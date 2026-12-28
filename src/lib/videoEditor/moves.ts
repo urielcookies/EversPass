@@ -1,9 +1,8 @@
-import { clamp, omit, orderBy } from 'lodash-es';
+import { clamp, isEqual, omit, orderBy } from 'lodash-es';
 import { getSmallestView, type View } from './framing';
-import { TICKS_PER_SECOND, type Clip, type MoveId, type MovePoint, type Place } from './types';
+import { dropKey, followValue, getKey, holdKeys, keepKeys, SAME_POINT, shiftKeys, stretchKeys, toInside } from './keyPoints';
+import { KEY_NAMES, TICKS_PER_SECOND, type Clip, type MoveId, type MovePoint, type Place } from './types';
 
-/** Two points closer than this are the same one, in ticks. */
-const SAME_POINT = TICKS_PER_SECOND / 50;
 const SLIDE = 0.7 * TICKS_PER_SECOND;
 const GROWTH = 1.6;
 /** Farther than this from the frame's middle, nothing that slides in shows yet. */
@@ -20,37 +19,12 @@ export const MOVES: { id: Exclude<MoveId, 'path'>; name: string }[] = [
 
 const toPlace = ({ x, y, size, turn, opacity }: Place): Place => ({ x, y, size, turn, opacity });
 
-/** How fast a value changes at every point. Never past a point, and it begins and ends softly. */
-const getSlopes = (times: number[], values: number[]): number[] => {
-  const steps = times.slice(1).map((time, index) => (values[index + 1] - values[index]) / Math.max(1, time - times[index]));
-  return values.map((_, index) => {
-    const [before, after] = [steps[index - 1], steps[index]];
-    return before === undefined || after === undefined || before * after <= 0 ? 0 : (2 * before * after) / (before + after);
-  });
-};
-
-const follow = (points: MovePoint[], at: number, key: keyof Place): number => {
-  const next = points.findIndex((point) => point.at > at);
-  if (next <= 0) {
-    return (next === 0 ? points[0] : points[points.length - 1])[key];
-  }
-  const slopes = getSlopes(
-    points.map((point) => point.at),
-    points.map((point) => point[key]),
-  );
-  const [from, to] = [points[next - 1], points[next]];
-  const length = to.at - from.at;
-  const part = (at - from.at) / length;
-  const [square, cube] = [part ** 2, part ** 3];
-  return (2 * cube - 3 * square + 1) * from[key] + (cube - 2 * square + part) * length * slopes[next - 1] + (3 * square - 2 * cube) * to[key] + (cube - square) * length * slopes[next];
-};
-
 const followAll = (points: MovePoint[], at: number): Place => ({
-  x: follow(points, at, 'x'),
-  y: follow(points, at, 'y'),
-  size: Math.max(0.01, follow(points, at, 'size')),
-  turn: follow(points, at, 'turn'),
-  opacity: clamp(follow(points, at, 'opacity'), 0, 1),
+  x: followValue(points, at, (point) => point.x),
+  y: followValue(points, at, (point) => point.y),
+  size: Math.max(0.01, followValue(points, at, (point) => point.size)),
+  turn: followValue(points, at, (point) => point.turn),
+  opacity: clamp(followValue(points, at, (point) => point.opacity), 0, 1),
 });
 
 /** Where something on top of the video is at a time. */
@@ -70,8 +44,8 @@ export const getViews = (clip: Clip): (View | undefined)[] => (clip.points?.leng
 
 export const getLargestPlace = ({ place, points }: Clip): number => (place ? Math.max(place.size, ...(points ?? []).map(({ size }) => size)) : 1);
 
-/** The clip as it is at one moment, for whatever shows or changes its position. */
-export const holdAt = (clip: Clip, time: number): Clip => (clip.points?.length ? { ...clip, place: getPlaceAt(clip, time), view: getViewAt(clip, time) } : clip);
+/** The clip as it is at one moment, for whatever shows or changes it. */
+export const holdAt = (clip: Clip, time: number): Clip => holdKeys(clip.points?.length ? { ...clip, place: getPlaceAt(clip, time), view: getViewAt(clip, time) } : clip, time);
 
 export const getPoint = ({ points, start }: Clip, time: number): MovePoint | undefined => points?.find(({ at }) => Math.abs(at - (time - start)) < SAME_POINT);
 
@@ -84,7 +58,7 @@ const getNow = (clip: Clip, time: number): Place => {
 export const setPoint = (clip: Clip, time: number, place: Place = getNow(clip, time)): Partial<Clip> => {
   const at = getPoint(clip, time)?.at ?? Math.round(time - clip.start);
   const others = (clip.points ?? []).filter((point) => point.at !== at);
-  return { move: undefined, points: orderBy([...others, { ...toPlace(place), at }], 'at') };
+  return { move: undefined, points: orderBy([...others, { ...toPlace(place), at, ease: getPoint(clip, time)?.ease }], 'at') };
 };
 
 export const removePoint = (clip: Clip, time: number): Partial<Clip> => {
@@ -120,14 +94,25 @@ const placeAt = (clip: Clip, time: number, { place, view }: Partial<Clip>): Part
   };
 };
 
-/** Any change to a clip. Where it goes counts for the red line's time when the clip moves. */
+/** Any change to a clip. Values that change while it plays count for the red line's time. */
 export const changeAt = (clip: Clip, time: number, change: Partial<Clip>): Partial<Clip> => {
-  if (!clip.points?.length || !('place' in change || 'view' in change)) {
-    return change;
+  const at = toInside(clip, time);
+  const shown = holdAt(clip, at);
+  const kept = keepKeys(clip, at, change, shown);
+  const isOnlyLight = kept.place !== undefined && clip.keys?.opacity !== undefined && isEqual(omit(kept.place, 'opacity'), omit(shown.place, 'opacity'));
+  if (!clip.points?.length || !('place' in kept || 'view' in kept) || isOnlyLight) {
+    return isOnlyLight ? omit(kept, 'place') : kept;
   }
-  const rest = omit(change, ['place', 'view']);
+  const rest = omit(kept, ['place', 'view']);
   // Another fit only says how large the picture has to be at least, and the points know that already
-  return 'fit' in change ? rest : { ...rest, ...placeAt(clip, time, change) };
+  return 'fit' in kept ? rest : { ...rest, ...placeAt(clip, time, kept) };
+};
+
+/** Forgets everything that a clip remembers at one moment, which is a time from its start. */
+export const removeMoment = (clip: Clip, at: number): Partial<Clip> => {
+  const time = clip.start + at;
+  const change = KEY_NAMES.reduce<Partial<Clip>>((all, name) => (getKey(clip, name, time) ? { ...all, ...dropKey({ ...clip, ...all }, name, time) } : all), {});
+  return !clip.move && getPoint(clip, time) ? { ...change, ...removePoint({ ...clip, ...change }, time) } : change;
 };
 
 /** Width is how much of the frame it takes from left to right. */
@@ -167,12 +152,16 @@ export const followPath = (clip: Clip, drawn: { x: number; y: number }[]): Parti
   return { move: 'path', points };
 };
 
-/** A clip begins later in what it was, so its points are sooner. */
-export const shiftPoints = <T extends Pick<Clip, 'points'>>(clip: T, by: number): T => (clip.points ? { ...clip, points: clip.points.map((point) => ({ ...point, at: point.at - by })) } : clip);
+type Moving = Pick<Clip, 'points' | 'keys'>;
 
-export const stretchPoints = <T extends Pick<Clip, 'points'>>(clip: T, factor: number): T =>
+/** A clip begins later in what it was, so its points are sooner. */
+export const shiftPoints = <T extends Moving>(clip: T, by: number): T =>
+  shiftKeys(clip.points ? { ...clip, points: clip.points.map((point) => ({ ...point, at: point.at - by })) } : clip, by);
+
+const stretchMove = <T extends Moving>(clip: T, factor: number): T =>
   clip.points && factor !== 1 ? { ...clip, points: clip.points.map((point) => ({ ...point, at: Math.round(point.at * factor) })) } : clip;
+export const stretchPoints = <T extends Moving>(clip: T, factor: number): T => stretchKeys(stretchMove(clip, factor), factor);
 
 /** After a clip got shorter or longer. Ready-made moves still take as long as the clip, and points stay with their pictures. Later is how much of its start is gone. */
 export const fitPoints = (clip: Clip, before: Clip, later = 0): Clip =>
-  clip.move ? (clip.move === 'slide' ? clip : stretchPoints(clip, clip.duration / before.duration)) : shiftPoints(clip, later);
+  clip.move ? shiftKeys(clip.move === 'slide' ? clip : stretchMove(clip, clip.duration / before.duration), later) : shiftPoints(clip, later);

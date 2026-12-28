@@ -3,9 +3,9 @@ import type { LutTable } from './cube';
 import { readSaved } from './linkedFiles';
 import { $luts, adoptLut, loadLuts, toLookId } from './luts';
 import { withOwnPart, withOwnParts } from './ownParts';
-import { deleteProject, listMedia, saveFile, saveMedia, saveProject } from './storage';
+import { deleteProject, listCutouts, listMedia, saveCutout, saveFile, saveMedia, saveProject } from './storage';
 import { createId } from './timeline';
-import { SHAPES, type Clip, type Look, type Media, type Timeline, type TrackKind, type VideoProject } from './types';
+import { SHAPES, type Clip, type Cutout, type Look, type Media, type Timeline, type TrackKind, type VideoProject } from './types';
 
 export const PROJECT_ENDING = '.everspass';
 
@@ -36,6 +36,8 @@ interface Notes {
   project: Pick<VideoProject, 'name' | 'timeline' | 'thumbnail'>;
   media: Media[];
   luts: ({ lookId: string; name: string } & LutTable)[];
+  /** What titles are behind. Files from before this was possible have none. */
+  cutouts?: Cutout[];
   /** The clips themselves, by the id of what is known about them. */
   files: Record<string, Blob>;
 }
@@ -128,7 +130,8 @@ export const estimateWithClips = (media: Media[]): number =>
  */
 export const makeProjectFile = async (saved: ProjectToSave, hasClips: boolean, extra = ''): Promise<SavedProjectFile> => {
   const { project } = saved;
-  const [all] = await Promise.all([loadProjectMedia(saved), loadLuts()]);
+  const [all, cutouts] = await Promise.all([loadProjectMedia(saved), listCutouts(project.id), loadLuts()]);
+  const usedCutouts = new Set(project.timeline.clips.flatMap(({ behind = [] }) => behind));
   // Nobody has a voice that was recorded here as a file of their own
   const wanted = all.filter(({ isVoice }) => hasClips || isVoice);
   const found = await Promise.all(wanted.map(async (item) => ({ item, file: await readSaved(item) })));
@@ -144,6 +147,7 @@ export const makeProjectFile = async (saved: ProjectToSave, hasClips: boolean, e
       .get()
       .filter((lut) => lookIds.includes(toLookId(lut)))
       .map(({ id, ...lut }) => ({ ...lut, lookId: toLookId({ id, ...lut }) })),
+    cutouts: cutouts.filter(({ id }) => usedCutouts.has(id)),
     files,
   };
   const parts: Part[] = [];
@@ -184,8 +188,21 @@ const isAmount = (value: unknown): value is number => typeof value === 'number' 
 const isClip = ({ id, trackId, mediaId, start, duration, offset }: Partial<Clip>, trackIds: Set<string>): boolean =>
   isText(id) && isText(trackId) && trackIds.has(trackId) && isText(mediaId) && isAmount(start) && isAmount(duration) && duration > 0 && isAmount(offset);
 
+/** Larger than any cutout that is made here. */
+const LARGEST_CUTOUT = 4096;
+const isCutout = ({ id, mediaId, width, height, times, starts, masks }: Partial<Cutout>): boolean =>
+  isText(id) &&
+  isText(mediaId) &&
+  [width, height].every((side) => isAmount(side) && Number.isInteger(side) && side > 0 && side <= LARGEST_CUTOUT) &&
+  Array.isArray(times) &&
+  times.every(isAmount) &&
+  Array.isArray(starts) &&
+  starts.length === Math.max(1, times.length) &&
+  starts.every(isAmount) &&
+  masks instanceof Uint8Array;
+
 /** Files can come from anywhere, and a wrong one shouldn't stop the editor from opening. */
-const isUsable = ({ project, media, luts, files }: Partial<Notes>): boolean => {
+const isUsable = ({ project, media, luts, cutouts = [], files }: Partial<Notes>): boolean => {
   const { shape, tracks, clips } = project?.timeline ?? {};
   if (!isText(project?.name) || !shape || !SHAPES.includes(shape) || !Array.isArray(tracks) || !Array.isArray(clips)) {
     return false;
@@ -198,6 +215,8 @@ const isUsable = ({ project, media, luts, files }: Partial<Notes>): boolean => {
     media.every(({ id, name, size, duration }) => isText(id) && isText(name) && isAmount(size) && isAmount(duration)) &&
     Array.isArray(luts) &&
     luts.every(({ lookId, name, size, values }) => isText(lookId) && isText(name) && values instanceof Float32Array && values.length === size ** 3 * 3) &&
+    Array.isArray(cutouts) &&
+    cutouts.every(isCutout) &&
     isPlainObject(files)
   );
 };
@@ -259,7 +278,7 @@ interface OpenOptions {
 }
 
 /** Makes a project of its own out of it, so opening the same file twice never changes the first one. */
-export const keepProject = async ({ project, media, luts, files }: Notes, { signal, onProgress }: OpenOptions): Promise<VideoProject> => {
+export const keepProject = async ({ project, media, luts, cutouts = [], files }: Notes, { signal, onProgress }: OpenOptions): Promise<VideoProject> => {
   const id = createId();
   const mediaIds = Object.fromEntries(media.map((item) => [item.id, createId()]));
   await loadLuts();
@@ -275,6 +294,9 @@ export const keepProject = async ({ project, media, luts, files }: Notes, { sign
     await withOwnParts(kept, signal, saveProject);
     for (const item of media) {
       await withOwnParts({ ...item, id: mediaIds[item.id], projectId: id, isFromElsewhere: true }, signal, saveMedia);
+    }
+    for (const cutout of cutouts) {
+      await saveCutout(id, { ...cutout, mediaId: mediaIds[cutout.mediaId] ?? cutout.mediaId });
     }
     for (const [mediaId, file] of Object.entries(files)) {
       signal.throwIfAborted();
