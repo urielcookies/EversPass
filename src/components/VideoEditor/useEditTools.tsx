@@ -8,14 +8,16 @@ import { noteStep } from '@/lib/report/lastSteps';
 import type { Player } from '@/lib/videoEditor/player';
 import { getLayerSize, getTitlePlace } from '@/lib/videoEditor/layerBox';
 import { loadTitleFonts } from '@/lib/videoEditor/titles';
+import { getBeatMarks } from '@/lib/videoEditor/beatCuts';
 import { getSongPieces } from '@/lib/videoEditor/songCuts';
+import { makeBeatRamp } from '@/lib/videoEditor/speedRamp';
 import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { findUsedStyle, VIDEO_STYLES, type StyledVideo } from '@/lib/videoEditor/styles';
 import { changeAt, followPath, makeMove } from '@/lib/videoEditor/moves';
-import { addTitle, changeClip, changesSound, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, NO_END, resetClip, setMoment, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder } from '@/lib/videoEditor/timeline';
+import { addTitle, changeClip, changesSound, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, NO_END, resetClip, setMoment, setRamp, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
-import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
+import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type RampPoint, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, TRAY_ROW, type Tool } from './controls';
 import Inspector, { VALUE_PAGES, type ValuePart } from './Inspector';
 import ShortenDialog from './ShortenDialog';
@@ -29,9 +31,16 @@ import { useColorTools } from './useColorTools';
 import { AtRedLine, LoopChips, MoveChips } from './MoveTools';
 import { PAN_ZOOM, setEveryTransition, TransitionChips } from './MotionChips';
 import PlaceTray from './PlaceTray';
+import { RampChips } from './SpeedCurve';
 import { useSpeeds } from './useSpeeds';
 import { useImproveTools } from './useImproveTools';
 import type { ChangeTimeline } from './useTimelineHistory';
+
+/** The track is null for a new one above the others, and missing where any with room will do. */
+export interface TitleSpot {
+  start: number;
+  trackId?: string | null;
+}
 
 interface EditToolsOptions {
   timeline: Timeline;
@@ -60,6 +69,8 @@ interface EditToolsOptions {
   onChangeSong: () => void;
   onRecord: () => void;
   onAddLayer: () => void;
+  /** Missing where nothing can be dragged to the timeline. */
+  onDragTitle?: (isDragging: boolean) => void;
   onSplit: () => void;
   onFreeze: () => void;
   onDelete: () => void;
@@ -129,6 +140,8 @@ export const useEditTools = (options: EditToolsOptions) => {
   const [tray, setTray] = useState<Tray | null>(null);
   const [isStyling, setIsStyling] = useState(false);
   const [isWriting, setIsWriting] = useState<'new' | 'edit' | null>(null);
+  /** Where someone let go of a new title. Otherwise it goes to the red line. */
+  const titleSpotRef = useRef<TitleSpot | null>(null);
   const [isSticking, setIsSticking] = useState<'new' | 'edit' | null>(null);
   const [isShortening, setIsShortening] = useState(false);
   /** The rest of the tools, in the simple mode. */
@@ -148,6 +161,20 @@ export const useEditTools = (options: EditToolsOptions) => {
   const voice = kindOf(selected) === 'sound' ? selected : target;
   const getVoice = (): Clip | undefined => voice ?? getTarget();
   const speeds = useSpeeds(timeline, target, getOpen);
+  const beatRamp =
+    target?.ramp &&
+    makeBeatRamp(
+      { offset: target.offset, span: getSpan(target) },
+      getBeatMarks(timeline, byId).map(({ time }) => time - target.start).filter((time) => time > 0),
+      target.isReversed,
+    );
+  const chooseRamp = (clip: Clip, ramp: RampPoint[] | null) => {
+    change((current) => (ramp ? setRamp(current, clip.id, ramp) : setSpeed(current, clip.id, 1)));
+    if (ramp && clip.isHeard) {
+      onMessage('While its speed changes, a clip has no sound of its own.');
+    }
+  };
+  const matchRamp = () => target && beatRamp && change((current) => setRamp(current, target.id, beatRamp));
   const songClip = selected && kindOf(selected) === 'music' ? selected : timeline.clips.find((clip) => kindOf(clip) === 'music');
   const song = songClip && byId[songClip.mediaId];
   const videoTrack = getTrack(timeline, VIDEO_TRACK_ID);
@@ -325,8 +352,14 @@ export const useEditTools = (options: EditToolsOptions) => {
     }
   };
 
+  const closeTitle = () => {
+    titleSpotRef.current = null;
+    setIsWriting(null);
+  };
   const writeTitle = async (text: TitleText) => {
     const isChange = isWriting === 'edit' || isSticking === 'edit';
+    const spot = titleSpotRef.current;
+    titleSpotRef.current = null;
     setIsWriting(null);
     setIsSticking(null);
     if (!text.sticker) {
@@ -336,10 +369,13 @@ export const useEditTools = (options: EditToolsOptions) => {
       update(selected, { text });
     } else {
       const length = getLength(timeline);
-      const start = Math.min(player?.getTime() ?? 0, Math.max(0, length - toTicks(1)));
-      const result = addTitle(timeline, text, start, length > 0 ? Math.min(toTicks(4), Math.max(toTicks(1), length - start)) : undefined, getTitlePlace(text, timeline.shape));
+      const start = Math.min(spot?.start ?? player?.getTime() ?? 0, Math.max(0, length - toTicks(1)));
+      const result = addTitle(timeline, text, start, length > 0 ? Math.min(toTicks(4), Math.max(toTicks(1), length - start)) : undefined, getTitlePlace(text, timeline.shape), spot?.trackId);
       change(() => result.timeline);
       onSelect(result.newId);
+      if (spot) {
+        player?.seek(start);
+      }
     }
   };
 
@@ -387,6 +423,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           onSeparate={separate}
           onPickPart={openPart}
           speeds={speeds}
+          onBeatRamp={beatRamp ? matchRamp : undefined}
           onMoment={chooseMoment}
           onMomentDone={finishMoment}
           getCanvas={options.getCanvas}
@@ -400,6 +437,10 @@ export const useEditTools = (options: EditToolsOptions) => {
     const clip = getVoice();
     if (!clip || !byId[clip.mediaId]?.hasSound) {
       onMessage('This clip has no sound.');
+      return;
+    }
+    if (clip.ramp) {
+      onMessage('While its speed changes, a clip has no sound of its own.');
       return;
     }
     onSelect(clip.id);
@@ -436,7 +477,7 @@ export const useEditTools = (options: EditToolsOptions) => {
         main: [
           { label: 'Style', icon: Sparkles, hint: usedStyle?.name ?? 'Puts your clips together', onClick: openStyles, isDisabled: isEmpty },
           { label: 'Song', icon: Music, hint: song ? song.name.replace(/\.[^.]+$/, '') : 'Add music', onClick: () => (songClip ? onSelect(songClip.id) : options.onAddSong()) },
-          { label: 'Title', icon: Type, hint: 'Add words on the video', onClick: () => setIsWriting('new'), isDisabled: isEmpty },
+          { label: 'Title', icon: Type, hint: 'Add words on the video', onClick: () => setIsWriting('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
           ...(captions.isShown ? [{ ...captions.tool, hint: 'Write what people say' }] : []),
           { ...moreTool, hint: 'Stickers, voice, sort clips', isDisabled: isEmpty },
         ],
@@ -505,7 +546,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       return [
         splitTool,
         { label: 'Styles', icon: Sparkles, onClick: openStyles },
-        { label: 'Title', icon: Type, onClick: () => setIsWriting('new'), isDisabled: isEmpty },
+        { label: 'Title', icon: Type, onClick: () => setIsWriting('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
         { label: 'Stickers', icon: Sticker, onClick: () => setIsSticking('new'), isDisabled: isEmpty },
         { label: 'Song', icon: Music, onClick: options.onAddSong },
         { label: 'Voice', icon: Mic, onClick: options.onRecord },
@@ -659,20 +700,28 @@ export const useEditTools = (options: EditToolsOptions) => {
       target && {
         title: t('Speed'),
         content: (
-          <div className={TRAY_ROW}>
-            <div className="min-w-0 flex-1">
-              <Chips<number> isRow label={t('Speed')} items={speeds} value={getSpeed(target)} onChange={(value) => change((current) => setSpeed(current, target.id, value))} />
-            </div>
-            <Button variant={target.isReversed ? 'primary-cta' : 'secondary-cta'} className="h-9 shrink-0 px-3" aria-pressed={target.isReversed === true} onClick={() => change((current) => setReversed(current, target.id, !target.isReversed))}>
-              <Rewind />
-              {t('Backwards')}
-            </Button>
-            {changesSound(target) && canSoundAt(getSpeed(target)) && byId[target.mediaId]?.hasSound && (
-              <Button variant={target.hasSpeedSound ? 'primary-cta' : 'secondary-cta'} className="h-9 shrink-0 px-3" aria-pressed={target.hasSpeedSound === true} aria-label={t('Keep sound')} title={t('Keep sound')} onClick={() => update(target, { hasSpeedSound: target.hasSpeedSound ? undefined : true })}>
-                {target.hasSpeedSound ? <Volume2 /> : <VolumeX />}
-                <span className="max-sm:hidden">{t('Keep sound')}</span>
+          <div className="space-y-2">
+            <div className={TRAY_ROW}>
+              <div className="min-w-0 flex-1">
+                <Chips<number | null> isRow label={t('Speed')} items={speeds} value={target.ramp ? null : getSpeed(target)} onChange={(value) => value !== null && change((current) => setSpeed(current, target.id, value))} />
+              </div>
+              <Button variant={target.isReversed ? 'primary-cta' : 'secondary-cta'} className="h-9 shrink-0 px-3" aria-pressed={target.isReversed === true} onClick={() => change((current) => setReversed(current, target.id, !target.isReversed))}>
+                <Rewind />
+                {t('Backwards')}
               </Button>
-            )}
+              {changesSound(target) && !target.ramp && canSoundAt(getSpeed(target)) && byId[target.mediaId]?.hasSound && (
+                <Button variant={target.hasSpeedSound ? 'primary-cta' : 'secondary-cta'} className="h-9 shrink-0 px-3" aria-pressed={target.hasSpeedSound === true} aria-label={t('Keep sound')} title={t('Keep sound')} onClick={() => update(target, { hasSpeedSound: target.hasSpeedSound ? undefined : true })}>
+                  {target.hasSpeedSound ? <Volume2 /> : <VolumeX />}
+                  <span className="max-sm:hidden">{t('Keep sound')}</span>
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <p className="shrink-0 text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Speed ramps')}</p>
+              <div className="min-w-0 flex-1">
+                <RampChips isRow clip={target} onChange={(ramp) => chooseRamp(target, ramp)} />
+              </div>
+            </div>
           </div>
         ),
       },
@@ -828,7 +877,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       {captions.dialogs}
       {improve.dialogs}
       {isSticking && <StickerDialog text={isSticking === 'edit' ? (selected?.text ?? null) : null} onChoose={(text) => void writeTitle(text)} onClose={() => setIsSticking(null)} />}
-      {isWriting && <TitleDialog text={isWriting === 'edit' ? (selected?.text ?? null) : null} picture={isPro ? null : options.getCanvas()} isSimple={!isPro} onSave={(text) => void writeTitle(text)} onClose={() => setIsWriting(null)} />}
+      {isWriting && <TitleDialog text={isWriting === 'edit' ? (selected?.text ?? null) : null} picture={isPro ? null : options.getCanvas()} isSimple={!isPro} onSave={(text) => void writeTitle(text)} onClose={closeTitle} />}
       {isMoreOpen && simple.more.length > 0 && (
         <EditorDialog title={t(selected ? 'More for this clip' : 'More')} description={t(selected ? 'What fewer videos need.' : 'More to put on your video.')} onClose={() => setIsMoreOpen(false)}>
           <ToolList
@@ -950,6 +999,11 @@ export const useEditTools = (options: EditToolsOptions) => {
     },
     editTitle,
     addTitle: () => setIsWriting('new'),
+    addTitleAt: (spot: TitleSpot) => {
+      player?.pause();
+      titleSpotRef.current = spot;
+      setIsWriting('new');
+    },
     /** What to do with a path, while someone should draw one. */
     onPath: pathId ? drawPath : null,
     cancelPath: () => setPathId(null),

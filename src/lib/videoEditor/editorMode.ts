@@ -8,7 +8,9 @@ const MODE_KEY = 'everspass-video-editor-mode';
 
 const readMode = (): EditorMode => {
   try {
-    return localStorage.getItem(MODE_KEY) === 'pro' ? 'pro' : 'simple';
+    const saved = EDITOR_MODES.find((mode) => mode === localStorage.getItem(MODE_KEY));
+    // Computers have room for every control, so they begin there until someone chooses
+    return saved ?? (window.matchMedia('(pointer: fine)').matches ? 'pro' : 'simple');
   } catch {
     // Missing on the server, and blocked in some private windows
     return 'simple';

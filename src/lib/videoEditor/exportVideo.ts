@@ -28,7 +28,7 @@ import { needsScene } from './scene';
 import { closeSoftDecoder } from './softDecoder';
 import { createClipVolume, createMix } from './sound';
 import { readStretched } from './stretch';
-import { changesSound, getLength, getMediaTime, getSpeed, getVideoClips } from './timeline';
+import { changesSound, getLength, getMediaTime, getSpeed, getSpeedAt, getTopSpeed, getVideoClips } from './timeline';
 import { TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 type GetMedia = (id: string) => OpenMedia | undefined;
@@ -53,6 +53,9 @@ const SAMPLE_RATE = 48_000;
 /** Sound is mixed in parts, because a long video's sound doesn't fit in a phone's memory. */
 const PART_SECONDS = 10;
 const PROGRESS_EVERY_MS = 250;
+/** While the speed keeps changing, a frame is made of several pictures from this many on, and never of more than the most. */
+const LEAST_MIXED = 1.1;
+const MOST_MIXED = 5;
 
 /** Removes finished files from earlier, which can be gigabytes. */
 export const clearExports = async (): Promise<void> => {
@@ -255,6 +258,20 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
       const end = isLast ? frameCount : Math.min(frameCount, Math.round((clip.start + clip.duration) / frameLength));
       // The middle of each frame, so rounding never picks the one before
       const getTime = (frame: number) => toSeconds(getMediaTime(clip, clip.start + clamp((frame + 0.5) * frameLength - clip.start, 0, clip.duration - 1)));
+      /** The pictures of the file that a frame shows, with how much each one counts, or null when that's always one. */
+      const findMoments = (filmed: number): ((frame: number) => { time: number; weight: number }[]) | null => {
+        if (!clip.ramp) {
+          const uneven = getUneven(filmed, getSpeed(clip), rate);
+          return uneven === null ? null : (frame) => getMixture(getTime(frame), filmed, uneven);
+        }
+        const getCount = (speed: number) => (filmed * speed) / rate;
+        return getCount(getTopSpeed(clip)) <= LEAST_MIXED
+          ? null
+          : (frame) => {
+              const count = getCount(getSpeedAt(clip, clamp((frame + 0.5) * frameLength, clip.start, clip.start + clip.duration - 1)));
+              return count > LEAST_MIXED ? getMixture(getTime(frame), filmed, Math.min(count, MOST_MIXED)) : [{ time: getTime(frame), weight: 1 }];
+            };
+      };
       const getTimes = function* () {
         for (let frame = drawn; frame < end; frame += 1) {
           yield Math.max(firstPicture, getTime(frame));
@@ -292,9 +309,9 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
       };
       if (clip.isReversed && video && drawn < end) {
         const filmed = original ? 0 : await findFileRate(getMedia(clip.mediaId));
-        const uneven = original ? null : getUneven(filmed, getSpeed(clip), rate);
+        const getMoments = original ? null : findMoments(filmed);
         const frames = range(drawn, end).map((frame) =>
-          (uneven === null ? [{ time: getTime(frame), weight: 1 }] : getMixture(getTime(frame), filmed, uneven)).map(({ time, weight }) => ({ time: Math.max(firstPicture, time), weight })),
+          (getMoments?.(frame) ?? [{ time: getTime(frame), weight: 1 }]).map(({ time, weight }) => ({ time: Math.max(firstPicture, time), weight })),
         );
         const size = await getTrackSize(video);
         const readMoments = (times: number[]): AsyncGenerator<Picture | null, void, unknown> =>
@@ -316,14 +333,14 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
           }
         }
         const filmed = await findFileRate(getMedia(clip.mediaId));
-        const uneven = clip.isFrozen ? null : getUneven(filmed, getSpeed(clip), rate);
-        if (uneven === null) {
+        const getMoments = clip.isFrozen ? null : findMoments(filmed);
+        if (getMoments === null) {
           for await (const sample of readPictures(await getTrackSize(video), () => new VideoSampleSink(video).samplesAtTimestamps(getTimes()))) {
             await add(sample);
           }
         } else {
           // Leaving out pictures unevenly makes every move stutter, so the ones in between count too
-          const mixtures = range(drawn, end).map((frame) => getMixture(getTime(frame), filmed, uneven));
+          const mixtures = range(drawn, end).map(getMoments);
           const times = mixtures.flat().map(({ time }) => Math.max(firstPicture, time));
           let mixture = 0;
           let parts: { copy: PictureCopy; weight: number }[] = [];

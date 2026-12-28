@@ -219,7 +219,7 @@ const notes = [
   (() => {
     try {
       const download = JSON.parse(localStorage.getItem('everspass-download') ?? '{}');
-      const choices = { size: download?.size, type: download?.type, mode: localStorage.getItem('everspass-video-editor-mode') };
+      const choices = { size: download?.size, type: download?.type, mode: localStorage.getItem('everspass-video-editor-mode') ?? (matchMedia('(pointer: fine)').matches ? 'pro' : 'simple') };
       for (const [choice, value] of Object.entries(choices)) {
         const input = [...document.querySelectorAll(`[data-choice="${choice}"]`)].find((item) => item.value === value);
         if (input) {

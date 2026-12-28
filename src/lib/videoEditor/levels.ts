@@ -14,9 +14,9 @@ export interface LevelPoint {
   level: number;
 }
 
-/** Whether a clip makes any sound. Clips at another speed only do when someone wants that. */
+/** Whether a clip makes any sound. Clips at another speed only do when someone wants that, and never when the speed keeps changing. */
 export const isAudible = (timeline: Timeline, clip: Clip): boolean =>
-  !clip.text && !clip.isFrozen && (!changesSound(clip) || (clip.hasSpeedSound === true && canSoundAt(getSpeed(clip)))) && (clip.volume ?? 1) > 0 && (clip.isHeard === true || !getTrack(timeline, clip.trackId)?.isMuted);
+  !clip.text && !clip.isFrozen && !clip.ramp && (!changesSound(clip) || (clip.hasSpeedSound === true && canSoundAt(getSpeed(clip)))) && (clip.volume ?? 1) > 0 && (clip.isHeard === true || !getTrack(timeline, clip.trackId)?.isMuted);
 
 /** Songs and other sounds that were added, but not the sound of a clip. */
 const isSong = (timeline: Timeline, clip: Clip): boolean => getTrack(timeline, clip.trackId)?.kind === 'music' && !clip.isSound;

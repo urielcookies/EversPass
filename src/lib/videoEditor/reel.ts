@@ -55,8 +55,8 @@ export class Reel {
     to: number,
     private readonly decoders: DecoderPool,
     private readonly painter: Pick<Painter, 'copy' | 'release'>,
-    /** Reads the small version, and how much faster than filmed it plays. */
-    private readonly options: { isCopy?: boolean; speed?: number; /** From is later than to then. */ isBackward?: boolean } = {},
+    /** Reads the small version, and how much faster than filmed it plays, which can be different at every second of the file. */
+    private readonly options: { isCopy?: boolean; speed?: number | ((seconds: number) => number); /** From is later than to then. */ isBackward?: boolean } = {},
   ) {
     void (options.isBackward ? this.readBackward(track, from, to) : this.read(track, from, to))
       // The rest of this clip can't be read. Its last picture stays until the next clip
@@ -122,7 +122,7 @@ export class Reel {
     while (this.queue.length > 1) {
       const [current, next] = this.queue;
       const duration = Math.abs(next.timestamp - current.timestamp);
-      const stay = duration / (this.options.speed ?? 1);
+      const stay = duration / this.getSpeed(current.timestamp);
       // Backward, a picture makes room for the next one at the moment it began
       const early = this.options.isBackward ? time - current.timestamp : next.timestamp - time;
       const isLate = early <= -duration * MAX_LATE;
@@ -163,6 +163,11 @@ export class Reel {
     this.queue = [];
     this.pile = [];
     this.wake?.();
+  }
+
+  private getSpeed(seconds: number): number {
+    const { speed = 1 } = this.options;
+    return typeof speed === 'number' ? speed : speed(seconds);
   }
 
   private get isDone(): boolean {
@@ -207,7 +212,7 @@ export class Reel {
 
   /** Every picture from begin until end, which isn't part of it. */
   private async readGroup(line: DecoderLine, packets: EncodedPacketSink, key: EncodedPacket, begin: number, end: number): Promise<void> {
-    const gap = Math.max((end - begin) / GROUP_PICTURES, (this.options.speed ?? 1) / MOST_BACKWARD_A_SECOND) * 0.9;
+    const gap = Math.max((end - begin) / GROUP_PICTURES, this.getSpeed(begin) / MOST_BACKWARD_A_SECOND) * 0.9;
     let kept = -Infinity;
     const job = line.start((frame, microseconds) => {
       const time = microseconds / 1e6;

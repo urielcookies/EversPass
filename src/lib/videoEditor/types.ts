@@ -123,6 +123,13 @@ export interface MovePoint extends Place {
 
 export type MoveId = 'slide' | 'grow' | 'shrink' | 'path';
 
+/** How fast a clip is at a place in its file. Between two of them, the speed changes smoothly. */
+export interface RampPoint {
+  /** In ticks from the start of the file, so it stays with its picture through every cut. */
+  at: number;
+  speed: number;
+}
+
 export interface Clip {
   id: string;
   trackId: string;
@@ -138,6 +145,8 @@ export interface Clip {
   view?: View;
   /** How many times faster than it was filmed. Missing means 1, like everything below that isn't there. */
   speed?: number;
+  /** In order. They decide how fast it is while there are any, and it has no sound then. */
+  ramp?: RampPoint[];
   /** Plays from its end to its start. Offset is still where the earliest picture is. */
   isReversed?: boolean;
   /** Only the picture at its offset shows, for as long as the clip is. */

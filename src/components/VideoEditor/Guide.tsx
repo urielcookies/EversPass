@@ -800,6 +800,11 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, getOpen, pl
         <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => !goBack() && onClose()} aria-label={t(isDone ? 'Close' : position === 0 && !isRestyling ? 'All videos' : 'Back')}>
           {isDone ? <X className="!size-5" /> : <ArrowLeft className="!size-5" />}
         </Button>
+        {!isDone && !isRestyling && position > 0 && (
+          <Button variant="ghost" className="h-10 px-3" onClick={onClose}>
+            {t('All videos')}
+          </Button>
+        )}
         {isDone || isRestyling ? (
           <h1 className="flex-1 pr-10 text-center text-2xl font-bold [font-stretch:115%] [[data-sideways]_&]:text-lg">{t(isRestyling ? 'Change style' : 'Here it is')}</h1>
         ) : (

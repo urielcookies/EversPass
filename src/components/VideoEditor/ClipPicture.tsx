@@ -23,6 +23,8 @@ interface PieceProps {
   /** Seconds into the file where the clip begins. */
   offset: number;
   pixelsPerSecond: number;
+  /** Where in the file it is after this many seconds, for clips that change their speed. */
+  getFileSeconds?: (seconds: number) => number;
   way: Way;
   height: number;
   index: number;
@@ -31,7 +33,7 @@ interface PieceProps {
   isSound: boolean;
 }
 
-const Piece = memo(({ media, offset, pixelsPerSecond, way, height, index, width, isSound }: PieceProps) => {
+const Piece = memo(({ media, offset, pixelsPerSecond, getFileSeconds, way, height, index, width, isSound }: PieceProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const isInDark = useSyncExternalStore(watchTheme, isDark);
   const { stripCount = 1, peaks, duration } = media;
@@ -51,12 +53,13 @@ const Piece = memo(({ media, offset, pixelsPerSecond, way, height, index, width,
       canvas.height = Math.round(height * density);
       context.scale(density, density);
       const left = index * PIECE_WIDTH;
+      const toFile = (place: number) => getFileSeconds?.(place / pixelsPerSecond) ?? offset + (way * place) / pixelsPerSecond;
 
       if (picture) {
         const first = getStripCell(picture, stripCount, 0, 1);
         const tileWidth = (height * first.width) / first.height;
         for (let tile = Math.floor(left / tileWidth); tile * tileWidth < left + width; tile += 1) {
-          const time = offset + (way * (tile + 0.5) * tileWidth) / pixelsPerSecond;
+          const time = toFile((tile + 0.5) * tileWidth);
           const cell = getStripCell(picture, stripCount, time, toSeconds(duration));
           context.drawImage(picture, cell.x, cell.y, cell.width, cell.height, tile * tileWidth - left, 0, tileWidth + 0.5, height);
         }
@@ -70,7 +73,7 @@ const Piece = memo(({ media, offset, pixelsPerSecond, way, height, index, width,
         }
         context.fillStyle = isSound ? getComputedStyle(canvas).color : '#fcfcf8';
         range(0, width, BAR_WIDTH).forEach((x) => {
-          const [begins, ends] = [left + x, left + x + BAR_WIDTH].map((place) => (offset + (way * place) / pixelsPerSecond) * PEAKS_PER_SECOND);
+          const [begins, ends] = [left + x, left + x + BAR_WIDTH].map((place) => toFile(place) * PEAKS_PER_SECOND);
           const [from, to] = [Math.min(begins, ends), Math.max(begins, ends)];
           let loudest = 0;
           for (let place = Math.floor(from); place < Math.max(to, Math.floor(from) + 1); place += 1) {
@@ -85,7 +88,7 @@ const Piece = memo(({ media, offset, pixelsPerSecond, way, height, index, width,
     return () => {
       isCurrent = false;
     };
-  }, [duration, height, index, isInDark, isSound, offset, peaks, pixelsPerSecond, strip, stripCount, way, width]);
+  }, [duration, getFileSeconds, height, index, isInDark, isSound, offset, peaks, pixelsPerSecond, strip, stripCount, way, width]);
 
   return <canvas ref={canvasRef} className="absolute top-0 h-full" style={{ left: index * PIECE_WIDTH, width }} />;
 });
@@ -96,6 +99,7 @@ interface ClipPictureProps {
   /** Where in the file its left edge is, in seconds. */
   offset: number;
   pixelsPerSecond: number;
+  getFileSeconds?: (seconds: number) => number;
   way?: Way;
   width: number;
   height: number;
@@ -107,7 +111,7 @@ interface ClipPictureProps {
 }
 
 /** What is in a clip: its pictures, and how loud it is. */
-const ClipPicture = ({ media, offset, pixelsPerSecond, way = 1, width, height, from, to, isSound = media.kind === 'music' }: ClipPictureProps) => {
+const ClipPicture = ({ media, offset, pixelsPerSecond, getFileSeconds, way = 1, width, height, from, to, isSound = media.kind === 'music' }: ClipPictureProps) => {
   const first = Math.max(0, Math.floor(from / PIECE_WIDTH));
   const last = Math.min(Math.ceil(width / PIECE_WIDTH), Math.ceil(to / PIECE_WIDTH));
   return range(first, Math.max(first, last)).map((index) => (
@@ -116,6 +120,7 @@ const ClipPicture = ({ media, offset, pixelsPerSecond, way = 1, width, height, f
       media={media}
       offset={offset}
       pixelsPerSecond={pixelsPerSecond}
+      getFileSeconds={getFileSeconds}
       way={way}
       height={height}
       index={index}

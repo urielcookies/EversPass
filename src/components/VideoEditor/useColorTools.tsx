@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isEqual, partition } from 'lodash-es';
-import { Camera, Check, Eye, FolderOpen, Palette, Sparkle, Equal, Wand2 } from 'lucide-react';
+import { Camera, Check, ChevronDown, Eye, FolderOpen, Palette, Sparkle, Equal, Wand2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
 import { applyGrades, fixAll, matchAll } from '@/lib/videoEditor/autoColor';
 import { noteStep } from '@/lib/report/lastSteps';
@@ -344,18 +346,27 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
       content: withStrength(
         <div className={TRAY_ROW}>
           {kind && (
-            <select
-              aria-label={t('Which camera')}
-              value={kind.key}
-              onChange={(event) => setKindKey(event.target.value)}
-              className="h-9 max-w-[8.5rem] shrink-0 truncate rounded-md border border-slate-300 bg-transparent px-2 text-base font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-600 dark:bg-slate-950 sm:max-w-[14rem] sm:text-sm"
-            >
-              {kinds.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {nameKind(item)}
-                </option>
-              ))}
-            </select>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  className="h-9 max-w-[8.5rem] shrink-0 justify-between gap-1.5 border border-slate-300 px-2 text-sm font-semibold dark:border-slate-600 sm:max-w-[14rem]"
+                  aria-label={`${t('Which camera')}: ${nameKind(kind)}`}
+                >
+                  <span className="truncate">{nameKind(kind)}</span>
+                  <ChevronDown className="!size-4 opacity-70" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="z-[80]">
+                <DropdownMenuRadioGroup value={kind.key} onValueChange={setKindKey}>
+                  {kinds.map((item) => (
+                    <DropdownMenuRadioItem key={item.key} value={item.key} className="cursor-pointer py-2">
+                      {nameKind(item)}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <div className="min-w-0 flex-1">
             <Chips<string>

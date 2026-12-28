@@ -10,7 +10,7 @@ import {
   type PointerEvent,
   type Ref,
 } from 'react';
-import { clamp, times } from 'lodash-es';
+import { clamp, sumBy, times } from 'lodash-es';
 import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Type, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive } from '@/lib/motion';
@@ -19,6 +19,7 @@ import type { Player } from '@/lib/videoEditor/player';
 import {
   addLayer,
   addMedia,
+  addTitle,
   findSnap,
   getDropIndex,
   getEdges,
@@ -28,6 +29,9 @@ import {
   getTrack,
   getTrackClips,
   getVideoClips,
+  getWholePlace,
+  liftClip,
+  lowerClip,
   moveMusicClip,
   moveTogether,
   moveVideoClips,
@@ -38,11 +42,12 @@ import {
   VIDEO_TRACK_ID,
   type NewClip,
 } from '@/lib/videoEditor/timeline';
-import { toSeconds, toTicks, type Clip, type Media, type Timeline as TimelineData, type Track } from '@/lib/videoEditor/types';
+import { toSeconds, toTicks, type Clip, type Media, type Timeline as TimelineData, type TitleText, type Track } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { PIECE_WIDTH } from './ClipPicture';
 import { drawRuler, RULER_HEIGHT } from './drawRuler';
 import TimelineClip from './TimelineClip';
+import type { TitleSpot } from './useEditTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 export interface TimelineHandle {
@@ -60,10 +65,13 @@ interface TimelineProps {
   isFileMissing: (mediaId: string) => boolean;
   /** How many clips are still being added at the end. */
   comingClips: number;
-  /** A file from the list that someone is dragging right now. */
-  dragged: (Media & NewClip) | null;
-  /** The video with that file in it, where it begins, and its new clip. */
-  onDropMedia: (next: TimelineData, start: number, newId: string) => void;
+  /** The files from the list that someone is dragging right now. */
+  dragged: (Media & NewClip)[] | null;
+  /** The video with those files in it, where they begin, and their new clips. */
+  onDropMedia: (next: TimelineData, start: number, newIds: string[]) => void;
+  /** The button for a title is being dragged. */
+  isTitleDragged: boolean;
+  onDropTitle: (spot: TitleSpot) => void;
   player: Player | null;
   subscribeTime: (onTime: (time: number) => void) => () => void;
   selectedIds: string[];
@@ -92,7 +100,7 @@ interface TimelineProps {
   /** Someone double clicked a clip. */
   onOpen: (id: string) => void;
   /** A right click, or a finger that stays in one place. The clip under it is already selected then. */
-  onMenu: (x: number, y: number) => void;
+  onMenu: (x: number, y: number, isOnHead: boolean) => void;
   onChange: ChangeTimeline;
   onStepEnd: () => void;
   onCancel: () => void;
@@ -116,13 +124,31 @@ interface Gesture {
   group: string;
   /** The clip's place among the others, or how far apart two fingers are. */
   gap: number;
+  /** Only a mouse moves clips up and down, because a finger scrolls that way. */
+  startY: number | null;
+  canLift: boolean;
+  lastY: number | null;
+  /** The other track it goes to when someone lets go. */
+  drop: DropPlace | null;
 }
 
 /** Where a file from the list would go. */
 interface DropPlace {
   next: TimelineData;
+  /** The first of them. */
   clip: Clip;
+  ids: string[];
+  /** For a new title. See TitleSpot. */
+  trackId?: string | null;
 }
+
+const getDropEnd = ({ next, ids }: DropPlace): number => Math.max(0, ...next.clips.filter(({ id }) => ids.includes(id)).map(({ start, duration }) => start + duration));
+
+/** The empty row that shows up over the others of its kind. */
+const NEW_ROW = 'new-row';
+/** How long a title is until someone writes it. */
+const TITLE_LENGTH = toTicks(4);
+const NO_TITLE: TitleText = { title: '', subtitle: '', design: 'clean', color: '#ffffff' };
 
 const MIN_ZOOM = 2;
 const MAX_ZOOM = 240;
@@ -133,6 +159,8 @@ const TRACK_GAP = 5;
 const OFFER_HEIGHT = 36;
 const EDGE = 44;
 const MOVE_START = 4;
+/** A right click this close to the red line is on it. */
+const HEAD_REACH = 9;
 /** How long a finger stays in one place to open the menu. */
 const HOLD_MS = 450;
 /** How long a clip looks, in seconds, before anyone knows how long it is. */
@@ -153,6 +181,8 @@ const Timeline = ({
   comingClips,
   dragged,
   onDropMedia,
+  isTitleDragged,
+  onDropTitle,
   player,
   subscribeTime,
   selectedIds,
@@ -182,6 +212,9 @@ const Timeline = ({
   const [drag, setDrag] = useState<{ id: string; left: number } | null>(null);
   const [isStill, setIsStill] = useState(false);
   const [drop, setDrop] = useState<DropPlace | null>(null);
+  const [newRow, setNewRow] = useState<'layer' | 'text' | null>(null);
+  /** While something is on its way, so people see where a new track would go. */
+  const [offeredRow, setOfferedRow] = useState<'layer' | 'text' | null>(null);
 
   const areaRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -208,6 +241,9 @@ const Timeline = ({
         }
       : { song: false, title: false };
   const tracks = offers.song ? timeline.tracks.filter(({ id, kind }) => kind !== 'music' || getTrackClips(timeline, id).length > 0) : timeline.tracks;
+  const emptyRow = newRow ?? offeredRow;
+  const topIndex = emptyRow === 'text' ? 0 : tracks.findIndex(({ kind }) => kind !== 'text');
+  const rows: Track[] = emptyRow ? [...tracks.slice(0, topIndex), { id: NEW_ROW, kind: emptyRow }, ...tracks.slice(topIndex)] : tracks;
   const offerButton = (label: string, onClick: () => void) => (
     <button
       type="button"
@@ -220,8 +256,9 @@ const Timeline = ({
     </button>
   );
   const length = getLength(timeline);
-  const latestRef = useRef({ timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, length });
-  latestRef.current = { timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, length };
+  const isOverEmptyRow = drop !== null && !getTrack(timeline, drop.clip.trackId);
+  const latestRef = useRef({ timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, length, rows });
+  latestRef.current = { timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, length, rows };
 
   const getLeft = useCallback((): number => {
     const { time, held, scroll, width: areaWidth, zoom: scale } = viewRef.current;
@@ -359,18 +396,29 @@ const Timeline = ({
     });
   }, [timeline.clips]);
 
+  // The red line would be out of sight when it stops being fixed
+  const wasCenteredRef = useRef(isCentered);
+  useLayoutEffect(() => {
+    if (wasCenteredRef.current && !isCentered) {
+      const { time, width: areaWidth, zoom: scale } = viewRef.current;
+      setScroll(LEFT_SPACE + toSeconds(time) * scale - areaWidth / 2);
+    }
+    wasCenteredRef.current = isCentered;
+  }, [isCentered, setScroll]);
+
   useLayoutEffect(place, [beatMarks, isCentered, place, timeline, zoom]);
 
   // The page must not scroll or zoom instead, which only a listener of its own can stop
   useEffect(() => {
     const area = areaRef.current;
-    if (!area) {
+    const whole = area?.closest('section');
+    if (!area || !whole) {
       return;
     }
     const handleWheel = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
-        zoomTo(viewRef.current.zoom * Math.exp(-event.deltaY * 0.01), event.clientX - area.getBoundingClientRect().left);
+        zoomTo(viewRef.current.zoom * Math.exp(-event.deltaY * 0.01), Math.max(0, event.clientX - area.getBoundingClientRect().left));
         return;
       }
       const amount = Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.shiftKey ? event.deltaX || event.deltaY : 0;
@@ -385,8 +433,8 @@ const Timeline = ({
         setScroll(viewRef.current.scroll + amount);
       }
     };
-    area.addEventListener('wheel', handleWheel, { passive: false });
-    return () => area.removeEventListener('wheel', handleWheel);
+    whole.addEventListener('wheel', handleWheel, { passive: false });
+    return () => whole.removeEventListener('wheel', handleWheel);
   }, [setScroll, zoomTo]);
 
   useEffect(
@@ -435,6 +483,60 @@ const Timeline = ({
     viewRef.current.guide = time;
   };
 
+  /** Which row the pointer is on, as a place for something over the video. The main video is a place too, and a null track is a new one. */
+  const findRow = (kind: 'layer' | 'text', y: number): { trackId: string | null } | 'video' | null => {
+    const top = contentRef.current?.getBoundingClientRect().top ?? 0;
+    let bottom = top;
+    const row = latestRef.current.rows.find((item) => {
+      bottom += heights[item.kind] + TRACK_GAP;
+      return y < bottom;
+    });
+    if (y < top || row?.id === NEW_ROW || (kind === 'layer' && row?.kind === 'text')) {
+      return { trackId: null };
+    }
+    if (row?.kind === kind) {
+      return row.isLocked ? null : { trackId: row.id };
+    }
+    return kind === 'layer' ? 'video' : null;
+  };
+
+  const showDrop = (next: DropPlace | null) => {
+    setDrop((current) => (current && next && current.clip.start === next.clip.start && current.clip.trackId === next.clip.trackId ? current : next));
+    const kind = next?.next.tracks.find(({ id }) => id === next.clip.trackId)?.kind;
+    if (next && !getTrack(timeline, next.clip.trackId) && (kind === 'layer' || kind === 'text')) {
+      setNewRow(kind);
+    }
+  };
+
+  /** Where a clip of the timeline would go on another row. */
+  const findMove = ({ origin, movingIds, startPlace, lastY }: Gesture, clip: Clip, x: number): { place: DropPlace; guide: number | null } | null => {
+    const own = getTrack(origin, clip.trackId);
+    if (lastY === null || movingIds.length > 1 || !own || own.kind === 'music') {
+      return null;
+    }
+    const row = findRow(own.kind === 'text' ? 'text' : 'layer', lastY);
+    const start = Math.max(0, clip.start + toTicks((x - getLeft() - startPlace) / viewRef.current.zoom));
+    const show = (next: TimelineData, guide: number | null) => {
+      const moved = next.clips.find(({ id }) => id === clip.id);
+      return moved ? { place: { next, clip: moved, ids: [clip.id] }, guide } : null;
+    };
+    if (row === null) {
+      return null;
+    }
+    if (row === 'video') {
+      const isStaying = own.kind === 'video' || getTrack(origin, VIDEO_TRACK_ID)?.isLocked;
+      return isStaying ? null : show(lowerClip(origin, clip.id, getDropIndex(origin, movingIds, start + clip.duration / 2)), null);
+    }
+    const isAlone = getTrackClips(origin, own.id).length === 1;
+    // A new row for the only clip of the top one would look the same, and the main video can't be empty
+    const isPointless = own.kind === 'video' ? isAlone : row.trackId === null && isAlone && origin.tracks.find(({ kind }) => kind === own.kind)?.id === own.id;
+    if (row.trackId === own.id || isPointless) {
+      return null;
+    }
+    const guide = snap(start, movingIds, origin);
+    return show(liftClip(origin, clip.id, guide ?? start, row.trackId, getWholePlace(byId[clip.mediaId] ?? { width: 0, height: 0 }, origin.shape)), guide);
+  };
+
   const dragClip = (gesture: Gesture, x: number) => {
     const { clipId, movingIds, origin, group } = gesture;
     const clip = origin.clips.find(({ id }) => id === clipId);
@@ -446,6 +548,20 @@ const Timeline = ({
     const isVideo = clip.trackId === VIDEO_TRACK_ID;
     const isEndless = clip.text !== undefined || byId[clip.mediaId]?.kind === 'picture';
 
+    const other = gesture.type === 'move' ? findMove(gesture, clip, x) : null;
+    if (gesture.drop || other) {
+      gesture.drop = other?.place ?? null;
+      showDrop(gesture.drop);
+    }
+    if (other) {
+      // Nothing changes until someone lets go
+      gesture.gap = -2;
+      onChange(() => origin, group);
+      setDrag(isVideo ? { id: clip.id, left: toSeconds(clip.start + moved) * view.zoom } : null);
+      showGuide(other.guide);
+      place();
+      return;
+    }
     if (gesture.type === 'move' && isVideo) {
       const left = clip.start + moved;
       const index = getDropIndex(origin, movingIds, left + clip.duration / 2);
@@ -524,11 +640,15 @@ const Timeline = ({
 
   const getX = (event: PointerEvent): number => event.clientX - (areaRef.current?.getBoundingClientRect().left ?? 0);
 
-  const openMenu = (clipId: string | null, x: number, y: number) => {
-    if (!clipId || !selectedIds.includes(clipId)) {
+  const openMenu = (clipId: string | null, x: number, y: number, isOnHead = false) => {
+    const time = viewRef.current.time;
+    const [first] = selectedIds.length === 1 ? timeline.clips.filter(({ id }) => id === selectedIds[0]) : [];
+    // On the red line, the menu is for the clip that a cut would be in
+    const staysSelected = clipId ? selectedIds.includes(clipId) : isOnHead && first && time >= first.start && time < first.start + first.duration;
+    if (!staysSelected) {
       onSelect(clipId);
     }
-    onMenu(x, y);
+    onMenu(x, y, isOnHead);
   };
 
   const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
@@ -540,7 +660,10 @@ const Timeline = ({
     const target = event.target instanceof Element ? event.target : null;
     if (!target?.closest('button')) {
       player?.pause();
-      openMenu(target?.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? null, event.clientX, event.clientY);
+      const { time, zoom: perSecond, width: viewWidth } = viewRef.current;
+      const head = isCentered ? viewWidth / 2 : getLeft() + toSeconds(time) * perSecond;
+      const isOnHead = Math.abs(event.clientX - (areaRef.current?.getBoundingClientRect().left ?? 0) - head) <= HEAD_REACH;
+      openMenu(target?.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? null, event.clientX, event.clientY, isOnHead);
     }
   };
 
@@ -597,6 +720,10 @@ const Timeline = ({
       origin: timeline,
       group: `drag-${event.timeStamp}`,
       gap: isWithOthers ? -1 : getVideoClips(timeline).findIndex(({ id }) => id === clipId),
+      startY: event.pointerType === 'mouse' ? event.clientY : null,
+      canLift: clip !== undefined && !isLocked && !handle && getTrack(timeline, clip.trackId)?.kind !== 'music',
+      lastY: null,
+      drop: null,
     };
     gestureRef.current = gesture;
     if (event.pointerType !== 'mouse') {
@@ -637,10 +764,18 @@ const Timeline = ({
       return;
     }
     if (!gesture.hasMoved) {
-      if (Math.abs(x - gesture.startX) < MOVE_START) {
+      const across = Math.abs(x - gesture.startX);
+      const down = gesture.startY === null || !gesture.canLift ? 0 : Math.abs(event.clientY - gesture.startY);
+      if (Math.max(across, down) < MOVE_START) {
         return;
       }
       gesture.hasMoved = true;
+      if (gesture.type === 'pan' && down > across) {
+        // Sideways the timeline slides, but a clip that is pulled up or down comes along
+        gesture.type = 'move';
+        view.held = view.time;
+        glideRef.current = requestAnimationFrame(followEdge);
+      }
       if (gesture.clipId && gesture.type !== 'pan') {
         if (gesture.movingIds.length === 1) {
           onSelect(gesture.clipId);
@@ -650,6 +785,7 @@ const Timeline = ({
     }
     gesture.speed = 0.7 * gesture.speed + (0.3 * (x - gesture.lastX)) / Math.max(1, event.timeStamp - gesture.lastTime);
     gesture.lastX = x;
+    gesture.lastY = gesture.startY === null ? null : event.clientY;
     gesture.lastTime = event.timeStamp;
 
     if (gesture.type === 'scrub') {
@@ -693,6 +829,8 @@ const Timeline = ({
     viewRef.current.held = null;
     viewRef.current.nudge += heldLeft - getLeft();
     setDrag(null);
+    setDrop(null);
+    setNewRow(null);
     if (!gesture.hasMoved || !['move', 'start', 'end'].includes(gesture.type)) {
       setIsStill(false);
       return;
@@ -728,6 +866,10 @@ const Timeline = ({
       return;
     }
     gestureRef.current = null;
+    if (gesture.drop && event.type === 'pointerup') {
+      const { next } = gesture.drop;
+      onChange(() => next, gesture.group);
+    }
     finishDrag(gesture);
     if (!gesture.hasMoved) {
       if (event.type === 'pointerup') {
@@ -736,6 +878,10 @@ const Timeline = ({
           onSelectMore(gesture.clipId, event.shiftKey);
         } else {
           onSelect(gesture.clipId);
+        }
+        // A fixed line has to be able to go somewhere with one click too
+        if (isCentered && event.pointerType === 'mouse' && !gesture.clipId) {
+          player?.seek(toTicks(clamp(gesture.startPlace / viewRef.current.zoom, 0, toSeconds(length))));
         }
       }
       return;
@@ -774,31 +920,50 @@ const Timeline = ({
     }
   };
 
-  const getTrackAt = (y: number): Track | undefined => {
-    let bottom = contentRef.current?.getBoundingClientRect().top ?? 0;
-    return timeline.tracks.find((track) => {
-      bottom += heights[track.kind] + TRACK_GAP;
-      return y < bottom;
-    });
+  /** One after another on the same track. */
+  const addLayers = (items: (Media & NewClip)[], start: number, trackId: string | null): { timeline: TimelineData; ids: string[] } => {
+    const { next, ids } = items.reduce<{ next: TimelineData; ids: string[]; time: number; trackId: string | null }>(
+      (before, item) => {
+        const added = addLayer(before.next, item, before.time, getWholePlace(item, timeline.shape), before.trackId);
+        const clip = added.timeline.clips.find(({ id }) => id === added.newId);
+        return { next: added.timeline, ids: [...before.ids, added.newId], time: before.time + (clip?.duration ?? 0), trackId: clip?.trackId ?? null };
+      },
+      { next: timeline, ids: [], time: start, trackId },
+    );
+    return { timeline: next, ids };
   };
 
-  /** Videos go between the clips closest to the pointer, or on top when it's over a track for that. Songs begin right there. */
-  const findDrop = (media: Media, x: number, y: number): { place: DropPlace; guide: number | null } | null => {
+  /** Videos go between the clips closest to the pointer, or on top when it's over a track for that, or higher. Songs begin right there. */
+  const findDrop = (items: (Media & NewClip)[], x: number, y: number): { place: DropPlace; guide: number | null } | null => {
+    const [media] = items;
     const time = Math.max(0, toTicks((x - getLeft()) / viewRef.current.zoom));
-    const isLayer = media.kind !== 'music' && getTrackAt(y)?.kind === 'layer';
-    const isMain = media.kind !== 'music' && !isLayer;
+    const row = media.kind === 'music' || getVideoClips(timeline).length === 0 ? 'video' : findRow('layer', y);
+    if (row === null) {
+      return null;
+    }
+    const isMain = media.kind !== 'music' && row === 'video';
     if (isMain && getTrack(timeline, VIDEO_TRACK_ID)?.isLocked) {
       return null;
     }
     const guide = isMain ? null : snap(time, [], timeline);
-    const added = isLayer ? addLayer(timeline, media, guide ?? time) : addMedia(timeline, [media], guide ?? time);
-    const newId = 'newId' in added ? added.newId : added.ids[0];
-    const clip = added.timeline.clips.find(({ id }) => id === newId);
-    return clip ? { place: { next: added.timeline, clip }, guide } : null;
+    const added = row !== 'video' ? addLayers(items, guide ?? time, row.trackId) : addMedia(timeline, items, guide ?? time);
+    const clip = added.timeline.clips.find(({ id }) => id === added.ids[0]);
+    return clip ? { place: { next: added.timeline, clip, ids: added.ids }, guide } : null;
+  };
+
+  /** A title goes to the row under the pointer, to a new one over all others, or to any with room. */
+  const findTitleDrop = (x: number, y: number): { place: DropPlace; guide: number | null } | null => {
+    const row = findRow('text', y);
+    const trackId = row && row !== 'video' ? row.trackId : undefined;
+    const time = Math.max(0, toTicks((x - getLeft()) / viewRef.current.zoom));
+    const guide = snap(time, [], timeline);
+    const added = addTitle(timeline, NO_TITLE, guide ?? time, TITLE_LENGTH, undefined, trackId);
+    const clip = added.timeline.clips.find(({ id }) => id === added.newId);
+    return clip ? { place: { next: added.timeline, clip, ids: [clip.id], trackId }, guide } : null;
   };
 
   const handleDragOver = (event: DragEvent<HTMLElement>) => {
-    if (!dragged) {
+    if (!dragged && !isTitleDragged) {
       return;
     }
     event.preventDefault();
@@ -807,35 +972,45 @@ const Timeline = ({
     if (!isCentered && (x < EDGE || x > view.width - EDGE)) {
       setScroll(view.scroll + (x < EDGE ? -EDGE : EDGE) / 2);
     }
-    const found = findDrop(dragged, x, event.clientY);
+    const found = dragged ? findDrop(dragged, x, event.clientY) : findTitleDrop(x, event.clientY);
     event.dataTransfer.dropEffect = found ? 'copy' : 'none';
     showGuide(found?.guide ?? null);
     place();
-    setDrop((current) => (current && found && current.clip.start === found.place.clip.start && current.clip.trackId === found.place.clip.trackId ? current : (found?.place ?? null)));
+    showDrop(found?.place ?? null);
   };
 
   const clearDrop = useCallback(() => {
     setDrop(null);
+    setNewRow(null);
     snappedRef.current = null;
     viewRef.current.guide = null;
     place();
   }, [place]);
 
+  const wantedRow = isTitleDragged ? 'text' : dragged?.some(({ kind }) => kind !== 'music') && getVideoClips(timeline).length > 0 ? 'layer' : null;
+  useEffect(() => {
+    // Chrome stops a drag when the page changes right as it begins
+    const timer = window.setTimeout(() => setOfferedRow(wantedRow), wantedRow ? 60 : 0);
+    return () => window.clearTimeout(timer);
+  }, [wantedRow]);
+
   // It can also end anywhere else on the screen
   useEffect(() => {
-    if (!dragged) {
+    if (!dragged && !isTitleDragged) {
       clearDrop();
     }
-  }, [clearDrop, dragged]);
+  }, [clearDrop, dragged, isTitleDragged]);
 
   const handleDrop = (event: DragEvent<HTMLElement>) => {
-    if (!dragged) {
+    if (!dragged && !isTitleDragged) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
-    if (drop) {
-      onDropMedia(drop.next, drop.clip.start, drop.clip.id);
+    if (drop && isTitleDragged) {
+      onDropTitle({ start: drop.clip.start, trackId: drop.trackId });
+    } else if (drop) {
+      onDropMedia(drop.next, drop.clip.start, drop.ids);
     }
     clearDrop();
   };
@@ -884,15 +1059,15 @@ const Timeline = ({
       {!isCompact && (
         <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', hasNames ? (isSimple ? 'w-32' : 'w-40') : isSimple && !timeline.tracks.some(({ isLocked }) => isLocked) ? 'w-[4.25rem]' : 'w-[6.5rem]')}>
           <div style={{ height: RULER_HEIGHT }} />
-          {tracks.map((track) => {
+          {rows.map((track) => {
             const Icon = TRACK_ICONS[track.kind];
             const lockLabel = t(track.isLocked ? 'Unlock' : 'Lock');
             return (
               <div key={track.id} className={cn('flex items-center pr-1', hasNames ? 'pl-3' : 'pl-2')} title={hasNames ? undefined : t(TRACK_NAMES[track.kind])} style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
                 <Icon className={cn('h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400', hasNames ? 'mr-2' : 'mr-1')} aria-hidden />
                 <span className={hasNames ? 'min-w-0 flex-1 truncate text-[13px] font-semibold' : 'sr-only'}>{t(TRACK_NAMES[track.kind])}</span>
-                {muteButton(track, sideButtonClass)}
-                {(!isSimple || track.isLocked) && (
+                {track.id !== NEW_ROW && muteButton(track, sideButtonClass)}
+                {track.id !== NEW_ROW && (!isSimple || track.isLocked) && (
                   <button
                     type="button"
                     aria-pressed={track.isLocked === true}
@@ -940,10 +1115,20 @@ const Timeline = ({
           className="block w-full cursor-ew-resize text-slate-500 dark:text-slate-400"
           style={{ height: RULER_HEIGHT }}
         />
+        {emptyRow && !isOverEmptyRow && (
+          <p
+            className="pointer-events-none absolute left-8 z-[30] flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300"
+            style={{ top: RULER_HEIGHT + sumBy(tracks.slice(0, topIndex), ({ kind }) => heights[kind] + TRACK_GAP), height: heights[emptyRow] }}
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden />
+            {t('Drop here for a new track')}
+          </p>
+        )}
         <div ref={contentRef} className="relative will-change-transform" style={{ width: toSeconds(length) * zoom }}>
-          {tracks.map((track) => (
-            <div key={track.id} className={cn('relative', track.isMuted && track.kind !== 'video' && 'opacity-40')} style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
+          {rows.map((track) => (
+            <div key={track.id} data-row={track.kind} className={cn('relative', track.isMuted && track.kind !== 'video' && 'opacity-40')} style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
               {isCompact &&
+                track.id !== NEW_ROW &&
                 muteButton(
                   track,
                   'absolute right-full top-1/2 mr-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md bg-white text-slate-600 shadow dark:bg-slate-900 dark:text-slate-300',
@@ -966,11 +1151,14 @@ const Timeline = ({
                   visibleTo={visibleFrom + width + PIECE_WIDTH * 2}
                 />
               ))}
-              {drop?.clip.trackId === track.id && (
+              {track.id === NEW_ROW && (
+                <span aria-hidden className="pointer-events-none absolute inset-y-0 -left-4 w-[200vw] rounded-[5px] bg-sky-500/10" />
+              )}
+              {drop && (drop.clip.trackId === track.id || (track.id === NEW_ROW && isOverEmptyRow)) && (
                 <span
                   aria-hidden
                   className={cn('pointer-events-none absolute inset-y-0 z-[31] rounded-[5px]', track.kind === 'video' ? '-ml-[3px] w-1.5 bg-sky-600 dark:bg-sky-300' : 'border-2 border-dashed border-sky-600 bg-sky-500/20 dark:border-sky-300')}
-                  style={{ left: toSeconds(drop.clip.start) * zoom, ...(track.kind !== 'video' && { width: toSeconds(drop.clip.duration) * zoom }) }}
+                  style={{ left: toSeconds(drop.clip.start) * zoom, ...(track.kind !== 'video' && { width: toSeconds(getDropEnd(drop) - drop.clip.start) * zoom }) }}
                 />
               )}
               {track.kind === 'video' && comingClips > 0 && (

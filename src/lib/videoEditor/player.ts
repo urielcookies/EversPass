@@ -16,7 +16,7 @@ import { buildScene, fromCopy, getDissolve, getZoom, needsScene, SceneArt, type 
 import { createClipVolume, createMix } from './sound';
 import { readStretched } from './stretch';
 import { StillReader } from './stills';
-import { changesSound, getLength, getMediaTime, getSpeed, getVideoClipAt, getVideoClips } from './timeline';
+import { changesSound, getLength, getMediaTime, getReelSpeed, getSpeedAt, getTopSpeed, getVideoClipAt, getVideoClips } from './timeline';
 import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 /** Seconds of sound to have ready, and how early to open the next clip. */
@@ -354,8 +354,7 @@ export class Player {
 
   private openReel(clip: Clip, time: number): Reel | null {
     const media = this.getMedia(clip.mediaId);
-    const speed = getSpeed(clip);
-    const copy = speed > FAST || clip.isReversed || (media && playsLight(media)) ? media?.copy?.video : null;
+    const copy = getTopSpeed(clip) > FAST || clip.isReversed || (media && playsLight(media)) ? media?.copy?.video : null;
     const video = copy ?? media?.video;
     if (!video) {
       return null;
@@ -363,7 +362,7 @@ export class Player {
     const from = getMediaTime(clip, Math.max(time, clip.start));
     return new Reel(clip.id, video, toSeconds(from), toSeconds(getMediaTime(clip, clip.start + clip.duration)), this.decoders, this.painter, {
       isCopy: Boolean(copy),
-      speed,
+      speed: getReelSpeed(clip),
       isBackward: clip.isReversed,
     });
   }
@@ -457,7 +456,7 @@ export class Player {
       this.painter.clear();
     }
     this.layers.play(this.timeline, clip, this.time, now);
-    if (this.reel && this.reel.getDelay(mediaTime) / getSpeed(clip) > MAX_DELAY) {
+    if (this.reel && this.reel.getDelay(mediaTime) / getSpeedAt(clip, this.time) > MAX_DELAY) {
       this.reel.close();
       // It would be waiting for the decoder in front of this one
       this.nextReel?.close();
@@ -519,7 +518,7 @@ export class Player {
     }
     const passed = now - this.late.at;
     this.late.at = now;
-    if (!reel || passed > LONGEST_REFRESH || reel.getDelay(mediaTime) / getSpeed(clip) < SEEN_DELAY) {
+    if (!reel || passed > LONGEST_REFRESH || reel.getDelay(mediaTime) / getSpeedAt(clip, this.time) < SEEN_DELAY) {
       return;
     }
     this.late.seconds += passed;

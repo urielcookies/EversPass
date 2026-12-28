@@ -1,6 +1,6 @@
 import { clamp, countBy, maxBy, mean, minBy, range, sum, sumBy } from 'lodash-es';
 import { getBeatMarks, type BeatMark } from './beatCuts';
-import { addTitle, getLength, getMediaLength, getSpeed, getTrack, getVideoClips, setVideos, updateTrack, VIDEO_TRACK_ID, type VideoPart } from './timeline';
+import { addTitle, getLength, getMediaLength, getSpan, getSpeed, getTrack, getVideoClips, setVideos, updateTrack, VIDEO_TRACK_ID, type VideoPart } from './timeline';
 import { isSongFile, PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText } from './types';
 
 type MediaById = Record<string, Media | undefined>;
@@ -402,8 +402,10 @@ export const findUsedStyle = ({ styledFrom, fadeIn, fadeOut }: Timeline, styles:
   styledFrom && styles.find((style) => toTicks(style.fadeIn) === (fadeIn ?? 0) && toTicks(style.fadeOut) === (fadeOut ?? 0));
 
 /** Makes a first version of the whole video. Clips keep their order, because only people know what's in them. */
-export const applyStyle = (before: Timeline, sources: VideoPart[], byId: MediaById, style: VideoStyle, { title, subtitle, pace, placeTitle, length, keepsSound, songOffset, moments, lengths, isEven, mustUse }: StyleOptions): StyledVideo => {
+export const applyStyle = (before: Timeline, given: VideoPart[], byId: MediaById, style: VideoStyle, { title, subtitle, pace, placeTitle, length, keepsSound, songOffset, moments, lengths, isEven, mustUse }: StyleOptions): StyledVideo => {
   const timeline = moveSong(before, byId, style.skipsIntro, songOffset);
+  // The style decides the pace, and every part can move to another place in its file
+  const sources = given.map(({ ramp, ...part }): VideoPart => (ramp ? { ...part, duration: getSpan({ ...part, ramp }) } : part));
   const song = readSong(timeline, byId);
   const getParts = (): VideoPart[] => {
     if (length === 'all') {
@@ -432,7 +434,7 @@ export const applyStyle = (before: Timeline, sources: VideoPart[], byId: MediaBy
   let next = setVideos(clean, parts);
   next = {
     ...next,
-    styledFrom: sources,
+    styledFrom: given,
     look: style.look ? { id: style.look, strength: style.strength } : undefined,
     fadeIn: toTicks(style.fadeIn) || undefined,
     fadeOut: toTicks(style.fadeOut) || undefined,

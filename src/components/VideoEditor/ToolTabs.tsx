@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { arriveInTurn } from '@/lib/motion';
 import { cn } from '@/lib/utils';
-import { ToolButton, type Tool } from './controls';
+import { getDragProps, ToolButton, type Tool } from './controls';
 
 export const TABS = ['media', 'edit', 'color', 'export'] as const;
 export type ToolTab = (typeof TABS)[number];
@@ -39,13 +39,14 @@ export const ToolList = ({ tools }: { tools: HintedTool[] }) => {
   const { t } = usePageText();
   return (
     <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-      {tools.map(({ label, hint, icon: Icon, onClick, isDisabled, isRed, isOn }) => (
+      {tools.map(({ label, hint, icon: Icon, onClick, isDisabled, isRed, isOn, onDrag }) => (
         <li key={label}>
           <button
             type="button"
             disabled={isDisabled}
             aria-pressed={isOn}
             onClick={onClick}
+            {...getDragProps(t(label), isDisabled ? undefined : onDrag)}
             className={cn(
               'flex min-h-14 w-full items-center gap-3.5 rounded-md px-1.5 py-2 text-left transition-colors hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:hover:bg-slate-800',
               isRed && 'text-red-600 dark:text-red-400',

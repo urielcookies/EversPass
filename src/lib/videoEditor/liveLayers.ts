@@ -5,7 +5,7 @@ import type { Painter, PictureCopy } from './painter';
 import { Reel } from './reel';
 import { fromCopy, getDissolve, getLayersAt, type ScenePicture } from './scene';
 import { StillReader } from './stills';
-import { getMediaTime, getSpeed, getVideoClips } from './timeline';
+import { getMediaTime, getReelSpeed, getVideoClips } from './timeline';
 import { toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 /** How early the next ones begin to load, in ticks. */
@@ -135,7 +135,7 @@ export class LiveLayers {
 
   private open(clip: Clip, from: number, to: number): Reel | null {
     const found = getTrack(this.getMedia(clip.mediaId));
-    return found && new Reel(clip.id, found.track, toSeconds(getMediaTime(clip, from)), toSeconds(getMediaTime(clip, to)), this.decoders, this.painter, { isCopy: found.isCopy, speed: getSpeed(clip), isBackward: clip.isReversed });
+    return found && new Reel(clip.id, found.track, toSeconds(getMediaTime(clip, from)), toSeconds(getMediaTime(clip, to)), this.decoders, this.painter, { isCopy: found.isCopy, speed: getReelSpeed(clip), isBackward: clip.isReversed });
   }
 }
 

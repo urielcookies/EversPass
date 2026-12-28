@@ -12,11 +12,12 @@ import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { LOOKS } from '@/lib/videoEditor/looks';
 import { changeAt, removePoint, setPoint, stopMoving } from '@/lib/videoEditor/moves';
-import { changeClip, changesSound, getSpan, getSpeed, getVideoClips, NO_END, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
+import { changeClip, changesSound, getSpan, getSpeed, getVideoClips, NO_END, setRamp, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
 import { isSongFile, toSeconds, toTicks, type Clip, type Look, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
 import ColorPanel from './ColorPanel';
 import { Chips, NumberField, Section, Slider, toPercent } from './controls';
 import { startLook, type ColorTools } from './useColorTools';
+import SpeedCurve, { RampChips, type ChangeRamp } from './SpeedCurve';
 import type { ImproveTools } from './useImproveTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
@@ -36,6 +37,8 @@ interface InspectorProps {
   /** Another part of the song. */
   onPickPart: () => void;
   speeds: { value: number; name: string }[];
+  /** Makes the clip slow on every beat. Missing when no beat is in it. */
+  onBeatRamp?: () => void;
   onMoment: (clip: Clip, offset: number) => void;
   onMomentDone: () => void;
   /** Where the red line is, when the clip moves. */
@@ -62,7 +65,7 @@ const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Ligh
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, improve, onSeparate, onPickPart, speeds, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
@@ -118,6 +121,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
   const hasPicture = !clip.isSound && (media?.kind === 'video' || media?.kind === 'picture');
   const isMoving = !clip.isSound && media?.kind === 'video';
   const speed = getSpeed(clip);
+  const changeRamp: ChangeRamp = (ramp, part) => onChange((current) => (ramp ? setRamp(current, id, ramp, part) : setSpeed(current, id, 1)), part && `ramp-${id}`);
   const isFirst = getVideoClips(timeline)[0]?.id === id;
 
   return (
@@ -200,8 +204,12 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       )}
       {shows('speed') && isMoving && !clip.isFrozen && (
         <Section part="speed" title={t('Speed')}>
-          <Chips<number> label={t('Speed')} items={speeds} value={speed} onChange={(value) => onChange((current) => setSpeed(current, id, value))} />
-          {slide('Exact speed', speed, [0.1, 8, 0.05], 1, (value) => `${value.toFixed(2)}x`, (value) => onChange((current) => setSpeed(current, id, value), `speed-${id}`))}
+          <Chips<number | null> label={t('Speed')} items={speeds} value={clip.ramp ? null : speed} onChange={(value) => value !== null && onChange((current) => setSpeed(current, id, value))} />
+          {!clip.ramp && slide('Exact speed', speed, [0.1, 8, 0.05], 1, (value) => `${value.toFixed(2)}x`, (value) => onChange((current) => setSpeed(current, id, value), `speed-${id}`))}
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Speed ramps')}</p>
+          <RampChips hasOwn clip={clip} onChange={changeRamp} />
+          {clip.ramp && <SpeedCurve key={id} clip={clip} ramp={clip.ramp} onChange={changeRamp} onDone={onDone} getTime={getTime} onBeat={onBeatRamp} />}
+          {clip.ramp && media?.hasSound && <p className="text-xs text-slate-600 dark:text-slate-400">{t('While its speed changes, a clip has no sound of its own.')}</p>}
           <Chips<string>
             label={t('Direction')}
             items={[
@@ -211,7 +219,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
             value={clip.isReversed ? 'back' : 'forward'}
             onChange={(value) => onChange((current) => setReversed(current, id, value === 'back'))}
           />
-          {changesSound(clip) && media?.hasSound && (
+          {changesSound(clip) && !clip.ramp && media?.hasSound && (
             <>
               <Chips<string>
                 label={t('Sound at this speed')}

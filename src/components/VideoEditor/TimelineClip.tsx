@@ -1,9 +1,9 @@
-import { memo, useLayoutEffect, useRef } from 'react';
-import { Rewind, Snowflake, TriangleAlert } from 'lucide-react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { Gauge, Rewind, Snowflake, TriangleAlert } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { leaveCopy } from '@/lib/motion';
-import { getSpan, getSpeed } from '@/lib/videoEditor/timeline';
-import { toSeconds, type Clip, type Media } from '@/lib/videoEditor/types';
+import { getMediaTime, getSpan, getSpeed } from '@/lib/videoEditor/timeline';
+import { toSeconds, toTicks, type Clip, type Media } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import ClipPicture from './ClipPicture';
 import { formatDuration } from './formatTime';
@@ -43,6 +43,12 @@ const TimelineClip = memo(
     const { text } = clip;
     const name = text ? text.title || text.subtitle || t('Title') : media?.name;
     const speed = getSpeed(clip);
+    // Moving a clip changes nothing in it, so it isn't drawn again
+    const { ramp, offset, duration: length, isReversed } = clip;
+    const getFileSeconds = useMemo(
+      () => ramp && ((seconds: number) => toSeconds(getMediaTime({ id: '', trackId: '', mediaId: '', fit: 'fill', start: 0, ramp, offset, duration: length, isReversed }, toTicks(seconds)))),
+      [isReversed, length, offset, ramp],
+    );
     const isEndless = media?.kind === 'picture' || clip.isFrozen === true;
     const [isAtFileStart, isAtFileEnd] = [clip.offset === 0, media !== undefined && clip.offset + getSpan(clip) >= media.duration];
 
@@ -92,6 +98,7 @@ const TimelineClip = memo(
               offset={toSeconds(clip.isReversed ? clip.offset + getSpan(clip) : clip.offset)}
               way={clip.isFrozen ? 0 : clip.isReversed ? -1 : 1}
               pixelsPerSecond={pixelsPerSecond / speed}
+              getFileSeconds={getFileSeconds}
               width={width}
               height={height}
               from={visibleFrom - left}
@@ -123,6 +130,11 @@ const TimelineClip = memo(
               {clip.isReversed && (
                 <span className="flex shrink-0 items-center">
                   <Rewind className="h-3 w-3 fill-current" />
+                </span>
+              )}
+              {ramp && (
+                <span className="flex shrink-0 items-center">
+                  <Gauge className="h-3 w-3" />
                 </span>
               )}
               {speed !== 1 && !clip.isFrozen && <span className="shrink-0 tabular-nums">{speed}x</span>}

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { useStore } from '@nanostores/react';
+import { without } from 'lodash-es';
 import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, ChevronLeft, Film, FolderPlus, ListPlus, Play, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
 import { useGlide } from '@/lib/motion';
-import { $mediaSort, changeMediaSort, SORT_KEYS, sortMedia, type SortKey } from '@/lib/videoEditor/sortMedia';
+import { $mediaSort, changeMediaSort, SORT_KEYS, sortMedia, type MediaSort, type SortKey } from '@/lib/videoEditor/sortMedia';
 import { STRIP_COLUMNS } from '@/lib/videoEditor/strips';
 import type { FilePart } from '@/lib/videoEditor/timeline';
 import type { Media } from '@/lib/videoEditor/types';
@@ -31,10 +32,10 @@ export interface MediaListProps {
   /** In the order of the list. */
   onUseAll: (media: Media[]) => void;
   /** Something is being dragged to the timeline, or not anymore. Without it, nothing can be dragged. */
-  onDrag?: (media: Media | null) => void;
-  /** For a mouse, where one click only picks a file. Without it, a tap puts the file in the video. */
-  onPick?: (id: string) => void;
-  pickedId?: string | null;
+  onDrag?: (media: Media[] | null) => void;
+  /** For a mouse, where one click only picks files. The last one was clicked last. Without it, a tap puts the file in the video. */
+  onPick?: (ids: string[]) => void;
+  pickedIds?: string[];
   /** For fingers, where a tap puts the file in the video: plays it by itself first. */
   onWatch?: (id: string) => void;
   /** The piece of a file that someone chose, if there is one. */
@@ -43,10 +44,26 @@ export interface MediaListProps {
   onMenu?: (media: Media, event: MouseEvent) => void;
 }
 
-interface FilesProps extends Pick<MediaListProps, 'media' | 'usedIds' | 'folder' | 'onFolder' | 'onUse' | 'onDrag' | 'onPick' | 'pickedId' | 'onWatch' | 'getPart' | 'onMenu'> {
+interface FilesProps extends Pick<MediaListProps, 'media' | 'usedIds' | 'folder' | 'onFolder' | 'onUse' | 'onDrag' | 'onPick' | 'pickedIds' | 'onWatch' | 'getPart' | 'onMenu'> {
   isWide: boolean;
   className?: string;
 }
+
+const NO_IDS: string[] = [];
+
+/** The files of the folder that is open, in the order of the list. */
+export const listShown = (media: Media[], folder: string, sort: MediaSort): Media[] =>
+  sortMedia(getFilesIn(media, getFilesWithin(media, folder).length > 0 ? folder : ''), sort).flatMap(({ items }) => items);
+
+/** The browser only shows the one file that was grabbed. */
+const showCount = ({ dataTransfer }: DragEvent, text: string) => {
+  const label = document.createElement('span');
+  label.textContent = text;
+  label.className = 'fixed -left-[999px] top-0 rounded-md bg-sky-600 px-3 py-2 text-sm font-semibold text-white';
+  document.body.append(label);
+  dataTransfer.setDragImage(label, -12, -12);
+  setTimeout(() => label.remove());
+};
 
 const Picture = ({ media: { strip, stripCount = 1, kind } }: { media: Media }) => {
   const [address, setAddress] = useState<string | null>(null);
@@ -109,16 +126,47 @@ const SortControls = () => {
 };
 
 /** What is in the folder that is open: its own folders first, and then its files. */
-const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, pickedId, onWatch, getPart, onMenu, isWide, className }: FilesProps) => {
+const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, pickedIds = NO_IDS, onWatch, getPart, onMenu, isWide, className }: FilesProps) => {
   const { t } = usePageText();
   const listRef = useRef<HTMLDivElement>(null);
   const folders = listFolders(media, folder);
   const groups = sortMedia(getFilesIn(media, folder), useStore($mediaSort));
   const gridClass = cn('grid', isWide ? 'grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-3.5 gap-y-4' : 'grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-x-2.5 gap-y-3');
-  useGlide(listRef, [...folders.map(({ path }) => path), ...groups.flatMap(({ items }) => items).map(({ id }) => id)].join());
+  const shown = groups.flatMap(({ items }) => items);
+  useGlide(listRef, [...folders.map(({ path }) => path), ...shown.map(({ id }) => id)].join());
+
+  /** Command or Control takes one more or one less, and Shift everything in between. Songs are only picked alone. */
+  const pick = ({ id, kind }: Media, { shiftKey, metaKey, ctrlKey }: MouseEvent) => {
+    const clips = shown.filter((item) => item.kind !== 'music').map((item) => item.id);
+    const picked = pickedIds.filter((other) => clips.includes(other));
+    const last = picked.at(-1);
+    if (kind === 'music' || !last || !(shiftKey || metaKey || ctrlKey)) {
+      onPick?.([id]);
+    } else if (shiftKey) {
+      const [from, to] = [clips.indexOf(id), clips.indexOf(last)].sort((a, b) => a - b);
+      // The same one stays the start of the next range
+      onPick?.([...without(clips.slice(from, to + 1), last), last]);
+    } else {
+      onPick?.(picked.includes(id) ? without(picked, id) : [...picked, id]);
+    }
+  };
+  const startDrag = (item: Media, event: DragEvent) => {
+    const items = pickedIds.includes(item.id) ? shown.filter(({ id }) => pickedIds.includes(id)) : [item];
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('text/plain', items.map(({ name }) => name).join('\n'));
+    if (items.length > 1) {
+      showCount(event, t('{count} files', { count: items.length }));
+    }
+    onDrag?.(items);
+  };
 
   return (
-    <div ref={listRef} className={cn('relative min-h-0 flex-1 overflow-y-auto px-3.5 pb-4 [scrollbar-width:thin] motion-safe:animate-in motion-safe:fade-in', className)}>
+    <div
+      ref={listRef}
+      // Next to the files, a click lets go of them
+      onClick={onPick && (({ target }) => target instanceof Element && !target.closest('button') && onPick([]))}
+      className={cn('relative min-h-0 flex-1 overflow-y-auto px-3.5 pb-4 [scrollbar-width:thin] motion-safe:animate-in motion-safe:fade-in', className)}
+    >
       {folders.length > 0 && (
         <ul aria-label={t('Folders')} className={cn(gridClass, 'mb-3')}>
           {folders.map((item) => (
@@ -134,7 +182,7 @@ const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, picked
           <ul className={gridClass}>
             {items.map((item) => {
               const addLabel = t(item.kind === 'music' ? 'Add {name} at the red line' : 'Add {name} at the end', { name: item.name });
-              const isPicked = item.id === pickedId;
+              const isPicked = pickedIds.includes(item.id);
               const part = getPart?.(item.id);
               return (
                 <li key={item.id} data-glide={item.id} className="group/file relative min-w-0" onContextMenu={onMenu && ((event) => onMenu(item, event))}>
@@ -143,15 +191,11 @@ const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, picked
                     title={onPick ? item.name : addLabel}
                     aria-pressed={onPick && isPicked}
                     draggable={onDrag !== undefined}
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = 'copy';
-                      event.dataTransfer.setData('text/plain', item.name);
-                      onDrag?.(item);
-                    }}
+                    onDragStart={(event) => startDrag(item, event)}
                     onDragEnd={() => onDrag?.(null)}
                     // Enter on the keyboard is a click without a count
-                    onClick={({ detail }) => (onPick && detail > 0 ? onPick(item.id) : onUse(item))}
-                    onDoubleClick={onPick && (() => onUse(item))}
+                    onClick={(event) => (onPick && event.detail > 0 ? pick(item, event) : onUse(item))}
+                    onDoubleClick={onPick && (({ shiftKey, metaKey, ctrlKey }) => !(shiftKey || metaKey || ctrlKey) && onUse(item))}
                     className="relative block w-full rounded text-left hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                   >
                     <Picture media={item} />
@@ -209,7 +253,7 @@ const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, picked
 };
 
 /** Everything added to this video, with what to do with it. With room for it, the folders get a place of their own. */
-const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, onFolder, onUse, onUseAll, onDrag, onPick, pickedId, onWatch, getPart, onMenu, isWide = false, className }: MediaListProps & { isWide?: boolean; className?: string }) => {
+const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, onFolder, onUse, onUseAll, onDrag, onPick, pickedIds, onWatch, getPart, onMenu, isWide = false, className }: MediaListProps & { isWide?: boolean; className?: string }) => {
   const { t } = usePageText();
   const sort = useStore($mediaSort);
   // Its last file can be gone
@@ -221,7 +265,7 @@ const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, 
   /** Sideways there's only room for one row of them. */
   const buttonClass = 'h-10 w-full [[data-sideways]_&]:min-w-0 [[data-sideways]_&]:flex-1 [[data-sideways]_&]:gap-1 [[data-sideways]_&]:px-1.5 [[data-sideways]_&]:text-xs';
   const isBusy = progress !== null;
-  const files = <Files key={open} media={media} usedIds={usedIds} folder={open} onFolder={onFolder} onUse={onUse} onDrag={onDrag} onPick={onPick} pickedId={pickedId} onWatch={onWatch} getPart={getPart} onMenu={onMenu} isWide={isWide} className={className} />;
+  const files = <Files key={open} media={media} usedIds={usedIds} folder={open} onFolder={onFolder} onUse={onUse} onDrag={onDrag} onPick={onPick} pickedIds={pickedIds} onWatch={onWatch} getPart={getPart} onMenu={onMenu} isWide={isWide} className={className} />;
 
   const addButton = (
     <Button variant="primary-cta" className={cn(buttonClass, !isWide && 'min-w-0 flex-1')} disabled={isBusy} onClick={onAddFiles}>
