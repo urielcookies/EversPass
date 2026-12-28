@@ -892,6 +892,7 @@ export const es: Record<string, string> = {
   'They stay on this device.': 'Se quedan en este dispositivo.',
   'Add clips or audio': 'Agregar clips o audio',
   'Clips': 'Clips',
+  'Copied. Paste it at the red line.': 'Copiado. Pégalo en la línea roja.',
   'Hide the tools': 'Ocultar las herramientas',
   'Show the tools': 'Mostrar las herramientas',
   'Add a folder': 'Agregar una carpeta',

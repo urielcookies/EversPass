@@ -386,6 +386,12 @@ export const removeClips = (timeline: Timeline, ids: string[]): Timeline => {
   return layOut(next, getVideoClips(next));
 };
 
+export interface CopiedClip {
+  clip: Clip;
+  /** Its track can be gone when it's pasted. */
+  kind: TrackKind;
+}
+
 export const duplicateClip = (timeline: Timeline, id: string): { timeline: Timeline; newId: string } | null => {
   const clip = timeline.clips.find((current) => current.id === id);
   if (!clip) {
@@ -411,6 +417,17 @@ export const getDropIndex = (timeline: Timeline, id: string, middle: number): nu
     index += 1;
   }
   return index;
+};
+
+/** Never cuts a clip in two: in the main video it goes to the cut that is closest to this time. */
+export const pasteClip = (timeline: Timeline, { clip, kind }: CopiedClip, time: number): { timeline: Timeline; newId: string } => {
+  const copy = { ...clip, id: createId(), start: Math.round(time) };
+  if (clip.trackId !== VIDEO_TRACK_ID) {
+    return { timeline: placeFree(timeline, copy, kind), newId: copy.id };
+  }
+  const videos = getVideoClips(timeline);
+  const index = getDropIndex(timeline, copy.id, time);
+  return { timeline: layOut(timeline, [...videos.slice(0, index), copy, ...videos.slice(index)]), newId: copy.id };
 };
 
 export const moveVideoClip = (timeline: Timeline, id: string, index: number): Timeline => {

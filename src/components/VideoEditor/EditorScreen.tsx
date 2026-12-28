@@ -56,6 +56,8 @@ import {
   createReel,
   changeClip,
   duplicateClip,
+  pasteClip,
+  type CopiedClip,
   freezeFrame,
   getLength,
   getSources,
@@ -845,6 +847,43 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     }
   };
 
+  const copiedRef = useRef<CopiedClip | null>(null);
+  const copy = (): boolean => {
+    const track = selected && getTrack(timeline, selected.trackId);
+    // Selected words on the page are copied like everywhere else
+    if (!selected || !track || window.getSelection()?.toString()) {
+      return false;
+    }
+    copiedRef.current = { clip: selected, kind: track.kind };
+    setMessage('Copied. Paste it at the red line.');
+    return true;
+  };
+  const paste = (): boolean => {
+    const copied = copiedRef.current;
+    if (!copied) {
+      return false;
+    }
+    if (copied.clip.trackId === VIDEO_TRACK_ID && isVideoLocked) {
+      setMessage('That track is locked.');
+      return true;
+    }
+    if (copied.clip.mediaId && !byId[copied.clip.mediaId]) {
+      return true;
+    }
+    const result = pasteClip(timeline, copied, player?.getTime() ?? 0);
+    const added = result.timeline.clips.find(({ id }) => id === result.newId);
+    change(() => result.timeline);
+    setSelectedId(result.newId);
+    setMessage(null);
+    if (added) {
+      // The next one goes right after it
+      player?.pause();
+      player?.setTimeline(result.timeline);
+      player?.seek(added.start + added.duration);
+    }
+    return true;
+  };
+
   const isVideoLocked = getTrack(timeline, VIDEO_TRACK_ID)?.isLocked === true;
   const song = timeline.clips.map(({ mediaId }) => byId[mediaId]).find(isSongFile) ?? null;
 
@@ -954,6 +993,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       redo();
     } else if (isCommand && key === 'd') {
       duplicate();
+    } else if (isCommand && key === 'c') {
+      return copy();
+    } else if (isCommand && key === 'v') {
+      return paste();
     } else if (isCommand || event.altKey) {
       return false;
     } else if (key === ' ') {
