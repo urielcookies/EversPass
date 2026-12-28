@@ -9,8 +9,23 @@ interface Row {
   width: number;
 }
 
+/** Dark letters on light colors, and the other way around. */
+const getReadable = (background: string): string => {
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(background.slice(at, at + 2), 16));
+  return red * 0.299 + green * 0.587 + blue * 0.114 > 140 ? '#111411' : '#ffffff';
+};
+
+/** The style with another color for the word that is being said, which can be its letters or what's behind it. */
+const lightUp = (style: CaptionStyle, color: string | undefined): CaptionStyle => {
+  if (!color) {
+    return style;
+  }
+  return style.active === 'box' ? { ...style, activeBox: color, activeColor: getReadable(color) } : { ...style, activeColor: color };
+};
+
 /** Draws a caption for a frame of this size, with the word that is being said. */
-export const drawCaption = (texts: readonly string[], active: number, style: CaptionStyle, color: string, size: number, frameWidth: number, frameHeight: number): DrawnTitle | null => {
+export const drawCaption = (texts: readonly string[], active: number, usual: CaptionStyle, color: string, size: number, frameWidth: number, frameHeight: number, activeColor?: string): DrawnTitle | null => {
+  const style = lightUp(usual, activeColor);
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   const shown = texts.map((text, index) => ({ text: style.isUpper ? text.toLocaleUpperCase() : text, index })).filter(({ index }) => style.active !== 'only' || index === active);

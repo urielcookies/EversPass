@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { countBy, isEmpty, minBy, omit, partition, sumBy, uniq, without } from 'lodash-es';
-import { ArrowLeft, Ear, LoaderCircle, Music, Pencil, Play, RectangleHorizontal, RectangleVertical, Share2, Sparkles, Wand2, VolumeX, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Ear, LoaderCircle, Music, Pause, Pencil, Play, RectangleHorizontal, RectangleVertical, Share2, Sparkles, Type, Wand2, VolumeX, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive } from '@/lib/motion';
 import { noteStep } from '@/lib/report/lastSteps';
 import { getTitlePlace } from '@/lib/videoEditor/layerBox';
+import type { OpenMedia } from '@/lib/videoEditor/media';
 import type { Player } from '@/lib/videoEditor/player';
 import { addStyleTitle, applyStyle, BLANK_STYLE, getStyleSources, readMyStyles, VIDEO_STYLES, type StyledVideo, type VideoStyle } from '@/lib/videoEditor/styles';
 import { getLength, getVideoClips, removeClips, setShape, updateClip, type VideoPart } from '@/lib/videoEditor/timeline';
@@ -17,6 +18,7 @@ import { formatTime } from './formatTime';
 import GuideClips from './GuideClips';
 import SongPartFrame from './SongPartFrame';
 import { ColorDots, DesignButton } from './TitleDialog';
+import { SwitchRow, useGuideCaptions, type GuideCaptions } from './useCaptionTools';
 import { PictureCards } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
@@ -225,6 +227,8 @@ export const describeFit = (t: ReturnType<typeof usePageText>['t'], unused: numb
 
 const STEPS = ['Style', 'Song', 'Clips', 'Title'] as const;
 type GuideStep = (typeof STEPS)[number] | 'done';
+/** Videos from before the captions still have the old name saved. */
+const getStepName = (step: GuideStep): string => (step === 'Title' ? 'Text' : step);
 
 /** Puts these in, each one instead of the nearest one that nobody asked for. */
 const swapIn = (all: string[], used: string[], wanted: string[]): string[] =>
@@ -235,11 +239,23 @@ const swapIn = (all: string[], used: string[], wanted: string[]): string[] =>
 
 interface GuideTitle {
   words: string;
+  /** Nobody wants one. The words stay, in case someone does later. */
+  isOff?: boolean;
   /** Without one, the style decides. */
   design: string | null;
   color: string | null;
   place: Place | null;
 }
+
+/** A short text that is only the same for the same video, to tell whether someone changed it. */
+export const getMark = (timeline: Timeline): string => {
+  const all = JSON.stringify(timeline);
+  let sum = 7;
+  for (let index = 0; index < all.length; index += 1) {
+    sum = (sum * 31 + all.charCodeAt(index)) | 0;
+  }
+  return `${all.length}:${sum}`;
+};
 
 /** What someone writes right now, on the video itself. */
 export interface WrittenTitle {
@@ -266,6 +282,9 @@ export interface GuideAnswers {
   /** How far someone got, so those questions can be opened again. */
   furthest: number;
   madeFrom: VideoPart[] | null;
+  captions?: GuideCaptions;
+  /** Someone left the questions, and this is how the video was then. See getMark. */
+  leftAt?: string;
 }
 
 interface GuideOptions {
@@ -275,6 +294,7 @@ interface GuideOptions {
   onAnswers: (answers: GuideAnswers) => void;
   timeline: Timeline;
   byId: MediaById;
+  getOpen: (id: string) => OpenMedia | undefined;
   player: Player | null;
   isPlaying: boolean;
   /** Clips are still being added. */
@@ -290,7 +310,7 @@ interface GuideOptions {
 }
 
 /** Four questions that turn clips into a finished video. */
-export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isPlaying, isAdding, change, onAddSong, onAddClips, onMade, onLeave, onClose, onExport }: GuideOptions) => {
+export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, getOpen, player, isPlaying, isAdding, change, onAddSong, onAddClips, onMade, onLeave, onClose, onExport }: GuideOptions) => {
   const { t } = usePageText();
   const [step, setStep] = useState<GuideStep>(() => {
     // The page can close before the finished video is saved
@@ -300,7 +320,11 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
   const [styleId, setStyleId] = useState(saved?.styleId ?? USUAL_STYLE);
   const [keepsSound, setKeepsSound] = useState(saved?.keepsSound ?? true);
   const [wantedLength, setWantedLength] = useState<GuideAnswers['wantedLength']>(saved?.wantedLength ?? null);
-  const [title, setTitle] = useState<GuideTitle>(saved?.title ?? { words: '', design: null, color: null, place: null });
+  const [title, setTitle] = useState<GuideTitle>(() => {
+    const last = saved?.title ?? { words: '', design: null, color: null, place: null };
+    // Titles from before there was a switch are on when they have words
+    return { ...last, isOff: last.isOff ?? !last.words.trim() };
+  });
   /** The shape someone chose instead of the one their clips have. */
   const [chosenShape, setChosenShape] = useState<Shape | null>(saved?.chosenShape ?? null);
   /** Where in the song it begins, in ticks. Until someone chooses, the style decides. */
@@ -316,7 +340,8 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
   const [madeFrom, setMadeFrom] = useState<VideoPart[] | null>(saved?.madeFrom ?? null);
   /** The video is made, and only its style changes. */
   const [isRestyling, setIsRestyling] = useState(false);
-  const [isWithoutTitle, setIsWithoutTitle] = useState(false);
+  /** Someone wants the video, but the captions aren't there yet. */
+  const [isWaiting, setIsWaiting] = useState(false);
   const [fontsFor, setFontsFor] = useState<string | null>(null);
   const [styles] = useState(() => {
     // The one that is chosen already goes next to Blank, so both show without scrolling
@@ -325,15 +350,6 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
   });
   const panelRef = useRef<HTMLDivElement>(null);
   const isDone = step === 'done';
-
-  const answersRef = useRef(onAnswers);
-  answersRef.current = onAnswers;
-  useEffect(() => {
-    // Another style only counts once it's used
-    if (isOpen && !isRestyling) {
-      answersRef.current({ step, styleId, keepsSound, wantedLength, title, chosenShape, songOffset, moments, lengths, isEven, leftOut, putIn, furthest, madeFrom });
-    }
-  }, [chosenShape, furthest, isEven, isOpen, isRestyling, keepsSound, leftOut, lengths, madeFrom, moments, putIn, songOffset, step, styleId, title, wantedLength]);
 
   const style = styles.find(({ id }) => id === styleId) ?? VIDEO_STYLES[0];
   // Small pictures and copies arrive all the time, and none of them changes the video
@@ -394,10 +410,11 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
   }, [design, isOpen]);
 
   const isWriting = isOpen && step === 'Title';
-  const words = title.words.trim();
+  const hasTitle = isWriting && !title.isOff;
+  const words = title.isOff ? '' : title.words.trim();
   const placeholder = t('Your title');
   const titled = useMemo(() => {
-    if (!styled || (!words && !isWriting)) {
+    if (!styled || (!words && !hasTitle)) {
       return null;
     }
     const text = { title: words || placeholder, subtitle: '', design, color };
@@ -405,7 +422,7 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
     return { timeline: next, id: next.clips.find((clip) => clip.isFromStyle && clip.text)?.id ?? '' };
     // The fonts change how wide it is
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [color, design, files, fontsFor, isWriting, placeholder, style, styled, words]);
+  }, [color, design, files, fontsFor, hasTitle, placeholder, style, styled, words]);
 
   const { place } = title;
   const withTitle = useMemo(() => {
@@ -414,19 +431,47 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
     }
     return place ? updateClip(titled.timeline, titled.id, { place }) : titled.timeline;
   }, [place, styled, titled]);
-  const titleClip = isWriting ? withTitle?.clips.find(({ id }) => id === titled?.id) : undefined;
+  const titleClip = hasTitle ? withTitle?.clips.find(({ id }) => id === titled?.id) : undefined;
   // An example of a title isn't in the video
-  const shown = useMemo(() => (withTitle && titled && !words ? removeClips(withTitle, [titled.id]) : withTitle), [titled, withTitle, words]);
+  const withoutCaptions = useMemo(() => (withTitle && titled && !words ? removeClips(withTitle, [titled.id]) : withTitle), [titled, withTitle, words]);
+  const captions = useGuideCaptions({
+    saved: saved?.captions,
+    usualStyle: style.captions,
+    timeline: withoutCaptions,
+    byId: files,
+    getOpen,
+    isNeeded: isWriting || isWaiting,
+    onProblem: () => !isRestyling && setIsWaiting(false),
+    onShow: (time) => isWriting && !isWaiting && playFrom(time),
+    onListen: () => player?.pause(),
+    onStop: () => player?.pause(),
+    getStillTime: () => (isPlaying ? null : (player?.getTime() ?? null)),
+    onStay: (time) => {
+      player?.pause();
+      player?.seek(time);
+    },
+  });
+  const shown = captions.timeline;
+
+  const answersRef = useRef(onAnswers);
+  answersRef.current = onAnswers;
+  useEffect(() => {
+    // Another style only counts once it's used
+    if (isOpen && !isRestyling) {
+      answersRef.current({ step, styleId, keepsSound, wantedLength, title, chosenShape, songOffset, moments, lengths, isEven, leftOut, putIn, furthest, madeFrom, captions: captions.answers });
+    }
+  }, [captions.answers, chosenShape, furthest, isEven, isOpen, isRestyling, keepsSound, leftOut, lengths, madeFrom, moments, putIn, songOffset, step, styleId, title, wantedLength]);
 
   // Nobody can place a title that doesn't show
   const titleStart = titleClip?.start;
   const titleDuration = titleClip?.duration ?? 0;
-  useEffect(() => {
+  const showTitle = useCallback(() => {
     if (isWriting && titleStart !== undefined) {
       player?.pause();
       player?.seek(titleStart + Math.min(titleDuration / 2, toTicks(1)));
     }
   }, [isWriting, player, titleDuration, titleStart]);
+  useEffect(showTitle, [showTitle]);
 
   const lastStepRef = useRef(step);
   useLayoutEffect(() => {
@@ -450,6 +495,7 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
   const goTo = (next: GuideStep) => {
     player?.pause();
     player?.seek(0);
+    setIsWaiting(false);
     setStep(next);
     setFurthest((current) => Math.max(current, STEPS.findIndex((name) => name === next)));
   };
@@ -489,10 +535,10 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
     setStep('done');
     onMade(words.split('\n').join(' '));
   };
-  // The video without a title only exists after the words are gone
+  // The captions can take a while
   useEffect(() => {
-    if (isWithoutTitle && !words && shown) {
-      setIsWithoutTitle(false);
+    if (isWaiting && shown && !captions.isBusy) {
+      setIsWaiting(false);
       make();
     }
   });
@@ -575,7 +621,7 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
           />
         </>
       ),
-      buttons: isRestyling ? nextButton(t('Use this style'), make, { isDisabled: !shown }) : nextButton(t('Next'), goOn, { isDisabled: isAdding || sources.length === 0 }),
+      buttons: isRestyling ? nextButton(t(isWaiting ? 'Almost ready' : 'Use this style'), () => setIsWaiting(true), { isDisabled: !shown || isWaiting }) : nextButton(t('Next'), goOn, { isDisabled: isAdding || sources.length === 0 }),
     }),
     Song: () => ({
       content: (
@@ -683,26 +729,35 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
     Title: () => ({
       content: (
         <>
-          <div role="group" aria-label={t('Design')} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:flex-wrap">
-            {TITLE_DESIGNS.map((item) => (
-              <DesignButton key={item.id} id={item.id} name={t(item.name)} color={item.color} isChosen={design === item.id} onChoose={() => setTitle((current) => ({ ...current, design: item.id, color: null, place: null }))} />
-            ))}
-          </div>
-          <div className="flex justify-center">
-            <ColorDots color={color} onChange={(next) => setTitle((current) => ({ ...current, color: next }))} />
-          </div>
-          <p className="text-center text-sm text-slate-600 dark:text-slate-400">{t('Tap the title in the video to write it. Drag it to move it.')}</p>
+          <SwitchRow name={t('Title')} hint={t('Write it here, drag it in the video')} icon={Type} isChecked={!title.isOff} onChange={() => setTitle((current) => ({ ...current, isOff: !current.isOff }))} />
+          {!title.isOff && (
+            <>
+              <textarea
+                value={title.words}
+                onChange={(event) => setTitle((current) => ({ ...current, words: event.target.value }))}
+                onFocus={showTitle}
+                placeholder={placeholder}
+                aria-label={t('Title')}
+                rows={1}
+                maxLength={120}
+                autoComplete="off"
+                className="block min-h-11 w-full resize-none rounded-md border border-slate-300 bg-white px-3 py-2.5 text-base leading-normal [field-sizing:content] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-slate-900"
+              />
+              <p className="text-sm text-slate-600 dark:text-slate-400">{t('Want more text? You can add it after your video is made.')}</p>
+              <div role="group" aria-label={t('Design')} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:flex-wrap">
+                {TITLE_DESIGNS.map((item) => (
+                  <DesignButton key={item.id} id={item.id} name={t(item.name)} color={item.color} isChosen={design === item.id} onChoose={() => setTitle((current) => ({ ...current, design: item.id, color: null, place: null }))} />
+                ))}
+              </div>
+              <div className="flex justify-center">
+                <ColorDots color={color} onChange={(next) => setTitle((current) => ({ ...current, color: next }))} />
+              </div>
+            </>
+          )}
+          {captions.panel}
         </>
       ),
-      buttons: (
-        <>
-          {otherButton(t('No title'), () => {
-            setTitle((current) => ({ ...current, words: '' }));
-            setIsWithoutTitle(true);
-          })}
-          {nextButton(isListening ? t('Listening to your song') : t('Make my video'), make, { icon: <Sparkles />, isDisabled: !words || isListening || isAdding || !shown })}
-        </>
-      ),
+      buttons: nextButton(t(isListening ? 'Listening to your song' : isWaiting ? 'Almost ready' : 'Make my video'), () => setIsWaiting(true), { icon: <Sparkles />, isDisabled: isListening || isAdding || isWaiting || !shown }),
     }),
   };
 
@@ -767,7 +822,7 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
                 )}
               >
                 <span aria-hidden className={cn('mb-1.5 block h-1 rounded-full transition-colors duration-300', index === position ? 'bg-slate-950 dark:bg-white' : index <= furthest ? 'bg-sky-600' : 'bg-slate-200 dark:bg-slate-800')} />
-                {t(name)}
+                {t(getStepName(name))}
               </button>
             </li>
           ))}
@@ -777,7 +832,7 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
   );
 
   const panel = (
-    <section aria-label={isDone ? t('Here it is') : t(step)} className="flex min-h-0 shrink-0 flex-col border-slate-200 dark:border-slate-800 max-md:max-h-[56dvh] max-md:border-t [[data-guide-wide]_&]:col-start-2 [[data-guide-wide]_&]:row-start-2 [[data-guide-wide]_&]:max-h-none [[data-guide-wide]_&]:border-l [[data-guide-wide]_&]:border-t-0">
+    <section aria-label={isDone ? t('Here it is') : t(getStepName(step))} className="flex min-h-0 shrink-0 flex-col border-slate-200 dark:border-slate-800 max-md:max-h-[56dvh] max-md:border-t [[data-guide-wide]_&]:col-start-2 [[data-guide-wide]_&]:row-start-2 [[data-guide-wide]_&]:max-h-none [[data-guide-wide]_&]:border-l [[data-guide-wide]_&]:border-t-0">
       <div ref={panelRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
         <div className="space-y-3 px-4 py-3">{page.content}</div>
       </div>
@@ -786,12 +841,27 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
   );
 
   /** In the middle of the video, where everyone looks for it. */
-  const cover = isOpen && !isPlaying && !isWriting && getLength(shown ?? timeline) > 0 && (
+  const hasVideo = isOpen && getLength(shown ?? timeline) > 0;
+  const cover = hasVideo && isDone && !isPlaying && (
     <span aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
       <span className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-950/70 text-white [[data-sideways]_&]:h-11 [[data-sideways]_&]:w-11">
         <Play className="ml-0.5 h-7 w-7 fill-current [[data-sideways]_&]:h-5 [[data-sideways]_&]:w-5" />
       </span>
     </span>
+  );
+
+  const PlayIcon = isPlaying ? Pause : Play;
+  /** Beside the video while there are questions, so nobody has to know that a tap plays it. */
+  const playButton = hasVideo && !(isDone && !isPlaying) && (
+    <button
+      type="button"
+      onClick={() => player?.toggle()}
+      aria-label={t(isPlaying ? 'Pause' : 'Play')}
+      title={t(isPlaying ? 'Pause' : 'Play')}
+      className="absolute bottom-3 right-3 z-10 flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-white shadow-lg transition-colors hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white [[data-sideways]_&]:h-10 [[data-sideways]_&]:w-10"
+    >
+      <PlayIcon className={cn('h-5 w-5 fill-current', !isPlaying && 'ml-0.5')} aria-hidden />
+    </button>
   );
 
   const written: WrittenTitle = { value: title.words, placeholder, onChange: (value) => setTitle((current) => ({ ...current, words: value })) };
@@ -801,6 +871,7 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isP
     header,
     panel,
     cover,
+    playButton,
     titleClip,
     written,
     moveTitle: (next: Place) => setTitle((current) => ({ ...current, place: next })),

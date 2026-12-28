@@ -1,6 +1,6 @@
 import { sortBy } from 'lodash-es';
 import { isAudible } from './levels';
-import { getSpan, getSpeed, getVideoClips } from './timeline';
+import { getLength, getSpan, getSpeed, getTrack, getVideoClips } from './timeline';
 import type { FontName } from './titles';
 import { toSeconds, toTicks, type Captions, type CaptionWord, type Clip, type Media, type Timeline } from './types';
 
@@ -62,6 +62,22 @@ export interface CaptionLine {
 
 /** Whether what is said in a clip can be heard, and written. */
 const isSpoken = (timeline: Timeline, clip: Clip): boolean => isAudible(timeline, clip) && !clip.isReversed;
+
+/** Songs, but not the sound that was taken out of a clip. A song can go on after the video, where nobody hears it. */
+const getSongClips = (timeline: Timeline): Clip[] => {
+  const length = getLength(timeline);
+  return timeline.clips
+    .filter((clip) => getTrack(timeline, clip.trackId)?.kind === 'music' && !clip.isSound && clip.start < length)
+    .map((clip) => ({ ...clip, duration: Math.min(clip.duration, length - clip.start) }));
+};
+
+const getSpokenEnd = ({ words }: CaptionLine): number => words[words.length - 1].end;
+
+/** What someone says is more important than what is sung at the same time. */
+const fitLyrics = (spoken: CaptionLine[], sung: CaptionLine[]): CaptionLine[] =>
+  sung
+    .filter((line) => !spoken.some((other) => other.start < getSpokenEnd(line) && getSpokenEnd(other) > line.start))
+    .map((line) => ({ ...line, end: Math.min(line.end, ...spoken.filter(({ start }) => start >= getSpokenEnd(line)).map(({ start }) => start)) }));
 
 /** Splits something into parts of about the same length, so no word is left alone at the end. */
 const divide = <T>(items: readonly T[], getLength: (item: T) => number, longest: number, most: number): T[][] => {
@@ -132,9 +148,11 @@ export const getCaptionLines = (timeline: Timeline): CaptionLine[] => {
     return ready;
   }
   const style = getCaptionStyle(captions.style);
-  const lines = getVideoClips(timeline)
-    .filter((clip) => isSpoken(timeline, clip))
-    .flatMap((clip) => readClip(clip, captions.words[clip.mediaId] ?? [], style, SHAPES[shape].room / (captions.size ?? 1)));
+  const read = (clips: Clip[]) =>
+    clips.filter((clip) => isSpoken(timeline, clip)).flatMap((clip) => readClip(clip, captions.words[clip.mediaId] ?? [], style, SHAPES[shape].room / (captions.size ?? 1)));
+  const spoken = read(getVideoClips(timeline));
+  const sung = fitLyrics(spoken, read(getSongClips(timeline)));
+  const lines = sung.length > 0 ? sortBy([...spoken, ...sung], 'start') : spoken;
   known.set(timeline, lines);
   return lines;
 };
@@ -146,9 +164,9 @@ export const getCaptionAt = (timeline: Timeline, time: number): { line: CaptionL
 };
 
 /** The files with sound that nobody has listened to yet, with the part of them that is used, in seconds. */
-export const getUnheard = (timeline: Timeline, getMedia: (id: string) => Media | undefined): { mediaId: string; from: number; to: number }[] => {
+export const getUnheard = (timeline: Timeline, getMedia: (id: string) => Media | undefined, isSong = false): { mediaId: string; from: number; to: number }[] => {
   const parts = new Map<string, { from: number; to: number }>();
-  getVideoClips(timeline)
+  (isSong ? getSongClips(timeline) : getVideoClips(timeline))
     .filter((clip) => isSpoken(timeline, clip) && getMedia(clip.mediaId)?.hasSound && !timeline.captions?.words[clip.mediaId])
     .forEach((clip) => {
       const { mediaId, offset } = clip;

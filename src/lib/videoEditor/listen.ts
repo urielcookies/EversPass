@@ -5,7 +5,7 @@ import type { CaptionWord } from './types';
 
 export type HeardWord = CaptionWord;
 
-export type ListenRequest = { is: 'load'; files: string; avoidsGraphics: boolean } | { is: 'listen'; sound: Float32Array; language: string };
+export type ListenRequest = { is: 'load'; files: string; avoidsGraphics: boolean } | { is: 'listen'; sound: Float32Array; language: string; isSong: boolean };
 export type ListenAnswer =
   | { is: 'loading'; loaded: number; total: number }
   | { is: 'ready' }
@@ -37,6 +37,10 @@ export interface SpokenPart {
   /** In seconds into the file. */
   from: number;
   to: number;
+  /** Someone sings in it, with music. */
+  isSong?: boolean;
+  /** When it's not the same as for the others. */
+  language?: Language;
 }
 
 interface ListenOptions {
@@ -110,7 +114,7 @@ export const listenTo = async ({ parts, language, signal, onProgress }: ListenOp
       current = part.to - part.from;
       const wide = { ...part, from: Math.max(0, part.from - AROUND), to: part.to + AROUND };
       const sound = await readSound(wide, signal);
-      const words = await ask({ is: 'listen', sound, language }, [sound.buffer]);
+      const words = await ask({ is: 'listen', sound, language: part.language ?? language, isSong: part.isSong === true }, [sound.buffer]);
       heard[part.mediaId] = words.map(({ text, from, to }) => ({ text, from: from + wide.from, to: to + wide.from }));
       passed += current;
       onProgress({ is: 'listening', done: passed / total });

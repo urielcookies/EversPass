@@ -236,7 +236,8 @@ const VideoEditor = () => {
         key={open.id}
         project={open}
         firstFiles={firstRef.current?.id === open.id ? firstRef.current.files : undefined}
-        isGuided={guidedRef.current[open.id] !== undefined}
+        isGuided={guidedRef.current[open.id] !== undefined && !guidedRef.current[open.id].leftAt}
+        onGuideLeave={(leftAt) => changeGuided(open.id, { ...guidedRef.current?.[open.id], leftAt })}
         onGuideEnd={() => changeGuided(open.id, null)}
         guideAnswers={guidedRef.current[open.id]}
         onGuideAnswers={(answers) => changeGuided(open.id, answers)}

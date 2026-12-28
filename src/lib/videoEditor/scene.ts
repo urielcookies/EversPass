@@ -217,12 +217,12 @@ export class SceneArt {
       void loadFont(style.font).then(this.onReady, () => undefined);
     }
     const texts = line.words.map(({ text }) => text);
-    const key = JSON.stringify([texts, style.active === 'none' ? 0 : active, style.id, captions.color, captions.size, width, height, isReady]);
+    const key = JSON.stringify([texts, style.active === 'none' ? 0 : active, style.id, captions.color, captions.activeColor, captions.size, width, height, isReady]);
     const known = this.captions.get(key);
     if (known && this.painter.holds(known.copy)) {
       return known;
     }
-    const drawn = drawCaption(texts, active, style, captions.color ?? style.color, captions.size ?? 1, width, height);
+    const drawn = drawCaption(texts, active, style, captions.color ?? style.color, captions.size ?? 1, width, height, captions.activeColor);
     if (!drawn) {
       return null;
     }

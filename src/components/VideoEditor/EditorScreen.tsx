@@ -23,6 +23,7 @@ import {
   Trash2,
   Undo2,
   Volume2,
+  Wand2,
   X,
   ZoomIn,
   ZoomOut,
@@ -100,7 +101,7 @@ import FailedFiles from './FailedFiles';
 import FilePreview, { EmptyPreview, pressPlayerKey, type FilePreviewHandle } from './FilePreview';
 import { formatFrames, formatTime } from './formatTime';
 import FrameBox from './FrameBox';
-import { useGuide, type GuideAnswers } from './Guide';
+import { getMark, useGuide, type GuideAnswers } from './Guide';
 import { SidePanel, SideTabs } from './LandscapeTools';
 import LayerBox from './LayerBox';
 import { AtRedLine, PathDrawer } from './MoveTools';
@@ -128,6 +129,8 @@ interface EditorScreenProps {
   firstFiles?: AddedFile[];
   /** The questions that make a first version of the video come first. */
   isGuided: boolean;
+  /** The answers stay, for as long as the video does too. */
+  onGuideLeave: (leftAt: string) => void;
   onGuideEnd: () => void;
   /** What was answered the last time. */
   guideAnswers?: Partial<GuideAnswers>;
@@ -224,7 +227,7 @@ interface OpenTool {
   sources: VideoPart[];
 }
 
-const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers, onGuideAnswers, from, onChange, onRisk, onClose, leaveRef }: EditorScreenProps) => {
+const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd, guideAnswers, onGuideAnswers, from, onChange, onRisk, onClose, leaveRef }: EditorScreenProps) => {
   const { t, lang } = usePageText();
   const isSideways = useMediaQuery(SIDEWAYS);
   const isNarrow = useMediaQuery('(max-width: 899px)');
@@ -285,6 +288,18 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers,
   const [tool, setTool] = useState<OpenTool | null>(null);
   /** The questions stay until someone leaves them, also when the video is made. */
   const [isInGuide, setIsInGuide] = useState(isGuided);
+  /** How the video was when someone left the questions. They would replace what was changed since. */
+  const [leftAt, setLeftAt] = useState(guideAnswers?.leftAt);
+  const canGoBack = useMemo(() => leftAt !== undefined && getMark(timeline) === leftAt, [leftAt, timeline]);
+  const endGuideRef = useRef(onGuideEnd);
+  useEffect(() => {
+    // Undo doesn't go back further than this
+    if (leftAt !== undefined && !canGoBack) {
+      setLeftAt(undefined);
+      endGuideRef.current();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** The files of a new video that aren't in it yet. */
   const [toAdd, setToAdd] = useState(firstFiles?.length ? firstFiles : null);
   /** Clips that need more room than there is. */
@@ -416,6 +431,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers,
     onAnswers: onGuideAnswers,
     timeline,
     byId,
+    getOpen,
     player,
     isPlaying,
     isAdding: isLoading || toAdd !== null || progress !== null,
@@ -732,13 +748,26 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers,
   };
 
   const leaveGuide = () => {
+    const mark = getMark(timeline);
     setIsInGuide(false);
-    onGuideEnd();
+    setLeftAt(mark);
+    onGuideLeave(mark);
     endStep();
     player?.pause();
     player?.seek(0);
     editTools.setTab('edit');
     requestAnimationFrame(() => timelineViewRef.current?.fit());
+  };
+  const returnToGuide = () => {
+    player?.pause();
+    player?.seek(0);
+    setSelectedId(null);
+    // The questions only exist in Simple, and a phone turns for Pro
+    if (savedMode === 'pro') {
+      void chooseMode('simple');
+    }
+    setLeftAt(undefined);
+    setIsInGuide(true);
   };
 
   const addFiles = async (all: AddedFile[], { allowsRisky = false, isLayer = false, isSong = false, isSure = false, isFirst = false, replacesSong = false, isForList = !isSimple || all.some((added) => added.folder) } = {}) => {
@@ -1598,6 +1627,13 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers,
         ];
   };
 
+  const guideButton = canGoBack && !isInGuide && !isEmpty && (
+    <Button variant="secondary-cta" className="h-9 px-3 text-sm" onClick={returnToGuide}>
+      <Wand2 />
+      {t('Back to guided mode')}
+    </Button>
+  );
+
   const findOnTop = (event: MouseEvent<HTMLElement>): Clip | undefined => {
     const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
     const [x, y] = [(event.clientX - left) / width, (event.clientY - top) / height];
@@ -1757,6 +1793,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers,
             />
           )}
           {isCompact && historyButtons}
+          {isSideways && guideButton && iconButton('Back to guided mode', Wand2, returnToGuide)}
           {isSideways && (
             <>
               {clock}
@@ -1764,6 +1801,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers,
             </>
           )}
           <div className="ml-auto flex items-center">
+            {!isCompact && guideButton}
             {!isCompact && historyButtons}
             {isSideways && (
               <>
@@ -1777,6 +1815,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers,
           </div>
         </header>
       )}
+      {!hidesTools && isUpright && guideButton && <div className="flex shrink-0 justify-center px-2 pb-2">{guideButton}</div>}
       {(!hidesTools || isGuideOpen) && isUpright && loadingNotice}
 
       <div
@@ -1871,6 +1910,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers,
               {editTools.onPath && !hidesTools && <PathDrawer onDone={editTools.onPath} onCancel={editTools.cancelPath} />}
             </div>
           </div>
+          {guide.playButton}
           {hasOnlyList && !isCompact && !isWideMedia && !isPanelHidden && editTools.page === 'media' && (
             <p className="video-welcome absolute inset-2.5 flex items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 text-center text-sm leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-400 sm:inset-4">
               {t(canTurn ? 'Tap a file in the list to add it, or drag it to the timeline.' : 'Drag a file from the list to the timeline, or double click it.')}

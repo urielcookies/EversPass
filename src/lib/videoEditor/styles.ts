@@ -27,6 +27,8 @@ export interface VideoStyle {
   look: string | null;
   strength: number;
   title: string;
+  /** How captions and lyrics look. Styles people saved before there were any don't have it. */
+  captions?: string;
   /** Whether the title waits for the moment the song takes off. */
   waitsForSong: boolean;
   /** Begins the song just before it takes off, for videos that are too short for a slow start. */
@@ -45,7 +47,7 @@ export const VIDEO_STYLES: VideoStyle[] = [
     hint: 'Quick cuts and lots of energy',
     beats: { calm: 2, middle: 2, loud: 1 },
     openingBeats: null, lastBeats: 4, dissolve: 0, slowZoom: 0.05, punch: 0.12,
-    look: 'bright', strength: 0.8, title: 'bold', waitsForSong: false, skipsIntro: true, fadeIn: 0, fadeOut: 0.6,
+    look: 'bright', strength: 0.8, title: 'bold', captions: 'lively', waitsForSong: false, skipsIntro: true, fadeIn: 0, fadeOut: 0.6,
   },
   {
     id: 'travel',
@@ -53,7 +55,7 @@ export const VIDEO_STYLES: VideoStyle[] = [
     hint: 'Starts calm, takes off with the song',
     beats: { calm: 8, middle: 4, loud: 2 },
     openingBeats: 8, lastBeats: 12, dissolve: 0.5, slowZoom: 0.06, punch: 0.06,
-    look: 'golden', strength: 0.7, title: 'wide', waitsForSong: true, skipsIntro: false, fadeIn: 1, fadeOut: 2,
+    look: 'golden', strength: 0.7, title: 'wide', captions: 'simple', waitsForSong: true, skipsIntro: false, fadeIn: 1, fadeOut: 2,
   },
   {
     id: 'family',
@@ -61,7 +63,7 @@ export const VIDEO_STYLES: VideoStyle[] = [
     hint: 'Warm, soft and unhurried',
     beats: { calm: 8, middle: 6, loud: 4 },
     openingBeats: 8, lastBeats: 12, dissolve: 0.6, slowZoom: 0.07, punch: 0,
-    look: 'soft', strength: 0.75, title: 'handwritten', waitsForSong: false, skipsIntro: false, fadeIn: 1, fadeOut: 2.5,
+    look: 'soft', strength: 0.75, title: 'handwritten', captions: 'simple', waitsForSong: false, skipsIntro: false, fadeIn: 1, fadeOut: 2.5,
   },
   {
     id: 'day',
@@ -69,7 +71,7 @@ export const VIDEO_STYLES: VideoStyle[] = [
     hint: 'A relaxed vlog with small labels',
     beats: { calm: 8, middle: 4, loud: 4 },
     openingBeats: null, lastBeats: 8, dissolve: 0, slowZoom: 0.04, punch: 0,
-    look: 'clean', strength: 0.9, title: 'label', waitsForSong: false, skipsIntro: false, fadeIn: 0.3, fadeOut: 1,
+    look: 'clean', strength: 0.9, title: 'label', captions: 'boxed', waitsForSong: false, skipsIntro: false, fadeIn: 0.3, fadeOut: 1,
   },
   {
     id: 'celebration',
@@ -77,7 +79,7 @@ export const VIDEO_STYLES: VideoStyle[] = [
     hint: 'Birthdays, weddings and parties',
     beats: { calm: 8, middle: 4, loud: 2 },
     openingBeats: 8, lastBeats: 12, dissolve: 0.5, slowZoom: 0.06, punch: 0.05,
-    look: 'clean', strength: 0.8, title: 'elegant', waitsForSong: false, skipsIntro: false, fadeIn: 0.8, fadeOut: 2,
+    look: 'clean', strength: 0.8, title: 'elegant', captions: 'simple', waitsForSong: false, skipsIntro: false, fadeIn: 0.8, fadeOut: 2,
   },
 ];
 
@@ -88,7 +90,7 @@ export const BLANK_STYLE: VideoStyle = {
   hint: 'No effects, all clips the same length',
   beats: { calm: 4, middle: 4, loud: 4 },
   openingBeats: null, lastBeats: 4, dissolve: 0, slowZoom: 0, punch: 0,
-  look: null, strength: 1, title: 'wide', waitsForSong: false, skipsIntro: false, fadeIn: 0, fadeOut: 0, isEven: true,
+  look: null, strength: 1, title: 'wide', captions: 'simple', waitsForSong: false, skipsIntro: false, fadeIn: 0, fadeOut: 0, isEven: true,
 };
 
 /** Without a clear song, shots still need a rhythm. In ticks. */
@@ -482,6 +484,7 @@ export const learnStyle = (timeline: Timeline, byId: MediaById, name: string, id
     look: timeline.look?.id ?? getMostUsed(lookIds) ?? null,
     strength: timeline.look?.strength ?? 1,
     title: titles[0]?.text?.design ?? 'wide',
+    captions: timeline.captions?.style,
     waitsForSong: song.start !== null && titles.some(({ start }) => Math.abs(start - (song.start ?? 0)) < song.gap * 2),
     skipsIntro: timeline.styledSong !== undefined,
     fadeIn: toSeconds(timeline.fadeIn ?? 0),

@@ -41,6 +41,8 @@ const REACH = 0.14;
 const PULL = 2.2;
 /** The model invents words where nobody talks, which are farther than this from any voice. */
 const NEAR_VOICE = 0.3;
+/** Words in a second. Someone who sings has more, and with only music it still makes up a few. */
+const FEWEST_SUNG = 0.35;
 const HOP = RATE / 100;
 
 let engine: Engine | null = null;
@@ -188,13 +190,15 @@ const findStart = (loudness: Float32Array, time: number): number => {
   return Math.max(0, best.time);
 };
 
-const listen = async (sound: Float32Array, language: string): Promise<HeardWord[]> => {
+const listen = async (sound: Float32Array, language: string, isSong: boolean): Promise<HeardWord[]> => {
   if (!transcribe) {
     return [];
   }
   const length = sound.length / RATE;
   const voice = await findVoice(sound);
-  const parts = findParts(voice, length);
+  // It only knows talking, and misses most of what is sung
+  const talked = findParts(voice, length);
+  const parts = isSong ? [{ from: 0, to: length }] : talked;
   const windows = makeWindows(parts, voice);
   const loudness = measureLoudness(sound);
   const total = windows.reduce((sum, { from, to }) => sum + to - from, 0);
@@ -202,12 +206,13 @@ const listen = async (sound: Float32Array, language: string): Promise<HeardWord[
   let heard = 0;
   for (const { from, to } of windows) {
     const { chunks = [] } = await transcribe(sound.slice(Math.floor(from * RATE), Math.ceil(to * RATE)), { language, task: 'transcribe', return_timestamps: 'word' });
+    const isMusic = isSong && chunks.filter(({ text }) => /[\p{L}\p{N}]/u.test(text)).length < (to - from) * FEWEST_SUNG;
     chunks.forEach(({ text, timestamp: [begins, ends] }) => {
       const written = text.trim();
       const start = from + begins - LATE;
-      const isNear = parts.some((part) => start >= part.from - NEAR_VOICE && start <= part.to + NEAR_VOICE);
+      const isNear = (isMusic ? talked : parts).some((part) => start >= part.from - NEAR_VOICE && start <= part.to + NEAR_VOICE);
       // Sounds are written like [Music] or (laughs), and songs with a note
-      if (!written || !isNear || /^[[(♪*]|[\])♪*]$/.test(written)) {
+      if (!/[\p{L}\p{N}]/u.test(written) || !isNear || /^[[(♪*]|[\])♪*]$/.test(written)) {
         return;
       }
       const before = words.at(-1);
@@ -235,7 +240,7 @@ self.addEventListener('message', async ({ data }: MessageEvent<ListenRequest>) =
       await load(data.files, data.avoidsGraphics);
       answer({ is: 'ready' });
     } else {
-      answer({ is: 'heard', words: await listen(data.sound, data.language) });
+      answer({ is: 'heard', words: await listen(data.sound, data.language, data.isSong) });
     }
   } catch (error) {
     answer({ is: 'failed', reason: error instanceof Error ? `${error.name}: ${error.message}` : String(error) });

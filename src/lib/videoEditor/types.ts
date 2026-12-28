@@ -203,6 +203,8 @@ export interface Captions {
   /** How many times larger than the style has it. */
   size?: number;
   color?: string;
+  /** For the word that is being said, when the style lights it up. */
+  activeColor?: string;
 }
 
 export interface Timeline {
