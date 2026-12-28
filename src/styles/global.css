@@ -424,6 +424,7 @@ html:not([data-signed-in]) [data-when='signed-in'] {
 @keyframes editor-from-left { from { opacity: 0; transform: translateX(-3.5rem); } }
 @keyframes editor-to-left { to { opacity: 0; transform: translateX(-3.5rem); } }
 @keyframes video-welcome-in { from { opacity: 0; transform: scale(0.94); } }
+@keyframes turn-sideways { 0%, 15% { transform: rotate(0); } 50%, 85% { transform: rotate(-90deg); } }
 @keyframes clip-handle-in { from { opacity: 0; transform: scaleX(0); } }
 @media (prefers-reduced-motion: no-preference) {
   .video-layout > header { animation: editor-from-top 420ms 60ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
@@ -432,7 +433,8 @@ html:not([data-signed-in]) [data-when='signed-in'] {
   .video-layout [data-video-media] { animation: editor-from-left 440ms 80ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
   .video-layout [data-video-values] { animation: editor-from-right 440ms 80ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
   .video-layout > nav { animation: editor-from-left 440ms 80ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
-  .video-values { animation: editor-from-bottom 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .turns-sideways { animation: turn-sideways 2.4s 300ms cubic-bezier(0.3, 0, 0.1, 1) infinite; }
+  .turns-upright { animation: turn-sideways 2.4s 300ms cubic-bezier(0.3, 0, 0.1, 1) infinite reverse; }
   .video-welcome { animation: video-welcome-in 420ms 120ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
   .clip-handle { animation: clip-handle-in 180ms cubic-bezier(0.16, 1, 0.3, 1); }
   .sliding-marker[data-ready] { transition: transform 320ms cubic-bezier(0.3, 0, 0.1, 1), width 320ms cubic-bezier(0.3, 0, 0.1, 1), height 320ms cubic-bezier(0.3, 0, 0.1, 1); }

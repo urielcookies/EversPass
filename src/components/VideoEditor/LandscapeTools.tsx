@@ -1,58 +1,36 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { ChevronLeft, Sparkles } from 'lucide-react';
 import { SlidingMarker } from '@/components/Editor/MotionParts';
-import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive, arriveInTurn } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { ToolButton, type Tool } from './controls';
-import { TAB_NAMES, TABS, type ToolTab, type ToolTray } from './ToolTabs';
+import { TabButtons, ToolHeading, type ToolPage, type ToolTab, type ToolTray } from './ToolTabs';
 
-const SIDE_TABS: ToolTab[] = [...TABS, 'adjust'];
-
-interface LandscapeTabsProps {
-  /** None while the list of files is open. */
-  tab: ToolTab | null;
+interface SideTabsProps {
+  page: ToolPage;
+  canExport: boolean;
   onTab: (tab: ToolTab) => void;
-  onStyles: () => void;
 }
 
-/** The kinds of tools, along the left side of a phone that is held sideways. */
-export const LandscapeTabs = ({ tab, onTab, onStyles }: LandscapeTabsProps) => {
+/** The tabs along the left side, on computers and on phones that are held sideways. */
+export const SideTabs = ({ page, canExport, onTab }: SideTabsProps) => {
   const { t } = usePageText();
-  const className = 'min-h-10 w-full flex-1 gap-0.5 text-[10px] [&>svg]:h-[18px] [&>svg]:w-[18px]';
   return (
     <nav aria-label={t('Editing tools')} className="relative col-start-1 row-span-2 row-start-2 flex min-h-0 flex-col overflow-y-auto border-r border-slate-200 [scrollbar-width:none] dark:border-slate-800">
-      <ToolButton label="Styles" icon={Sparkles} onClick={onStyles} className={className} />
-      {tab && <SlidingMarker className="left-0 h-[calc(var(--marker-height)-0.75rem)] w-0.5 translate-y-[calc(var(--marker-y)+0.375rem)] bg-slate-950 dark:bg-white" />}
-      {SIDE_TABS.map((item) => {
-        const { name, icon: Icon } = TAB_NAMES[item];
-        return (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={item === tab}
-            onClick={() => onTab(item)}
-            className={cn(
-              'flex shrink-0 flex-col items-center justify-center font-semibold leading-tight text-slate-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:text-slate-400',
-              className,
-              item === tab && 'text-slate-950 dark:text-white',
-            )}
-          >
-            <Icon strokeWidth={1.75} aria-hidden />
-            {t(name)}
-          </button>
-        );
-      })}
+      <SlidingMarker className="left-0 h-[calc(var(--marker-height)-1.25rem)] w-0.5 translate-y-[calc(var(--marker-y)+0.625rem)] bg-slate-950 dark:bg-white" />
+      <TabButtons page={page} canExport={canExport} onTab={onTab} className="min-h-12 w-full flex-1 lg:h-[4.5rem] lg:flex-none" />
     </nav>
   );
 };
 
-interface LandscapePanelProps {
+interface SidePanelProps {
+  side: 'left' | 'right';
   /** Tells one page of the panel from another. */
   page: string;
+  heading: string;
   tools: Tool[];
   tray: ToolTray | null;
+  onClear: (() => void) | null;
   /** Something that is still going on, above everything else. */
   notice?: ReactNode;
   /** Takes the whole panel instead of the tools. */
@@ -60,12 +38,11 @@ interface LandscapePanelProps {
 }
 
 /** The tools and what they open, next to the video, so nothing covers it. */
-export const LandscapePanel = ({ page, tools, tray, notice, children }: LandscapePanelProps) => {
-  const { t } = usePageText();
+export const SidePanel = ({ side, page, heading, tools, tray, onClear, notice, children }: SidePanelProps) => {
   const toolsRef = useRef<HTMLDivElement>(null);
-  const trayRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
-  const shown = tray && !children ? `${page}-${tray.title}` : page;
+  const shown = children ? page : `${page}-${tray?.title ?? heading}`;
   const lastRef = useRef(shown);
 
   useLayoutEffect(() => {
@@ -73,39 +50,48 @@ export const LandscapePanel = ({ page, tools, tray, notice, children }: Landscap
       return;
     }
     lastRef.current = shown;
+    const from = { opacity: 0, transform: `translateX(${side === 'left' ? -28 : 28}px)` };
     panelRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-    arrive(trayRef.current, { opacity: 0, transform: 'translateX(28px)' });
-    arriveInTurn(toolsRef.current?.children ?? [], { opacity: 0, transform: 'translateX(28px)' });
-  }, [shown]);
+    arrive(contentRef.current, from);
+    arriveInTurn(toolsRef.current?.children ?? [], from);
+  }, [shown, side]);
 
-  return (
-    <aside ref={panelRef} data-video-values className="flex min-h-0 flex-col overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800">
-      {notice}
-      {children ? (
-        <div ref={trayRef} className="flex min-h-0 flex-1 flex-col">
+  const getContent = () => {
+    if (children) {
+      return (
+        <div ref={contentRef} className="flex min-h-0 flex-1 flex-col">
           {children}
         </div>
-      ) : tray ? (
-        <div ref={trayRef} className="space-y-1 px-2.5 pb-3 pt-1">
-          <div className="flex min-h-10 items-center gap-1">
-            {tray.onClose && (
-              <Button variant="ghost" size="icon" className="-ml-1.5 h-10 w-9 shrink-0" onClick={tray.onClose} aria-label={t('Back')}>
-                <ChevronLeft className="!size-5" />
-              </Button>
-            )}
-            <h2 className="min-w-0 truncate text-sm font-bold [font-stretch:112%]">{tray.title}</h2>
-          </div>
-          <div role="group" aria-label={tray.title}>
+      );
+    }
+    return (
+      <div className="px-3 pb-3">
+        <ToolHeading heading={heading} tray={tray} onClear={onClear} className="sticky top-0 z-10 bg-white dark:bg-slate-950 lg:h-12" />
+        {tray ? (
+          <div ref={contentRef} role="group" aria-label={tray.title} className="pt-1">
             {tray.content}
           </div>
-        </div>
-      ) : (
-        <div ref={toolsRef} className="grid grid-cols-[repeat(auto-fill,minmax(4.4rem,1fr))] p-1.5">
-          {tools.map((tool) => (
-            <ToolButton key={tool.label} {...tool} className="h-14" />
-          ))}
-        </div>
-      )}
+        ) : (
+          <div ref={toolsRef} className="-mx-1.5 grid grid-cols-[repeat(auto-fill,minmax(4.4rem,1fr))]">
+            {tools.map((tool) => (
+              <ToolButton key={tool.label} {...tool} className="h-14 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 lg:h-16" />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <aside
+      ref={panelRef}
+      data-tool-panel
+      data-video-media={side === 'left' || undefined}
+      data-video-values={side === 'right' || undefined}
+      className={cn('flex min-h-0 flex-col overflow-y-auto border-slate-200 [scrollbar-width:thin] dark:border-slate-800', side === 'left' ? 'border-r' : 'border-l')}
+    >
+      {notice}
+      {getContent()}
     </aside>
   );
 };

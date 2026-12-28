@@ -64,15 +64,15 @@ interface TimelineProps {
   player: Player | null;
   subscribeTime: (onTime: (time: number) => void) => () => void;
   selectedId: string | null;
-  /** The playhead stays in the middle and the timeline moves under it, for phones. */
+  /** The controls of each track are next to its clips, for phones. */
   isCompact: boolean;
+  /** The playhead stays in the middle and the timeline moves under it, for fingers. */
+  isCentered: boolean;
   isSnapping: boolean;
   /** Where the song's beats are, to show them. */
   beatMarks: BeatMark[];
   /** Edges and the red line stick to these. */
   stickyMarks: BeatMark[];
-  /** Leaves room for something else on a phone. */
-  isShort?: boolean;
   /** Only as high as it has to be, for a phone that is held sideways. */
   isLow?: boolean;
   /** Shows only the most used controls. */
@@ -137,10 +137,10 @@ const Timeline = ({
   subscribeTime,
   selectedId,
   isCompact,
+  isCentered,
   isSnapping,
   beatMarks,
   stickyMarks,
-  isShort,
   isLow,
   isSimple,
   onSelect,
@@ -162,7 +162,8 @@ const Timeline = ({
   const headRef = useRef<HTMLDivElement>(null);
   const guideRef = useRef<HTMLDivElement>(null);
   /** What moves many times a second, kept out of React so it stays smooth. */
-  const viewRef = useRef({ time: 0, scroll: 0, nudge: 0, zoom, width: 0, guide: null as number | null });
+  // While a clip is dragged, `held` keeps the timeline still, also when the video gets shorter than the red line's time
+  const viewRef = useRef({ time: 0, scroll: 0, nudge: 0, zoom, width: 0, guide: null as number | null, held: null as number | null });
   const pointersRef = useRef(new Map<number, number>());
   const gestureRef = useRef<Gesture | null>(null);
   const glideRef = useRef(0);
@@ -171,12 +172,12 @@ const Timeline = ({
 
   const heights: Record<Track['kind'], number> = isLow ? { video: 38, music: 24, layer: 28, text: 24 } : isCompact ? { video: 58, music: 44, layer: 40, text: 32 } : { video: 66, music: 48, layer: 44, text: 34 };
   const length = getLength(timeline);
-  const latestRef = useRef({ timeline, isCompact, isSnapping, beatMarks, stickyMarks, player, selectedId, length });
-  latestRef.current = { timeline, isCompact, isSnapping, beatMarks, stickyMarks, player, selectedId, length };
+  const latestRef = useRef({ timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, selectedId, length });
+  latestRef.current = { timeline, isCentered, isSnapping, beatMarks, stickyMarks, player, selectedId, length };
 
   const getLeft = useCallback((): number => {
-    const { time, scroll, width: areaWidth, zoom: scale } = viewRef.current;
-    return latestRef.current.isCompact ? areaWidth / 2 - toSeconds(time) * scale : LEFT_SPACE - scroll;
+    const { time, held, scroll, width: areaWidth, zoom: scale } = viewRef.current;
+    return latestRef.current.isCentered ? areaWidth / 2 - toSeconds(held ?? time) * scale : LEFT_SPACE - scroll;
   }, []);
 
   const place = useCallback(() => {
@@ -187,7 +188,7 @@ const Timeline = ({
       contentRef.current.style.transform = `translate3d(${left}px, 0, 0)`;
     }
     if (headRef.current) {
-      headRef.current.style.transform = `translate3d(${latestRef.current.isCompact ? view.width / 2 : toX(view.time)}px, 0, 0)`;
+      headRef.current.style.transform = `translate3d(${latestRef.current.isCentered ? view.width / 2 : toX(view.time)}px, 0, 0)`;
     }
     if (guideRef.current) {
       guideRef.current.hidden = view.guide === null;
@@ -215,7 +216,7 @@ const Timeline = ({
       const anchor = x ?? toSeconds(view.time) * view.zoom + getLeft();
       const seconds = (anchor - getLeft()) / view.zoom;
       view.zoom = clamp(next, MIN_ZOOM, MAX_ZOOM);
-      if (!latestRef.current.isCompact) {
+      if (!latestRef.current.isCentered) {
         setScroll(LEFT_SPACE + seconds * view.zoom - anchor);
       }
       setZoom(view.zoom);
@@ -241,7 +242,7 @@ const Timeline = ({
         const view = viewRef.current;
         const hasAdvanced = time > view.time;
         view.time = time;
-        if (!latestRef.current.isCompact && !gestureRef.current && hasAdvanced) {
+        if (!latestRef.current.isCentered && !gestureRef.current && hasAdvanced) {
           const head = getLeft() + toSeconds(time) * view.zoom;
           if (head > view.width * 0.9) {
             view.scroll += head - view.width * 0.25;
@@ -307,7 +308,7 @@ const Timeline = ({
     });
   }, [timeline.clips]);
 
-  useLayoutEffect(place, [beatMarks, isCompact, place, timeline, zoom]);
+  useLayoutEffect(place, [beatMarks, isCentered, place, timeline, zoom]);
 
   // The page must not scroll or zoom instead, which only a listener of its own can stop
   useEffect(() => {
@@ -326,7 +327,7 @@ const Timeline = ({
         return;
       }
       event.preventDefault();
-      const { player: current, isCompact: isCentered } = latestRef.current;
+      const { player: current, isCentered } = latestRef.current;
       if (isCentered) {
         current?.seek(viewRef.current.time + toTicks(amount / viewRef.current.zoom));
       } else {
@@ -449,8 +450,9 @@ const Timeline = ({
     const push = x < EDGE ? (x - EDGE) / EDGE : x > view.width - EDGE ? (x - view.width + EDGE) / EDGE : 0;
     if (push !== 0 && gesture.hasMoved && gesture.type !== 'start') {
       const amount = clamp(push, -1, 1) * 9;
-      if (latestRef.current.isCompact) {
-        player?.seek(view.time + toTicks(amount / view.zoom));
+      if (latestRef.current.isCentered) {
+        view.held = clamp((view.held ?? view.time) + toTicks(amount / view.zoom), 0, latestRef.current.length);
+        player?.seek(view.held);
       } else {
         setScroll(view.scroll + amount);
       }
@@ -490,10 +492,10 @@ const Timeline = ({
         return handle;
       }
       // On phones the first touch picks a clip, so sliding the timeline never moves one by accident
-      if (clip && !isLocked && (!isCompact || selectedId === clipId)) {
+      if (clip && !isLocked && (!isCentered || selectedId === clipId)) {
         return 'move';
       }
-      return isCompact || clip ? 'pan' : 'scrub';
+      return isCentered || clip ? 'pan' : 'scrub';
     };
     const view = viewRef.current;
     const gesture: Gesture = {
@@ -515,6 +517,7 @@ const Timeline = ({
     if (gesture.type === 'scrub') {
       player.seek(toTicks(gesture.startPlace / view.zoom));
     } else if (gesture.type !== 'pan') {
+      view.held = view.time;
       glideRef.current = requestAnimationFrame(followEdge);
     }
   };
@@ -552,7 +555,7 @@ const Timeline = ({
 
     if (gesture.type === 'scrub') {
       player?.seek(stickHead(toTicks((x - getLeft()) / view.zoom)));
-    } else if (gesture.type === 'pan' && isCompact) {
+    } else if (gesture.type === 'pan' && isCentered) {
       player?.seek(gesture.startTime - toTicks((x - gesture.startX) / view.zoom));
     } else if (gesture.type === 'pan') {
       setScroll(gesture.startScroll - (x - gesture.startX));
@@ -563,7 +566,7 @@ const Timeline = ({
 
   /** On phones the timeline moves under the red line, and slides the last bit to a cut or a beat when it comes to rest. */
   const settleHead = () => {
-    if (!isCompact) {
+    if (!isCentered) {
       return;
     }
     const from = viewRef.current.time;
@@ -587,6 +590,9 @@ const Timeline = ({
     cancelAnimationFrame(glideRef.current);
     snappedRef.current = null;
     viewRef.current.guide = null;
+    const heldLeft = getLeft();
+    viewRef.current.held = null;
+    viewRef.current.nudge += heldLeft - getLeft();
     setDrag(null);
     if (!gesture.hasMoved || !['move', 'start', 'end'].includes(gesture.type)) {
       setIsStill(false);
@@ -643,7 +649,7 @@ const Timeline = ({
         settleHead();
         return;
       }
-      if (isCompact) {
+      if (isCentered) {
         player?.seek(viewRef.current.time - toTicks((speed * passed) / viewRef.current.zoom));
       } else {
         setScroll(viewRef.current.scroll - speed * passed);
@@ -693,7 +699,7 @@ const Timeline = ({
     event.preventDefault();
     const x = event.clientX - (areaRef.current?.getBoundingClientRect().left ?? 0);
     const view = viewRef.current;
-    if (!isCompact && (x < EDGE || x > view.width - EDGE)) {
+    if (!isCentered && (x < EDGE || x > view.width - EDGE)) {
       setScroll(view.scroll + (x < EDGE ? -EDGE : EDGE) / 2);
     }
     const found = findDrop(dragged, x, event.clientY);
@@ -767,7 +773,7 @@ const Timeline = ({
         }
       }}
       onDrop={handleDrop}
-      className={cn('flex shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]', isLow ? 'max-h-[6.75rem]' : isShort ? 'max-h-[8.75rem]' : 'max-h-[42dvh]')}
+      className={cn('flex shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]', isLow ? 'max-h-[6.75rem]' : 'max-h-[42dvh]')}
     >
       {!isCompact && (
         <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', isSimple ? 'w-32' : 'w-40')}>

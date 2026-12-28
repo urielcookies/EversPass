@@ -33,6 +33,12 @@ const { showOpenFilePicker } = typeof window === 'undefined' ? {} : (window as W
 /** Chrome and Edge on computers. Phones and other browsers need a copy. */
 export const canLink = isComputer && showOpenFilePicker !== undefined;
 
+/**
+ * Chrome on Android asks for the camera or the microphone when a file input takes sound, to offer a recording too.
+ * Its newer window only opens files, so it never asks. For videos and photos the input is better, because it shows the gallery.
+ */
+export const opensWithoutAsking = (kinds: FileKind[]): boolean => canLink || (showOpenFilePicker !== undefined && kinds.includes('audio'));
+
 /** Browsers forget that they may read a file when nothing on the page holds its link anymore. */
 const held = new Set<FileSystemFileHandle>();
 export const holdLink = (link: FileSystemFileHandle): void => {
@@ -44,7 +50,7 @@ export const pickLinkedFiles = async (kinds: FileKind[], description: string): P
   const accept = Object.fromEntries(kinds.map((kind) => [`${kind}/*`, ENDINGS[kind]]));
   try {
     const links = await showOpenFilePicker?.call(window, { id: 'video-editor', multiple: true, types: [{ description, accept }] });
-    return links ? await Promise.all(links.map(async (link) => ({ file: await link.getFile(), link }))) : null;
+    return links ? await Promise.all(links.map(async (link) => ({ file: await link.getFile(), link: canLink ? link : undefined }))) : null;
   } catch (error) {
     // They closed the window without choosing
     return error instanceof DOMException && error.name === 'AbortError' ? [] : null;

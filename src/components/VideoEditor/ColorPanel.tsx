@@ -10,6 +10,7 @@ import ColorWheel from './ColorWheel';
 import { Chips, Section, Slider, toPercent } from './controls';
 import CurveEditor from './CurveEditor';
 import Scope from './Scope';
+import type { ValuePart } from './Inspector';
 import type { ColorTools } from './useColorTools';
 
 /** Someone's color work, to use on another clip. */
@@ -24,6 +25,7 @@ interface ColorPanelProps {
   onChangeAll: (change: Partial<Clip>) => void;
   onDone: () => void;
   getCanvas: () => HTMLCanvasElement | null;
+  shows: (part: ValuePart) => boolean;
 }
 
 const toSigned = (value: number): string => `${value > 0 ? '+' : ''}${Math.round(value * 100)}`;
@@ -40,7 +42,7 @@ const SLIDERS = [
 ] as const;
 
 /** All the color work on one clip, in the order it happens. */
-const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, onDone, getCanvas }: ColorPanelProps) => {
+const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, onDone, getCanvas, shows }: ColorPanelProps) => {
   const { t } = usePageText();
   const copied = useStore($copied);
   const grade = clip.grade ?? {};
@@ -56,58 +58,72 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeAll, onDon
 
   return (
     <>
-      <Section title={t('Color')}>
-        <Scope getCanvas={getCanvas} />
-        {tools.openEvenOut && (
-          <Button variant="secondary-cta" className="h-10 w-full" disabled={tools.isWorking} onClick={tools.openEvenOut}>
-            <Equal />
-            {t('Even out clips')}
-          </Button>
-        )}
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={tools.isWorking} onClick={() => void tools.fix([clip])}>
-            <Wand2 />
-            {t('Fix light')}
-          </Button>
-          <Button variant="secondary-cta" className="h-10 min-w-0 px-2" onClick={() => $copied.set({ camera: clip.camera, look: clip.look, grade: clip.grade })}>
-            <Copy />
-            {t('Copy color')}
-          </Button>
-          <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChange(copied, 'paste')}>
-            <ClipboardPaste />
-            {t('Paste color')}
-          </Button>
-          <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChangeAll(copied)}>
-            {t('Paste on all')}
-          </Button>
-        </div>
-      </Section>
-      <Section title={t('Camera')}>
-        <Chips<string> label={t('Camera')} items={tools.getCameraItems(camera)} value={camera?.id ?? ''} onChange={(id) => saveCamera({ id, strength: id ? 1 : 0 })} />
-        {camera?.id && strength(camera, saveCamera)}
-        <button type="button" onClick={() => tools.pickLut((id) => saveCamera({ id, strength: 1 }))} className="flex h-9 items-center gap-1.5 text-sm font-semibold text-sky-700 dark:text-sky-300">
-          <FileUp className="h-4 w-4" aria-hidden />
-          {t('Add a LUT')}
-        </button>
-      </Section>
-      <Section title={t('Light and color')}>
-        {SLIDERS.map(({ name, label, reach, step, format }) => (
-          <Slider key={name} label={t(label)} value={grade[name] ?? 0} min={-reach} max={reach} step={step} usual={0} format={format} onChange={(value) => setGrade({ [name]: value })} onDone={onDone} />
-        ))}
-        <Slider label={t('Less grain')} value={grade.clean ?? 0} min={0} max={1} step={0.01} usual={0} format={toPercent} onChange={(clean) => setGrade({ clean })} onDone={onDone} />
-      </Section>
-      <Section title={t('Color wheels')}>
-        <div className="grid grid-cols-3 gap-2">
-          {wheel('dark', 'Shadows')}
-          {wheel('middle', 'Midtones')}
-          {wheel('bright', 'Highlights')}
-        </div>
-      </Section>
-      <Section title={t('Curves')}>
-        <CurveEditor curves={grade.curves} onChange={(curves) => setGrade({ curves })} onDone={onDone} />
-      </Section>
-      {clip.grade && (
-        <div className="px-4 pt-4">
+      {(shows('graph') || shows('copy')) && (
+        <Section part="graph" title={t('Color')}>
+          {shows('graph') && <Scope getCanvas={getCanvas} />}
+          {shows('copy') && (
+            <>
+              {tools.openEvenOut && (
+                <Button variant="secondary-cta" className="h-10 w-full" disabled={tools.isWorking} onClick={tools.openEvenOut}>
+                  <Equal />
+                  {t('Even out clips')}
+                </Button>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={tools.isWorking} onClick={() => void tools.fix([clip])}>
+                  <Wand2 />
+                  {t('Fix light')}
+                </Button>
+                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" onClick={() => $copied.set({ camera: clip.camera, look: clip.look, grade: clip.grade })}>
+                  <Copy />
+                  {t('Copy color')}
+                </Button>
+                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChange(copied, 'paste')}>
+                  <ClipboardPaste />
+                  {t('Paste color')}
+                </Button>
+                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChangeAll(copied)}>
+                  {t('Paste on all')}
+                </Button>
+              </div>
+            </>
+          )}
+        </Section>
+      )}
+      {shows('camera') && (
+        <Section part="camera" title={t('Camera')}>
+          <Chips<string> label={t('Camera')} items={tools.getCameraItems(camera)} value={camera?.id ?? ''} onChange={(id) => saveCamera({ id, strength: id ? 1 : 0 })} />
+          {camera?.id && strength(camera, saveCamera)}
+          <button type="button" onClick={() => tools.pickLut((id) => saveCamera({ id, strength: 1 }))} className="flex h-9 items-center gap-1.5 text-sm font-semibold text-sky-700 dark:text-sky-300">
+            <FileUp className="h-4 w-4" aria-hidden />
+            {t('Add a LUT')}
+          </button>
+        </Section>
+      )}
+      {shows('light') && (
+        <Section part="light" title={t('Light and color')}>
+          {SLIDERS.map(({ name, label, reach, step, format }) => (
+            <Slider key={name} label={t(label)} value={grade[name] ?? 0} min={-reach} max={reach} step={step} usual={0} format={format} onChange={(value) => setGrade({ [name]: value })} onDone={onDone} />
+          ))}
+          <Slider label={t('Less grain')} value={grade.clean ?? 0} min={0} max={1} step={0.01} usual={0} format={toPercent} onChange={(clean) => setGrade({ clean })} onDone={onDone} />
+        </Section>
+      )}
+      {shows('wheels') && (
+        <Section part="wheels" title={t('Color wheels')}>
+          <div className="grid grid-cols-3 gap-2">
+            {wheel('dark', 'Shadows')}
+            {wheel('middle', 'Midtones')}
+            {wheel('bright', 'Highlights')}
+          </div>
+        </Section>
+      )}
+      {shows('curves') && (
+        <Section part="curves" title={t('Curves')}>
+          <CurveEditor curves={grade.curves} onChange={(curves) => setGrade({ curves })} onDone={onDone} />
+        </Section>
+      )}
+      {clip.grade && (shows('light') || shows('wheels') || shows('curves')) && (
+        <div className="px-4 pt-4 [[data-tool-values]_&]:px-0">
           <Button
             variant="secondary-cta"
             className="h-10 w-full"

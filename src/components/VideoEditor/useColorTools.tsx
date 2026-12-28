@@ -11,7 +11,7 @@ import { getCamera, getLog, LOOKS } from '@/lib/videoEditor/looks';
 import { STANDARD, toLookId } from '@/lib/videoEditor/luts';
 import { getVideoClips, updateClip } from '@/lib/videoEditor/timeline';
 import type { Clip, Look, Media, Timeline } from '@/lib/videoEditor/types';
-import { Chips, type Tool } from './controls';
+import { Chips, type Tool, TRAY_ROW } from './controls';
 import EvenOutDialog from './EvenOutDialog';
 import LutsDialog from './LutsDialog';
 import type { ToolTray } from './ToolTabs';
@@ -161,7 +161,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
   const pickLut = (onAdded: (id: string) => void) => pick((lut) => onAdded(toLookId(lut)));
 
   const withStrength = (chips: ReactNode, look: Look | undefined, save: (look: Look) => void) => (
-    <div className="flex items-center gap-3">
+    <div className={TRAY_ROW}>
       <div className="min-w-0 flex-1">{chips}</div>
       {look?.id && look !== MIXED && (
         <input
@@ -210,7 +210,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
     camera: () => ({
       title: t('Camera'),
       content: withStrength(
-        <div className="flex items-center gap-2">
+        <div className={TRAY_ROW}>
           {kind && (
             <select
               aria-label={t('Which camera')}
@@ -260,14 +260,21 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
   };
 
   const isEmpty = clips.length === 0;
-  const tools: Tool[] = [
-    { label: 'Camera', icon: Camera, onClick: () => setTray('camera'), isDisabled: isEmpty },
+  const cameraTool: Tool = { label: 'Camera', icon: Camera, onClick: () => setTray('camera'), isDisabled: isEmpty };
+  const mainTools: Tool[] = [
     { label: 'Fix light', icon: Wand2, onClick: () => void fix(target ? [target] : clips), isDisabled: isEmpty || isWorking },
-    { label: 'Less grain', icon: Sparkle, onClick: () => setTray('grain'), isDisabled: isEmpty },
     { label: 'Creative look', icon: Palette, onClick: () => setTray('looks'), isDisabled: isEmpty },
+  ];
+  const beforeTool: Tool = { label: 'Before', icon: Eye, onClick: () => onCompare(!isComparing), isOn: isComparing, isDisabled: isEmpty };
+  // Clips that were filmed in log would stay gray without their camera
+  const simpleTools = [...(filmed.some(isLog) ? [cameraTool] : []), ...mainTools, beforeTool];
+  const proTools: Tool[] = [
+    cameraTool,
+    ...mainTools,
+    { label: 'Less grain', icon: Sparkle, onClick: () => setTray('grain'), isDisabled: isEmpty },
     ...(clips.length > 1 ? [{ label: 'Even out clips', icon: Equal, onClick: () => setIsEveningOut(true), isDisabled: isWorking }] : []),
     { label: 'My LUTs', icon: FolderOpen, onClick: () => setIsListOpen(true) },
-    { label: 'Before', icon: Eye, onClick: () => onCompare(!isComparing), isOn: isComparing, isDisabled: isEmpty },
+    beforeTool,
   ];
 
   const dialogs = (
@@ -279,7 +286,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
   );
 
   return {
-    tools,
+    tools: isPro ? proTools : simpleTools,
     tray: tray && { ...trays[tray](), onClose: () => setTray(null) },
     closeTray: () => setTray(null),
     dialogs,

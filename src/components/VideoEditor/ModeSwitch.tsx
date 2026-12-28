@@ -1,7 +1,6 @@
-import { useStore } from '@nanostores/react';
 import { SlidingMarker } from '@/components/Editor/MotionParts';
 import { usePageText } from '@/i18n/usePageText';
-import { $editorMode, changeEditorMode, EDITOR_MODES, type EditorMode } from '@/lib/videoEditor/editorMode';
+import { EDITOR_MODES, type EditorMode } from '@/lib/videoEditor/editorMode';
 import { cn } from '@/lib/utils';
 
 const MODE_NAMES: Record<EditorMode, string> = { simple: 'Simple', pro: 'Pro' };
@@ -10,9 +9,13 @@ const MODE_HINTS: Record<EditorMode, string> = {
   pro: 'Every control',
 };
 
-const ModeSwitch = () => {
+interface ModeSwitchProps {
+  mode: EditorMode;
+  onChange: (mode: EditorMode) => void;
+}
+
+const ModeSwitch = ({ mode, onChange }: ModeSwitchProps) => {
   const { t } = usePageText();
-  const mode = useStore($editorMode);
   return (
     <div role="group" aria-label={t('How much to show')} className="relative flex shrink-0 rounded-md bg-slate-100 p-[3px] dark:bg-slate-800">
       <SlidingMarker className="inset-y-[3px] w-[var(--marker-width)] translate-x-[var(--marker-x)] rounded bg-white shadow-sm dark:bg-slate-100" />
@@ -22,7 +25,7 @@ const ModeSwitch = () => {
           type="button"
           aria-pressed={item === mode}
           title={t(MODE_HINTS[item])}
-          onClick={() => changeEditorMode(item)}
+          onClick={() => item !== mode && onChange(item)}
           className={cn(
             'relative h-[34px] rounded px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 sm:px-3.5',
             item === mode

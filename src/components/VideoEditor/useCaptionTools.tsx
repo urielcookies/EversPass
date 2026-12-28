@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Captions, PencilLine, RefreshCw, Trash2 } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
-import { addHeard, CAPTION_STYLES, getCaptionLines, getUnheard } from '@/lib/videoEditor/captions';
+import { addHeard, CAPTION_STYLES, getCaptionLines, getCaptionPlace, getUnheard } from '@/lib/videoEditor/captions';
 import { hasCaptionFiles } from '@/lib/videoEditor/captionFiles';
 import type { SpokenPart } from '@/lib/videoEditor/listen';
 import type { OpenMedia } from '@/lib/videoEditor/media';
@@ -10,7 +10,7 @@ import type { CaptionWord, Media, Timeline } from '@/lib/videoEditor/types';
 import CaptionsDialog from './CaptionsDialog';
 import CaptionWords from './CaptionWords';
 import { TITLE_COLORS } from './TitleDialog';
-import { Chips, type Tool } from './controls';
+import { Chips, Slider, toPercent, type Tool } from './controls';
 import type { ToolTray } from './ToolTabs';
 import type { ChangeTimeline } from './useTimelineHistory';
 
@@ -76,7 +76,7 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
           title: t('Captions'),
           onClose: () => setIsTrayOpen(false),
           content: (
-            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [[data-tool-panel]_&]:flex-wrap">
               <button type="button" className={actionClass} onClick={() => setIsEditing(true)}>
                 <PencilLine className="h-4 w-4" aria-hidden />
                 {t('Edit words')}
@@ -116,6 +116,11 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
                   onChange={(size) => update({ size: size === 1 ? undefined : size }, 'caption-size')}
                 />
               </div>
+              {isPro && (
+                <div className="w-44 shrink-0 [[data-tool-panel]_&]:w-full">
+                  <Slider label={t('Up and down')} value={getCaptionPlace(timeline)} min={0.08} max={0.94} step={0.005} usual={0.86} format={toPercent} onChange={(y) => update({ y }, 'caption-place')} onDone={endStep} />
+                </div>
+              )}
               <button
                 type="button"
                 className={`${actionClass} text-red-600 dark:text-red-400`}

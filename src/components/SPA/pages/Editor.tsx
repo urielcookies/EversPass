@@ -106,6 +106,29 @@ import { createZip } from '@/lib/editor/zip';
 import { fadeBetween, waitForClosed } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
+type WindowWithPicker = Window & {
+  showOpenFilePicker?: (options: { multiple: boolean; types: { accept: Record<string, string[]> }[] }) => Promise<FileSystemFileHandle[]>;
+};
+
+/**
+ * Chrome on Android asks for the camera when a file input also takes raw photos. Its newer window only opens files, so it never asks.
+ * Gives back null where the input has to do it.
+ */
+const pickOnAndroid = async (): Promise<File[] | null> => {
+  const { showOpenFilePicker } = window as WindowWithPicker;
+  if (!showOpenFilePicker || !/Android/.test(navigator.userAgent)) {
+    return null;
+  }
+  const endings = PHOTO_ACCEPT.split(',').filter((ending) => ending.startsWith('.'));
+  try {
+    const links = await showOpenFilePicker.call(window, { multiple: true, types: [{ accept: { 'image/*': endings } }] });
+    return await Promise.all(links.map((link) => link.getFile()));
+  } catch (error) {
+    // They closed the window without choosing
+    return error instanceof DOMException && error.name === 'AbortError' ? [] : null;
+  }
+};
+
 const SAVE_DELAY_MS = 400;
 const OPEN_PHOTO_KEY = 'everspass-open-photo';
 // Phones hold the whole file in memory, so large sets are split into several downloads.
@@ -1731,7 +1754,14 @@ const Editor = () => {
     }
   };
 
-  const choosePhoto = () => fileInputRef.current?.click();
+  const choosePhoto = async () => {
+    const files = await pickOnAndroid();
+    if (!files) {
+      fileInputRef.current?.click();
+    } else if (files.length > 0) {
+      void openFiles(files);
+    }
+  };
 
   const startSending = (targets: EditorProject[]) => {
     setSentNotice(null);

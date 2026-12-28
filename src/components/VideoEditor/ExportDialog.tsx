@@ -30,7 +30,7 @@ import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { isComputer } from '@/lib/videoEditor/limits';
 import { getFreeSpace, isStorageFull } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
-import { toSeconds, type Media, type Timeline } from '@/lib/videoEditor/types';
+import { SHAPES, toSeconds, type Media, type Shape, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { describeTime } from './describeTime';
 import { formatBytes } from './formatBytes';
@@ -45,12 +45,14 @@ interface ExportDialogProps {
   getMedia: (id: string) => OpenMedia | undefined;
   /** Picks good settings by itself, unless someone wants to choose. */
   isSimple: boolean;
+  onShape: (shape: Shape) => void;
   onClose: () => void;
 }
 
 type Step = { is: 'choosing'; problem?: string } | { is: 'exporting' } | { is: 'done'; file: File; address: string };
 
 const RESOLUTION_NAMES: Record<Resolution, string> = { 720: '720p', 1080: '1080p', 1440: '2K', 2160: '4K' };
+const SHAPE_NAMES: Record<Shape, string> = { landscape: 'Landscape', portrait: 'Portrait', square: 'Square' };
 const QUALITY_NAMES: Record<Quality, string> = { small: 'Smaller file', balanced: 'Balanced', best: 'Best' };
 
 /** Seconds. Phones can run out of battery on the way. */
@@ -92,7 +94,7 @@ const Choices = <T extends string | number>({ label, items, value, getName, isDi
   </fieldset>
 );
 
-const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: ExportDialogProps) => {
+const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onClose }: ExportDialogProps) => {
   const { t } = usePageText();
   const saved = useStore($exportSettings);
   /** What someone chose here in the simple mode. It doesn't change what the other one remembers. */
@@ -323,6 +325,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onClose }: Exp
           <ReportLink area="video" kind="export" className="underline" />
         </p>
       )}
+      <Choices label={t('Video shape')} items={SHAPES} value={timeline.shape} getName={(item) => t(SHAPE_NAMES[item])} onChange={onShape} />
       {hasChoices && (
         <>
           <Choices

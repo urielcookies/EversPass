@@ -1,8 +1,8 @@
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { usePageText } from '@/i18n/usePageText';
-import { MediaList, type MediaListProps } from './MediaPanel';
+import MediaList, { type MediaListProps } from './MediaPanel';
 
-interface MediaDialogProps extends Omit<MediaListProps, 'isPool' | 'onDrag'> {
+interface MediaDialogProps extends Omit<MediaListProps, 'onDrag'> {
   onClose: () => void;
 }
 
@@ -10,9 +10,9 @@ interface MediaDialogProps extends Omit<MediaListProps, 'isPool' | 'onDrag'> {
 const MediaDialog = ({ onClose, ...list }: MediaDialogProps) => {
   const { t } = usePageText();
   return (
-    <EditorDialog title={t('Media')} description={t(list.media.length > 0 ? 'Tap a file to put it in your video.' : 'Files you add wait here until you put them in your video.')} onClose={onClose}>
+    <EditorDialog title={t('Media')} description={t('Tap a file to put it in your video.')} onClose={onClose}>
       <div className="-mx-3.5 flex flex-col">
-        <MediaList {...list} isPool className="max-h-[50dvh]" />
+        <MediaList {...list} className="max-h-[50dvh]" />
       </div>
     </EditorDialog>
   );

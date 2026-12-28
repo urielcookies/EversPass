@@ -17,8 +17,6 @@ export interface MediaListProps {
   media: Media[];
   /** Files that are in the video already. */
   usedIds: ReadonlySet<string>;
-  /** Here files wait in the list until someone puts them in the video. */
-  isPool: boolean;
   /** How far adding files is, while that happens. */
   progress: string | null;
   onAddFiles: () => void;
@@ -90,11 +88,11 @@ const SortControls = () => {
 };
 
 /** Everything added to this video, with what to do with it. */
-export const MediaList = ({ media, usedIds, isPool, progress, onAddFiles, onUse, onUseAll, onDrag, className }: MediaListProps & { className?: string }) => {
+const MediaList = ({ media, usedIds, progress, onAddFiles, onUse, onUseAll, onDrag, className }: MediaListProps & { className?: string }) => {
   const { t } = usePageText();
   const listRef = useRef<HTMLDivElement>(null);
   const sort = useStore($mediaSort);
-  const groups = isPool ? sortMedia(media, sort) : [{ items: media }];
+  const groups = sortMedia(media, sort);
   const inOrder = groups.flatMap(({ items }) => items);
   const unused = inOrder.filter(({ id, kind }) => kind !== 'music' && !usedIds.has(id));
   /** Sideways there's only room for one row of them. */
@@ -109,14 +107,14 @@ export const MediaList = ({ media, usedIds, isPool, progress, onAddFiles, onUse,
             {progress === null && <Plus />}
             {progress ?? t('Add clips or audio')}
           </Button>
-          {isPool && unused.length > 0 && (
+          {unused.length > 0 && (
             <Button variant="secondary-cta" className={buttonClass} disabled={progress !== null} onClick={() => onUseAll(unused)}>
               <ListPlus />
               {t('Add all unused ({count})', { count: unused.length })}
             </Button>
           )}
         </div>
-        {isPool && media.length > 1 && <SortControls />}
+        {media.length > 1 && <SortControls />}
       </div>
       <div ref={listRef} className={cn('relative min-h-0 flex-1 overflow-y-auto px-3.5 pb-4 [scrollbar-width:thin]', className)}>
         {groups.map(({ camera, items }) => (
@@ -139,7 +137,7 @@ export const MediaList = ({ media, usedIds, isPool, progress, onAddFiles, onUse,
                     className="relative block w-full rounded text-left hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                   >
                     <Picture media={item} />
-                    {isPool && usedIds.has(item.id) && (
+                    {usedIds.has(item.id) && (
                       <span title={t('In your video')} className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-sky-600 text-white motion-safe:animate-in motion-safe:zoom-in-50">
                         <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
                         <span className="sr-only">{t('In your video')}</span>
@@ -160,11 +158,4 @@ export const MediaList = ({ media, usedIds, isPool, progress, onAddFiles, onUse,
   );
 };
 
-/** Everything added to this video, on larger screens. */
-const MediaPanel = (props: MediaListProps) => (
-  <aside data-video-media className="flex min-h-0 flex-col border-r border-slate-200 dark:border-slate-800">
-    <MediaList {...props} />
-  </aside>
-);
-
-export default MediaPanel;
+export default MediaList;

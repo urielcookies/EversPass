@@ -39,12 +39,12 @@ interface ChipsProps<T extends string | number | null> {
   items: readonly { value: T; name: string }[];
   value: T | undefined;
   onChange: (value: T) => void;
-  /** One row that can be swiped, for phones. */
+  /** One row that can be swiped, for phones. Where there's more height, it's several. */
   isRow?: boolean;
 }
 
 export const Chips = <T extends string | number | null>({ label, items, value, onChange, isRow }: ChipsProps<T>) => (
-  <div role="group" aria-label={label} className={cn('flex gap-1.5', isRow ? 'overflow-x-auto [scrollbar-width:none]' : 'flex-wrap')}>
+  <div role="group" aria-label={label} className={cn('flex gap-1.5', isRow ? 'overflow-x-auto [scrollbar-width:none] [[data-tool-panel]_&]:flex-wrap [[data-tool-panel]_&]:overflow-visible' : 'flex-wrap')}>
     {items.map((item) => (
       <button
         key={String(item.value)}
@@ -102,9 +102,12 @@ export const Slider = ({ label, value, min, max, step, usual, format, onChange, 
   </label>
 );
 
-export const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="space-y-3 border-b border-slate-200 px-4 py-4 last:border-0 dark:border-slate-800">
-    <h3 className="text-sm font-bold">{title}</h3>
+/** For what stands next to each other in a row, and below each other in a panel. */
+export const TRAY_ROW = 'flex items-center gap-3 [[data-tool-panel]_&]:flex-col [[data-tool-panel]_&]:items-stretch';
+
+export const Section = ({ title, part, children }: { title: string; /** To find it again. */ part?: string; children: ReactNode }) => (
+  <section data-part={part} className="space-y-3 border-b border-slate-200 px-4 py-4 last:border-0 dark:border-slate-800 [[data-tool-values]_&]:border-0 [[data-tool-values]_&]:px-0 [[data-tool-values]_&]:py-1.5 [[data-tool-values]_&]:[&>h3+*]:!mt-0">
+    <h3 className="text-sm font-bold [[data-tool-values]_&]:hidden">{title}</h3>
     {children}
   </section>
 );
