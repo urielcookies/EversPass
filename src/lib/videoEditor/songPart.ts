@@ -6,6 +6,11 @@ import { PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media, type Timel
 const FADE_OUT = toTicks(2);
 /** An end this close to the song's own end needs no fade. */
 const NEARLY_ALL = toTicks(0.5);
+/** A part is only calm when it's this much quieter than the whole song. */
+const CALM_PART = 0.8;
+/** And only loud, or a real jump, when it stands out by this much of how loud the whole song is. */
+const LOUD_PART = 0.05;
+const REAL_JUMP = 0.12;
 
 /** Where bars begin, in seconds into the song. */
 export const getBars = ({ beats }: Media): number[] => (beats?.isClear ? beats.times.filter((_, index) => index >= beats.firstBar && (index - beats.firstBar) % 4 === 0) : []);
@@ -38,6 +43,8 @@ export interface SongSpots {
   rise: number | null;
   /** The loudest part of this length. */
   loudest: number | null;
+  /** The quietest part of this length, away from how it begins and ends. */
+  calm: number | null;
 }
 
 /** Good places to begin, in seconds, as far as how loud it is can say that. */
@@ -46,13 +53,25 @@ export const findSpots = (song: Media, length: number): SongSpots => {
   const bars = getBars(song);
   const last = toSeconds(song.duration) - Math.min(length, toSeconds(song.duration) * 0.5);
   if (!peaks || bars.length < 8) {
-    return { rise: null, loudest: null };
+    return { rise: null, loudest: null, calm: null };
   }
   const loud = (from: number, to: number) => mean(Array.from(peaks.subarray(Math.max(0, Math.floor(from * PEAKS_PER_SECOND)), Math.max(1, Math.floor(to * PEAKS_PER_SECOND))))) || 0;
   const gap = (bars[bars.length - 1] - bars[0]) / (bars.length - 1);
   const starts = bars.filter((time) => time <= last);
-  const rise = maxBy(starts.filter((time) => time > gap * 2), (time) => loud(time, time + gap * 4) - loud(time - gap * 2, time));
-  return { rise: rise ?? null, loudest: maxBy(starts, (time) => loud(time, time + Math.min(length, 30))) ?? null };
+  const usual = loud(0, toSeconds(song.duration));
+  const getJump = (time: number) => loud(time, time + gap * 4) - loud(time - gap * 2, time);
+  const rise = maxBy(starts.filter((time) => time > gap * 2), getJump);
+  const hasRise = rise !== undefined && getJump(rise) > usual * REAL_JUMP;
+  // Songs often fade in and out, and nobody means that
+  const heard = Math.min(length, 30);
+  const calm = minBy(
+    starts.filter((time) => time >= heard / 2 && time <= toSeconds(song.duration) - length - heard / 2),
+    (time) => loud(time, time + heard),
+  );
+  const isCalm = calm !== undefined && loud(calm, calm + heard) < usual * CALM_PART;
+  const loudest = maxBy(starts, (time) => loud(time, time + heard));
+  const isLoud = loudest !== undefined && loud(loudest, loudest + heard) > usual * (1 + LOUD_PART);
+  return { rise: hasRise ? rise : null, loudest: isLoud ? loudest : null, calm: isCalm ? calm : null };
 };
 
 export const snapToBar = (seconds: number, bars: number[], reach: number): number => {

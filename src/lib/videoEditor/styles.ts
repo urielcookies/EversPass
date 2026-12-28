@@ -1,4 +1,4 @@
-import { clamp, countBy, maxBy, mean, range, sumBy } from 'lodash-es';
+import { clamp, countBy, maxBy, mean, minBy, range, sum, sumBy } from 'lodash-es';
 import { getBeatMarks, type BeatMark } from './beatCuts';
 import { addTitle, getLength, getMediaLength, getSpeed, getTrack, getVideoClips, setVideos, updateTrack, VIDEO_TRACK_ID, type VideoPart } from './timeline';
 import { isSongFile, PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText } from './types';
@@ -34,6 +34,8 @@ export interface VideoStyle {
   /** In seconds. */
   fadeIn: number;
   fadeOut: number;
+  /** Every clip plays about as long, whatever the song does. */
+  isEven?: boolean;
 }
 
 export const VIDEO_STYLES: VideoStyle[] = [
@@ -79,6 +81,16 @@ export const VIDEO_STYLES: VideoStyle[] = [
   },
 ];
 
+/** Only cuts, for people who don't want anything else done to their clips. */
+export const BLANK_STYLE: VideoStyle = {
+  id: 'blank',
+  name: 'Blank',
+  hint: 'No effects, all clips the same length',
+  beats: { calm: 4, middle: 4, loud: 4 },
+  openingBeats: null, lastBeats: 4, dissolve: 0, slowZoom: 0, punch: 0,
+  look: null, strength: 1, title: 'wide', waitsForSong: false, skipsIntro: false, fadeIn: 0, fadeOut: 0, isEven: true,
+};
+
 /** Without a clear song, shots still need a rhythm. In ticks. */
 const QUIET_BEAT = toTicks(0.5);
 const LONGEST_WITHOUT_SONG = toTicks(600);
@@ -92,6 +104,8 @@ interface Song {
   getLevel: (time: number) => Level;
   /** Where it takes off, or null when it never does. */
   start: number | null;
+  /** Whether there's a real beat to cut on. */
+  hasBeat: boolean;
 }
 
 /** How loud the song is, from one bar to the next. */
@@ -101,7 +115,7 @@ const readSong = (timeline: Timeline, byId: MediaById): Song => {
   const end = Math.max(0, ...songs.map(({ start, duration }) => start + duration));
   if (marks.length < 9) {
     const count = Math.ceil((end || LONGEST_WITHOUT_SONG) / QUIET_BEAT);
-    return { marks: range(1, count).map((index) => ({ time: index * QUIET_BEAT, count: index })), gap: QUIET_BEAT, end: end || LONGEST_WITHOUT_SONG, getLevel: () => 'middle', start: null };
+    return { marks: range(1, count).map((index) => ({ time: index * QUIET_BEAT, count: index })), gap: QUIET_BEAT, end: end || LONGEST_WITHOUT_SONG, getLevel: () => 'middle', start: null, hasBeat: false };
   }
   const gap = (marks[marks.length - 1].time - marks[0].time) / (marks.length - 1);
   const loudAt = (from: number, to: number): number => {
@@ -130,7 +144,7 @@ const readSong = (timeline: Timeline, byId: MediaById): Song => {
   });
   const top = maxBy(steps, 'rise');
   const start = top && top.rise > high * 0.12 ? (marks.reduce((near, mark) => (Math.abs(mark.time - top.time) < Math.abs(near.time - top.time) && mark.count % 4 === 0 ? mark : near)).time) : null;
-  return { marks, gap, end, getLevel, start };
+  return { marks, gap, end, getLevel, start, hasBeat: true };
 };
 
 export interface StyleOptions {
@@ -144,12 +158,24 @@ export interface StyleOptions {
   length?: number | 'all';
   /** Whether people hear the clips too when there's a song, which is quieter then. Without it, only clips that were chosen for that. */
   keepsSound?: boolean;
+  /** Where in the song it begins, when someone chose that. Otherwise the style decides. */
+  songOffset?: number;
+  /** Where in their files clips begin, when someone chose that. */
+  moments?: Record<string, number>;
+  /** How long clips are, in ticks, when someone chose that. The last one was chosen last, and the others share what's left. */
+  lengths?: Record<string, number>;
+  /** Every clip plays about as long, before the chosen lengths count. */
+  isEven?: boolean;
+  /** Clips that someone wants in the video, so the others make room for them. */
+  mustUse?: string[];
 }
 
 export interface StyledVideo {
   timeline: Timeline;
   /** Clips the song was too short for. */
   unused: number;
+  /** The time from one possible cut to the next. */
+  beat: number;
 }
 
 /** How many beats a shot gets, always a number that fits in bars. */
@@ -263,11 +289,87 @@ const placeShots = (sources: VideoPart[], byId: MediaById, style: VideoStyle, so
   return parts;
 };
 
+/** The shortest a clip gets to make room for another one. */
+export const getShortest = (duration: number, beat: number): number => Math.min(duration, beat);
+
+/** Gives some clips the length someone chose. The others keep their share of the rest, so the video stays as long as it was. */
+const shareTime = (parts: VideoPart[], sources: VideoPart[], byId: MediaById, lengths: [string, number][], song: Pick<Song, 'marks' | 'gap'>, total = sumBy(parts, 'duration')): VideoPart[] => {
+  const { marks, gap } = song;
+  const wanted = new Map(lengths);
+  const items = parts.map((part) => {
+    const source = sources.find(({ mediaId, offset }) => mediaId === part.mediaId && offset <= part.offset) ?? part;
+    const room = byId[part.mediaId]?.kind === 'picture' || part.isFrozen ? Infinity : source.duration;
+    const chosen = wanted.get(part.mediaId);
+    const fixed = chosen === undefined ? null : clamp(chosen, getShortest(part.duration, gap), room);
+    return { source, room, shortest: fixed ?? getShortest(part.duration, gap), longest: fixed ?? room };
+  });
+  const getDurations = (scale: number) => parts.map(({ duration }, index) => clamp(duration * scale, items[index].shortest, items[index].longest));
+  if (sumBy(items, 'shortest') > total + 1 || sumBy(items, 'longest') < total - 1) {
+    // The one that was chosen first gives way
+    return lengths.length > 0 ? shareTime(parts, sources, byId, lengths.slice(1), song, total) : parts;
+  }
+  let [low, high] = [0, total / Math.min(...parts.map(({ duration }) => duration))];
+  range(40).forEach(() => {
+    const middle = (low + high) / 2;
+    if (sum(getDurations(middle)) < total) {
+      low = middle;
+    } else {
+      high = middle;
+    }
+  });
+  const durations = getDurations(high);
+  let [planned, start] = [0, 0];
+  return parts.map((part, index) => {
+    const { source, room } = items[index];
+    planned += durations[index];
+    const near = minBy(marks, ({ time }) => Math.abs(time - planned))?.time ?? planned;
+    const isInside = Math.abs(near - planned) <= gap * 0.6 && near > start && near < total;
+    // What the clips after this one can't fill has to be in here
+    const roomAfter = sumBy(items.slice(index + 1), 'room');
+    const end = Math.round(Math.min(Math.max(index === parts.length - 1 ? total : isInside ? near : planned, total - roomAfter), start + room));
+    const duration = end - start;
+    start = end;
+    const last = room === Infinity ? part.offset : source.offset + Math.max(0, room - duration) * getSpeed(part);
+    return { ...part, duration, offset: Math.round(clamp(part.offset, source.offset, Math.max(source.offset, last))) };
+  });
+};
+
+/** Shots as long as the style wants them can leave clips out that would fit, or only a flash of the last one. */
+const useMore = (parts: VideoPart[], sources: VideoPart[], byId: MediaById, mustUse: string[], song: Song): VideoPart[] => {
+  const findPart = (source: VideoPart) => parts.find(({ mediaId, offset }) => mediaId === source.mediaId && offset >= source.offset && offset <= source.offset + source.duration * getSpeed(source));
+  const isPhoto = ({ mediaId, isFrozen }: VideoPart) => byId[mediaId]?.kind === 'picture' || isFrozen === true;
+  const room = sumBy(sources, (source) => (isPhoto(source) ? Infinity : source.duration));
+  const total = Math.min(song.end, room);
+  const share = (chosen: VideoPart[], getDuration: (source: VideoPart) => number) =>
+    shareTime(
+      chosen.map((source) => ({ ...(findPart(source) ?? source), duration: Math.max(song.gap, getDuration(source)) })),
+      sources,
+      byId,
+      [],
+      song,
+      Math.min(total, sumBy(chosen, (source) => (isPhoto(source) ? Infinity : source.duration))),
+    );
+  const even = total / sources.length;
+  const last = parts.at(-1);
+  const isLastTooShort = last !== undefined && last.duration < Math.min(SHORTEST_SHOT, sources.at(-1)?.duration ?? 0);
+  const isTooShort = sumBy(parts, 'duration') < total - 1;
+  if (even >= SHORTEST_SHOT && (parts.length < sources.length || isLastTooShort || isTooShort)) {
+    return share(sources, () => even);
+  }
+  const chosen = sources.filter((source) => findPart(source) || mustUse.includes(source.mediaId));
+  return chosen.length > parts.length && chosen.length * song.gap <= total ? share(chosen, (source) => findPart(source)?.duration ?? total / chosen.length) : parts;
+};
+
 /** Puts the song back where it was, and then maybe right before it takes off. */
-const moveSong = (timeline: Timeline, byId: MediaById, skipsIntro: boolean): Timeline => {
+const moveSong = (timeline: Timeline, byId: MediaById, skipsIntro: boolean, chosen?: number): Timeline => {
   const { styledSong, ...rest } = timeline;
   const restored: Timeline = { ...rest, clips: timeline.clips.map((clip) => (clip.id === styledSong?.id ? { ...clip, ...styledSong } : clip)) };
   const song = restored.clips.filter(({ mediaId }) => isSongFile(byId[mediaId])).sort((a, b) => a.start - b.start)[0];
+  if (song && chosen !== undefined) {
+    const fileLength = getMediaLength(byId[song.mediaId]);
+    const offset = Math.round(clamp(chosen, 0, Math.max(0, fileLength - toTicks(1))));
+    return { ...restored, clips: restored.clips.map((clip) => (clip.id === song.id ? { ...clip, offset, duration: fileLength - offset } : clip)) };
+  }
   if (!skipsIntro || !song || song.start > 0) {
     return restored;
   }
@@ -298,20 +400,31 @@ export const findUsedStyle = ({ styledFrom, fadeIn, fadeOut }: Timeline, styles:
   styledFrom && styles.find((style) => toTicks(style.fadeIn) === (fadeIn ?? 0) && toTicks(style.fadeOut) === (fadeOut ?? 0));
 
 /** Makes a first version of the whole video. Clips keep their order, because only people know what's in them. */
-export const applyStyle = (before: Timeline, sources: VideoPart[], byId: MediaById, style: VideoStyle, { title, subtitle, pace, placeTitle, length, keepsSound }: StyleOptions): StyledVideo => {
-  const timeline = moveSong(before, byId, style.skipsIntro);
+export const applyStyle = (before: Timeline, sources: VideoPart[], byId: MediaById, style: VideoStyle, { title, subtitle, pace, placeTitle, length, keepsSound, songOffset, moments, lengths, isEven, mustUse }: StyleOptions): StyledVideo => {
+  const timeline = moveSong(before, byId, style.skipsIntro, songOffset);
+  const song = readSong(timeline, byId);
   const getParts = (): VideoPart[] => {
     if (length === 'all') {
       return keepWhole(sources, byId, style);
     }
-    const song = readSong(timeline, byId);
     if (length !== undefined) {
-      return fillLength(sources, byId, style, endSongAt(song, length));
+      const ending = endSongAt(song, length);
+      const styled = useMore(fillLength(sources, byId, style, ending), sources, byId, mustUse ?? [], ending);
+      const total = sumBy(styled, 'duration');
+      const splitsEvenly = isEven || style.isEven;
+      // Without a beat, the same length can be exactly the same
+      const cuts = splitsEvenly && !song.hasBeat ? { marks: [], gap: song.gap } : ending;
+      const parts = splitsEvenly && styled.length > 1 ? shareTime(styled.map((part) => ({ ...part, duration: total / styled.length })), sources, byId, [], cuts, total) : styled;
+      const chosen = Object.entries(lengths ?? {}).filter(([id]) => parts.some(({ mediaId }) => mediaId === id));
+      return chosen.length > 0 ? shareTime(parts, sources, byId, chosen, cuts) : parts;
     }
     const tries = [pace, pace * 2, pace * 4].map((speed) => placeShots(sources, byId, style, song, atPace(speed)));
     return tries.find((parts) => parts.length === sources.length) ?? maxBy(tries, 'length') ?? [];
   };
-  const parts = getParts();
+  const parts = getParts().map((part) => {
+    const moment = moments?.[part.mediaId];
+    return moment === undefined ? part : { ...part, offset: Math.round(clamp(moment, 0, Math.max(0, getMediaLength(byId[part.mediaId]) - part.duration * getSpeed(part)))) };
+  });
   const hasSong = timeline.clips.some(({ mediaId }) => isSongFile(byId[mediaId]));
   const clean: Timeline = { ...timeline, clips: timeline.clips.filter(({ isFromStyle }) => !isFromStyle) };
   let next = setVideos(clean, parts);
@@ -335,7 +448,7 @@ export const applyStyle = (before: Timeline, sources: VideoPart[], byId: MediaBy
     const text: TitleText = { title: title.trim(), subtitle: subtitle.trim(), design: style.title, color: '#ffffff' };
     next = addStyleTitle(next, byId, style, text, placeTitle?.(text, next.shape));
   }
-  return { timeline: next, unused: sources.length - parts.length };
+  return { timeline: next, unused: sources.length - parts.length, beat: song.gap };
 };
 
 const getMiddle = (values: number[]): number | undefined => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];

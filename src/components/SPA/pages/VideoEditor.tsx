@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { omit } from 'lodash-es';
 import { closeIntoList } from '@/components/Editor/editorMotion';
 import EditorScreen from '@/components/VideoEditor/EditorScreen';
+import type { GuideAnswers } from '@/components/VideoEditor/Guide';
 import StartScreen from '@/components/VideoEditor/StartScreen';
 import { localizePath } from '@/i18n';
 import { getPageLang, usePageText } from '@/i18n/usePageText';
@@ -38,22 +40,22 @@ const readOpen = (): string | null => {
 };
 
 const GUIDED_KEY = 'everspass-guided-video';
+/** The answers so far, for each of those videos. */
+type GuidedVideos = Record<string, Partial<GuideAnswers>>;
 
 /** The video whose questions aren't all answered yet, so they come back after leaving in the middle. */
-const readGuided = (): string | null => {
+const readGuided = (): GuidedVideos => {
   try {
-    return localStorage.getItem(GUIDED_KEY);
+    const saved = localStorage.getItem(GUIDED_KEY) ?? '{}';
+    // It used to be only the id of one video
+    return saved.startsWith('{') ? JSON.parse(saved) : { [saved]: {} };
   } catch {
-    return null;
+    return {};
   }
 };
-const saveGuided = (id: string | null): void => {
+const saveGuided = (videos: GuidedVideos): void => {
   try {
-    if (id) {
-      localStorage.setItem(GUIDED_KEY, id);
-    } else {
-      localStorage.removeItem(GUIDED_KEY);
-    }
+    localStorage.setItem(GUIDED_KEY, JSON.stringify(videos));
   } catch {
     // The questions are still there until the page closes
   }
@@ -79,7 +81,8 @@ const VideoEditor = () => {
   /** Where its picture was in the list, so it grows out of there. */
   const placeRef = useRef<DOMRect | null>(null);
   const leaveRef = useRef<(() => boolean) | null>(null);
-  const [guidedId, setGuidedId] = useState(readGuided);
+  const guidedRef = useRef<GuidedVideos | null>(null);
+  guidedRef.current ??= readGuided();
   /** What a new video begins with. */
   const firstRef = useRef<{ id: string; files: AddedFile[] } | null>(null);
 
@@ -173,9 +176,12 @@ const VideoEditor = () => {
     }
   }, [open]);
 
-  const changeGuided = useCallback((id: string | null) => {
-    saveGuided(id);
-    setGuidedId(id);
+  /** Without answers, it isn't guided anymore. */
+  const changeGuided = useCallback((id: string, answers: Partial<GuideAnswers> | null) => {
+    // Another tab can have changed its own videos
+    const others = omit({ ...guidedRef.current, ...readGuided() }, id);
+    guidedRef.current = answers ? { ...others, [id]: answers } : others;
+    saveGuided(guidedRef.current);
   }, []);
 
   /** Without a shape, the clips decide it. */
@@ -193,7 +199,7 @@ const VideoEditor = () => {
     if (isGuided) {
       // The questions only exist there
       changeEditorMode('simple');
-      changeGuided(project.id);
+      changeGuided(project.id, {});
     }
     setOpen(project);
   };
@@ -217,6 +223,7 @@ const VideoEditor = () => {
     setProjects((current) => current.filter((item) => item.id !== id));
     // One that couldn't be deleted comes back
     await deleteProject(id).catch(() => undefined);
+    changeGuided(id, null);
     await refresh();
   };
 
@@ -229,8 +236,10 @@ const VideoEditor = () => {
         key={open.id}
         project={open}
         firstFiles={firstRef.current?.id === open.id ? firstRef.current.files : undefined}
-        isGuided={guidedId === open.id}
-        onGuideEnd={() => changeGuided(null)}
+        isGuided={guidedRef.current[open.id] !== undefined}
+        onGuideEnd={() => changeGuided(open.id, null)}
+        guideAnswers={guidedRef.current[open.id]}
+        onGuideAnswers={(answers) => changeGuided(open.id, answers)}
         from={placeRef.current}
         onChange={change}
         onRisk={() => rememberOpen(null)}

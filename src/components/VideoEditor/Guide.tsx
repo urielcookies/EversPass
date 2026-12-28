@@ -1,25 +1,32 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { countBy, sumBy } from 'lodash-es';
-import { ArrowLeft, Ear, Music, Pencil, Play, RectangleHorizontal, RectangleVertical, Share2, Sparkles, VolumeX, X, type LucideIcon } from 'lucide-react';
+import { countBy, isEmpty, minBy, omit, partition, sumBy, uniq, without } from 'lodash-es';
+import { ArrowLeft, Ear, LoaderCircle, Music, Pencil, Play, RectangleHorizontal, RectangleVertical, Share2, Sparkles, Wand2, VolumeX, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive } from '@/lib/motion';
 import { noteStep } from '@/lib/report/lastSteps';
 import { getTitlePlace } from '@/lib/videoEditor/layerBox';
 import type { Player } from '@/lib/videoEditor/player';
-import { addStyleTitle, applyStyle, getStyleSources, readMyStyles, VIDEO_STYLES, type StyledVideo, type VideoStyle } from '@/lib/videoEditor/styles';
+import { addStyleTitle, applyStyle, BLANK_STYLE, getStyleSources, readMyStyles, VIDEO_STYLES, type StyledVideo, type VideoStyle } from '@/lib/videoEditor/styles';
 import { getLength, getVideoClips, removeClips, setShape, updateClip, type VideoPart } from '@/lib/videoEditor/timeline';
 import { getTitleDesign, loadTitleFonts, TITLE_DESIGNS } from '@/lib/videoEditor/titles';
-import { isSongFile, toTicks, type Media, type Place, type Shape, type Timeline } from '@/lib/videoEditor/types';
+import { isSongFile, toSeconds, toTicks, type Media, type Place, type Shape, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
+import { NumberField, Slider } from './controls';
 import { formatTime } from './formatTime';
+import GuideClips from './GuideClips';
+import SongPartFrame from './SongPartFrame';
 import { ColorDots, DesignButton } from './TitleDialog';
 import { PictureCards } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 type MediaById = Record<string, Media | undefined>;
 
+const USUAL_STYLE = 'family';
 const LENGTHS = [15, 30, 60];
+const SHORTEST_LENGTH = 3;
+/** Photos can stay forever, so it needs an end. */
+const LONGEST_WITH_PHOTOS = 300;
 /** In ticks, or all of every clip. */
 export type WantedLength = number | 'all';
 
@@ -31,6 +38,16 @@ const canFill = (seconds: number, sources: VideoPart[], byId: MediaById): boolea
 /** Half a minute is what most people watch to the end. Less than that stays as it is. */
 export const getUsualLength = (sources: VideoPart[], byId: MediaById): WantedLength => (sumBy(sources, 'duration') > toTicks(30) ? toTicks(30) : 'all');
 
+/** Clips shorter than this play in full, or a very short one would make all of them short. */
+const SHORTEST_EVEN = toTicks(2);
+
+/** The longest video in which all clips play as long as each other. */
+const getEvenLength = (sources: VideoPart[]): number => {
+  const each = Math.max(SHORTEST_EVEN, Math.min(...sources.map(({ duration }) => duration)));
+  const total = sumBy(sources, ({ duration }) => Math.min(duration, each));
+  return toTicks(Math.max(SHORTEST_LENGTH, Math.floor(toSeconds(total))));
+};
+
 const CHOICE_CLASS =
   'rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 disabled:pointer-events-none disabled:opacity-35 border-slate-300 hover:border-slate-500 dark:border-slate-700 dark:hover:border-slate-500 aria-pressed:border-slate-900 aria-pressed:bg-slate-900 aria-pressed:text-white dark:aria-pressed:border-slate-100 dark:aria-pressed:bg-slate-100 dark:aria-pressed:text-slate-950';
 
@@ -39,22 +56,99 @@ interface LengthChoicesProps {
   sources: VideoPart[];
   byId: MediaById;
   onChange: (length: WantedLength) => void;
+  /** All of them next to each other. */
+  isRow?: boolean;
+  /** To make the video as long as its song. */
+  song?: { duration: number; isChosen: boolean; onChoose: () => void };
 }
 
-/** How long the finished video should be. */
-export const LengthChoices = ({ value, sources, byId, onChange }: LengthChoicesProps) => {
+const toHalf = (seconds: number): number => Math.round(seconds * 2) / 2;
+
+/** The longest it can be in seconds. Photos can stay as long as they need to. */
+const getLongest = (sources: VideoPart[], byId: MediaById): number => {
+  const total = Math.floor(toSeconds(sumBy(sources, 'duration')));
+  return hasPhotos(sources, byId) ? Math.max(LONGEST_WITH_PHOTOS, total) : total;
+};
+
+/** Any length in seconds. The video only changes once someone lets go. */
+const CustomLength = ({ value, max, onChange }: { value: number; max: number; onChange: (seconds: number) => void }) => {
   const { t } = usePageText();
+  const [seconds, setSeconds] = useState(value);
+  useEffect(() => setSeconds(value), [value]);
+  const save = (next: number) => {
+    if (next !== value) {
+      onChange(next);
+    }
+  };
   return (
-    <div role="group" aria-label={t('How long should it be?')} className="grid grid-cols-2 gap-2.5">
+    <div className="space-y-2 rounded-lg border border-slate-300 px-3 py-2.5 dark:border-slate-700">
+      <Slider label={t('Video length')} value={seconds} min={SHORTEST_LENGTH} max={max} step={0.5} usual={value} format={(count) => formatTime(toTicks(count), count % 1 !== 0)} onChange={setSeconds} onDone={() => save(seconds)} />
+      <NumberField label={t('Or type it')} value={seconds} min={SHORTEST_LENGTH} max={max} unit={t('seconds')} onChange={(count) => save(toHalf(count))} />
+    </div>
+  );
+};
+
+/** How long the finished video should be. */
+export const LengthChoices = ({ value, sources, byId, onChange, isRow = false, song }: LengthChoicesProps) => {
+  const { t } = usePageText();
+  const isPreset = value === 'all' || LENGTHS.some((seconds) => toTicks(seconds) === value);
+  const isWholeSong = song?.isChosen === true;
+  const [wantsCustom, setWantsCustom] = useState(!isPreset && !isWholeSong);
+  const isCustom = value !== 'all' && !isWholeSong && (wantsCustom || !isPreset);
+  const total = Math.floor(toSeconds(sumBy(sources, 'duration')));
+  const longest = getLongest(sources, byId);
+  const choose = (length: WantedLength) => {
+    setWantsCustom(false);
+    onChange(length);
+  };
+  const choices = (
+    <div role="group" aria-label={t('How long should your video be?')} className={cn('grid', isRow ? (song ? 'grid-cols-3 gap-1.5' : 'grid-cols-[1fr_1fr_1fr_1.7fr_1.4fr] gap-1.5') : 'grid-cols-2 gap-2.5')}>
       {LENGTHS.map((seconds) => (
-        <button key={seconds} type="button" aria-pressed={value === toTicks(seconds)} disabled={!canFill(seconds, sources, byId)} onClick={() => onChange(toTicks(seconds))} className={cn(CHOICE_CLASS, 'h-14 text-center font-semibold')}>
+        <button key={seconds} type="button" aria-pressed={!isCustom && !isWholeSong && value === toTicks(seconds)} disabled={!canFill(seconds, sources, byId)} onClick={() => choose(toTicks(seconds))} className={cn(CHOICE_CLASS, 'text-center font-semibold', isRow ? 'h-12 text-sm' : 'h-14')}>
           {seconds === 60 ? t('1 min') : t('{count} s', { count: seconds })}
         </button>
       ))}
-      <button type="button" aria-pressed={value === 'all'} onClick={() => onChange('all')} className={cn(CHOICE_CLASS, 'flex h-14 items-center justify-center gap-2 font-semibold')}>
+      <button type="button" aria-pressed={value === 'all'} onClick={() => choose('all')} className={cn(CHOICE_CLASS, 'flex items-center justify-center font-semibold', isRow ? 'h-12 flex-col text-sm leading-tight' : 'h-14 gap-2')}>
         {t('Everything')}
-        <span className="text-sm font-normal tabular-nums opacity-75">{formatTime(sumBy(sources, 'duration'))}</span>
+        <span className={cn('font-normal tabular-nums opacity-75', isRow ? 'text-xs' : 'text-sm')}>{formatTime(sumBy(sources, 'duration'))}</span>
       </button>
+      {song && (
+        <button
+          type="button"
+          aria-pressed={isWholeSong}
+          disabled={!canFill(toSeconds(song.duration), sources, byId)}
+          onClick={() => {
+            setWantsCustom(false);
+            song.onChoose();
+          }}
+          className={cn(CHOICE_CLASS, 'flex h-12 flex-col items-center justify-center text-sm font-semibold leading-tight')}
+        >
+          {t('Whole song')}
+          <span className="text-xs font-normal tabular-nums opacity-75">{formatTime(song.duration)}</span>
+        </button>
+      )}
+      <button
+        type="button"
+        aria-pressed={isCustom}
+        disabled={longest <= SHORTEST_LENGTH}
+        onClick={() => {
+          setWantsCustom(true);
+          if (value === 'all') {
+            onChange(toTicks(Math.max(SHORTEST_LENGTH, Math.min(total, longest))));
+          } else if (isWholeSong) {
+            onChange(toTicks(Math.max(SHORTEST_LENGTH, Math.min(Math.floor(toSeconds(value)), longest))));
+          }
+        }}
+        className={cn(CHOICE_CLASS, 'text-center font-semibold', isRow ? 'h-12 text-sm' : 'col-span-2 h-12')}
+      >
+        {t('Custom')}
+      </button>
+    </div>
+  );
+  return (
+    <div className="space-y-2.5">
+      {choices}
+      {isCustom && longest > SHORTEST_LENGTH && <CustomLength value={Math.min(longest, toHalf(toSeconds(value)))} max={longest} onChange={(seconds) => onChange(toTicks(seconds))} />}
     </div>
   );
 };
@@ -89,7 +183,7 @@ interface StyleCardsProps {
 /** Every style with a picture of someone's own clips. */
 export const StyleCards = ({ styles, value, timeline, sources, byId, onChoose }: StyleCardsProps) => {
   const { t } = usePageText();
-  const isMine = ({ id }: VideoStyle) => !VIDEO_STYLES.some((style) => style.id === id);
+  const isMine = ({ id }: VideoStyle) => ![BLANK_STYLE, ...VIDEO_STYLES].some((style) => style.id === id);
   return (
     <PictureCards
       label={t('Style')}
@@ -114,12 +208,30 @@ export const StyleCards = ({ styles, value, timeline, sources, byId, onChoose }:
   );
 };
 
+const WAVE = Array.from({ length: 40 }, (_, index) => 25 + 55 * Math.abs(Math.sin(index * 0.9) * Math.cos(index * 0.35)));
+
+/** Takes the place of the song's part until the song is ready, so nothing jumps. */
+const ListeningWave = () => (
+  <div aria-hidden className="flex h-16 items-center gap-1 rounded-md bg-slate-100 px-2 dark:bg-slate-900">
+    {WAVE.map((height, index) => (
+      <span key={index} className="flex-1 rounded-full bg-sky-700 motion-safe:animate-pulse dark:bg-sky-300" style={{ height: `${height}%`, animationDelay: `${index * 60 - 2400}ms`, animationDuration: '1.2s' }} />
+    ))}
+  </div>
+);
+
 /** How many of the clips are in the video, in words. */
 export const describeFit = (t: ReturnType<typeof usePageText>['t'], unused: number, count: number): string =>
   unused === 0 ? t('All of your clips fit.') : t('{used} of your {count} clips fit. The others stay in Media.', { used: count - unused, count });
 
-const STEPS = ['Style', 'Song', 'Title', 'Length'] as const;
+const STEPS = ['Style', 'Song', 'Clips', 'Title'] as const;
 type GuideStep = (typeof STEPS)[number] | 'done';
+
+/** Puts these in, each one instead of the nearest one that nobody asked for. */
+const swapIn = (all: string[], used: string[], wanted: string[]): string[] =>
+  without(wanted, ...used).reduce((ids, id) => {
+    const nearest = minBy(without(ids, ...wanted), (other) => Math.abs(all.indexOf(other) - all.indexOf(id)));
+    return [...without(ids, nearest ?? ''), id];
+  }, used);
 
 interface GuideTitle {
   words: string;
@@ -136,8 +248,31 @@ export interface WrittenTitle {
   onChange: (value: string) => void;
 }
 
+/** What someone answered so far, so it's still there after leaving in the middle. */
+export interface GuideAnswers {
+  step: GuideStep;
+  styleId: string;
+  keepsSound: boolean;
+  /** As long as the song stays that way when there's another song. */
+  wantedLength: WantedLength | 'song' | null;
+  title: GuideTitle;
+  chosenShape: Shape | null;
+  songOffset: { mediaId: string; offset: number } | null;
+  moments: Record<string, number>;
+  lengths: Record<string, number>;
+  isEven: boolean;
+  leftOut: string[];
+  putIn: string[];
+  /** How far someone got, so those questions can be opened again. */
+  furthest: number;
+  madeFrom: VideoPart[] | null;
+}
+
 interface GuideOptions {
   isOpen: boolean;
+  /** From the last time this video was open. */
+  saved?: Partial<GuideAnswers>;
+  onAnswers: (answers: GuideAnswers) => void;
   timeline: Timeline;
   byId: MediaById;
   player: Player | null;
@@ -146,6 +281,7 @@ interface GuideOptions {
   isAdding: boolean;
   change: ChangeTimeline;
   onAddSong: () => void;
+  onAddClips: () => void;
   /** The video is made. The words of its title are its name too. */
   onMade: (title: string) => void;
   onLeave: () => void;
@@ -154,29 +290,65 @@ interface GuideOptions {
 }
 
 /** Four questions that turn clips into a finished video. */
-export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, change, onAddSong, onMade, onLeave, onClose, onExport }: GuideOptions) => {
+export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, player, isPlaying, isAdding, change, onAddSong, onAddClips, onMade, onLeave, onClose, onExport }: GuideOptions) => {
   const { t } = usePageText();
-  const [step, setStep] = useState<GuideStep>('Style');
-  const [styleId, setStyleId] = useState('family');
-  const [keepsSound, setKeepsSound] = useState(true);
-  const [wantedLength, setWantedLength] = useState<WantedLength | null>(null);
-  const [title, setTitle] = useState<GuideTitle>({ words: '', design: null, color: null, place: null });
+  const [step, setStep] = useState<GuideStep>(() => {
+    // The page can close before the finished video is saved
+    const last = saved?.step === 'done' && !timeline.styledFrom ? 'Title' : saved?.step;
+    return last ?? 'Style';
+  });
+  const [styleId, setStyleId] = useState(saved?.styleId ?? USUAL_STYLE);
+  const [keepsSound, setKeepsSound] = useState(saved?.keepsSound ?? true);
+  const [wantedLength, setWantedLength] = useState<GuideAnswers['wantedLength']>(saved?.wantedLength ?? null);
+  const [title, setTitle] = useState<GuideTitle>(saved?.title ?? { words: '', design: null, color: null, place: null });
   /** The shape someone chose instead of the one their clips have. */
-  const [chosenShape, setChosenShape] = useState<Shape | null>(null);
+  const [chosenShape, setChosenShape] = useState<Shape | null>(saved?.chosenShape ?? null);
+  /** Where in the song it begins, in ticks. Until someone chooses, the style decides. */
+  const [songOffset, setSongOffset] = useState<GuideAnswers['songOffset']>(saved?.songOffset ?? null);
+  const [moments, setMoments] = useState<Record<string, number>>(saved?.moments ?? {});
+  /** The one that was chosen last comes last. */
+  const [lengths, setLengths] = useState<Record<string, number>>(saved?.lengths ?? {});
+  const [isEven, setIsEven] = useState(saved?.isEven ?? false);
+  const [leftOut, setLeftOut] = useState<string[]>(saved?.leftOut ?? []);
+  const [putIn, setPutIn] = useState<string[]>(saved?.putIn ?? []);
+  const [furthest, setFurthest] = useState(saved?.furthest ?? Math.max(0, STEPS.findIndex((name) => name === step)));
+  /** All of the clips as they were, once the video is made of them. */
+  const [madeFrom, setMadeFrom] = useState<VideoPart[] | null>(saved?.madeFrom ?? null);
+  /** The video is made, and only its style changes. */
+  const [isRestyling, setIsRestyling] = useState(false);
+  const [isWithoutTitle, setIsWithoutTitle] = useState(false);
   const [fontsFor, setFontsFor] = useState<string | null>(null);
-  const [styles] = useState(() => [...VIDEO_STYLES, ...readMyStyles()]);
+  const [styles] = useState(() => {
+    // The one that is chosen already goes next to Blank, so both show without scrolling
+    const [usual, others] = partition(VIDEO_STYLES, ({ id }) => id === USUAL_STYLE);
+    return [BLANK_STYLE, ...usual, ...others, ...readMyStyles()];
+  });
   const panelRef = useRef<HTMLDivElement>(null);
   const isDone = step === 'done';
+
+  const answersRef = useRef(onAnswers);
+  answersRef.current = onAnswers;
+  useEffect(() => {
+    // Another style only counts once it's used
+    if (isOpen && !isRestyling) {
+      answersRef.current({ step, styleId, keepsSound, wantedLength, title, chosenShape, songOffset, moments, lengths, isEven, leftOut, putIn, furthest, madeFrom });
+    }
+  }, [chosenShape, furthest, isEven, isOpen, isRestyling, keepsSound, leftOut, lengths, madeFrom, moments, putIn, songOffset, step, styleId, title, wantedLength]);
 
   const style = styles.find(({ id }) => id === styleId) ?? VIDEO_STYLES[0];
   // Small pictures and copies arrive all the time, and none of them changes the video
   const filesKey = timeline.clips.map(({ mediaId }) => `${mediaId}:${byId[mediaId]?.duration}:${byId[mediaId]?.beats ? 1 : 0}`).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const files = useMemo(() => byId, [filesKey]);
-  const sources = useMemo(() => (isOpen ? getStyleSources(timeline, files) : []), [files, isOpen, timeline]);
-  const length = wantedLength ?? getUsualLength(sources, files);
+  const sources = useMemo(() => (isOpen ? (madeFrom ?? getStyleSources(timeline, files)) : []), [files, isOpen, madeFrom, timeline]);
+  const included = useMemo(() => sources.filter(({ mediaId }) => !leftOut.includes(mediaId)), [leftOut, sources]);
+  const usualLength = getUsualLength(included, files);
+  // Everything means all of every clip, and those are never the same length
+  const defaultLength = style.isEven && usualLength === 'all' && included.length > 1 ? getEvenLength(included) : usualLength;
   const songClip = timeline.clips.find(({ mediaId }) => isSongFile(byId[mediaId]));
   const song = songClip && byId[songClip.mediaId];
+  const isWholeSong = wantedLength === 'song' && song !== undefined && canFill(toSeconds(song.duration), included, files);
+  const length = isWholeSong ? song.duration : wantedLength === 'song' ? defaultLength : (wantedLength ?? defaultLength);
   const isListening = song !== undefined && !song.beats;
   const hasClipSound = sources.some(({ mediaId }) => byId[mediaId]?.hasSound);
 
@@ -192,10 +364,22 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
     }
   }, [change, isDone, isOpen, shape, sources.length, timeline.shape]);
 
-  const styled = useMemo<StyledVideo | null>(
-    () => (isOpen && !isDone && sources.length > 0 ? applyStyle(timeline, sources, files, style, { title: '', subtitle: '', pace: 1, length, keepsSound: hasClipSound ? keepsSound : false }) : null),
-    [files, hasClipSound, isDone, isOpen, keepsSound, length, sources, style, timeline],
-  );
+  const chosenOffset = isWholeSong ? 0 : songOffset && songOffset.mediaId === songClip?.mediaId ? Math.min(songOffset.offset, Math.max(0, (byId[songOffset.mediaId]?.duration ?? 0) - (length === 'all' ? 0 : length))) : undefined;
+  const styled = useMemo<StyledVideo | null>(() => {
+    if (!isOpen || isDone || included.length === 0) {
+      return null;
+    }
+    const make = (parts: VideoPart[]) =>
+      applyStyle(timeline, parts, files, style, { title: '', subtitle: '', pace: 1, length, keepsSound: hasClipSound ? keepsSound : false, songOffset: chosenOffset, moments, lengths, isEven, mustUse: putIn });
+    const first = make(included);
+    const used = uniq(getVideoClips(first.timeline).map(({ mediaId }) => mediaId));
+    const wanted = putIn.filter((id) => included.some(({ mediaId }) => mediaId === id));
+    if (without(wanted, ...used).length === 0) {
+      return first;
+    }
+    const ids = swapIn(included.map(({ mediaId }) => mediaId), used, wanted);
+    return make(included.filter(({ mediaId }) => ids.includes(mediaId)));
+  }, [chosenOffset, files, hasClipSound, included, isDone, isEven, isOpen, keepsSound, length, lengths, moments, putIn, style, timeline]);
 
   const design = title.design ?? style.title;
   const color = title.color ?? getTitleDesign(design).color;
@@ -267,10 +451,16 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
     player?.pause();
     player?.seek(0);
     setStep(next);
+    setFurthest((current) => Math.max(current, STEPS.findIndex((name) => name === next)));
   };
   const goOn = () => goTo(STEPS[position + 1] ?? 'done');
   /** Says whether there was a question to go back to. */
   const goBack = (): boolean => {
+    if (isOpen && isRestyling) {
+      setIsRestyling(false);
+      goTo('done');
+      return true;
+    }
     if (!isOpen || isDone || position === 0) {
       return false;
     }
@@ -292,11 +482,39 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
     }
     noteStep('used a style');
     change(() => shown);
+    setMadeFrom(sources);
+    setIsRestyling(false);
     player?.pause();
     player?.seek(0);
     setStep('done');
     onMade(words.split('\n').join(' '));
   };
+  // The video without a title only exists after the words are gone
+  useEffect(() => {
+    if (isWithoutTitle && !words && shown) {
+      setIsWithoutTitle(false);
+      make();
+    }
+  });
+
+  const chooseClip = (mediaId: string, isUsed: boolean) => {
+    setLeftOut((ids) => (isUsed ? without(ids, mediaId) : [...ids, mediaId]));
+    setPutIn((ids) => (isUsed ? [...ids, mediaId] : without(ids, mediaId)));
+  };
+
+  /** The clips there were before someone added more. */
+  const knownRef = useRef<string[] | null>(null);
+  const [newId, setNewId] = useState<string | null>(null);
+  useEffect(() => {
+    const known = knownRef.current;
+    const added = known ? without(uniq(sources.map(({ mediaId }) => mediaId)), ...known) : [];
+    if (known && added.length > 0) {
+      knownRef.current = [...known, ...added];
+      // Nobody adds a clip to leave it out
+      setPutIn((ids) => uniq([...ids, ...added]));
+      setNewId(added[0]);
+    }
+  }, [sources]);
 
   const nextButton = (label: string, onClick: () => void, options: { icon?: ReactNode; isDisabled?: boolean } = {}) => (
     <Button variant="primary-cta" className="h-[3.25rem] flex-1 text-base" onClick={onClick} disabled={options.isDisabled}>
@@ -331,13 +549,19 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
     );
   };
 
+  const end = shown ? getLength(shown) : 0;
+  const placedSong = shown?.clips.find(({ mediaId }) => mediaId === song?.id);
+  const songEnd = placedSong ? placedSong.start + placedSong.duration : 0;
   const pages: Record<(typeof STEPS)[number], () => { content: ReactNode; buttons: ReactNode }> = {
     Style: () => ({
       content: (
         <>
-          <div role="group" aria-label={t('Shape')} className="flex justify-center gap-2">
-            {(['portrait', 'landscape'] as const).map(shapeButton)}
-          </div>
+          {!isRestyling && (
+            <div role="group" aria-label={t('Shape')} className="flex justify-center gap-2">
+              {(['portrait', 'landscape'] as const).map(shapeButton)}
+            </div>
+          )}
+          <p className="text-balance text-center text-sm text-slate-600 dark:text-slate-400">{t('Sets the pace, colors and title. You can change it later.')}</p>
           <StyleCards
             styles={styles}
             value={style.id}
@@ -351,7 +575,7 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
           />
         </>
       ),
-      buttons: nextButton(t('Next'), goOn, { isDisabled: isAdding || sources.length === 0 }),
+      buttons: isRestyling ? nextButton(t('Use this style'), make, { isDisabled: !shown }) : nextButton(t('Next'), goOn, { isDisabled: isAdding || sources.length === 0 }),
     }),
     Song: () => ({
       content: (
@@ -359,7 +583,7 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
           <h2 className={headingClass}>{t('Add a song?')}</h2>
           <button type="button" onClick={onAddSong} disabled={isAdding} className={cn(CHOICE_CLASS, 'flex w-full items-center gap-3 p-2.5')}>
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-sky-600/15 text-sky-700 dark:bg-sky-600/40 dark:text-sky-200">
-              <Music className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+              {isListening ? <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden /> : <Music className="h-5 w-5" strokeWidth={1.75} aria-hidden />}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">{song ? song.name.replace(/\.[^.]+$/, '') : t('Choose a song')}</span>
@@ -367,6 +591,29 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
             </span>
             {song && <span className="shrink-0 px-1.5 text-sm font-semibold text-sky-700 dark:text-sky-300">{t('Change')}</span>}
           </button>
+          {isListening && <ListeningWave />}
+          {song?.peaks && !isListening && styled && (
+            <SongPartFrame
+              song={song}
+              offset={toSeconds(styled.timeline.clips.find(({ mediaId }) => mediaId === song.id)?.offset ?? 0)}
+              length={toSeconds(getLength(styled.timeline))}
+              shortest={SHORTEST_LENGTH}
+              longest={getLongest(included, files)}
+              onLength={(seconds, offset) => {
+                setWantedLength(toTicks(seconds));
+                setSongOffset({ mediaId: song.id, offset: toTicks(offset) });
+                playFrom(0);
+              }}
+              onPause={() => player?.pause()}
+              onChange={(offset) => {
+                setSongOffset({ mediaId: song.id, offset: toTicks(offset) });
+                playFrom(0);
+              }}
+            />
+          )}
+          <h2 className={cn(headingClass, 'pt-2')}>{t('How long should your video be?')}</h2>
+          <LengthChoices isRow value={length} sources={included} byId={byId} onChange={setWantedLength} song={song && { duration: song.duration, isChosen: isWholeSong, onChoose: () => setWantedLength('song') }} />
+          {song && songEnd < end - toTicks(1) && <p className="text-sm text-slate-600 dark:text-slate-400">{t('Your song ends at {time}.', { time: formatTime(songEnd) })}</p>}
           {song && hasClipSound && (
             <>
               <h2 className={cn(headingClass, 'pt-2')}>{t('Your clips have sound too')}</h2>
@@ -388,6 +635,51 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
         </>
       ),
     }),
+    Clips: () => ({
+      content: styled && (
+        <>
+          <p role="status" className="text-sm text-slate-600 dark:text-slate-400">
+            {describeFit(t, sources.length - getVideoClips(styled.timeline).length, sources.length)} {t('Your video is {time} long.', { time: formatTime(getLength(styled.timeline), typeof wantedLength === 'number' && toSeconds(wantedLength) % 1 !== 0) })}
+          </p>
+          <GuideClips
+            sources={sources}
+            timeline={styled.timeline}
+            byId={byId}
+            isWhole={length === 'all'}
+            onPause={() => player?.pause()}
+            onShow={({ start }) => {
+              player?.pause();
+              player?.seek(start);
+            }}
+            onMoment={({ mediaId, start }, offset) => {
+              player?.pause();
+              setMoments((current) => ({ ...current, [mediaId]: offset }));
+              player?.seek(start);
+            }}
+            onMomentDone={({ start }) => playFrom(start)}
+            onUse={chooseClip}
+            newId={newId}
+            isAdding={isAdding}
+            onAdd={() => {
+              knownRef.current = sources.map(({ mediaId }) => mediaId);
+              onAddClips();
+            }}
+            beat={styled.beat}
+            onLength={({ mediaId }, duration) => setLengths((current) => ({ ...omit(current, mediaId), [mediaId]: duration }))}
+            isEven={(isEven || style.isEven === true) && isEmpty(lengths)}
+            onEven={() => {
+              setIsEven(true);
+              setLengths({});
+            }}
+            onReset={(isEven && !style.isEven) || !isEmpty(lengths) ? () => {
+              setIsEven(false);
+              setLengths({});
+            } : null}
+          />
+        </>
+      ),
+      buttons: nextButton(t('Next'), goOn, { isDisabled: !styled || isAdding }),
+    }),
     Title: () => ({
       content: (
         <>
@@ -406,29 +698,12 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
         <>
           {otherButton(t('No title'), () => {
             setTitle((current) => ({ ...current, words: '' }));
-            goOn();
+            setIsWithoutTitle(true);
           })}
-          {nextButton(t('Next'), goOn, { isDisabled: !words })}
+          {nextButton(isListening ? t('Listening to your song') : t('Make my video'), make, { icon: <Sparkles />, isDisabled: !words || isListening || isAdding || !shown })}
         </>
       ),
     }),
-    Length: () => {
-      const end = shown ? getLength(shown) : 0;
-      const songEnd = songClip ? songClip.start + songClip.duration : 0;
-      return {
-        content: (
-          <>
-            <h2 className={headingClass}>{t('How long should it be?')}</h2>
-            <LengthChoices value={length} sources={sources} byId={byId} onChange={setWantedLength} />
-            <p role="status" className="text-sm text-slate-600 dark:text-slate-400">
-              {describeFit(t, styled?.unused ?? 0, sources.length)}
-              {song && songEnd < end - toTicks(1) && ` ${t('Your song ends at {time}.', { time: formatTime(songEnd) })}`}
-            </p>
-          </>
-        ),
-        buttons: nextButton(isListening ? t('Listening to your song') : t('Make my video'), make, { icon: <Sparkles />, isDisabled: isListening || isAdding || !shown }),
-      };
-    },
   };
 
   const clipCount = getVideoClips(timeline).length;
@@ -442,10 +717,23 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
               <Share2 />
               {t('Save or share')}
             </Button>
-            <Button variant="secondary-cta" className="h-[3.25rem] w-full text-base" onClick={onLeave}>
-              <Pencil />
-              {t('Change something')}
-            </Button>
+            <div className="flex gap-2.5">
+              <Button
+                variant="secondary-cta"
+                className="h-[3.25rem] flex-1 px-2 text-base"
+                onClick={() => {
+                  setIsRestyling(true);
+                  goTo('Style');
+                }}
+              >
+                <Wand2 />
+                {t('Change style')}
+              </Button>
+              <Button variant="secondary-cta" className="h-[3.25rem] flex-1 px-2 text-base" onClick={onLeave}>
+                <Pencil />
+                {t('Change something')}
+              </Button>
+            </div>
           </div>
         ),
       }
@@ -454,23 +742,33 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
   const header = (
     <header className="shrink-0 border-b border-slate-200 px-2 dark:border-slate-800 lg:px-3 [[data-guide-wide]_&]:col-span-2">
       <div className="flex h-14 items-center [[data-sideways]_&]:h-11">
-        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => !goBack() && onClose()} aria-label={t(isDone ? 'Close' : position === 0 ? 'All videos' : 'Back')}>
+        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => !goBack() && onClose()} aria-label={t(isDone ? 'Close' : position === 0 && !isRestyling ? 'All videos' : 'Back')}>
           {isDone ? <X className="!size-5" /> : <ArrowLeft className="!size-5" />}
         </Button>
-        {isDone ? (
-          <h1 className="flex-1 pr-10 text-center text-2xl font-bold [font-stretch:115%] [[data-sideways]_&]:text-lg">{t('Here it is')}</h1>
+        {isDone || isRestyling ? (
+          <h1 className="flex-1 pr-10 text-center text-2xl font-bold [font-stretch:115%] [[data-sideways]_&]:text-lg">{t(isRestyling ? 'Change style' : 'Here it is')}</h1>
         ) : (
           <Button variant="ghost" className="ml-auto h-10 px-3" onClick={onLeave} disabled={isAdding}>
             {t('Do it myself')}
           </Button>
         )}
       </div>
-      {!isDone && (
-        <ol className="mx-auto flex max-w-3xl gap-1.5 px-2 pb-2.5 [[data-sideways]_&]:hidden">
+      {!isDone && !isRestyling && (
+        <ol className="mx-auto flex max-w-3xl gap-1.5 px-2 [[data-sideways]_&]:hidden">
           {STEPS.map((name, index) => (
-            <li key={name} aria-current={index === position ? 'step' : undefined} className={cn('flex-1 text-xs', index === position ? 'font-semibold text-slate-950 dark:text-white' : 'text-slate-600 dark:text-slate-400')}>
-              <span aria-hidden className={cn('mb-1.5 block h-1 rounded-full transition-colors duration-300', index < position ? 'bg-sky-600' : index === position ? 'bg-slate-950 dark:bg-white' : 'bg-slate-200 dark:bg-slate-800')} />
-              {t(name)}
+            <li key={name} aria-current={index === position ? 'step' : undefined} className="flex-1">
+              <button
+                type="button"
+                disabled={index > furthest + 1 || (index > position && (isAdding || sources.length === 0))}
+                onClick={() => index !== position && goTo(name)}
+                className={cn(
+                  'block w-full rounded-sm pb-2.5 pt-2 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500',
+                  index === position ? 'font-semibold text-slate-950 dark:text-white' : 'text-slate-600 enabled:hover:text-slate-950 dark:text-slate-400 dark:enabled:hover:text-white',
+                )}
+              >
+                <span aria-hidden className={cn('mb-1.5 block h-1 rounded-full transition-colors duration-300', index === position ? 'bg-slate-950 dark:bg-white' : index <= furthest ? 'bg-sky-600' : 'bg-slate-200 dark:bg-slate-800')} />
+                {t(name)}
+              </button>
             </li>
           ))}
         </ol>
@@ -479,7 +777,7 @@ export const useGuide = ({ isOpen, timeline, byId, player, isPlaying, isAdding, 
   );
 
   const panel = (
-    <section aria-label={isDone ? t('Here it is') : t(step)} className="flex min-h-0 shrink-0 flex-col border-slate-200 dark:border-slate-800 max-md:max-h-[52dvh] max-md:border-t [[data-guide-wide]_&]:col-start-2 [[data-guide-wide]_&]:row-start-2 [[data-guide-wide]_&]:max-h-none [[data-guide-wide]_&]:border-l [[data-guide-wide]_&]:border-t-0">
+    <section aria-label={isDone ? t('Here it is') : t(step)} className="flex min-h-0 shrink-0 flex-col border-slate-200 dark:border-slate-800 max-md:max-h-[56dvh] max-md:border-t [[data-guide-wide]_&]:col-start-2 [[data-guide-wide]_&]:row-start-2 [[data-guide-wide]_&]:max-h-none [[data-guide-wide]_&]:border-l [[data-guide-wide]_&]:border-t-0">
       <div ref={panelRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
         <div className="space-y-3 px-4 py-3">{page.content}</div>
       </div>

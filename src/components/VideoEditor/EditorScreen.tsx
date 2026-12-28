@@ -100,7 +100,7 @@ import FailedFiles from './FailedFiles';
 import FilePreview, { EmptyPreview, pressPlayerKey, type FilePreviewHandle } from './FilePreview';
 import { formatFrames, formatTime } from './formatTime';
 import FrameBox from './FrameBox';
-import { useGuide } from './Guide';
+import { useGuide, type GuideAnswers } from './Guide';
 import { SidePanel, SideTabs } from './LandscapeTools';
 import LayerBox from './LayerBox';
 import { AtRedLine, PathDrawer } from './MoveTools';
@@ -129,6 +129,9 @@ interface EditorScreenProps {
   /** The questions that make a first version of the video come first. */
   isGuided: boolean;
   onGuideEnd: () => void;
+  /** What was answered the last time. */
+  guideAnswers?: Partial<GuideAnswers>;
+  onGuideAnswers: (answers: GuideAnswers) => void;
   /** Where its picture was in the list. */
   from: DOMRect | null;
   /** Right away, while saving can take a moment. */
@@ -221,7 +224,7 @@ interface OpenTool {
   sources: VideoPart[];
 }
 
-const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChange, onRisk, onClose, leaveRef }: EditorScreenProps) => {
+const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, guideAnswers, onGuideAnswers, from, onChange, onRisk, onClose, leaveRef }: EditorScreenProps) => {
   const { t, lang } = usePageText();
   const isSideways = useMediaQuery(SIDEWAYS);
   const isNarrow = useMediaQuery('(max-width: 899px)');
@@ -409,6 +412,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChang
   const isGuideOpen = isInGuide && !(isEmpty && !toAdd && !progress && !isLoading);
   const guide = useGuide({
     isOpen: isGuideOpen,
+    saved: guideAnswers,
+    onAnswers: onGuideAnswers,
     timeline,
     byId,
     player,
@@ -416,9 +421,9 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChang
     isAdding: isLoading || toAdd !== null || progress !== null,
     change,
     onAddSong: () => void chooseFiles(['audio'], 'song'),
+    onAddClips: () => void chooseFiles(['video', 'image']),
     onMade: (title) => {
       endStep();
-      onGuideEnd();
       if (title && name === madeNameRef.current) {
         setName(title);
       }
@@ -783,7 +788,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChang
     const wasEmpty = timelineRef.current.clips.length === 0;
     noteStep('added clips');
     const timeBefore = player?.getTime() ?? 0;
-    const goesToEnd = !wasEmpty && !isLayer && files.some(({ file }) => !isSound(file));
+    const goesToEnd = !wasEmpty && !isLayer && !isInGuide && files.some(({ file }) => !isSound(file));
     if (goesToEnd) {
       // The clips that are coming show up there
       player?.seek(firstNew);
@@ -791,6 +796,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChang
     const added: Media[] = [];
     const newIds: string[] = [];
     const isNewSong = replacesSong || (isSong && isInGuide);
+    let hasRepeated = false;
     const problems = await add({
       files: isNewSong ? files.slice(0, 1) : files,
       isLayer,
@@ -803,6 +809,11 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChang
           place(item, 0, group);
           return;
         }
+        // The questions are about each clip, so there it can only be in the video once
+        if (isInGuide && item.kind !== 'music' && timelineRef.current.clips.some(({ mediaId }) => mediaId === item.id)) {
+          hasRepeated = true;
+          return;
+        }
         if (isLayer && item.kind !== 'music') {
           const result = addLayer(timelineRef.current, item, player?.getTime() ?? 0);
           timelineRef.current = result.timeline;
@@ -813,7 +824,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChang
           const newest = getVideoClips(timelineRef.current).find(({ start, duration }) => start + duration === videoTime);
           if (newest) {
             newIds.push(newest.id);
-            const inOrder = sortClips(timelineRef.current, 'date', keyBy(added, 'id'), newIds);
+            // The questions never change the order, so there a forgotten clip can go where it was filmed
+            const inOrder = isInGuide ? sortClips(timelineRef.current, 'date', { ...byIdRef.current, ...keyBy(added, 'id') }) : sortClips(timelineRef.current, 'date', keyBy(added, 'id'), newIds);
             timelineRef.current = inOrder;
             change(() => inOrder, group);
           }
@@ -827,6 +839,9 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChang
     }
     endStep();
     setFailed(problems);
+    if (hasRepeated) {
+      setMessage(files.length === 1 ? 'That clip is already in your video.' : 'Some of those clips are already in your video.');
+    }
     if (wasEmpty && !isInGuide) {
       const [tall, wide] = partition(added.filter(({ width }) => width > 0), ({ width, height }) => height > width);
       const theirs: Shape = wide.length > tall.length ? 'landscape' : 'portrait';
@@ -916,7 +931,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideEnd, from, onChang
   const chooseFiles = async (kinds: FileKind[], purpose: FilePurpose = 'add', into = '') => {
     purposeRef.current = purpose;
     intoRef.current = into;
-    isForListRef.current = !isSimple;
+    isForListRef.current = !isSimple && !isInGuide;
     const files = opensWithoutAsking(kinds) ? await pickLinkedFiles(kinds, t('Videos, photos and audio')) : null;
     if (files) {
       offerProRef.current();
