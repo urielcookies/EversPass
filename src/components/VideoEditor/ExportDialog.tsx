@@ -216,7 +216,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onSav
           ? "This device doesn't have enough free space for this video. Free some up, or choose a smaller size."
           : isSmallest
             ? "This device couldn't finish the video. Close other apps and try again, or make it on a computer."
-            : "This device couldn't finish at this size. Choose a smaller one, or make it on a computer.",
+            : "The video couldn't be finished. Try again, or choose a smaller size.",
       });
     }
   };

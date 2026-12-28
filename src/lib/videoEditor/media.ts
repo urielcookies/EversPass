@@ -16,6 +16,7 @@ import {
   type InputVideoTrack,
   type VideoEncodingConfig,
 } from 'mediabunny';
+import { prepareAac } from './aacReading';
 import { addPicture } from './addPicture';
 import { checkColors, savesMixedColors } from './colorCheck';
 import { describeConfig, getDecoderSize } from './decoders';
@@ -138,6 +139,9 @@ export const openMedia = async (file: Blob): Promise<OpenMedia> => {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: CACHE_BYTES }) });
   try {
     const [video, audio] = await Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()]);
+    if (audio && (await audio.getCodec()) === 'aac') {
+      await prepareAac();
+    }
     return {
       input,
       video,

@@ -1016,7 +1016,7 @@ export const es: Record<string, string> = {
   'Your video is ready': 'Tu video está listo',
   "This device doesn't have enough free space for this video. Free some up, or choose a smaller size.": 'Este dispositivo no tiene suficiente espacio libre para este video. Libera espacio o elige un tamaño más pequeño.',
   "This device couldn't finish the video. Close other apps and try again, or make it on a computer.": 'Este dispositivo no pudo terminar el video. Cierra otras apps e inténtalo otra vez, o créalo en una computadora.',
-  "This device couldn't finish at this size. Choose a smaller one, or make it on a computer.": 'Este dispositivo no pudo terminar en este tamaño. Elige uno más pequeño o créalo en una computadora.',
+  "The video couldn't be finished. Try again, or choose a smaller size.": 'No se pudo terminar el video. Inténtalo de nuevo o elige un tamaño más pequeño.',
   'Remove the clips with missing files first.': 'Primero quita los clips a los que les falta el archivo.',
   'Quick Pick': 'Selección rápida',
   'Clip {number} of {count}': 'Clip {number} de {count}',
