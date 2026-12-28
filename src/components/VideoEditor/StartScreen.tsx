@@ -154,11 +154,11 @@ const StartScreen = ({ projects, onCreate, onCreateEmpty, onOpen, onOpenFile, on
         onDragLeave={() => setIsDropping(false)}
         onDrop={handleDrop}
         className={cn(
-          'mt-8 flex h-52 w-full flex-col items-center justify-center rounded-lg bg-sky-600 px-6 text-center text-white transition-colors hover:bg-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 motion-safe:active:scale-[0.99] dark:focus-visible:ring-offset-slate-950 lg:mt-9 lg:max-w-2xl',
-          isDropping && 'bg-sky-700 ring-2 ring-sky-500 ring-offset-2 dark:ring-offset-slate-950',
+          'mt-8 flex h-52 w-full flex-col items-center justify-center rounded-lg bg-sky-600 px-6 text-center text-white transition-colors hover:bg-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 motion-safe:active:scale-[0.99] dark:bg-sky-800 dark:hover:bg-sky-700 dark:focus-visible:ring-offset-slate-950 lg:mt-9 lg:max-w-2xl',
+          isDropping && 'bg-sky-700 ring-2 ring-sky-500 ring-offset-2 dark:bg-sky-700 dark:ring-offset-slate-950',
         )}
       >
-        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-sky-700">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-sky-700 dark:bg-sky-300 dark:text-sky-950">
           <Plus className="h-7 w-7" aria-hidden />
         </span>
         <span className="mt-4 text-2xl font-bold [font-stretch:115%]">{t('Make a video')}</span>
