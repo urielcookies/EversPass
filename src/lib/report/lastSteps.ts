@@ -15,6 +15,8 @@ export type Step =
   | 'sent photos to an album'
   | 'sent a video to an album'
   | 'opened a video'
+  | 'saved a project file'
+  | 'opened a project file'
   | 'added clips'
   | 'deleted a clip'
   | 'split a clip'

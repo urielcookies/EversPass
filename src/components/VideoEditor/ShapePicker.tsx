@@ -1,5 +1,5 @@
 import { usePageText } from '@/i18n/usePageText';
-import { SHAPES, type Shape } from '@/lib/videoEditor/types';
+import { OFFERED_SHAPES, type Shape } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 
 interface ShapePickerProps {
@@ -14,8 +14,8 @@ const FRAMES: Record<Shape, string> = { landscape: 'h-7 w-12', portrait: 'h-12 w
 const ShapePicker = ({ shape, onChange, className }: ShapePickerProps) => {
   const { t } = usePageText();
   return (
-    <div className={cn('grid grid-cols-3 gap-2 sm:gap-3', className)}>
-      {SHAPES.map((item) => (
+    <div className={cn('grid grid-cols-2 gap-2 sm:gap-3', className)}>
+      {OFFERED_SHAPES.map((item) => (
         <button
           key={item}
           type="button"

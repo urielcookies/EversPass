@@ -7,6 +7,7 @@ import { getPageLang, usePageText } from '@/i18n/usePageText';
 import { findClosed } from '@/lib/report/closedEarly';
 import { noteStep } from '@/lib/report/lastSteps';
 import { clearExports } from '@/lib/videoEditor/exportVideo';
+import { needsReload } from '@/lib/videoEditor/ownParts';
 import { deleteProject, listProjects, removeCopies, saveProject, updateProject } from '@/lib/videoEditor/storage';
 import { createId, createTimeline } from '@/lib/videoEditor/timeline';
 import type { Shape, VideoProject } from '@/lib/videoEditor/types';
@@ -188,6 +189,16 @@ const VideoEditor = () => {
         onOpen={(project, place) => {
           placeRef.current = place;
           noteStep('opened a video');
+          setOpen(project);
+        }}
+        onOpenFile={(project) => {
+          if (needsReload) {
+            rememberOpen(project.id);
+            // After the dialog is gone, because it asks before the page closes
+            window.setTimeout(() => window.location.reload());
+            return;
+          }
+          placeRef.current = null;
           setOpen(project);
         }}
         onRename={(project, name) => void rename(project, name)}

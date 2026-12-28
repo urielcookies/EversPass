@@ -7,12 +7,15 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
 import { fadeBetween, useGlide, waitForClosed } from '@/lib/motion';
+import type { ProjectToSave } from '@/lib/videoEditor/projectFile';
 import { getFreeSpace, measureProjects, type SpaceUsed } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
 import type { Shape, VideoProject } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { formatBytes } from './formatBytes';
 import { formatTime } from './formatTime';
+import OpenProjectFile from './OpenProjectFile';
+import ProjectFileDialog from './ProjectFileDialog';
 import ShapePicker from './ShapePicker';
 
 interface StartScreenProps {
@@ -20,6 +23,8 @@ interface StartScreenProps {
   onCreate: (shape: Shape, name: string) => void;
   /** The place is where its picture is on the screen. */
   onOpen: (project: VideoProject, place: DOMRect | null) => void;
+  /** A video that came out of a project file. */
+  onOpenFile: (project: VideoProject) => void;
   onRename: (project: VideoProject, name: string) => void;
   /** Removes the copies of its clips, and keeps the edits. */
   onFreeUp: (project: VideoProject) => void;
@@ -50,11 +55,12 @@ const Thumbnail = ({ id, thumbnail }: { id: string; thumbnail?: Blob }) => {
   );
 };
 
-const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete }: StartScreenProps) => {
+const StartScreen = ({ projects, onCreate, onOpen, onOpenFile, onRename, onFreeUp, onDelete }: StartScreenProps) => {
   const { t } = usePageText();
   const [toDelete, setToDelete] = useState<VideoProject | null>(null);
   const [toFreeUp, setToFreeUp] = useState<VideoProject | null>(null);
   const [toRename, setToRename] = useState<VideoProject | null>(null);
+  const [toSave, setToSave] = useState<ProjectToSave | null>(null);
   const [newShape, setNewShape] = useState<Shape | null>(null);
   const [used, setUsed] = useState<Record<string, SpaceUsed | undefined>>({});
   const [freeSpace, setFreeSpace] = useState<number | null>(null);
@@ -110,7 +116,8 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
       </p>
 
       <h2 className={cn(HEADING_CLASS, 'mt-8 lg:mt-9')}>{t('New video')}</h2>
-      <ShapePicker className="mt-5 max-w-xl" onChange={setNewShape} />
+      <ShapePicker className="mt-5 max-w-sm" onChange={setNewShape} />
+      <OpenProjectFile onOpened={onOpenFile} />
 
       {projects.length > 0 && (
         <>
@@ -149,6 +156,9 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
                       <DropdownMenuItem onSelect={() => setToRename(project)} className="cursor-pointer">
                         {t('Rename')}
                       </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setToSave({ project })} className="cursor-pointer">
+                        {t('Save as a file')}
+                      </DropdownMenuItem>
                       {(used[project.id]?.copies ?? 0) > 0 && (
                         <DropdownMenuItem onSelect={() => setToFreeUp(project)} className="cursor-pointer">
                           {t('Free up space')}
@@ -176,7 +186,7 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
             ? t("Videos can use up to about 60% of this device's storage, as long as it's free.")
             : t("There's room for about {size} more.", { size: formatBytes(freeSpace) })
         }`}
-        advice={t("If you clear this browser's data or switch devices, they won't be there. Export the ones you want to keep.")}
+        advice={t("If you clear this browser's data or switch devices, they won't be there. Export the ones you want to keep, or save them as a project file.")}
       />
 
       {newShape && (
@@ -207,6 +217,8 @@ const StartScreen = ({ projects, onCreate, onOpen, onRename, onFreeUp, onDelete 
           </form>
         </EditorDialog>
       )}
+
+      {toSave && <ProjectFileDialog saved={toSave} onClose={() => setToSave(null)} />}
 
       {toFreeUp && (
         <EditorDialog

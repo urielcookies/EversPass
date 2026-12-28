@@ -3,7 +3,10 @@ import {
   ArrowLeft,
   Copy,
   FolderOpen,
+  FolderPlus,
   Magnet,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
   Play,
   Plus,
@@ -25,7 +28,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace } from '@/lib/videoEditor/beatCuts';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
 import { $editorMode, changeEditorMode, type EditorMode } from '@/lib/videoEditor/editorMode';
-import { opensWithoutAsking, pickLinkedFiles, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
+import { canAddFolders, opensWithoutAsking, pickFolder, pickLinkedFiles, readChosenFolder, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
 import { isSound, MEDIA_ACCEPT } from '@/lib/videoEditor/media';
 import { getLayerSize, isOnLayer } from '@/lib/videoEditor/layerBox';
 import { createPainter } from '@/lib/videoEditor/painter';
@@ -43,6 +46,7 @@ import { $preview } from '@/lib/videoEditor/lightPreview';
 import { withoutColors } from '@/lib/videoEditor/looks';
 import { $luts } from '@/lib/videoEditor/luts';
 import { findStripCell } from '@/lib/videoEditor/strips';
+import type { ProjectToSave } from '@/lib/videoEditor/projectFile';
 import { deleteProject, getFreeSpace, updateProject } from '@/lib/videoEditor/storage';
 import {
   addLayer,
@@ -94,6 +98,7 @@ import ToolTabs, { type ToolTab } from './ToolTabs';
 import TurnNote from './TurnNote';
 import { useEditTools } from './useEditTools';
 import { useMediaQuery } from './useMediaQuery';
+import ProjectFileDialog from './ProjectFileDialog';
 import { useProjectMedia, type FailedFile } from './useProjectMedia';
 import { useTimelineHistory } from './useTimelineHistory';
 import { growFrom, tellWhenPainted } from './videoMotion';
@@ -160,7 +165,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const isCompact = isNarrow || isSideways;
   const canTurn = useMediaQuery('(pointer: coarse)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
-  const { media, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, getOpen, improve, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
+  const { media, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, improve, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
   const isUpright = isCompact && !isSideways;
   const savedMode = useStore($editorMode);
   // Upright there's no room for every control. Sideways there is, also for people who only turned their phone
@@ -171,6 +176,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSnapping, setIsSnapping] = useState(true);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  /** The video as it was when someone wanted it as a file. */
+  const [toSave, setToSave] = useState<ProjectToSave | null>(null);
   /** Something reads whole clips, so background work waits. */
   const [isImproving, setIsImproving] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -181,6 +188,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const [isBeatOpen, setIsBeatOpen] = useState(false);
   /** Only on a phone that is held upright. Everywhere else the list has a tab next to the video. */
   const [isMediaOpen, setIsMediaOpen] = useState(false);
+  /** The folder of the list that is open, or an empty text for the top of it. */
+  const [folder, setFolder] = useState('');
+  const [wantsMoreRoom, setWantsMoreRoom] = useState(false);
   /** How to hold the phone for what someone chose, when the screen doesn't turn by itself. */
   const [askedWay, setAskedWay] = useState<Way | null>(null);
   /** Only a tap can turn the screen again, so someone who was in Pro gets a button for it. */
@@ -206,6 +216,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const stageRef = useRef<HTMLDivElement>(null);
   const clockRef = useRef<HTMLSpanElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const timelineViewRef = useRef<TimelineHandle>(null);
   const timeListenersRef = useRef(new Set<(time: number) => void>());
   const byIdRef = useRef(byId);
@@ -322,6 +333,12 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       player?.redraw();
     }
   }, [player, readyCount]);
+  // Files that were found again can be the ones that show
+  useEffect(() => {
+    if (!isPlayingRef.current) {
+      player?.redraw();
+    }
+  }, [missing, player]);
 
   // Every layout has a clock of its own, which starts at zero
   useLayoutEffect(() => {
@@ -529,6 +546,12 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   });
 
   useEffect(() => {
+    if (unopened.length > 0) {
+      setFailed(unopened);
+    }
+  }, [unopened]);
+
+  useEffect(() => {
     if (isStorageLow) {
       setMessage("This device is out of space, so new clips won't be here after you leave.");
     }
@@ -560,7 +583,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     return getLength(timelineRef.current);
   };
 
-  const addFiles = async (all: AddedFile[], { allowsRisky = false, isLayer = false, isSong = false, isSure = false, isForList = !isSimple } = {}) => {
+  const addFiles = async (all: AddedFile[], { allowsRisky = false, isLayer = false, isSong = false, isSure = false, isForList = !isSimple || all.some((added) => added.folder) } = {}) => {
     const [tables, files] = partition(all, ({ file }) => /\.cube$/i.test(file.name));
     if (tables.length > 0) {
       const added = await editTools.color.addLutFiles(tables.map(({ file }) => file));
@@ -583,8 +606,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     if (isForList && !isLayer && !isSong) {
       noteStep('added clips');
       editTools.setTab('media');
+      setWantsMoreRoom(false);
       const hadFiles = media.length > 0;
-      const problems = await add({ files, allowsRisky, onAdded: () => undefined });
+      const problems = await add({ files, allowsRisky, isForList, onAdded: () => undefined });
       setFailed(problems);
       if (!isCompact && !hadFiles && problems.length < files.length) {
         setMessage('Your files are in the list. Click one to add it, or drag it to the timeline.');
@@ -638,7 +662,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const purposeRef = useRef<FilePurpose>('add');
   /** The screen can turn back while someone looks for files. */
   const isForListRef = useRef(false);
-  const receiveFiles = (files: AddedFile[]) => (purposeRef.current === 'missing' ? find(files) : addFiles(files, { isLayer: purposeRef.current === 'layer', isSong: purposeRef.current === 'song', isForList: isForListRef.current }));
+  /** New files go into the folder that is open in the list. */
+  const intoRef = useRef('');
+  const moveInto = (files: AddedFile[], into: string): AddedFile[] => (into ? files.map((added) => ({ ...added, folder: compact([into, added.folder]).join('/') })) : files);
+  const receiveFiles = (files: AddedFile[]) => (purposeRef.current === 'missing' ? find(files) : addFiles(moveInto(files, intoRef.current), { isLayer: purposeRef.current === 'layer', isSong: purposeRef.current === 'song', isForList: isForListRef.current }));
 
   const usedIds = useMemo(() => new Set(timeline.clips.map(({ mediaId }) => mediaId)), [timeline.clips]);
   /** Files are here, but nobody put one in the video yet. */
@@ -679,8 +706,9 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   };
 
   /** For new clips, or for the ones that are missing. */
-  const chooseFiles = async (kinds: FileKind[], purpose: FilePurpose = 'add') => {
+  const chooseFiles = async (kinds: FileKind[], purpose: FilePurpose = 'add', into = '') => {
     purposeRef.current = purpose;
+    intoRef.current = into;
     isForListRef.current = !isSimple;
     const files = opensWithoutAsking(kinds) ? await pickLinkedFiles(kinds, t('Videos, photos and audio')) : null;
     if (files) {
@@ -692,6 +720,35 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     }
   };
 
+  /** They wait in the list, because nobody wants every file of a folder in their video. */
+  const receiveFolder = (files: AddedFile[]) => {
+    if (files.length === 0) {
+      setMessage('There are no videos, photos or audio in that folder.');
+      return;
+    }
+    if (isUpright) {
+      player?.pause();
+      setIsMediaOpen(true);
+    }
+    void addFiles(moveInto(files, intoRef.current), { isForList: true });
+  };
+  const chooseFolder = async (into = '') => {
+    intoRef.current = into;
+    isForListRef.current = !isSimple;
+    const files = await pickFolder();
+    if (files) {
+      receiveFolder(files);
+    } else if (files === undefined) {
+      folderInputRef.current?.click();
+    }
+  };
+  const handleFolder = (event: ChangeEvent<HTMLInputElement>) => {
+    offerPro();
+    const files = readChosenFolder([...(event.target.files ?? [])]);
+    event.target.value = '';
+    receiveFolder(files);
+  };
+
   /** Android leaves the whole screen to choose files, and then the phone turns upright. */
   const offerPro = () => {
     if (isForListRef.current && isUpright) {
@@ -701,10 +758,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const offerProRef = useRef(offerPro);
   offerProRef.current = offerPro;
   useEffect(() => {
-    const input = fileInputRef.current;
+    const inputs = compact([fileInputRef.current, folderInputRef.current]);
     const onCancel = () => offerProRef.current();
-    input?.addEventListener('cancel', onCancel);
-    return () => input?.removeEventListener('cancel', onCancel);
+    inputs.forEach((input) => input.addEventListener('cancel', onCancel));
+    return () => inputs.forEach((input) => input.removeEventListener('cancel', onCancel));
   }, []);
 
   const handleFiles = (event: ChangeEvent<HTMLInputElement>) => {
@@ -717,7 +774,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
   const handleDrop = (event: DragEvent) => {
     event.preventDefault();
     setIsDraggingFiles(false);
-    void readDroppedFiles(event.dataTransfer).then((files) => addFiles(files));
+    const into = isWideMedia ? folder : '';
+    void readDroppedFiles(event.dataTransfer).then((files) => (files.length > 0 ? addFiles(moveInto(files, into)) : setMessage('There are no videos, photos or audio in that folder.')));
   };
 
   const split = () => {
@@ -743,6 +801,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     navigator.vibrate?.(8);
   };
 
+  const openLength = () => {
+    setWantsMoreRoom(false);
+    editTools.openLength();
+  };
   const freeze = () => {
     const time = player?.getTime() ?? 0;
     const target = selected && !selected.text && !selected.isSound && time >= selected.start && time < selected.start + selected.duration ? selected : getVideoClipAt(timeline, time);
@@ -752,7 +814,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     }
     if (target.isFrozen) {
       setSelectedId(target.id);
-      editTools.openLength();
+      openLength();
       return;
     }
     if (getTrack(timeline, target.trackId)?.isLocked) {
@@ -764,7 +826,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       change(() => result.timeline);
       noteStep('froze a picture');
       setSelectedId(result.newId);
-      editTools.openLength();
+      openLength();
     }
   };
 
@@ -1017,12 +1079,40 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     getCanvas,
   });
 
+  /** On phones the height is the limit, so the video wouldn't get any larger. */
+  const canHidePanel = !isSimple && !isCompact;
+  /** Only the tabs stay next to the video. */
+  const isPanelHidden = wantsMoreRoom && canHidePanel;
+  /** With room for it, the list takes the place of the video. The timeline stays, to drag files to it. */
+  const isWideMedia = !isCompact && !isSimple && !tool && !isPanelHidden && editTools.page === 'media' && media.length > 0;
+  const { setTab } = editTools;
+  useEffect(() => {
+    if (isPlaying && isWideMedia) {
+      setTab('edit');
+    }
+  }, [isPlaying, isWideMedia, setTab]);
+  // A video that was started already opens with its picture
+  const startsWithVideoRef = useRef(!isEmpty && !isCompact && !isSimple);
+  useLayoutEffect(() => {
+    if (startsWithVideoRef.current) {
+      startsWithVideoRef.current = false;
+      setTab('edit');
+    }
+  }, [setTab]);
+
   /** On a phone, songs would open another way to choose files. */
   const chooseFirstFiles = () => void chooseFiles(isCompact ? ['video', 'image'] : ['video', 'audio', 'image']);
   const pressTab = (tab: ToolTab) => {
     if (tab === 'export') {
       openExport();
+    } else if (tab === editTools.page && canHidePanel && !isPanelHidden && !editTools.tray) {
+      setWantsMoreRoom(true);
     } else if (tab !== 'media' || !isUpright) {
+      setWantsMoreRoom(false);
+      // The list covers the picture there
+      if (tab === 'media' && !isCompact && !isSimple) {
+        player?.pause();
+      }
       editTools.setTab(tab);
     } else if (media.length > 0) {
       player?.pause();
@@ -1044,7 +1134,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
     media,
     usedIds,
     progress: progress && t('Adding {done} of {total}', { done: Math.min(progress.done + 1, progress.total), total: progress.total }),
-    onAddFiles: () => void chooseFiles(['video', 'audio', 'image']),
+    onAddFiles: () => void chooseFiles(['video', 'audio', 'image'], 'add', folder),
+    onAddFolder: canAddFolders ? () => void chooseFolder(folder) : undefined,
+    folder,
+    onFolder: setFolder,
     onUse: (item: Media) => putInVideo([item]),
     onUseAll: putInVideo,
   };
@@ -1130,6 +1223,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       )}
     >
       <input ref={fileInputRef} type="file" multiple accept={MEDIA_ACCEPT} onChange={handleFiles} className="hidden" />
+      <input ref={folderInputRef} type="file" multiple {...{ webkitdirectory: '' }} onChange={handleFolder} className="hidden" />
 
       {!tool && (
         <header className={cn('flex shrink-0 items-center gap-0.5 px-2', !isUpright && 'relative col-span-2 border-b border-slate-200 dark:border-slate-800', isSideways ? 'h-11' : 'h-14 lg:px-3')}>
@@ -1174,12 +1268,18 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           tool?.name === 'tap' && 'hidden',
           !tool && !isUpright && 'col-start-2 row-start-2',
           !tool && isSideways && 'grid-cols-[minmax(0,1fr)_21rem]',
-          !tool && !isCompact && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
+          !tool && !isCompact && !isPanelHidden && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
         )}
       >
-        {!isCompact && !tool && sidePanel}
-        <div className={cn('relative min-h-0 bg-slate-100 dark:bg-[#0d0f0d]', isSideways ? 'p-1.5' : 'p-2.5 sm:p-4')}>
-          <div ref={stageRef} data-editor-area className="flex h-full min-h-0 items-center justify-center overflow-hidden">
+        {!isCompact && !tool && !isWideMedia && !isPanelHidden && sidePanel}
+        {isWideMedia && (
+          <section data-video-media aria-label={t('Media')} className="z-[5] col-span-full col-start-1 row-start-1 flex min-h-0 flex-col bg-white dark:bg-slate-950">
+            {loadingNotice}
+            <MediaList {...mediaList} onDrag={setDragged} isWide />
+          </section>
+        )}
+        <div className={cn('relative min-h-0 bg-slate-100 dark:bg-[#0d0f0d]', isSideways ? 'p-1.5' : 'p-2.5 sm:p-4', isWideMedia && 'col-start-2 row-start-1')}>
+          <div ref={stageRef} data-editor-area inert={isWideMedia} className="isolate flex h-full min-h-0 items-center justify-center overflow-hidden">
             <div ref={frameRef} data-editor-frame className="relative">
               <canvas ref={canvasRef} aria-label={t('Video preview')} onClick={pressPreview} className={cn('block bg-black motion-safe:transition-opacity motion-safe:duration-300', isEmpty && 'opacity-0')} />
               {cover && !isEmpty && (
@@ -1225,12 +1325,12 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
               {editTools.onPath && !tool && <PathDrawer onDone={editTools.onPath} onCancel={editTools.cancelPath} />}
             </div>
           </div>
-          {hasOnlyList && !isCompact && editTools.page === 'media' && (
+          {hasOnlyList && !isCompact && !isWideMedia && !isPanelHidden && editTools.page === 'media' && (
             <p className="video-welcome absolute inset-2.5 flex items-center justify-center rounded-lg border-2 border-dashed border-slate-300 px-6 text-center text-sm leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-400 sm:inset-4">
               {t('Click a file in the list to add it, or drag it to the timeline.')}
             </p>
           )}
-          {isEmpty && !progress && !isLoading && !(hasOnlyList && !isCompact && editTools.page === 'media') && (
+          {isEmpty && !progress && !isLoading && !isWideMedia && !(hasOnlyList && !isCompact && !isPanelHidden && editTools.page === 'media') && (
             <button
               type="button"
               onClick={() => (hasOnlyList ? pressTab('media') : chooseFirstFiles())}
@@ -1246,7 +1346,16 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
               </span>
             </button>
           )}
-          <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4">
+          {media.length === 0 && isUpright && isEmpty && !progress && !isLoading && canAddFolders && (
+            <div className="absolute inset-x-0 bottom-6 flex justify-center">
+              <Button variant="ghost" className="h-11 px-4" onClick={() => void chooseFolder()}>
+                <FolderPlus />
+                {t('Add a folder')}
+              </Button>
+            </div>
+          )}
+          {isPanelHidden && !tool && <div className="absolute inset-x-0 top-0 z-10 bg-white dark:bg-slate-950">{loadingNotice}</div>}
+          <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', isWideMedia ? 'bottom-4' : 'top-4')}>
             {progress && (
               <DropIn key="progress">
                 <p role="status" className="rounded-md bg-slate-950/85 px-3 py-2 text-sm font-medium tabular-nums text-white">
@@ -1274,8 +1383,8 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
             )}
           </div>
         </div>
-        {editTools.values && !tool && (
-          <aside data-video-values aria-label={t('Every value')} className="min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800">
+        {editTools.values && !tool && !isPanelHidden && (
+          <aside data-video-values aria-label={t('Every value')} inert={isWideMedia} className={cn('min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800', isWideMedia && 'col-start-3 row-start-1')}>
             {editTools.values}
           </aside>
         )}
@@ -1305,7 +1414,10 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
         <div ref={barRef} data-video-tools className={cn('flex min-w-0 shrink-0 flex-col', !isUpright && 'col-start-2 row-start-3', isSideways && 'border-t border-slate-200 dark:border-slate-800')}>
           {!isSideways && (
             <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
-              {clock}
+              <div className="flex items-center">
+                {canHidePanel && iconButton(isPanelHidden ? 'Show the tools' : 'Hide the tools', isPanelHidden ? PanelLeftOpen : PanelLeftClose, () => setWantsMoreRoom(!isPanelHidden))}
+                {clock}
+              </div>
               {playButton}
               <div className="flex items-center justify-end">
                 {!isSimple && (
@@ -1361,8 +1473,21 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
       )}
       {isMediaOpen && isUpright && <MediaDialog {...mediaList} onClose={() => setIsMediaOpen(false)} />}
       {isExportOpen && (
-        <ExportDialog name={name} timeline={timeline} byId={byId} getMedia={getOpen} isSimple={isSimple} onShape={(shape) => shape !== timeline.shape && change((current) => setShape(current, shape))} onClose={() => setIsExportOpen(false)} />
+        <ExportDialog
+          name={name}
+          timeline={timeline}
+          byId={byId}
+          getMedia={getOpen}
+          isSimple={isSimple}
+          onShape={(shape) => shape !== timeline.shape && change((current) => setShape(current, shape))}
+          onSaveProject={() => {
+            setIsExportOpen(false);
+            setToSave({ project: { ...project, name, timeline }, media });
+          }}
+          onClose={() => setIsExportOpen(false)}
+        />
       )}
+      {toSave && <ProjectFileDialog saved={toSave} onClose={() => setToSave(null)} />}
       {failed.length > 0 && (
         <FailedFiles
           files={failed}

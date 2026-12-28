@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
-import { Check, Download, Images, Share2, SlidersHorizontal } from 'lucide-react';
+import { union } from 'lodash-es';
+import { Check, Download, FileDown, Images, Share2, SlidersHorizontal } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import SendToSession from '@/components/Editor/SendToSession';
 import ReportLink from '@/components/Report/ReportLink';
@@ -30,7 +31,7 @@ import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { isComputer } from '@/lib/videoEditor/limits';
 import { getFreeSpace, isStorageFull } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
-import { SHAPES, toSeconds, type Media, type Shape, type Timeline } from '@/lib/videoEditor/types';
+import { OFFERED_SHAPES, toSeconds, type Media, type Shape, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { describeTime } from './describeTime';
 import { formatBytes } from './formatBytes';
@@ -46,6 +47,8 @@ interface ExportDialogProps {
   /** Picks good settings by itself, unless someone wants to choose. */
   isSimple: boolean;
   onShape: (shape: Shape) => void;
+  /** To go on with it on another device. */
+  onSaveProject: () => void;
   onClose: () => void;
 }
 
@@ -94,7 +97,7 @@ const Choices = <T extends string | number>({ label, items, value, getName, isDi
   </fieldset>
 );
 
-const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onClose }: ExportDialogProps) => {
+const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onSaveProject, onClose }: ExportDialogProps) => {
   const { t } = usePageText();
   const saved = useStore($exportSettings);
   /** What someone chose here in the simple mode. It doesn't change what the other one remembers. */
@@ -325,7 +328,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onClo
           <ReportLink area="video" kind="export" className="underline" />
         </p>
       )}
-      <Choices label={t('Video shape')} items={SHAPES} value={timeline.shape} getName={(item) => t(SHAPE_NAMES[item])} onChange={onShape} />
+      <Choices label={t('Video shape')} items={union(OFFERED_SHAPES, [timeline.shape])} value={timeline.shape} getName={(item) => t(SHAPE_NAMES[item])} onChange={onShape} />
       {hasChoices && (
         <>
           <Choices
@@ -391,6 +394,10 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onClo
           {t('More options')}
         </Button>
       )}
+      <Button variant="ghost" className={cn('h-11 w-full', !hasChoices && '!mt-1')} onClick={onSaveProject}>
+        <FileDown />
+        {t('Save the project as a file')}
+      </Button>
     </EditorDialog>
   );
 };

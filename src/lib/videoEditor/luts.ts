@@ -31,9 +31,15 @@ export const keepLut = async (name: string, table: LutTable): Promise<Lut> => {
   await loadLuts();
   const lut = { id: createId(), name, ...table };
   $luts.set([...$luts.get(), lut]);
+  // It works until the page closes, even without room to keep it
   await saveLut(lut).catch(() => undefined);
   return lut;
 };
+
+/** Adds a table, unless the same one is already here. */
+export const adoptLut = async (name: string, table: LutTable): Promise<Lut> =>
+  $luts.get().find((lut) => lut.name === name && lut.size === table.size && lut.values.every((value, index) => value === table.values[index])) ??
+  keepLut(name, table);
 
 /** Adds .cube files, and says which ones couldn't be read. The same table twice stays one. */
 export const addLuts = async (files: readonly File[]): Promise<{ added: Lut[]; failed: string[] }> => {
@@ -46,15 +52,7 @@ export const addLuts = async (files: readonly File[]): Promise<{ added: Lut[]; f
       failed.push(file.name);
       continue;
     }
-    const name = file.name.replace(/\.cube$/i, '');
-    const known = $luts.get().find((lut) => lut.name === name && lut.size === table.size && lut.values.every((value, index) => value === table.values[index]));
-    const lut = known ?? { id: createId(), name, ...table };
-    if (!known) {
-      $luts.set([...$luts.get(), lut]);
-      // It works until the page closes, even without room to keep it
-      await saveLut(lut).catch(() => undefined);
-    }
-    added.push(lut);
+    added.push(await adoptLut(file.name.replace(/\.cube$/i, ''), table));
   }
   return { added, failed };
 };

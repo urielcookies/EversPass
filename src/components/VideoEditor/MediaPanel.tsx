@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
-import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, Film, ListPlus, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, ChevronLeft, Film, FolderPlus, ListPlus, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -9,6 +9,7 @@ import { $mediaSort, changeMediaSort, SORT_KEYS, sortMedia, type SortKey } from 
 import { STRIP_COLUMNS } from '@/lib/videoEditor/strips';
 import type { Media } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
+import FolderTree, { FolderTile, FolderTrail, findTrail, getFilesIn, getFilesWithin, listFolders } from './FolderList';
 import { formatDuration } from './formatTime';
 
 const SORT_NAMES: Record<SortKey, string> = { date: 'Date filmed', name: 'Name', camera: 'Camera', length: 'Length' };
@@ -20,11 +21,21 @@ export interface MediaListProps {
   /** How far adding files is, while that happens. */
   progress: string | null;
   onAddFiles: () => void;
+  /** Missing where the browser can't choose folders. */
+  onAddFolder?: () => void;
+  /** The folder that is open, or an empty text for the top of the list. */
+  folder: string;
+  onFolder: (path: string) => void;
   onUse: (media: Media) => void;
   /** In the order of the list. */
   onUseAll: (media: Media[]) => void;
   /** Something is being dragged to the timeline, or not anymore. Without it, nothing can be dragged. */
   onDrag?: (media: Media | null) => void;
+}
+
+interface FilesProps extends Pick<MediaListProps, 'media' | 'usedIds' | 'folder' | 'onFolder' | 'onUse' | 'onDrag'> {
+  isWide: boolean;
+  className?: string;
 }
 
 const Picture = ({ media: { strip, stripCount = 1, kind } }: { media: Media }) => {
@@ -87,73 +98,155 @@ const SortControls = () => {
   );
 };
 
-/** Everything added to this video, with what to do with it. */
-const MediaList = ({ media, usedIds, progress, onAddFiles, onUse, onUseAll, onDrag, className }: MediaListProps & { className?: string }) => {
+/** What is in the folder that is open: its own folders first, and then its files. */
+const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, isWide, className }: FilesProps) => {
   const { t } = usePageText();
   const listRef = useRef<HTMLDivElement>(null);
+  const folders = listFolders(media, folder);
+  const groups = sortMedia(getFilesIn(media, folder), useStore($mediaSort));
+  const gridClass = cn('grid', isWide ? 'grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-3.5 gap-y-4' : 'grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-x-2.5 gap-y-3');
+  useGlide(listRef, [...folders.map(({ path }) => path), ...groups.flatMap(({ items }) => items).map(({ id }) => id)].join());
+
+  return (
+    <div ref={listRef} className={cn('relative min-h-0 flex-1 overflow-y-auto px-3.5 pb-4 [scrollbar-width:thin] motion-safe:animate-in motion-safe:fade-in', className)}>
+      {folders.length > 0 && (
+        <ul aria-label={t('Folders')} className={cn(gridClass, 'mb-3')}>
+          {folders.map((item) => (
+            <li key={item.path} data-glide={item.path} className="min-w-0">
+              <FolderTile folder={item} onOpen={onFolder} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {groups.map(({ camera, items }) => (
+        <section key={camera ?? ''} className="mb-3">
+          {camera !== undefined && <h3 className="mb-1.5 truncate text-xs font-semibold text-slate-600 dark:text-slate-400">{camera ?? t('Camera unknown')}</h3>}
+          <ul className={gridClass}>
+            {items.map((item) => (
+              <li key={item.id} data-glide={item.id} className="min-w-0">
+                <button
+                  type="button"
+                  title={t(item.kind === 'music' ? 'Add {name} at the red line' : 'Add {name} at the end', { name: item.name })}
+                  draggable={onDrag !== undefined}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'copy';
+                    event.dataTransfer.setData('text/plain', item.name);
+                    onDrag?.(item);
+                  }}
+                  onDragEnd={() => onDrag?.(null)}
+                  onClick={() => onUse(item)}
+                  className="relative block w-full rounded text-left hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                >
+                  <Picture media={item} />
+                  {usedIds.has(item.id) && (
+                    <span title={t('In your video')} className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-sky-600 text-white motion-safe:animate-in motion-safe:zoom-in-50">
+                      <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
+                      <span className="sr-only">{t('In your video')}</span>
+                    </span>
+                  )}
+                  <span className="mt-1 flex gap-1.5 text-xs">
+                    <span className="min-w-0 flex-1 truncate font-medium">{item.name.replace(/\.[^.]+$/, '')}</span>
+                    <span className="shrink-0 tabular-nums text-slate-500 dark:text-slate-400">{formatDuration(item.duration)}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+};
+
+/** Everything added to this video, with what to do with it. With room for it, the folders get a place of their own. */
+const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, onFolder, onUse, onUseAll, onDrag, isWide = false, className }: MediaListProps & { isWide?: boolean; className?: string }) => {
+  const { t } = usePageText();
   const sort = useStore($mediaSort);
-  const groups = sortMedia(media, sort);
-  const inOrder = groups.flatMap(({ items }) => items);
-  const unused = inOrder.filter(({ id, kind }) => kind !== 'music' && !usedIds.has(id));
+  // Its last file can be gone
+  const open = getFilesWithin(media, folder).length > 0 ? folder : '';
+  const trail = findTrail(media, open);
+  const unused = sortMedia(getFilesWithin(media, open), sort)
+    .flatMap(({ items }) => items)
+    .filter(({ id, kind }) => kind !== 'music' && !usedIds.has(id));
   /** Sideways there's only room for one row of them. */
   const buttonClass = 'h-10 w-full [[data-sideways]_&]:min-w-0 [[data-sideways]_&]:flex-1 [[data-sideways]_&]:gap-1 [[data-sideways]_&]:px-1.5 [[data-sideways]_&]:text-xs';
-  useGlide(listRef, inOrder.map(({ id }) => id).join());
+  const isBusy = progress !== null;
+  const files = <Files key={open} media={media} usedIds={usedIds} folder={open} onFolder={onFolder} onUse={onUse} onDrag={onDrag} isWide={isWide} className={className} />;
+
+  const addButton = (
+    <Button variant="primary-cta" className={cn(buttonClass, !isWide && 'min-w-0 flex-1')} disabled={isBusy} onClick={onAddFiles}>
+      {!isBusy && <Plus />}
+      {progress ? (
+        <span className="truncate">{progress}</span>
+      ) : (
+        <>
+          <span className="[[data-sideways]_&]:sr-only">{t('Add clips or audio')}</span>
+          <span className="hidden [[data-sideways]_&]:inline" aria-hidden>
+            {t('Clips')}
+          </span>
+        </>
+      )}
+    </Button>
+  );
+  const unusedButton = unused.length > 0 && (
+    <Button variant="secondary-cta" className={buttonClass} disabled={isBusy} onClick={() => onUseAll(unused)}>
+      <ListPlus />
+      {t('Add all unused ({count})', { count: unused.length })}
+    </Button>
+  );
+
+  if (isWide) {
+    return (
+      <div className="flex min-h-0 flex-1">
+        <div className="flex w-60 shrink-0 flex-col gap-2 overflow-y-auto border-r border-slate-200 p-3.5 [scrollbar-width:thin] dark:border-slate-800">
+          {addButton}
+          {onAddFolder && (
+            <Button variant="secondary-cta" className={buttonClass} disabled={isBusy} onClick={onAddFolder}>
+              <FolderPlus />
+              {t('Add a folder')}
+            </Button>
+          )}
+          <div className="mt-2">
+            <FolderTree media={media} folder={open} onOpen={onFolder} />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex shrink-0 items-center gap-3 px-2.5 py-2.5">
+            <FolderTrail media={media} folder={open} onOpen={onFolder} />
+            {unusedButton && <div className="shrink-0">{unusedButton}</div>}
+            <div className="w-44 shrink-0">
+              <SortControls />
+            </div>
+          </div>
+          {files}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>
       <div className="shrink-0 space-y-2 p-3.5 pb-2.5 [[data-sideways]_&]:space-y-1 [[data-sideways]_&]:px-2.5 [[data-sideways]_&]:py-2">
         <div className="flex flex-col gap-2 [[data-sideways]_&]:flex-row">
-          <Button variant="primary-cta" className={buttonClass} disabled={progress !== null} onClick={onAddFiles}>
-            {progress === null && <Plus />}
-            {progress ?? t('Add clips or audio')}
-          </Button>
-          {unused.length > 0 && (
-            <Button variant="secondary-cta" className={buttonClass} disabled={progress !== null} onClick={() => onUseAll(unused)}>
-              <ListPlus />
-              {t('Add all unused ({count})', { count: unused.length })}
-            </Button>
-          )}
+          <div className="flex gap-2 [[data-sideways]_&]:min-w-0 [[data-sideways]_&]:flex-1">
+            {addButton}
+            {onAddFolder && (
+              <Button variant="secondary-cta" size="icon" className="h-10 w-10 shrink-0" disabled={isBusy} onClick={onAddFolder} aria-label={t('Add a folder')} title={t('Add a folder')}>
+                <FolderPlus />
+              </Button>
+            )}
+          </div>
+          {unusedButton}
         </div>
-        {media.length > 1 && <SortControls />}
+        {trail.length > 0 && (
+          <Button variant="ghost" className="h-10 w-full justify-start gap-1.5 px-1.5 text-sm font-semibold" onClick={() => onFolder(trail.at(-2)?.path ?? '')} aria-label={t('Back from {name}', { name: trail[trail.length - 1].name })}>
+            <ChevronLeft className="!size-5" />
+            <span className="truncate">{trail[trail.length - 1].name}</span>
+          </Button>
+        )}
+        {getFilesIn(media, open).length > 1 && <SortControls />}
       </div>
-      <div ref={listRef} className={cn('relative min-h-0 flex-1 overflow-y-auto px-3.5 pb-4 [scrollbar-width:thin]', className)}>
-        {groups.map(({ camera, items }) => (
-          <section key={camera ?? ''} className="mb-3">
-            {camera !== undefined && <h3 className="mb-1.5 truncate text-xs font-semibold text-slate-600 dark:text-slate-400">{camera ?? t('Camera unknown')}</h3>}
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-x-2.5 gap-y-3">
-              {items.map((item) => (
-                <li key={item.id} data-glide={item.id} className="min-w-0">
-                  <button
-                    type="button"
-                    title={t(item.kind === 'music' ? 'Add {name} at the red line' : 'Add {name} at the end', { name: item.name })}
-                    draggable={onDrag !== undefined}
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = 'copy';
-                      event.dataTransfer.setData('text/plain', item.name);
-                      onDrag?.(item);
-                    }}
-                    onDragEnd={() => onDrag?.(null)}
-                    onClick={() => onUse(item)}
-                    className="relative block w-full rounded text-left hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-                  >
-                    <Picture media={item} />
-                    {usedIds.has(item.id) && (
-                      <span title={t('In your video')} className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-sky-600 text-white motion-safe:animate-in motion-safe:zoom-in-50">
-                        <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
-                        <span className="sr-only">{t('In your video')}</span>
-                      </span>
-                    )}
-                    <span className="mt-1 flex gap-1.5 text-xs">
-                      <span className="min-w-0 flex-1 truncate font-medium">{item.name.replace(/\.[^.]+$/, '')}</span>
-                      <span className="shrink-0 tabular-nums text-slate-500 dark:text-slate-400">{formatDuration(item.duration)}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+      {files}
     </>
   );
 };

@@ -12,6 +12,8 @@ export const toSeconds = (ticks: number): number => ticks / TICKS_PER_SECOND;
 
 export const SHAPES = ['landscape', 'portrait', 'square'] as const;
 export type Shape = (typeof SHAPES)[number];
+/** Square isn't offered anymore, but older videos can still have it. */
+export const OFFERED_SHAPES: readonly Shape[] = ['landscape', 'portrait'];
 
 /** Width divided by height. */
 export const SHAPE_RATIOS: Record<Shape, number> = { landscape: 16 / 9, portrait: 9 / 16, square: 1 };
@@ -285,6 +287,12 @@ export interface Media {
   copy?: Blob;
   /** This device can't read it, so our own decoder makes its copy, and only that one plays. */
   isUnreadable?: boolean;
+  /** The folders it was added from, like "Trip/Day 1". */
+  folder?: string;
+  /** The first of those folders, when it isn't copied. Browsers can ask for all of its files at once. */
+  folderLink?: FileSystemDirectoryHandle;
+  /** It came in a project file, and this device hasn't tried to read it yet. */
+  isFromElsewhere?: boolean;
 }
 
 /** A voice that was recorded here is a sound too, but no style or beat comes from it. */

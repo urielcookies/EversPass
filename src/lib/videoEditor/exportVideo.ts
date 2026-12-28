@@ -48,7 +48,7 @@ interface ExportOptions {
   onProgress: (progress: ExportProgress) => void;
 }
 
-const FOLDER = 'video-exports';
+export const TEMPORARY_FOLDER = 'video-exports';
 const SAMPLE_RATE = 48_000;
 /** Sound is mixed in parts, because a long video's sound doesn't fit in a phone's memory. */
 const PART_SECONDS = 10;
@@ -58,7 +58,7 @@ const PROGRESS_EVERY_MS = 250;
 export const clearExports = async (): Promise<void> => {
   try {
     const root = await navigator.storage.getDirectory();
-    await root.removeEntry(FOLDER, { recursive: true });
+    await root.removeEntry(TEMPORARY_FOLDER, { recursive: true });
   } catch {
     // There was nothing to remove
   }
@@ -73,7 +73,7 @@ interface Destination {
 const createDestination = async (): Promise<Destination> => {
   try {
     const root = await navigator.storage.getDirectory();
-    const folder = await root.getDirectoryHandle(FOLDER, { create: true });
+    const folder = await root.getDirectoryHandle(TEMPORARY_FOLDER, { create: true });
     const handle = await folder.getFileHandle(`${Date.now()}.mp4`, { create: true });
     const writable = await handle.createWritable();
     return {
