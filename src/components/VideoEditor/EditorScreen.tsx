@@ -234,7 +234,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const isCompact = isNarrow || isSideways;
   const canTurn = useMediaQuery('(pointer: coarse)');
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
-  const { media: allMedia, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, improve, setIsRemoved, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
+  const { media: allMedia, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, getShown, stillCount, improve, setIsRemoved, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
   const isUpright = isCompact && !isSideways;
   const savedMode = useStore($editorMode);
   // Upright there's no room for every control. Sideways there is, also for people who only turned their phone
@@ -372,7 +372,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           hasPaintedRef.current = true;
           setIsCovered(false);
         }
-      }), getOpen, timelineRef.current, {
+      }), getShown, timelineRef.current, {
         onTime: (time) => {
           if (clockRef.current) {
             clockRef.current.textContent = formatClockRef.current(time);
@@ -399,7 +399,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The video preview could not start.');
     }
-  }, [getOpen, setIsPaused]);
+  }, [getShown, setIsPaused]);
 
   // Otherwise people would think the editor is slow
   const knowsPowerRef = useRef(false);
@@ -474,10 +474,10 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   /** Clips that got their copy, which could be the one that shows. */
   const readyCount = media.filter(({ isUnreadable, copy }) => isUnreadable && copy).length;
   useEffect(() => {
-    if (readyCount > 0 && !isPlayingRef.current) {
+    if (readyCount + stillCount > 0 && !isPlayingRef.current) {
       player?.redraw();
     }
-  }, [player, readyCount]);
+  }, [player, readyCount, stillCount]);
   // Files that were found again can be the ones that show
   useEffect(() => {
     if (!isPlayingRef.current) {

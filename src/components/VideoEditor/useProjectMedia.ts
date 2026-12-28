@@ -4,10 +4,13 @@ import { findCameraName } from '@/lib/videoEditor/cameraName';
 import { findLog } from '@/lib/videoEditor/log';
 import { createId } from '@/lib/videoEditor/timeline';
 import { findBeats, NO_BEATS } from '@/lib/videoEditor/beats';
+import { readUnreadable } from '@/lib/videoEditor/frameComposer';
 import { learnKind } from '@/lib/videoEditor/lightPreview';
+import { isComputer } from '@/lib/videoEditor/limits';
 import { askForAccess, holdLink, readSaved, type AddedFile, type MissingReason } from '@/lib/videoEditor/linkedFiles';
 import { addCopy, canRead, holdFile, inspectMedia, isPhoto, isSound, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, playOnlyCopy, prepareLog, readLog, type HeldFile, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { noteError } from '@/lib/report/lastSteps';
+import { createPainter } from '@/lib/videoEditor/painter';
 import { holdParts, needsReload } from '@/lib/videoEditor/ownParts';
 import { clearRemoved, deleteFile, isRemoved, isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia, type StoredMedia } from '@/lib/videoEditor/storage';
 import { findFilmedAt } from '@/lib/videoEditor/sortMedia';
@@ -45,6 +48,9 @@ const SAME_LENGTH = toTicks(0.1);
 const HELD_AT_ONCE = 100;
 /** Copying more than this first would take too long to see the clip. */
 const COPIED_FIRST_BYTES = 2 ** 30;
+
+/** The longest side of the picture a clip shows until it's ready. Someone can have a hundred of them. */
+const STILL_SIDE = isComputer ? 960 : 640;
 
 export interface AddProgress {
   done: number;
@@ -113,6 +119,32 @@ const openSaved = async ({ copy: small, log, motion, cleanSound, isUnreadable }:
   return open;
 };
 
+/** One picture from the middle of a clip this device can't read. */
+const readStill = async (original: NonNullable<OpenMedia['original']>, seconds: number): Promise<ImageBitmap | null> => {
+  const [width, height] = await Promise.all([original.track.getDisplayWidth(), original.track.getDisplayHeight()]);
+  const scale = Math.min(1, STILL_SIDE / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas, { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) });
+  const painter = createPainter(canvas, true);
+  try {
+    const from = seconds / 2;
+    let still: ImageBitmap | null = null;
+    for await (const picture of readUnreadable(original, canvas, 1, { from, moments: new Float64Array([from]) })) {
+      painter.paint(picture, 'fill');
+      const made = createImageBitmap(canvas);
+      picture.close();
+      still?.close();
+      still = await made;
+    }
+    return still;
+  } finally {
+    painter.dispose();
+  }
+};
+
+/** Its strip is only that one picture, which was made before the clip was ready. */
+const hasOnlyStill = ({ isUnreadable, stripCount, duration }: Media): boolean => isUnreadable === true && stripCount === 1 && toSeconds(duration) > 1;
+
 const isSameVideo = async (item: Media, file: File): Promise<boolean> => {
   const open = await openFile(file).catch(() => null);
   const info = open && (await inspectMedia(open).catch(() => null));
@@ -139,6 +171,11 @@ export const useProjectMedia = (projectId: string) => {
   const [unopened, setUnopened] = useState<FailedFile[]>([]);
   const openRef = useRef(new Map<string, OpenMedia>());
   const mediaRef = useRef<Media[]>([]);
+  /** What clips show until they are ready. */
+  const stillsRef = useRef(new Map<string, ImageBitmap>());
+  const triedStillsRef = useRef(new Set<string>());
+  const stillJobRef = useRef<Promise<void> | null>(null);
+  const [stillCount, setStillCount] = useState(0);
   const jobsRef = useRef(Promise.resolve());
   const copiesRef = useRef(Promise.resolve());
   const copyRef = useRef<(id: string, tries?: number) => void>(() => undefined);
@@ -197,6 +234,12 @@ export const useProjectMedia = (projectId: string) => {
   );
 
   const getOpen = useCallback((id: string) => openRef.current.get(id), []);
+  /** For the preview. An export reads the real clip, also when it isn't ready to play. */
+  const getShown = useCallback((id: string): OpenMedia | undefined => {
+    const open = openRef.current.get(id);
+    const picture = open?.video ? undefined : stillsRef.current.get(id);
+    return open && picture ? { ...open, picture } : open;
+  }, []);
 
   const update = useCallback((next: Media) => {
     const exists = mediaRef.current.some(({ id }) => id === next.id);
@@ -285,7 +328,7 @@ export const useProjectMedia = (projectId: string) => {
         }
         const seconds = toSeconds(item.duration);
         try {
-          if (open.video && !item.strip) {
+          if (open.video && (!item.strip || hasOnlyStill(item))) {
             await change(id, (await makeStrip(open.video, seconds, turns, open.deep !== undefined || open.log !== undefined)) ?? {});
           }
           if (open.picture && !item.strip) {
@@ -309,6 +352,49 @@ export const useProjectMedia = (projectId: string) => {
   );
 
   const getMedia = useCallback(() => mediaRef.current, []);
+  /** A picture of each clip that isn't ready. It takes about a second, and a whole copy can take minutes. */
+  const readStills = useCallback((): Promise<void> => {
+    const findNext = () =>
+      mediaRef.current.find(({ id }) => {
+        const open = openRef.current.get(id);
+        return open?.original && !open.video && !triedStillsRef.current.has(id);
+      });
+    const read = async () => {
+      for (let item = findNext(); item && !isClosedRef.current; item = findNext()) {
+        const { id, duration, strip } = item;
+        triedStillsRef.current.add(id);
+        try {
+          await turns.wait();
+          const still = await readStill(openRef.current.get(id)!.original!, toSeconds(duration));
+          if (!still || isClosedRef.current) {
+            still?.close();
+            continue;
+          }
+          stillsRef.current.set(id, still);
+          setStillCount((count) => count + 1);
+          if (!strip) {
+            await change(id, (await makePhotoStrip(still)) ?? {});
+          }
+        } catch {
+          // The clip stays black until its copy is ready
+        }
+      }
+    };
+    stillJobRef.current ??= read().finally(() => {
+      stillJobRef.current = null;
+    });
+    return stillJobRef.current;
+  }, [change, turns]);
+  const turnsAfterStills = useMemo<Turns>(
+    () => ({
+      isPaused: turns.isPaused,
+      wait: async () => {
+        await turns.wait();
+        await readStills();
+      },
+    }),
+    [readStills, turns],
+  );
   const finishSoftCopy = useCallback(
     async (id: string, small: Blob, opened: OpenMedia) => {
       const open = openRef.current.get(id);
@@ -317,17 +403,21 @@ export const useProjectMedia = (projectId: string) => {
         return;
       }
       addCopy(open, opened);
+      stillsRef.current.get(id)?.close();
+      stillsRef.current.delete(id);
       // Without room to keep it, it works until the page closes
       await change(id, { copy: small }).catch(() => undefined);
       draw(id);
     },
     [change, draw],
   );
-  const { progress: copyProgress, start: startCopies, stop: stopCopies } = useSoftCopies({ getMedia, getOpen, turns, onReady: finishSoftCopy });
+  const { progress: copyProgress, start: startCopies, stop: stopCopies } = useSoftCopies({ getMedia, getOpen, turns: turnsAfterStills, onReady: finishSoftCopy });
 
   useEffect(() => {
     isClosedRef.current = false;
     const opened = openRef.current;
+    const stills = stillsRef.current;
+    const triedStills = triedStillsRef.current;
     const load = async () => {
       const waiting: MissingFile[] = [];
       const unreadable: FailedFile[] = [];
@@ -415,6 +505,9 @@ export const useProjectMedia = (projectId: string) => {
         small?.input.dispose();
       });
       opened.clear();
+      stills.forEach((still) => still.close());
+      stills.clear();
+      triedStills.clear();
       heldRef.current.forEach(({ letGo }) => letGo());
       heldRef.current = [];
     };
@@ -634,5 +727,5 @@ export const useProjectMedia = (projectId: string) => {
   );
 
   const byId = useMemo(() => keyBy(media, 'id'), [media]);
-  return { media, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, improve, setIsRemoved, add, allowAccess, findAgain, setIsPaused };
+  return { media, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, getShown, stillCount, improve, setIsRemoved, add, allowAccess, findAgain, setIsPaused };
 };

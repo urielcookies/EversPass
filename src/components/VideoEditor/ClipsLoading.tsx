@@ -30,7 +30,7 @@ const ClipsLoading = ({ progress: { isWorking, done, total, share, secondsLeft }
           <p className="tabular-nums text-slate-600 dark:text-slate-400">
             {isWorking
               ? `${secondsLeft === null ? t('Getting started') : t('{time} left', { time: describeTime(t, secondsLeft) })}. ${t('You can already edit.')}`
-              : t('They show up black until then.')}
+              : t('Until then you only see a picture of them.')}
           </p>
         </div>
         <Button variant="ghost" className="h-10 shrink-0 px-3" onClick={isWorking ? onStop : onContinue}>

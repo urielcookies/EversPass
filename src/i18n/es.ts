@@ -1010,7 +1010,7 @@ export const es: Record<string, string> = {
   "1 clip isn't ready yet": 'Falta 1 clip por preparar',
   "{count} clips aren't ready yet": 'Faltan {count} clips por preparar',
   '{done} of {total} clips': '{done} de {total} clips',
-  'They show up black until then.': 'Se ven en negro hasta entonces.',
+  'Until then you only see a picture of them.': 'Hasta entonces solo ves una imagen de ellos.',
   'Some clips are still getting ready. Export when they are done.': 'Algunos clips aún se están preparando. Exporta cuando terminen.',
   '{time} left': '{time} restantes',
   'Your video is ready': 'Tu video está listo',
