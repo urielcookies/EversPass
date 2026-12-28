@@ -91,7 +91,7 @@ const TapCuts = ({ sources, byId, length, player, isPlaying, subscribeTime, onCa
         type="button"
         onPointerDown={(event) => event.button === 0 && tap()}
         onContextMenu={(event) => event.preventDefault()}
-        className="relative flex min-h-0 w-full flex-1 touch-none select-none flex-col items-center justify-center gap-6 overflow-hidden rounded-lg bg-sky-600 px-4 text-white [-webkit-touch-callout:none] active:bg-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
+        className="relative flex min-h-0 w-full flex-1 touch-none select-none flex-col items-center justify-center gap-6 [[data-sideways]_&]:flex-row overflow-hidden rounded-lg bg-sky-600 px-4 text-white [-webkit-touch-callout:none] active:bg-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
       >
         <span ref={flashRef} aria-hidden className="absolute inset-0 bg-white opacity-0" />
         {media && (

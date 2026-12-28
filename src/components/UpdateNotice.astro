@@ -14,7 +14,7 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
   id="update-notice"
   role="status"
   data-in-editor={isEditor}
-  class="pointer-events-none fixed inset-x-0 top-20 z-[45] flex flex-col items-center gap-2 px-4 [[data-photo-open]_&]:top-[8.25rem] lg:[[data-photo-open]_&]:top-28"
+  class="pointer-events-none fixed inset-x-0 top-20 z-[45] flex flex-col items-center gap-2 px-4 [[data-photo-open]_&]:top-[8.25rem] lg:[[data-photo-open]_&]:top-28 [[data-video-open]_&]:!top-16"
 >
   <div
     data-update-bar

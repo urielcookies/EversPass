@@ -7,11 +7,11 @@ import { arriveInTurn } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { ToolButton, type Tool } from './controls';
 
-const TABS = ['cut', 'text', 'look', 'sound'] as const;
+export const TABS = ['cut', 'text', 'look', 'sound'] as const;
 /** Adjust is only for phones in the pro mode. Computers have room to show it all the time. */
 export type ToolTab = (typeof TABS)[number] | 'adjust';
 
-const TAB_NAMES: Record<ToolTab, { name: string; icon: LucideIcon }> = {
+export const TAB_NAMES: Record<ToolTab, { name: string; icon: LucideIcon }> = {
   cut: { name: 'Cut', icon: Scissors },
   text: { name: 'Text', icon: Type },
   look: { name: 'Color', icon: Palette },

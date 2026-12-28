@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type DragEvent,
   type PointerEvent,
   type Ref,
 } from 'react';
@@ -15,6 +16,8 @@ import { arrive } from '@/lib/motion';
 import { startsBar, type BeatMark } from '@/lib/videoEditor/beatCuts';
 import type { Player } from '@/lib/videoEditor/player';
 import {
+  addLayer,
+  addMedia,
   findSnap,
   getDropIndex,
   getEdges,
@@ -32,7 +35,7 @@ import {
   updateTrack,
   VIDEO_TRACK_ID,
 } from '@/lib/videoEditor/timeline';
-import { toSeconds, toTicks, type Media, type Timeline as TimelineData, type Track } from '@/lib/videoEditor/types';
+import { toSeconds, toTicks, type Clip, type Media, type Timeline as TimelineData, type Track } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { PIECE_WIDTH } from './ClipPicture';
 import { drawRuler, RULER_HEIGHT } from './drawRuler';
@@ -54,6 +57,10 @@ interface TimelineProps {
   isFileMissing: (mediaId: string) => boolean;
   /** How many clips are still being added at the end. */
   comingClips: number;
+  /** A file from the list that someone is dragging right now. */
+  dragged: Media | null;
+  /** The video with that file in it, where it begins, and its new clip. */
+  onDropMedia: (next: TimelineData, start: number, newId: string) => void;
   player: Player | null;
   subscribeTime: (onTime: (time: number) => void) => () => void;
   selectedId: string | null;
@@ -66,6 +73,8 @@ interface TimelineProps {
   stickyMarks: BeatMark[];
   /** Leaves room for something else on a phone. */
   isShort?: boolean;
+  /** Only as high as it has to be, for a phone that is held sideways. */
+  isLow?: boolean;
   /** Shows only the most used controls. */
   isSimple: boolean;
   onSelect: (id: string | null) => void;
@@ -92,6 +101,12 @@ interface Gesture {
   gap: number;
 }
 
+/** Where a file from the list would go. */
+interface DropPlace {
+  next: TimelineData;
+  clip: Clip;
+}
+
 const MIN_ZOOM = 2;
 const MAX_ZOOM = 240;
 const LEFT_SPACE = 16;
@@ -116,6 +131,8 @@ const Timeline = ({
   drawingIds,
   isFileMissing,
   comingClips,
+  dragged,
+  onDropMedia,
   player,
   subscribeTime,
   selectedId,
@@ -124,6 +141,7 @@ const Timeline = ({
   beatMarks,
   stickyMarks,
   isShort,
+  isLow,
   isSimple,
   onSelect,
   onChange,
@@ -136,6 +154,7 @@ const Timeline = ({
   const [width, setWidth] = useState(0);
   const [drag, setDrag] = useState<{ id: string; left: number } | null>(null);
   const [isStill, setIsStill] = useState(false);
+  const [drop, setDrop] = useState<DropPlace | null>(null);
 
   const areaRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -150,7 +169,7 @@ const Timeline = ({
   const snappedRef = useRef<number | null>(null);
   const hasFitRef = useRef(false);
 
-  const heights: Record<Track['kind'], number> = isCompact ? { video: 58, music: 44, layer: 40, text: 32 } : { video: 66, music: 48, layer: 44, text: 34 };
+  const heights: Record<Track['kind'], number> = isLow ? { video: 38, music: 24, layer: 28, text: 24 } : isCompact ? { video: 58, music: 44, layer: 40, text: 32 } : { video: 66, music: 48, layer: 44, text: 34 };
   const length = getLength(timeline);
   const latestRef = useRef({ timeline, isCompact, isSnapping, beatMarks, stickyMarks, player, selectedId, length });
   latestRef.current = { timeline, isCompact, isSnapping, beatMarks, stickyMarks, player, selectedId, length };
@@ -644,6 +663,72 @@ const Timeline = ({
     }
   };
 
+  const getTrackAt = (y: number): Track | undefined => {
+    let bottom = contentRef.current?.getBoundingClientRect().top ?? 0;
+    return timeline.tracks.find((track) => {
+      bottom += heights[track.kind] + TRACK_GAP;
+      return y < bottom;
+    });
+  };
+
+  /** Videos go between the clips closest to the pointer, or on top when it's over a track for that. Songs begin right there. */
+  const findDrop = (media: Media, x: number, y: number): { place: DropPlace; guide: number | null } | null => {
+    const time = Math.max(0, toTicks((x - getLeft()) / viewRef.current.zoom));
+    const isLayer = media.kind !== 'music' && getTrackAt(y)?.kind === 'layer';
+    const isMain = media.kind !== 'music' && !isLayer;
+    if (isMain && getTrack(timeline, VIDEO_TRACK_ID)?.isLocked) {
+      return null;
+    }
+    const guide = isMain ? null : snap(time, '', timeline);
+    const added = isLayer ? addLayer(timeline, media, guide ?? time) : addMedia(timeline, [media], guide ?? time);
+    const newId = 'newId' in added ? added.newId : added.ids[0];
+    const clip = added.timeline.clips.find(({ id }) => id === newId);
+    return clip ? { place: { next: added.timeline, clip }, guide } : null;
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!dragged) {
+      return;
+    }
+    event.preventDefault();
+    const x = event.clientX - (areaRef.current?.getBoundingClientRect().left ?? 0);
+    const view = viewRef.current;
+    if (!isCompact && (x < EDGE || x > view.width - EDGE)) {
+      setScroll(view.scroll + (x < EDGE ? -EDGE : EDGE) / 2);
+    }
+    const found = findDrop(dragged, x, event.clientY);
+    event.dataTransfer.dropEffect = found ? 'copy' : 'none';
+    showGuide(found?.guide ?? null);
+    place();
+    setDrop((current) => (current && found && current.clip.start === found.place.clip.start && current.clip.trackId === found.place.clip.trackId ? current : (found?.place ?? null)));
+  };
+
+  const clearDrop = useCallback(() => {
+    setDrop(null);
+    snappedRef.current = null;
+    viewRef.current.guide = null;
+    place();
+  }, [place]);
+
+  // It can also end anywhere else on the screen
+  useEffect(() => {
+    if (!dragged) {
+      clearDrop();
+    }
+  }, [clearDrop, dragged]);
+
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
+    if (!dragged) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (drop) {
+      onDropMedia(drop.next, drop.clip.start, drop.clip.id);
+    }
+    clearDrop();
+  };
+
   const toggleTrack = (track: Track, key: 'isMuted' | 'isLocked') => {
     onChange((current) => updateTrack(current, track.id, { [key]: !track[key] }));
     if (key === 'isLocked') {
@@ -675,7 +760,14 @@ const Timeline = ({
   return (
     <section
       aria-label={t('Timeline')}
-      className={cn('flex shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]', isShort ? 'max-h-[8.75rem]' : 'max-h-[42dvh]')}
+      onDragOver={handleDragOver}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          clearDrop();
+        }
+      }}
+      onDrop={handleDrop}
+      className={cn('flex shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]', isLow ? 'max-h-[6.75rem]' : isShort ? 'max-h-[8.75rem]' : 'max-h-[42dvh]')}
     >
       {!isCompact && (
         <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', isSimple ? 'w-32' : 'w-40')}>
@@ -750,6 +842,13 @@ const Timeline = ({
                   visibleTo={visibleFrom + width + PIECE_WIDTH * 2}
                 />
               ))}
+              {drop?.clip.trackId === track.id && (
+                <span
+                  aria-hidden
+                  className={cn('pointer-events-none absolute inset-y-0 z-[31] rounded-[5px]', track.kind === 'video' ? '-ml-[3px] w-1.5 bg-sky-600 dark:bg-sky-300' : 'border-2 border-dashed border-sky-600 bg-sky-500/20 dark:border-sky-300')}
+                  style={{ left: toSeconds(drop.clip.start) * zoom, ...(track.kind !== 'video' && { width: toSeconds(drop.clip.duration) * zoom }) }}
+                />
+              )}
               {track.kind === 'video' && comingClips > 0 && (
                 <div aria-hidden className="pointer-events-none absolute inset-y-0 left-full z-[16] flex motion-safe:animate-pulse">
                   {times(comingClips, (index) => (

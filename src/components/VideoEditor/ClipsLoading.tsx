@@ -18,8 +18,8 @@ const ClipsLoading = ({ progress: { isWorking, done, total, share, secondsLeft }
   const count = total - done;
   return (
     <section aria-label={t('Getting your clips ready')} className="shrink-0 border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-      <div className="flex items-center gap-3 px-3 py-2 lg:px-4">
-        <div className="min-w-0 flex-1 text-sm">
+      <div className="flex items-center gap-3 px-3 py-2 lg:px-4 [[data-sideways]_&]:gap-1 [[data-sideways]_&]:py-1">
+        <div className="min-w-0 flex-1 text-sm [[data-sideways]_&]:text-[11px] [[data-sideways]_&]:leading-snug">
           <p className="font-semibold tabular-nums">
             {isWorking
               ? `${t('Getting your clips ready')} ${percent}%`
@@ -37,7 +37,7 @@ const ClipsLoading = ({ progress: { isWorking, done, total, share, secondsLeft }
                   .join(' · ')
               : t('They show up black until then.')}
           </p>
-          {isWorking && <p className="text-slate-600 dark:text-slate-400">{t('Keep this page open, and plug in your device if you can.')}</p>}
+          {isWorking && <p className="text-slate-600 dark:text-slate-400">{t("You can start editing now. Clips that aren't ready show up black, and you can export when all are done.")}</p>}
         </div>
         <Button variant="ghost" className="h-10 shrink-0 px-3" onClick={isWorking ? onStop : onContinue}>
           {isWorking ? t('Stop') : t('Go on')}

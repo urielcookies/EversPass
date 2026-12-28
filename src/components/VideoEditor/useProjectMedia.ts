@@ -9,6 +9,7 @@ import { askForAccess, holdLink, readLink, type AddedFile, type MissingReason } 
 import { addCopy, canRead, holdFile, inspectMedia, isPhoto, isSound, makeCopy, makePeaks, makePhotoStrip, makeStrip, MediaError, openMedia, openPhoto, playOnlyCopy, prepareLog, readLog, type HeldFile, type OpenMedia, type Turns } from '@/lib/videoEditor/media';
 import { noteError } from '@/lib/report/lastSteps';
 import { deleteFile, isStorageFull, listMedia, loadFile, protectStorage, saveFile, saveLink, saveMedia } from '@/lib/videoEditor/storage';
+import { findFilmedAt } from '@/lib/videoEditor/sortMedia';
 import { isSongFile, toSeconds, toTicks, type Media, type MediaProblem } from '@/lib/videoEditor/types';
 import { useSoftCopies } from './useSoftCopies';
 
@@ -325,6 +326,11 @@ export const useProjectMedia = (projectId: string) => {
               open.copy = isTooBright ? undefined : open.copy;
               void saveMedia(saved[index]).catch(() => undefined);
             }
+            // Added before the list could be sorted
+            if (file instanceof Blob && open && item.filmedAt === undefined) {
+              saved[index] = { ...saved[index], filmedAt: await findFilmedAt(open, file) };
+              void saveMedia(saved[index]).catch(() => undefined);
+            }
             if (open) {
               opened.set(item.id, open);
             } else {
@@ -419,7 +425,7 @@ export const useProjectMedia = (projectId: string) => {
       openRef.current.set(item.id, open);
       setMissing((current) => current.filter(({ id }) => id !== item.id));
       // The timeline asks again which files are there
-      update({ ...item });
+      update({ ...item, filmedAt: item.filmedAt ?? (await findFilmedAt(open, file)) });
       draw(item.id);
       void startCopies();
       return true;
@@ -482,7 +488,8 @@ export const useProjectMedia = (projectId: string) => {
         await prepareLog(open, log);
         await learnKind(open);
         const camera = info.kind === 'video' ? await findCameraName(file).catch(() => null) : null;
-        return { id, projectId, name, size: file.size, ...info, log, camera, ...(isVoice && { isVoice }) };
+        const filmedAt = await findFilmedAt(open, file);
+        return { id, projectId, name, size: file.size, ...info, log, camera, filmedAt, ...(isVoice && { isVoice }) };
       };
       /** Says whether the clip has a copy now, so the file isn't needed anymore. */
       const addOne = async (added: AddedFile): Promise<boolean> => {

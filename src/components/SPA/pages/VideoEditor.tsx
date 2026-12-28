@@ -85,10 +85,12 @@ const VideoEditor = () => {
     rememberOpen(openId);
     // The nav bar is shorter while something is being edited
     document.documentElement.toggleAttribute('data-photo-open', openId !== null);
+    // A video needs all the room there is, so here it leaves
+    document.documentElement.toggleAttribute('data-video-open', openId !== null);
     if (openId && !isVideoStep(window.history.state)) {
       setHistoryStep('pushState', true);
     }
-    return () => document.documentElement.removeAttribute('data-photo-open');
+    return () => ['data-photo-open', 'data-video-open'].forEach((name) => document.documentElement.removeAttribute(name));
   }, [hasLoaded, openId]);
 
   const change = useCallback((id: string, changes: Partial<VideoProject>) => {

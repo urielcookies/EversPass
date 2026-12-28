@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDownWideNarrow, AudioLines, Blend, Copy, Drum, Ear, Film, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, Moon, Move, Pencil, Rewind, Route, Scissors, Snowflake, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { ArrowDownWideNarrow, AudioLines, Blend, Copy, Drum, Ear, Film, GalleryHorizontal, Gauge, Images, Layers, ListMusic, Mic, Moon, Move, Pencil, Rewind, Route, Scissors, Snowflake, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { noteStep } from '@/lib/report/lastSteps';
@@ -48,6 +48,8 @@ interface EditToolsOptions {
   onMessage: (message: string) => void;
   onResult: () => void;
   onAddClips: () => void;
+  /** Opens the list of files, which the pro mode has instead of adding right away. */
+  onMedia: () => void;
   onAddAudio: () => void;
   onRecord: () => void;
   onAddLayer: () => void;
@@ -292,9 +294,10 @@ export const useEditTools = (options: EditToolsOptions) => {
     onResult();
   };
 
+  const mediaTool: Tool = { label: 'Media', icon: Images, onClick: options.onMedia };
   const tools: Record<ToolTab, Tool[]> = {
     cut: [
-      { label: 'Add clips', icon: Film, onClick: options.onAddClips },
+      options.isPro ? mediaTool : { label: 'Add clips', icon: Film, onClick: options.onAddClips },
       { label: 'Split', icon: SquareSplitHorizontal, onClick: options.onSplit, isDisabled: isEmpty },
       { label: 'Freeze', icon: Snowflake, onClick: options.onFreeze, isDisabled: isEmpty },
       { label: 'Delete', icon: Trash2, onClick: options.onDelete, isDisabled: !selected, isRed: true },
@@ -323,7 +326,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     look: color.tools,
     adjust: [],
     sound: [
-      { label: 'Add audio', icon: AudioLines, onClick: options.onAddAudio },
+      options.isPro ? mediaTool : { label: 'Add audio', icon: AudioLines, onClick: options.onAddAudio },
       { label: 'Record your voice', icon: Mic, onClick: options.onRecord },
       { label: 'Volume', icon: Volume2, onClick: () => openTray('volume'), isDisabled: timeline.clips.length === 0 },
       {

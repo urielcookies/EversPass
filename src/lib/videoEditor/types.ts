@@ -275,6 +275,8 @@ export interface Media {
   log?: LogKind | null;
   /** What filmed it. Null means someone looked and the file doesn't say. */
   camera?: string | null;
+  /** When it was filmed, in milliseconds. Null means someone looked and nothing says it. */
+  filmedAt?: number | null;
   /** How the camera moved, once someone wanted a clip of it steady. */
   motion?: Motion;
   /** Its sound with less noise. */

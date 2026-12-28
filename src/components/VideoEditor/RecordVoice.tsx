@@ -185,7 +185,7 @@ const RecordVoice = ({ player, length, isPlaying, subscribeTime, onCancel, onFin
             : t('Press the button and talk.');
 
   return (
-    <section aria-label={t('Record your voice')} className="shrink-0 space-y-3 border-t border-slate-200 px-4 pb-4 pt-3 dark:border-slate-800">
+    <section aria-label={t('Record your voice')} className="shrink-0 space-y-3 border-t border-slate-200 px-4 pb-4 pt-3 dark:border-slate-800 [[data-sideways]_&]:w-[21rem] [[data-sideways]_&]:overflow-y-auto [[data-sideways]_&]:border-l [[data-sideways]_&]:border-t-0">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="font-bold leading-tight [font-stretch:112%]">{t('Record your voice')}</h2>
