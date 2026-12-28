@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { clamp } from 'lodash-es';
 import type { LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
@@ -64,6 +65,31 @@ export const Chips = <T extends string | number | null>({ label, items, value, o
   </div>
 );
 
+/** The bar and the button are drawn here, because every browser draws its own differently. */
+const RANGE_CLASS =
+  'cursor-pointer touch-pan-y appearance-none rounded-full bg-transparent [--bar:theme(colors.slate.300)] [--fill:theme(colors.sky.500)] [--thumb:1rem] focus-visible:outline-none dark:[--bar:theme(colors.slate.700)] [@media(pointer:coarse)]:[--thumb:1.5rem] [&::-moz-range-thumb]:box-border [&::-moz-range-thumb]:h-[--thumb] [&::-moz-range-thumb]:w-[--thumb] [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-solid [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-slate-900 dark:[&::-moz-range-thumb]:border-slate-950 dark:[&::-moz-range-thumb]:bg-slate-50 [&::-moz-range-track]:bg-transparent [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:box-border [&::-webkit-slider-thumb]:h-[--thumb] [&::-webkit-slider-thumb]:w-[--thumb] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-solid [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-slate-900 dark:[&::-webkit-slider-thumb]:border-slate-950 dark:[&::-webkit-slider-thumb]:bg-slate-50 focus-visible:[&::-moz-range-thumb]:ring-2 focus-visible:[&::-moz-range-thumb]:ring-sky-500 focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-sky-500';
+
+type RangeProps = Omit<ComponentProps<'input'>, 'type' | 'value' | 'min' | 'max'> & { value: number; min: number; max: number };
+
+/** Only the slider itself. Its color begins at zero, which is in the middle when it goes both ways. */
+export const Range = ({ value, min, max, className, style, ...rest }: RangeProps) => {
+  // The button never leaves the bar, so its middle can't reach the ends
+  const toPlace = (of: number) => `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${(clamp(of, min, max) - min) / (max - min)})`;
+  const zero = clamp(0, min, max);
+  const [from, to] = [zero === min ? '0%' : toPlace(Math.min(zero, value)), toPlace(Math.max(zero, value))];
+  return (
+    <input
+      {...rest}
+      type="range"
+      min={min}
+      max={max}
+      value={value}
+      className={cn(RANGE_CLASS, className)}
+      style={{ ...style, background: `linear-gradient(to right, var(--bar) ${from}, var(--fill) ${from}, var(--fill) ${to}, var(--bar) ${to}) center / 100% 3px no-repeat` }}
+    />
+  );
+};
+
 interface SliderProps {
   label: string;
   value: number;
@@ -84,8 +110,7 @@ export const Slider = ({ label, value, min, max, step, usual, format, onChange, 
       <span>{label}</span>
       <span className="tabular-nums text-slate-600 dark:text-slate-400">{format(value)}</span>
     </span>
-    <input
-      type="range"
+    <Range
       min={min}
       max={max}
       step={step}
@@ -97,10 +122,56 @@ export const Slider = ({ label, value, min, max, step, usual, format, onChange, 
         onChange(usual);
         onDone();
       }}
-      className="mt-1 h-6 w-full cursor-pointer accent-sky-600 dark:accent-sky-300"
+      className="mt-1 h-6 w-full"
     />
   </label>
 );
+
+interface NumberFieldProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  unit: string;
+  onChange: (value: number) => void;
+}
+
+/** For an exact number. It counts when someone presses Enter or leaves the field. */
+export const NumberField = ({ label, value, min, max, unit, onChange }: NumberFieldProps) => {
+  const shown = String(Number(value.toFixed(2)));
+  const [text, setText] = useState(shown);
+  useEffect(() => setText(shown), [shown]);
+
+  const save = () => {
+    // Some keyboards only have a comma
+    const typed = Number.parseFloat(text.replace(',', '.'));
+    const next = Number.isFinite(typed) ? clamp(typed, min, max) : value;
+    setText(String(Number(next.toFixed(2))));
+    if (Math.abs(next - value) >= 0.005) {
+      onChange(next);
+    }
+  };
+
+  return (
+    <label className="flex items-center justify-between gap-3 text-sm">
+      <span>{label}</span>
+      <span className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
+        <input
+          type="text"
+          inputMode="decimal"
+          enterKeyHint="done"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onFocus={(event) => event.target.select()}
+          onBlur={save}
+          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+          className="h-10 w-20 rounded border border-slate-300 bg-transparent px-2 text-right text-base tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:text-slate-100"
+        />
+        {unit}
+      </span>
+    </label>
+  );
+};
 
 /** For what stands next to each other in a row, and below each other in a panel. */
 export const TRAY_ROW = 'flex items-center gap-3 [[data-tool-panel]_&]:flex-col [[data-tool-panel]_&]:items-stretch';

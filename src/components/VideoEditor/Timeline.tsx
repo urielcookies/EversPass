@@ -68,6 +68,8 @@ interface TimelineProps {
   isCompact: boolean;
   /** The playhead stays in the middle and the timeline moves under it, for fingers. */
   isCentered: boolean;
+  /** Without them, only the icons of the tracks show, which leaves more room. */
+  hasNames: boolean;
   isSnapping: boolean;
   /** Where the song's beats are, to show them. */
   beatMarks: BeatMark[];
@@ -138,6 +140,7 @@ const Timeline = ({
   selectedId,
   isCompact,
   isCentered,
+  hasNames,
   isSnapping,
   beatMarks,
   stickyMarks,
@@ -761,7 +764,7 @@ const Timeline = ({
   };
 
   const sideButtonClass =
-    'flex h-9 w-8 shrink-0 items-center justify-center rounded text-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-400 dark:hover:text-white';
+    'flex h-9 w-8 shrink-0 [@media(pointer:coarse)]:w-9 items-center justify-center rounded text-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-400 dark:hover:text-white';
 
   return (
     <section
@@ -776,15 +779,15 @@ const Timeline = ({
       className={cn('flex shrink-0 overflow-y-auto overflow-x-hidden bg-slate-100 [scrollbar-width:none] dark:bg-[#0f120f]', isLow ? 'max-h-[6.75rem]' : 'max-h-[42dvh]')}
     >
       {!isCompact && (
-        <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', isSimple ? 'w-32' : 'w-40')}>
+        <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', hasNames ? (isSimple ? 'w-32' : 'w-40') : isSimple && !timeline.tracks.some(({ isLocked }) => isLocked) ? 'w-[4.25rem]' : 'w-[6.5rem]')}>
           <div style={{ height: RULER_HEIGHT }} />
           {timeline.tracks.map((track) => {
             const Icon = TRACK_ICONS[track.kind];
             const lockLabel = t(track.isLocked ? 'Unlock' : 'Lock');
             return (
-              <div key={track.id} className="flex items-center pl-3 pr-1" style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
-                <Icon className="mr-2 h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{t(TRACK_NAMES[track.kind])}</span>
+              <div key={track.id} className={cn('flex items-center pr-1', hasNames ? 'pl-3' : 'pl-2')} title={hasNames ? undefined : t(TRACK_NAMES[track.kind])} style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
+                <Icon className={cn('h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400', hasNames ? 'mr-2' : 'mr-1')} aria-hidden />
+                <span className={hasNames ? 'min-w-0 flex-1 truncate text-[13px] font-semibold' : 'sr-only'}>{t(TRACK_NAMES[track.kind])}</span>
                 {muteButton(track, sideButtonClass)}
                 {(!isSimple || track.isLocked) && (
                   <button

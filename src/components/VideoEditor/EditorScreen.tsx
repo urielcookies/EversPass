@@ -1174,7 +1174,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
           tool?.name === 'tap' && 'hidden',
           !tool && !isUpright && 'col-start-2 row-start-2',
           !tool && isSideways && 'grid-cols-[minmax(0,1fr)_21rem]',
-          !tool && !isCompact && (isSimple ? 'grid-cols-[17rem_minmax(0,1fr)]' : 'grid-cols-[17rem_minmax(0,1fr)_18rem]'),
+          !tool && !isCompact && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
         )}
       >
         {!isCompact && !tool && sidePanel}
@@ -1336,6 +1336,7 @@ const EditorScreen = ({ project, from, onChange, onRisk, onClose, leaveRef }: Ed
             selectedId={selectedId}
             isCompact={isCompact}
             isCentered={isCompact || canTurn}
+            hasNames={!canTurn}
             isSnapping={isSnapping || isSimple}
             beatMarks={isSimple ? NO_MARKS : beatMarks}
             stickyMarks={beatMarks}

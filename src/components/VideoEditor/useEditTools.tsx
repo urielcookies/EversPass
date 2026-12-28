@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDownWideNarrow, Blend, ChartSpline, CircleDot, ClipboardCopy, Copy, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, Route, Scissors, SlidersHorizontal, Snowflake, Sparkles, Spline, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { ArrowDownWideNarrow, Blend, ChartSpline, CircleDot, ClipboardCopy, Copy, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SlidersHorizontal, Snowflake, Sparkles, Spline, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { prefersLessMotion } from '@/lib/preferences';
@@ -12,7 +12,7 @@ import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
 import type { StyledVideo } from '@/lib/videoEditor/styles';
 import { changeAt, followPath, makeMove } from '@/lib/videoEditor/moves';
-import { addTitle, changeClip, changesSound, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, NO_END, setMoment, setReversed, setSpeed, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
+import { addTitle, changeClip, changesSound, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, NO_END, resetClip, setMoment, setReversed, setSpeed, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
 import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, TRAY_ROW, type Tool } from './controls';
@@ -38,7 +38,7 @@ interface EditToolsOptions {
   isPro: boolean;
   /** There's room for the list of files next to the video. */
   hasList: boolean;
-  /** Every value shows next to the video already. */
+  /** There's room to show every value of what's selected next to the video. */
   hasValues: boolean;
   byId: Record<string, Media | undefined>;
   selected: Clip | undefined;
@@ -155,13 +155,15 @@ export const useEditTools = (options: EditToolsOptions) => {
 
   const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
 
+  /** What belongs to the whole video and not to one clip. */
+  const isWholeTray = (name: Tray) => name === 'under' || name === 'preview' || (name === 'fades' && !selected);
   /** On a computer the values are there already, so the tool only shows where. */
   const showTray = (next: Tray) => {
-    if (!options.hasValues || next === 'under') {
+    if (!options.hasValues || next === 'under' || isWholeTray(next)) {
       setTray(next);
       return;
     }
-    const part = next === 'fades' && !selected ? 'video-fades' : VALUE_TRAYS[next].part;
+    const { part } = VALUE_TRAYS[next];
     // A clip that was just selected gets its values first
     window.setTimeout(() => {
       const values = document.querySelector(`[data-video-values] [data-part="${part}"]`);
@@ -170,7 +172,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
 
   const openTray = (next: Tray) => {
-    const isWhole = next === 'under' || next === 'preview' || (next === 'fades' && !selected);
+    const isWhole = isWholeTray(next);
     const isAnything = next === 'volume' || next === 'move' || next === 'exact' || next === 'fades';
     const clip = isWhole ? undefined : isAnything ? selected : getTarget();
     if (!isWhole && !clip) {
@@ -368,7 +370,6 @@ export const useEditTools = (options: EditToolsOptions) => {
           onDone={endStep}
           onEditTitle={editTitle}
           color={color}
-          captions={captions}
           improve={improve}
           onSeparate={separate}
           onPickPart={openPart}
@@ -394,7 +395,11 @@ export const useEditTools = (options: EditToolsOptions) => {
     onMessage(clip.isHeard ? 'This clip sounds like the others again.' : 'The song gets quieter while this clip plays.');
   };
 
-  const { isPro, hasValues } = options;
+  const { isPro } = options;
+  const reset = (clip: Clip) => {
+    change((current) => resetClip(current, clip.id));
+    onMessage(clip.camera?.id ? 'This clip is back to normal. Its cuts and its camera LUT stayed. Undo brings your changes back.' : 'This clip is back to normal. Its cuts stayed. Undo brings your changes back.');
+  };
   /** Only in the pro mode. */
   const pro = (...items: Tool[]): Tool[] => (isPro ? items : []);
   const splitTool: Tool = { label: 'Split', icon: SquareSplitHorizontal, onClick: options.onSplit, isDisabled: isEmpty };
@@ -429,7 +434,7 @@ export const useEditTools = (options: EditToolsOptions) => {
             isDisabled: isEmpty,
             onClick: () => change((current) => updateTrack(current, VIDEO_TRACK_ID, { isMuted: !videoTrack?.isMuted })),
           },
-          ...(hasValues ? [] : [{ label: 'Preview plays', icon: MonitorPlay, onClick: () => openTray('preview') }]),
+          { label: 'Preview plays', icon: MonitorPlay, onClick: () => openTray('preview') },
         ),
       ];
     }
@@ -481,10 +486,14 @@ export const useEditTools = (options: EditToolsOptions) => {
         fadesTool,
         duplicateTool,
       ),
+      { label: 'Reset', icon: RotateCcw, onClick: () => reset(selected), isDisabled: resetClip(timeline, selected.id) === timeline },
     ];
   };
 
-  /** All values are next to the video on a computer, so these are for phones. */
+  const page = tab === 'media' && !options.hasList ? 'edit' : tab;
+  /** Titles and songs have no colors, so there would be nothing to show. */
+  const hasValues = options.hasValues && (page === 'color' ? target : selected) !== undefined;
+  /** These are for where the values don't show next to the video. */
   const colorValues: Tool[] =
     isPro && !hasValues
       ? [
@@ -495,7 +504,6 @@ export const useEditTools = (options: EditToolsOptions) => {
           { label: 'Copy color', icon: ClipboardCopy, onClick: () => openTray('copy'), isDisabled: isEmpty },
         ]
       : [];
-  const page = tab === 'media' && !options.hasList ? 'edit' : tab;
   const tools: Record<ToolPage, Tool[]> = {
     media: [],
     edit: page === 'edit' ? getEditTools() : [],
@@ -702,22 +710,22 @@ export const useEditTools = (options: EditToolsOptions) => {
     return name === 'place' ? ['position', 'place'] : [VALUE_TRAYS[name].part];
   };
   const getOpened = () => {
-    if (!tray || !canShow(tray)) {
+    if (!tray || !canShow(tray) || (hasValues && tray !== 'under')) {
       return null;
     }
     // A clip that is silent at its speed has no other values for its sound
     const isSilent = tray === 'volume' && selected && changesSound(selected) && !selected.hasSpeedSound;
-    const isWhole = tray === 'under' || (tray === 'fades' && !selected);
-    if (isRowTray(tray) && (!isPro || isSilent || isWhole)) {
+    if (isRowTray(tray) && (!isPro || isSilent || tray === 'under')) {
       return rowTrays[tray]();
     }
-    const ready = tray === 'zoom' && rowTrays.zoom();
+    const isWholeFade = tray === 'fades' && !selected;
+    const ready = (tray === 'zoom' || isWholeFade) && rowTrays[tray]();
     return {
       title: t(VALUE_TRAYS[tray].title),
       content: (
         <div data-tool-values>
           {ready && ready.content}
-          {showValues(getParts(tray))}
+          {showValues(isWholeFade ? ['video-fades'] : getParts(tray))}
         </div>
       ),
     };
@@ -818,7 +826,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     tools: tools[page],
     tray: activeTray,
     dialogs,
-    values: options.hasValues ? showValues(VALUE_PAGES[page === 'color' ? 'color' : 'edit']) : null,
+    values: hasValues ? showValues(VALUE_PAGES[page === 'color' ? 'color' : 'edit']) : null,
     openLength: () => {
       setTab('edit');
       showTray('length');

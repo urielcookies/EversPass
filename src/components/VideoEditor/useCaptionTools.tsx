@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Captions, PencilLine, RefreshCw, Trash2 } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
-import { addHeard, CAPTION_STYLES, getCaptionLines, getCaptionPlace, getUnheard } from '@/lib/videoEditor/captions';
+import { addHeard, CAPTION_STYLES, getCaptionLines, getCaptionPlace, getCaptionStyle, getUnheard } from '@/lib/videoEditor/captions';
 import { hasCaptionFiles } from '@/lib/videoEditor/captionFiles';
 import type { SpokenPart } from '@/lib/videoEditor/listen';
 import type { OpenMedia } from '@/lib/videoEditor/media';
@@ -87,7 +87,7 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
                   {t('Add new clips')}
                 </button>
               )}
-              <div className="shrink-0">
+              <div className="shrink-0 [[data-tool-panel]_&]:w-full">
                 <Chips<string> isRow label={t('Captions')} items={CAPTION_STYLES.map((style) => ({ value: style.id, name: t(style.name) }))} value={captions.style} onChange={(style) => update({ style }, 'caption-style')} />
               </div>
               <div role="group" aria-label={t('Color')} className="flex shrink-0 gap-1.5 px-1.5">
@@ -103,21 +103,28 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
                   />
                 ))}
               </div>
-              <div className="shrink-0">
-                <Chips<number>
-                  isRow
-                  label={t('Size')}
-                  items={[
-                    { value: 0.8, name: 'S' },
-                    { value: 1, name: 'M' },
-                    { value: 1.3, name: 'L' },
-                  ]}
-                  value={captions.size ?? 1}
-                  onChange={(size) => update({ size: size === 1 ? undefined : size }, 'caption-size')}
-                />
-              </div>
+              {!isPro && (
+                <div className="shrink-0">
+                  <Chips<number>
+                    isRow
+                    label={t('Size')}
+                    items={[
+                      { value: 0.8, name: 'S' },
+                      { value: 1, name: 'M' },
+                      { value: 1.3, name: 'L' },
+                    ]}
+                    value={captions.size ?? 1}
+                    onChange={(size) => update({ size: size === 1 ? undefined : size }, 'caption-size')}
+                  />
+                </div>
+              )}
               {isPro && (
-                <div className="w-44 shrink-0 [[data-tool-panel]_&]:w-full">
+                <div className="w-44 shrink-0 space-y-3 [[data-tool-panel]_&]:w-full">
+                  <label className="flex items-center justify-between gap-3 text-sm">
+                    {t('Any color')}
+                    <input type="color" value={captions.color ?? getCaptionStyle(captions.style).color} onChange={(event) => update({ color: event.target.value }, 'caption-color')} onBlur={endStep} className="h-9 w-14 cursor-pointer rounded border border-slate-300 bg-transparent dark:border-slate-700" />
+                  </label>
+                  <Slider label={t('Size')} value={captions.size ?? 1} min={0.5} max={2} step={0.01} usual={1} format={toPercent} onChange={(size) => update({ size: size === 1 ? undefined : size }, 'caption-size')} onDone={endStep} />
                   <Slider label={t('Up and down')} value={getCaptionPlace(timeline)} min={0.08} max={0.94} step={0.005} usual={0.86} format={toPercent} onChange={(y) => update({ y }, 'caption-place')} onDone={endStep} />
                 </div>
               )}
@@ -162,7 +169,5 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
   );
 
   const tool: Tool = { label: 'Captions', icon: Captions, onClick: open, isDisabled: timeline.clips.length === 0 };
-  return { isShown: canMake || captions !== undefined, tool, tray, dialogs, open, edit: () => setIsEditing(true), update, closeTray: () => setIsTrayOpen(false), hasLines: getCaptionLines(timeline).length > 0 };
+  return { isShown: canMake || captions !== undefined, tool, tray, dialogs, closeTray: () => setIsTrayOpen(false) };
 };
-
-export type CaptionTools = ReturnType<typeof useCaptionTools>;

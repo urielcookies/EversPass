@@ -11,7 +11,7 @@ import { getCamera, getLog, LOOKS } from '@/lib/videoEditor/looks';
 import { STANDARD, toLookId } from '@/lib/videoEditor/luts';
 import { getVideoClips, updateClip } from '@/lib/videoEditor/timeline';
 import type { Clip, Look, Media, Timeline } from '@/lib/videoEditor/types';
-import { Chips, type Tool, TRAY_ROW } from './controls';
+import { Chips, Range, type Tool, TRAY_ROW } from './controls';
 import EvenOutDialog from './EvenOutDialog';
 import LutsDialog from './LutsDialog';
 import type { ToolTray } from './ToolTabs';
@@ -164,8 +164,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
     <div className={TRAY_ROW}>
       <div className="min-w-0 flex-1">{chips}</div>
       {look?.id && look !== MIXED && (
-        <input
-          type="range"
+        <Range
           aria-label={t('Strength')}
           min={0}
           max={1}
@@ -174,7 +173,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
           onChange={(event) => save({ ...look, strength: Number(event.target.value) })}
           onPointerUp={endStep}
           onKeyUp={endStep}
-          className="h-9 w-24 shrink-0 cursor-pointer accent-sky-600 dark:accent-sky-300 sm:w-40"
+          className="h-9 w-24 shrink-0 sm:w-40"
         />
       )}
     </div>
@@ -292,13 +291,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, change, endSte
     dialogs,
     isWorking,
     luts,
-    camera,
-    hasOneCamera: Boolean(camera?.id) && camera !== MIXED,
-    saveCamera,
-    chooseCamera,
     remindCamera,
-    /** Only when several cameras filmed this. */
-    cameraKinds: kind ? { items: kinds.map((item) => ({ value: item.key, name: nameKind(item) })), value: kind.key, choose: setKindKey } : null,
     filmed,
     getCameraItems,
     lutItems,

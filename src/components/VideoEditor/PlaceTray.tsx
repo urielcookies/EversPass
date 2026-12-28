@@ -6,7 +6,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { cleanView, getSmallestView, LARGEST_VIEW, setFit, USUAL_VIEW } from '@/lib/videoEditor/framing';
 import type { Clip } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
-import { Chips } from './controls';
+import { Chips, Range } from './controls';
 
 interface PlaceTrayProps {
   clip: Clip;
@@ -39,8 +39,7 @@ const PlaceTray = ({ clip, onChange, onDone, moves }: PlaceTrayProps) => {
           />
         </div>
       )}
-      <input
-        type="range"
+      <Range
         aria-label={t('Size')}
         min={place ? 0.05 : getSmallestView(fit)}
         max={place ? 2 : LARGEST_VIEW}
@@ -49,7 +48,7 @@ const PlaceTray = ({ clip, onChange, onDone, moves }: PlaceTrayProps) => {
         onChange={(event) => setSize(Number(event.target.value))}
         onPointerUp={onDone}
         onKeyUp={onDone}
-        className={cn('h-9 min-w-24 cursor-pointer accent-sky-600 dark:accent-sky-300 sm:max-w-xs', moves ? 'w-24 shrink-0 sm:w-48' : 'flex-1')}
+        className={cn('h-9 min-w-24 sm:max-w-xs', moves ? 'w-24 shrink-0 sm:w-48' : 'flex-1')}
       />
       {moves && <div className="min-w-0 flex-1">{moves}</div>}
       {!place && (

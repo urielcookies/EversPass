@@ -1,8 +1,6 @@
 import { useStore } from '@nanostores/react';
 import { usePageText } from '@/i18n/usePageText';
-import { FileUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { CAPTION_STYLES, getCaptionPlace, getCaptionStyle } from '@/lib/videoEditor/captions';
 import { $preview, PREVIEWS, setPreview, type Preview } from '@/lib/videoEditor/lightPreview';
 import { cleanView, getSmallestView, LARGEST_VIEW, MOST_TURN, setFit, USUAL_VIEW, type View } from '@/lib/videoEditor/framing';
 import { USUAL_STRENGTH } from '@/lib/videoEditor/effects';
@@ -17,8 +15,7 @@ import { changeAt, removePoint, setPoint, stopMoving } from '@/lib/videoEditor/m
 import { changeClip, changesSound, getSpan, getSpeed, getVideoClips, NO_END, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
 import { isSongFile, toSeconds, toTicks, type Clip, type Look, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
 import ColorPanel from './ColorPanel';
-import { Chips, Section, Slider, toPercent } from './controls';
-import type { CaptionTools } from './useCaptionTools';
+import { Chips, NumberField, Section, Slider, toPercent } from './controls';
 import { startLook, type ColorTools } from './useColorTools';
 import type { ImproveTools } from './useImproveTools';
 import type { ChangeTimeline } from './useTimelineHistory';
@@ -33,7 +30,6 @@ interface InspectorProps {
   onDone: () => void;
   onEditTitle: () => void;
   color: ColorTools;
-  captions: CaptionTools;
   improve: ImproveTools;
   /** Takes the sound out of the clip. */
   onSeparate: () => void;
@@ -53,9 +49,11 @@ interface InspectorProps {
   parts: readonly ValuePart[];
 }
 
+/** In seconds. The slider only goes to 20, where it's still easy to aim. */
+const LONGEST_FREEZE = 600;
 /** What shows with the color tools. Everything else belongs to the editing tools. */
-const COLOR_PARTS = ['graph', 'copy', 'camera', 'light', 'wheels', 'curves', 'look', 'video-color'] as const;
-const EDIT_PARTS = ['title', 'place', 'movement', 'moment', 'position', 'freeze', 'speed', 'steady', 'zoom', 'sound', 'transition', 'effect', 'fades', 'video-fades', 'captions', 'preview'] as const;
+const COLOR_PARTS = ['graph', 'copy', 'camera', 'light', 'wheels', 'curves', 'look'] as const;
+const EDIT_PARTS = ['title', 'place', 'movement', 'moment', 'position', 'freeze', 'speed', 'steady', 'zoom', 'sound', 'transition', 'effect', 'fades', 'video-fades', 'preview'] as const;
 export type ValuePart = (typeof COLOR_PARTS)[number] | (typeof EDIT_PARTS)[number];
 export const VALUE_PAGES: Record<'edit' | 'color', readonly ValuePart[]> = { edit: EDIT_PARTS, color: COLOR_PARTS };
 
@@ -64,7 +62,7 @@ const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Ligh
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, captions, improve, onSeparate, onPickPart, speeds, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, color, improve, onSeparate, onPickPart, speeds, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
@@ -92,55 +90,10 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
   if (!clip) {
     return (
       <>
-        {shows('video-color') && (
-          <Section part="video-color" title={t('Whole video')}>
-            <p className="text-sm">{t('Camera')}</p>
-            {color.cameraKinds && <Chips<string> label={t('Which camera')} items={color.cameraKinds.items} value={color.cameraKinds.value} onChange={color.cameraKinds.choose} />}
-            <Chips<string> label={t('Camera')} items={color.getCameraItems(color.camera)} value={color.camera?.id ?? ''} onChange={color.chooseCamera} />
-            {color.camera && color.hasOneCamera && (
-              <Slider label={t('Strength')} value={color.camera.strength} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => color.saveCamera({ id: color.camera.id, strength }, 'camera-strength')} onDone={onDone} />
-            )}
-            <button type="button" onClick={() => color.pickLut(color.chooseCamera)} className="flex h-9 items-center gap-1.5 text-sm font-semibold text-sky-700 dark:text-sky-300">
-              <FileUp className="h-4 w-4" aria-hidden />
-              {t('Add a LUT')}
-            </button>
-            <p className="text-sm">{t('Creative look')}</p>
-            {lookFields(timeline.look, 'video-look', (look) => onChange((current) => ({ ...current, look }), 'video-look'))}
-            {color.openEvenOut && (
-              <Button variant="secondary-cta" className="h-10 w-full" disabled={color.isWorking} onClick={color.openEvenOut}>
-                {t('Even out clips')}
-              </Button>
-            )}
-          </Section>
-        )}
         {shows('video-fades') && (
           <Section part="video-fades" title={t('Fades')}>
             <Slider label={t('Comes in from black')} value={toSeconds(timeline.fadeIn ?? 0)} min={0} max={4} step={0.1} usual={0} format={toTime} onChange={(seconds) => onChange((current) => ({ ...current, fadeIn: toTicks(seconds) || undefined }), 'video-in')} onDone={onDone} />
             <Slider label={t('Goes to black')} value={toSeconds(timeline.fadeOut ?? 0)} min={0} max={6} step={0.1} usual={0} format={toTime} onChange={(seconds) => onChange((current) => ({ ...current, fadeOut: toTicks(seconds) || undefined }), 'video-out')} onDone={onDone} />
-          </Section>
-        )}
-        {shows('captions') && captions.isShown && (
-          <Section part="captions" title={t('Captions')}>
-            {timeline.captions ? (
-              <>
-                <Chips<string> label={t('Captions')} items={CAPTION_STYLES.map(({ id, name }) => ({ value: id, name: t(name) }))} value={timeline.captions.style} onChange={(style) => captions.update({ style }, 'caption-style')} />
-                <Slider label={t('Up and down')} value={getCaptionPlace(timeline)} min={0.08} max={0.94} step={0.005} usual={0.86} format={toPercent} onChange={(y) => captions.update({ y }, 'caption-place')} onDone={onDone} />
-                <Slider label={t('Size')} value={timeline.captions.size ?? 1} min={0.5} max={2} step={0.01} usual={1} format={toPercent} onChange={(size) => captions.update({ size: size === 1 ? undefined : size }, 'caption-size')} onDone={onDone} />
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  {t('Color')}
-                  <input type="color" value={timeline.captions.color ?? getCaptionStyle(timeline.captions.style).color} onChange={(event) => captions.update({ color: event.target.value }, 'caption-color')} onBlur={onDone} className="h-9 w-14 cursor-pointer rounded border border-slate-300 bg-transparent dark:border-slate-700" />
-                </label>
-                {captions.hasLines && (
-                  <Button variant="secondary-cta" className="h-10 w-full" onClick={captions.edit}>
-                    {t('Edit words')}
-                  </Button>
-                )}
-              </>
-            ) : (
-              <Button variant="secondary-cta" className="h-10 w-full" onClick={captions.open} disabled={timeline.clips.length === 0}>
-                {t('Make captions')}
-              </Button>
-            )}
           </Section>
         )}
         {shows('preview') && (
@@ -149,7 +102,6 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
             <p className="text-xs text-slate-600 dark:text-slate-400">{t('Lighter copies play more smoothly. Exports always use the originals.')}</p>
           </Section>
         )}
-        <p className="px-4 py-4 text-sm text-slate-600 dark:text-slate-400 [[data-tool-values]_&]:hidden">{t('Select a clip, a title or a song to change only that.')}</p>
       </>
     );
   }
@@ -243,6 +195,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       {shows('freeze') && clip.isFrozen && (
         <Section part="freeze" title={t('Freeze')}>
           {slide('How long it stays', toSeconds(clip.duration), [0.1, 20, 0.1], 2, toTime, (seconds) => onChange((current) => trimEnd(current, id, clip.start + toTicks(seconds), NO_END), `length-${id}`))}
+          <NumberField label={t('Exact length')} value={toSeconds(clip.duration)} min={0.1} max={LONGEST_FREEZE} unit={t('seconds')} onChange={(seconds) => onChange((current) => trimEnd(current, id, clip.start + toTicks(seconds), NO_END))} />
         </Section>
       )}
       {shows('speed') && isMoving && !clip.isFrozen && (

@@ -2,6 +2,7 @@ import { useRef, type PointerEvent } from 'react';
 import { clamp } from 'lodash-es';
 import { usePageText } from '@/i18n/usePageText';
 import type { Wheel } from '@/lib/videoEditor/types';
+import { Range } from './controls';
 
 interface ColorWheelProps {
   label: string;
@@ -87,8 +88,7 @@ const ColorWheel = ({ label, value = NEUTRAL, onChange, onDone }: ColorWheelProp
           style={{ left: `${50 + x * 50}%`, top: `${50 - y * 50}%` }}
         />
       </div>
-      <input
-        type="range"
+      <Range
         aria-label={t('Brightness of {name}', { name: label })}
         min={-1}
         max={1}
@@ -98,7 +98,7 @@ const ColorWheel = ({ label, value = NEUTRAL, onChange, onDone }: ColorWheelProp
         onPointerUp={onDone}
         onKeyUp={onDone}
         onDoubleClick={reset}
-        className="mt-1.5 h-5 w-full cursor-pointer accent-sky-600 dark:accent-sky-300"
+        className="mt-1.5 h-6 w-full"
       />
       <p className="truncate text-xs">{label}</p>
     </div>

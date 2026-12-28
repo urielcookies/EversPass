@@ -1,4 +1,4 @@
-import { clamp, minBy, omit, orderBy, sortBy, sumBy, uniq } from 'lodash-es';
+import { clamp, isEqual, isUndefined, minBy, omit, omitBy, orderBy, sortBy, sumBy, uniq } from 'lodash-es';
 import { fitPoints, getPlaceAt, getViewAt, shiftPoints, stretchPoints } from './moves';
 import { toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText, type Track, type TrackKind } from './types';
 
@@ -146,6 +146,7 @@ const placeFree = (timeline: Timeline, clip: Clip, kind: TrackKind): Timeline =>
 const placeMusic = (timeline: Timeline, clip: Clip): Timeline => placeFree(timeline, clip, 'music');
 
 const MIDDLE: Place = { x: 0.5, y: 0.5, size: 1, turn: 0, opacity: 1 };
+const CORNER: Place = { ...MIDDLE, x: 0.74, y: 0.26, size: 0.4 };
 
 export const addTitle = (timeline: Timeline, text: TitleText, start: number, duration = TITLE_DURATION, place = MIDDLE): { timeline: Timeline; newId: string } => {
   const id = createId();
@@ -164,7 +165,7 @@ export const addLayer = (timeline: Timeline, { id: mediaId, kind, duration }: Ne
     duration: kind === 'picture' ? PICTURE_DURATION : duration,
     offset: 0,
     fit: 'fit',
-    place: { ...MIDDLE, x: 0.74, y: 0.26, size: 0.4 },
+    place: CORNER,
   };
   return { timeline: placeFree(timeline, clip, 'layer'), newId: id };
 };
@@ -196,6 +197,42 @@ export const setSpeed = (timeline: Timeline, id: string, speed: number): Timelin
   const hasSpeedSound = speed === 1 && !clip.isReversed ? undefined : clip.hasSpeedSound || clip.isHeard || undefined;
   const next = { ...clip, speed: speed === 1 ? undefined : speed, hasSpeedSound, duration: Math.min(duration, room) };
   return replaceClip(timeline, stretchPoints(next, duration / clip.duration));
+};
+
+/** Its sound is on a track of its own, so it would be heard twice if the clip had it too. */
+const hasSeparateSound = ({ clips }: Timeline, { mediaId, offset, ...clip }: Clip): boolean =>
+  clip.volume === 0 && clips.some((sound) => sound.isSound && sound.mediaId === mediaId && sound.offset < offset + getSpan(clip) && offset < sound.offset + getSpan(sound));
+
+/** Takes back everything that was changed on a picture or a video, but not where it was cut, how it comes in after the one before, or what turns its camera's colors into normal ones. */
+export const resetClip = (timeline: Timeline, id: string): Timeline => {
+  const clip = timeline.clips.find((current) => current.id === id);
+  if (!clip || clip.text || clip.isSound) {
+    return timeline;
+  }
+  const { trackId, mediaId, start, duration, offset, isFrozen, dissolve, transition, camera, match, isFromStyle, speed } = clip;
+  const kept: Clip = {
+    id,
+    trackId,
+    mediaId,
+    start,
+    duration,
+    offset,
+    isFrozen,
+    dissolve,
+    transition,
+    camera,
+    match,
+    isFromStyle,
+    speed,
+    fit: clip.place ? 'fit' : 'fill',
+    place: clip.place && CORNER,
+    volume: hasSeparateSound(timeline, clip) ? 0 : undefined,
+  };
+  if (isEqual(omitBy(kept, isUndefined), omitBy(clip, isUndefined)) && getSpeed(clip) === 1) {
+    return timeline;
+  }
+  const next = { ...timeline, clips: timeline.clips.map((current) => (current.id === id ? kept : current)) };
+  return getSpeed(clip) === 1 ? next : setSpeed(next, id, 1);
 };
 
 /** The same part of the file, from its end to its start, or the usual way again. */
