@@ -110,7 +110,7 @@ export const TITLE_DESIGNS: TitleDesign[] = [
     name: 'Dramatic',
     title: { font: 'bebas', weight: 400, size: 0.2, spacing: 0, isUpper: true },
     subtitle: { font: 'montserrat', weight: 600, size: 0.032, spacing: 0.3, isUpper: true },
-    gap: 0.03, align: 'middle', y: 0.5, motion: 'type', away: 'cut', isEven: true, isMetal: true, backing: 'none', color: '#ffffff',
+    gap: 0.03, align: 'middle', y: 0.5, motion: 'type', away: 'cut', isEven: true, isMetal: true, backing: 'shadow', color: '#ffffff',
   },
   {
     id: 'neon',
