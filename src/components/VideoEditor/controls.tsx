@@ -110,6 +110,31 @@ export const Range = ({ value, min, max, className, style, ...rest }: RangeProps
   );
 };
 
+interface TipProps {
+  text: string;
+  /** Which side of the button it lines up with, for buttons next to the edge of the screen. */
+  side?: 'left' | 'middle' | 'right';
+  children: ReactNode;
+}
+
+const TIP_SIDES = { left: 'left-0', middle: 'left-1/2 -translate-x-1/2', right: 'right-0' };
+
+/** Says what a button does, right away. The button needs a name of its own for screen readers. */
+export const Tip = ({ text, side = 'middle', children }: TipProps) => (
+  <span className="group/tip relative inline-flex shrink-0">
+    {children}
+    <span
+      aria-hidden
+      className={cn(
+        'pointer-events-none invisible absolute bottom-full z-[60] mb-1 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white opacity-0 shadow-md transition-opacity delay-150 group-has-[:focus-visible]/tip:visible group-has-[:focus-visible]/tip:opacity-100 group-hover/tip:visible group-hover/tip:opacity-100 dark:bg-slate-100 dark:text-slate-900 [@media(hover:none)]:hidden',
+        TIP_SIDES[side],
+      )}
+    >
+      {text}
+    </span>
+  </span>
+);
+
 interface SliderProps {
   label: string;
   value: number;

@@ -143,7 +143,7 @@ const TimelineClip = memo(
           )}
           {isSelected && <span aria-hidden className={cn('pointer-events-none absolute inset-0 border-amber-500 dark:border-amber-300', isOneOfMany ? 'rounded-[5px] border-[3px]' : 'border-y-2')} />}
         </div>
-        <span aria-hidden className="pointer-events-none absolute inset-0 z-[11] [clip-path:inset(0_-6px)]">
+        <span aria-hidden className="pointer-events-none absolute inset-0 z-[11] [clip-path:inset(0_-8px)]">
           {getKeyTimes(clip).map((at, index) => (
             <span
               key={index}

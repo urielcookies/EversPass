@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { throttle } from 'lodash-es';
 import { ChevronLeft, ChevronRight, Diamond } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -17,17 +18,29 @@ interface AtRedLineProps<T extends Clip | undefined> {
   children: (clip: T, time: number) => ReactNode;
 }
 
+/** How often values change on the screen while the video plays, in milliseconds. */
+const WHILE_PLAYING = 80;
+
 /** Shows a clip that moves the way it is at the red line. */
 export const AtRedLine = <T extends Clip | undefined>({ clip, isPlaying, getTime, subscribeTime, children }: AtRedLineProps<T>) => {
   const [time, setTime] = useState(getTime);
-  const isFollowing = Boolean(clip?.points?.length || clip?.keys) && !isPlaying;
+  const isFollowing = Boolean(clip?.points?.length || clip?.keys);
   useEffect(() => {
     if (!isFollowing) {
       return;
     }
     setTime(getTime());
-    return subscribeTime(setTime);
-  }, [getTime, isFollowing, subscribeTime]);
+    if (!isPlaying) {
+      return subscribeTime(setTime);
+    }
+    // Every picture would be more work than anyone can read
+    const follow = throttle(setTime, WHILE_PLAYING);
+    const stop = subscribeTime(follow);
+    return () => {
+      follow.cancel();
+      stop();
+    };
+  }, [getTime, isFollowing, isPlaying, subscribeTime]);
   return <>{children((clip && holdAt(clip, time)) as T, time)}</>;
 };
 

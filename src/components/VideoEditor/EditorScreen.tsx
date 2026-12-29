@@ -18,7 +18,6 @@ import {
   Play,
   Plus,
   Redo2,
-  Snowflake,
   SquareSplitHorizontal,
   Timer,
   Trash2,
@@ -101,6 +100,7 @@ import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, toTicks, type Cl
 import { releaseScreen, turnScreen, type Way } from '@/lib/videoEditor/turnScreen';
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
+import { Tip } from './controls';
 import ClipMenu, { type MenuAction } from './ClipMenu';
 import ExportDialog from './ExportDialog';
 import ClipsLoading from './ClipsLoading';
@@ -1521,7 +1521,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     [mediaIds, missing],
   );
 
-  const iconButton = (label: string, Icon: LucideIcon, onClick: () => void, options: { isDisabled?: boolean; isPressed?: boolean; hint?: string } = {}) => (
+  const iconButton = (label: string, Icon: LucideIcon, onClick: () => void, options: { isDisabled?: boolean; isPressed?: boolean; hint?: string; hasTip?: boolean } = {}) => (
     <Button
       variant="ghost"
       size="icon"
@@ -1530,10 +1530,17 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       disabled={options.isDisabled}
       aria-pressed={options.isPressed}
       aria-label={t(label)}
-      title={options.hint ? `${t(label)} (${options.hint})` : t(label)}
+      title={options.hasTip ? undefined : options.hint ? `${t(label)} (${options.hint})` : t(label)}
     >
       <Icon className="!size-5" />
     </Button>
+  );
+
+  /** For the bar above the timeline, with room for a name over every button. */
+  const barButton = (label: string, Icon: LucideIcon, onClick: () => void, { side, ...options }: Parameters<typeof iconButton>[3] & { side?: 'left' | 'right' } = {}) => (
+    <Tip text={options.hint ? `${t(label)} (${options.hint})` : t(label)} side={side}>
+      {iconButton(label, Icon, onClick, { ...options, hasTip: true })}
+    </Tip>
   );
 
   const changeLine = (isFixed: boolean) => {
@@ -1542,8 +1549,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   };
   const zoomButtons = (
     <>
-      {iconButton('Zoom out', ZoomOut, () => timelineViewRef.current?.zoom(1 / 1.4))}
-      {iconButton('Zoom in', ZoomIn, () => timelineViewRef.current?.zoom(1.4))}
+      {barButton('Zoom out', ZoomOut, () => timelineViewRef.current?.zoom(1 / 1.4), { side: 'right' })}
+      {barButton('Zoom in', ZoomIn, () => timelineViewRef.current?.zoom(1.4), { side: 'right' })}
     </>
   );
 
@@ -1857,7 +1864,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {iconButton('Redo', Redo2, redo, { isDisabled: !canRedo })}
     </>
   );
-  const snapButton = iconButton('Snap to edges', Magnet, () => setIsSnapping((current) => !current), { isPressed: isSnapping });
+  const snapButton = barButton('Snap to edges', Magnet, () => setIsSnapping((current) => !current), { isPressed: isSnapping });
   const loadingNotice = copyProgress && <ClipsLoading progress={copyProgress} onStop={stopCopies} onContinue={() => void startCopies()} />;
   const sidePanel = (
     <SidePanel side={isSideways ? 'right' : 'left'} page={editTools.page} heading={editTools.heading} tools={editTools.tools} tray={editTools.tray} onClear={editTools.onClear} isList={isSimple} notice={loadingNotice}>
@@ -2214,18 +2221,17 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           {!isSideways && (
             <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
               <div className="flex items-center">
-                {canHidePanel && iconButton(isPanelHidden ? 'Show the tools' : 'Hide the tools', isPanelHidden ? PanelLeftOpen : PanelLeftClose, () => setWantsMoreRoom(!isPanelHidden))}
+                {canHidePanel && barButton(isPanelHidden ? 'Show the tools' : 'Hide the tools', isPanelHidden ? PanelLeftOpen : PanelLeftClose, () => setWantsMoreRoom(!isPanelHidden), { side: 'left' })}
                 {clock}
                 {!isCompact && !canTurn && <LineSwitch isFixed={isLineFixed} onChange={changeLine} />}
               </div>
               {playButton}
               <div className="flex items-center justify-end">
+                {barButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: isCompact ? undefined : 'S' })}
                 {!isSimple && (
                   <>
-                    {iconButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: 'S' })}
-                    {iconButton('Freeze', Snowflake, freeze, { isDisabled: isEmpty })}
-                    {iconButton('Duplicate', Copy, duplicate, { isDisabled: selectedClips.length === 0 })}
-                    {iconButton('Delete', Trash2, remove, { isDisabled: selectedClips.length === 0 })}
+                    {barButton('Duplicate', Copy, duplicate, { isDisabled: selectedClips.length === 0 })}
+                    {barButton('Delete', Trash2, remove, { isDisabled: selectedClips.length === 0 })}
                     {snapButton}
                   </>
                 )}
