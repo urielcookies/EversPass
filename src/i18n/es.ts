@@ -1542,6 +1542,7 @@ export const es: Record<string, string> = {
   'Highlighter': 'Resaltador',
   'How it comes in': 'Cómo aparece',
   'Dramatic': 'Dramático',
+  'Choose how long the clip is, then drag the frame to the part you want.': 'Elige cuánto dura el clip y luego arrastra el marco hasta la parte que quieras.',
   'Slams in': 'Entra de golpe',
   'Slow fade': 'Aparece despacio',
   'Out of the blur': 'Sale del desenfoque',

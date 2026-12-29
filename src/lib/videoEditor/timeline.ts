@@ -607,6 +607,19 @@ export const trimEnd = (timeline: Timeline, id: string, end: number, mediaDurati
   return replaceClip(timeline, fitPoints(withDuration(clip, Math.round(clamp(end - clip.start, MIN_DURATION, longest))), clip));
 };
 
+/** As long as someone asks for, even where that needs a little of the file from before the clip's start. */
+export const setClipLength = (timeline: Timeline, id: string, duration: number, mediaDuration: number): Timeline => {
+  const clip = timeline.clips.find((current) => current.id === id);
+  if (!clip) {
+    return timeline;
+  }
+  const span = Math.round(duration * getSpeed(clip));
+  const offset = clip.isReversed ? Math.max(clip.offset, span - getSpan(clip)) : Math.min(clip.offset, Math.max(0, mediaDuration - span));
+  // The points on a clip's speed belong to their place in the file
+  const moved = clip.ramp ? timeline : setMoment(timeline, id, offset, mediaDuration);
+  return trimEnd(moved, id, clip.start + duration, mediaDuration);
+};
+
 /** Video clips keep their place and get shorter, so what comes after moves up. Music begins later instead. */
 export const trimStart = (timeline: Timeline, id: string, start: number, mediaDuration: number): Timeline => {
   const clip = timeline.clips.find((current) => current.id === id);

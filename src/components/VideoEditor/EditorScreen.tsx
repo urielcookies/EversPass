@@ -75,6 +75,7 @@ import {
   getLength,
   getRoomToGrow,
   getSources,
+  getSpeed,
   getTrack,
   getTrackClips,
   getVideoClipAt,
@@ -84,6 +85,7 @@ import {
   removeClips,
   removeFile,
   removeVideos,
+  setClipLength,
   setShape,
   sortClips,
   setVideos,
@@ -101,6 +103,7 @@ import { releaseScreen, turnScreen, type Way } from '@/lib/videoEditor/turnScree
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
 import { Tip } from './controls';
+import ClipLength from './ClipLength';
 import ClipMenu, { type MenuAction } from './ClipMenu';
 import ExportDialog from './ExportDialog';
 import ClipsLoading from './ClipsLoading';
@@ -1744,6 +1747,10 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     isDisabled: !clip || getTrack(timeline, clip.trackId)?.isLocked === true || !canSplit(clip, player?.getTime() ?? 0),
   });
   const toResize = timeline.clips.find(({ id }) => id === lengthId);
+  // Clips of the video itself push the ones after them away
+  const roomToResize = toResize && toResize.trackId !== VIDEO_TRACK_ID ? toSeconds(getRoomToGrow(timeline, toResize)) : Infinity;
+  /** Titles, photos and frozen pictures have no part to choose. */
+  const toResizeMedia = toResize && !toResize.text && !toResize.isFrozen && byId[toResize.mediaId]?.kind === 'video' ? byId[toResize.mediaId] : undefined;
   const getClipActions = (clip: Clip): MenuAction[][] => {
     const file = byId[clip.mediaId];
     const isLocked = getTrack(timeline, clip.trackId)?.isLocked === true;
@@ -1759,7 +1766,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       ],
       [
         ...(clip.text && !clip.text.sticker ? [{ label: 'Edit words', icon: Pencil, onSelect: editTools.editTitle, isDisabled: isLocked }] : []),
-        ...(clip.text ? [{ label: 'Length', icon: Timer, onSelect: () => setLengthId(clip.id), isDisabled: isLocked }] : []),
+        ...(clip.text || isVideo || byId[clip.mediaId]?.kind === 'picture' ? [{ label: 'Length', icon: Timer, onSelect: () => setLengthId(clip.id), isDisabled: isLocked }] : []),
         ...(isVideo && !clip.isFrozen ? [{ label: 'Speed', icon: Gauge, onSelect: () => openFromMenu('Speed'), isDisabled: isLocked }] : []),
         ...(hasSound ? [{ label: 'Volume', icon: Volume2, onSelect: () => openFromMenu('Volume'), isDisabled: isLocked }] : []),
       ],
@@ -2289,10 +2296,29 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
         </div>
       )}
       {menu && <ClipMenu key={`${menu.x}-${menu.y}`} x={menu.x} y={menu.y} groups={getMenuGroups(menu)} onClose={() => setMenu(null)} />}
-      {toResize && (
+      {toResize && toResizeMedia && (
+        <ClipLength
+          clip={toResize}
+          media={toResizeMedia}
+          longest={Math.min(roomToResize, toSeconds(toResizeMedia.duration) / getSpeed(toResize))}
+          isPlaying={isPlaying}
+          getCanvas={getCanvas}
+          subscribeTime={subscribeTime}
+          onLength={(duration) => change((current) => setClipLength(current, toResize.id, duration, toResizeMedia.duration))}
+          onMoment={(offset) => editTools.chooseMoment(toResize, offset)}
+          onMomentDone={editTools.finishMoment}
+          onPlay={() => {
+            player?.seek(toResize.start);
+            void player?.play();
+          }}
+          onPause={() => player?.pause()}
+          onClose={() => setLengthId(null)}
+        />
+      )}
+      {toResize && !toResizeMedia && (
         <TitleLength
           length={toSeconds(toResize.duration)}
-          room={toSeconds(getRoomToGrow(timeline, toResize))}
+          room={roomToResize}
           onChange={(seconds) => change((current) => trimEnd(current, toResize.id, toResize.start + toTicks(seconds), NO_END))}
           onClose={() => setLengthId(null)}
         />
