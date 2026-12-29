@@ -1,10 +1,10 @@
 import { clamp, isEqual, omit } from 'lodash-es';
-import { AudioBufferSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
+import { AudioBufferSink, type InputVideoTrack } from 'mediabunny';
 import { SteadyClock } from './clock';
 import { DecoderPool } from './decoders';
 import { getSound, type OpenMedia } from './media';
 import { getViewAt } from './moves';
-import type { Painter } from './painter';
+import type { Painter, PictureCopy } from './painter';
 import { Reel } from './reel';
 import { Scrubber } from './scrubber';
 import type { StripCell } from './strips';
@@ -137,7 +137,7 @@ export class Player {
   private movedAt = 0;
   private exactTimer: number | undefined;
   private warmTimer: number | undefined;
-  private still: { key: string; sample: VideoSample } | null = null;
+  private still: { key: string; zoom: number; copy: PictureCopy } | null = null;
   private peeked: { clip: Clip; time: number } | null = null;
   private isDrawing = false;
   private needsDrawing = false;
@@ -362,7 +362,6 @@ export class Player {
     this.layers.dispose();
     this.art.dispose();
     this.decoders.dispose();
-    this.still?.sample.close();
     this.still = null;
     void this.sound?.close().catch(() => undefined);
   }
@@ -835,38 +834,42 @@ export class Player {
       return;
     }
     const { clip, video, mediaTime } = wanted;
-    const key = `${clip.mediaId}:${mediaTime}`;
-    if (this.still?.key !== key) {
+    // Copies are as large as the canvas needs them
+    const key = `${clip.mediaId}:${mediaTime}:${this.painter.getSize().width}`;
+    // In steps, so pinching doesn't read the picture again every time
+    const closeness = Math.max(1, getZoom(clip, this.shownTime)) * (clip.keep?.zoom ?? 1) * getViewZoom(getViewAt(clip, this.shownTime), SHAPE_RATIOS[this.timeline.shape]);
+    const zoom = 2 ** Math.ceil(Math.log2(closeness));
+    if (this.still?.key !== key || this.still.zoom < zoom || !this.painter.holds(this.still.copy)) {
       if (this.reader?.mediaId !== clip.mediaId) {
         this.closeReader();
-        this.reader = { mediaId: clip.mediaId, stills: new StillReader(video, this.decoders) };
+        this.reader = { mediaId: clip.mediaId, stills: new StillReader(video, this.decoders, this.painter) };
       }
-      const sample = await this.reader.stills.read(mediaTime).catch(() => null);
-      if (!sample || this.isDisposed) {
-        sample?.close();
+      const copy = await this.reader.stills.read(mediaTime, zoom).catch(() => null);
+      if (!copy || this.isDisposed) {
         return;
       }
-      this.still?.sample.close();
-      this.still = { key, sample };
+      if (this.still) {
+        this.painter.release(this.still.copy);
+      }
+      this.still = { key, zoom, copy };
     }
     if (!this.isPlaying && !this.isScrubbing) {
       if (needsScene(this.timeline, clip, this.shownTime, this.getMedia(clip.mediaId))) {
-        await this.drawScene(this.still.sample);
+        await this.drawScene(this.still.copy);
       } else {
-        this.painter.paint(this.still.sample, clip.fit);
+        this.painter.paintCopy(this.still.copy, clip.fit);
       }
       this.warmTimer = window.setTimeout(this.warmUp, WARM_UP_MS);
     }
   }
 
   /** The exact frame, for when nothing moves. */
-  private async drawScene(sample: VideoSample | null): Promise<void> {
+  private async drawScene(copy: PictureCopy | null): Promise<void> {
     const [time, clip] = [this.shownTime, this.shownClip];
     await this.layers.read(this.timeline, clip, time);
     if (this.isPlaying || this.isScrubbing || this.isDisposed || time !== this.shownTime) {
       return;
     }
-    const copy = sample && clip && this.painter.copy(sample, undefined, false, Math.max(1, getZoom(clip, time)) * (clip.keep?.zoom ?? 1) * getViewZoom(getViewAt(clip, time), SHAPE_RATIOS[this.timeline.shape]));
     const photo = clip && this.art.getPhoto(this.getMedia(clip.mediaId));
     const before = clip && getDissolve(this.timeline, clip)?.before;
     this.compose(this.timeline, clip, time, {
@@ -875,8 +878,5 @@ export class Player {
       getLayer: ({ id, mediaId }) => this.art.getPhoto(this.getMedia(mediaId)) ?? this.layers.getStill(id),
       isStill: true,
     });
-    if (copy) {
-      this.painter.release(copy);
-    }
   }
 }

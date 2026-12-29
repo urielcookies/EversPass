@@ -106,13 +106,12 @@ export class LiveLayers {
       if (!found || this.stills.get(id)?.time === mediaTime) {
         continue;
       }
-      const reader = this.readers.get(id) ?? new StillReader(found.track, this.decoders, found.isCopy);
+      const reader = this.readers.get(id) ?? new StillReader(found.track, this.decoders, this.painter, found.isCopy);
       this.readers.set(id, reader);
-      const sample = await reader.read(Math.max(0, mediaTime)).catch(() => null);
-      if (sample) {
+      const copy = await reader.read(Math.max(0, mediaTime)).catch(() => null);
+      if (copy) {
         const before = this.stills.get(id);
-        this.stills.set(id, { copy: this.painter.copy(sample, undefined, found.isCopy), time: mediaTime });
-        sample.close();
+        this.stills.set(id, { copy, time: mediaTime });
         if (before) {
           this.painter.release(before.copy);
         }

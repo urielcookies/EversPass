@@ -1037,6 +1037,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     tray: activeTray,
     dialogs,
     onValuesScroll: shownPart.onScroll,
+    showPart: (part: ValuePart) => shownPart.show([part]),
     chooseMoment,
     finishMoment,
     values: hasValues ? showValues(VALUE_PAGES[page === 'color' ? 'color' : 'edit']) : null,

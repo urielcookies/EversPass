@@ -133,6 +133,7 @@ import TitleLength from './TitleLength';
 import ToolTabs, { type ToolTab } from './ToolTabs';
 import TurnNote from './TurnNote';
 import { $chosenStep, USUAL_EDGE } from './ColorSteps';
+import type { ValuePart } from './Inspector';
 import { useEditTools, type ObjectPurpose } from './useEditTools';
 import { useMediaQuery } from './useMediaQuery';
 import ProjectFileDialog from './ProjectFileDialog';
@@ -1381,7 +1382,10 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     setTool({ name: 'object', timeline: purpose === 'keep' ? updateClip(timeline, id, { keep: undefined }) : timeline, sources: [], title: { clip, start }, object: { purpose, stepId } });
     player?.seek(start);
   };
-  const finishObject = (next: Timeline, message: string, time: number) => {
+  /** The values that belong to what was chosen. They come back once the tool is closed. */
+  const nextPartRef = useRef<ValuePart | null>(null);
+  const finishObject = (next: Timeline, message: string, time: number, part: ValuePart) => {
+    nextPartRef.current = part;
     timelineRef.current = next;
     change(() => next);
     setTool(null);
@@ -1400,12 +1404,12 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       return { ...pick(started, ['grade', 'keys']), steps };
     });
     $chosenStep.set(stepId);
-    finishObject(next, 'Now change its light and color. The rest of the picture stays as it is.', player?.getTime() ?? 0);
+    finishObject(next, 'Now change its light and color. The rest of the picture stays as it is.', player?.getTime() ?? 0, 'steps');
   };
   const keepObject = (clip: Clip, cutout: Cutout) => {
     const keep = startKeep(cutout, clip, SHAPE_RATIOS[timeline.shape]);
     if (keep) {
-      finishObject(updateClip(timelineRef.current, clip.id, { keep }), 'It stays in the middle now. Press play to see it, or drag it to another place.', clip.start);
+      finishObject(updateClip(timelineRef.current, clip.id, { keep }), 'It stays in the middle now. Press play to see it, or drag it to another place.', clip.start, 'keep');
     } else {
       setTool(null);
       setMessage("It can hardly be seen in this clip, so it can't be followed.");
@@ -1681,6 +1685,14 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
 
   /** Something else has the place of the tools and the timeline. */
   const hidesTools = tool !== null || isGuideOpen;
+  useEffect(() => {
+    if (!tool && nextPartRef.current) {
+      editTools.showPart(nextPartRef.current);
+      nextPartRef.current = null;
+    }
+    // Only once, when the tool closes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool]);
   /** The questions are next to the video, and not under it. */
   const isGuideWide = isGuideOpen && !isUpright;
   /** On phones the height is the limit, so the video wouldn't get any larger. */

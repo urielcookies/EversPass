@@ -36,7 +36,7 @@ const ROW = 48;
 const [CLIP, WHOLE] = ['clip', 'whole'];
 /** The step whose values show. It's still the same one after someone chose an object for it. */
 export const $chosenStep = atom<string | null>(null);
-export const USUAL_EDGE = 0.1;
+export const USUAL_EDGE = 0.02;
 
 const toSigned = (value: number): string => `${value > 0 ? '+' : ''}${Math.round(value * 100)}`;
 const toLight = (value: number): string => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
