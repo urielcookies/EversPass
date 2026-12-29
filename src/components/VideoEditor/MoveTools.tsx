@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Diamond } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { getKeyTimes } from '@/lib/videoEditor/keyPoints';
-import { getPoint, holdAt, MOVES } from '@/lib/videoEditor/moves';
+import { hasMovePoints, isOnMovePoint, holdAt, MOVES } from '@/lib/videoEditor/moves';
 import { STICKER_LOOPS } from '@/lib/videoEditor/stickers';
 import type { Clip, MoveId, StickerLoop } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
@@ -58,7 +58,7 @@ export const MoveChips = ({ clip, onChange, isRow }: MoveChipsProps) => {
       isRow={isRow}
       label={t('Movement')}
       items={[{ value: null, name: t('Stands still') }, ...MOVES.map(({ id, name }) => ({ value: id, name: t(name) })), { value: 'path', name: t('Draw a path') }]}
-      value={clip.move ?? (clip.points?.length ? undefined : null)}
+      value={clip.move ?? (hasMovePoints(clip) ? undefined : null)}
       onChange={onChange}
     />
   );
@@ -90,7 +90,7 @@ interface MovePointsProps {
 /** Points by hand: where a clip is at one moment, and at another one. */
 export const MovePoints = ({ clip, time, onSet, onRemove, onRemoveAll, onSeek }: MovePointsProps) => {
   const { t } = usePageText();
-  const isOnPoint = getPoint(clip, time) !== undefined;
+  const isOnPoint = isOnMovePoint(clip, time);
   const times = getKeyTimes({ ...clip, move: undefined }).map((at) => clip.start + at).filter((at) => at >= clip.start && at < clip.start + clip.duration);
   const margin = 5_000;
   const [before, after] = [times.findLast((at) => at < time - margin), times.find((at) => at > time + margin)];
@@ -109,7 +109,7 @@ export const MovePoints = ({ clip, time, onSet, onRemove, onRemoveAll, onSeek }:
         </Button>
         {jump('Next point', ChevronRight, after)}
       </div>
-      {Boolean(clip.points?.length) && (
+      {hasMovePoints(clip) && (
         <button type="button" onClick={onRemoveAll} className="h-9 text-sm font-semibold text-sky-700 dark:text-sky-300">
           {t('Remove all points')}
         </button>

@@ -1,14 +1,18 @@
 import { clamp, mapValues, omit, omitBy, orderBy } from 'lodash-es';
+import { getSmallestView, USUAL_VIEW } from './framing';
 import { KEY_NAMES, TICKS_PER_SECOND, type Clip, type Crop, type Grade, type KeyEase, type KeyName, type KeyPoint } from './types';
 
 /** Two points closer than this are the same one, in ticks. */
 export const SAME_POINT = TICKS_PER_SECOND / 50;
 
 export const GRADES = ['exposure', 'contrast', 'highlights', 'shadows', 'warmth', 'tint', 'saturation'] as const satisfies readonly KeyName[];
+/** Where a clip is, how large it is and how it's turned. */
+export const WHERE = ['x', 'y', 'size', 'turn'] as const satisfies readonly KeyName[];
 const CROPS = { cropLeft: 'left', cropRight: 'right', cropTop: 'top', cropBottom: 'bottom' } as const satisfies Partial<Record<KeyName, keyof Crop>>;
 type CropName = keyof typeof CROPS;
 
 const isGrade = (name: KeyName): name is (typeof GRADES)[number] & keyof Grade => (GRADES as readonly KeyName[]).includes(name);
+export const isWhere = (name: KeyName): name is (typeof WHERE)[number] => (WHERE as readonly KeyName[]).includes(name);
 const isCrop = (name: KeyName): name is CropName => name in CROPS;
 
 export const NO_CROP: Crop = { left: 0, right: 0, top: 0, bottom: 0 };
@@ -20,6 +24,9 @@ export const readValue = (clip: Clip, name: KeyName): number => {
   }
   if (isCrop(name)) {
     return clip.crop?.[CROPS[name]] ?? 0;
+  }
+  if (isWhere(name)) {
+    return (clip.place ?? clip.view ?? USUAL_VIEW)[name];
   }
   switch (name) {
     case 'opacity':
@@ -41,6 +48,11 @@ const writeValue = (clip: Clip, name: KeyName, value: number): Clip => {
   }
   if (isCrop(name)) {
     return { ...clip, crop: { ...NO_CROP, ...clip.crop, [CROPS[name]]: value } };
+  }
+  if (isWhere(name)) {
+    const smallest = clip.place ? 0.01 : getSmallestView(clip.fit);
+    const next = { [name]: name === 'size' ? Math.max(smallest, value) : value };
+    return clip.place ? { ...clip, place: { ...clip.place, ...next } } : { ...clip, view: { ...USUAL_VIEW, ...clip.view, ...next } };
   }
   switch (name) {
     case 'opacity':
@@ -137,8 +149,8 @@ export const dropKey = (clip: Clip, name: KeyName, time: number): Partial<Clip> 
 
 export const dropKeys = (clip: Clip, names: readonly KeyName[], time: number): Partial<Clip> => {
   const held = holdKeys({ ...clip, keys: cleanKeys(omitBy(clip.keys, (_, name) => !names.includes(name as KeyName))) }, time);
-  const { opacity, blur, volume, look, effect, grade, crop, place } = held;
-  return { opacity, blur, volume, look, effect, grade, crop, place, keys: cleanKeys(omit(clip.keys, names)) };
+  const { opacity, blur, volume, look, effect, grade, crop, place, view } = held;
+  return { opacity, blur, volume, look, effect, grade, crop, place, view, keys: cleanKeys(omit(clip.keys, names)) };
 };
 
 /** Values with points get a new one at this time, and only the ones that someone really changed. Shown is what was on the screen. */

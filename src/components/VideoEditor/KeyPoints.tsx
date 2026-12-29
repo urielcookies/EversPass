@@ -1,7 +1,7 @@
 import { Check, Diamond, Spline, Trash2 } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
-import { addKey, dropKey, getEase, getKey, readValue, setEase, toInside } from '@/lib/videoEditor/keyPoints';
-import { holdAt, removeMoment } from '@/lib/videoEditor/moves';
+import { getEase, setEase } from '@/lib/videoEditor/keyPoints';
+import { getKeyState, removeMoment, toggleKey } from '@/lib/videoEditor/moves';
 import { KEY_EASES, type Clip, type KeyEase, type KeyName } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import ClipMenu from './ClipMenu';
@@ -21,14 +21,9 @@ interface KeyButtonProps {
 /** Remembers what a value is at the red line, or forgets it again. */
 export const KeyButton = ({ label, name, clip, time, getTime, onChange }: KeyButtonProps) => {
   const { t } = usePageText();
-  const hasPoints = Boolean(clip.keys?.[name]?.length);
-  const isOnPoint = hasPoints && getKey(clip, name, toInside(clip, time)) !== undefined;
+  const { hasPoints, isOnPoint } = getKeyState(clip, name, time);
   const text = `${label}: ${t(isOnPoint ? 'Remove this point' : 'Add a point')}`;
-  const toggle = () =>
-    onChange((now) => {
-      const at = toInside(now, getTime());
-      return getKey(now, name, at) ? dropKey(now, name, at) : { keys: addKey(now, name, at, readValue(holdAt(now, at), name)) };
-    });
+  const toggle = () => onChange((now) => toggleKey(now, name, getTime()));
   return (
     <button
       type="button"

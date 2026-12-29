@@ -126,9 +126,9 @@ export interface MovePoint extends Place {
   ease?: KeyEase;
 }
 
-/** What can change while a clip plays, besides where it is and how fast it is. */
+/** What can change while a clip plays, besides how fast it is. */
 export const KEY_NAMES = [
-  'opacity', 'blur', 'volume', 'look', 'effect', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom',
+  'x', 'y', 'size', 'turn', 'opacity', 'blur', 'volume', 'look', 'effect', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom',
   'exposure', 'contrast', 'highlights', 'shadows', 'warmth', 'tint', 'saturation',
 ] as const;
 export type KeyName = (typeof KEY_NAMES)[number];

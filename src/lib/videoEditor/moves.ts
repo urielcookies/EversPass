@@ -1,7 +1,7 @@
 import { clamp, isEqual, omit, orderBy } from 'lodash-es';
 import { getSmallestView, type View } from './framing';
-import { dropKey, followValue, getKey, holdKeys, keepKeys, SAME_POINT, shiftKeys, stretchKeys, toInside } from './keyPoints';
-import { KEY_NAMES, TICKS_PER_SECOND, type Clip, type MoveId, type MovePoint, type Place } from './types';
+import { addKey, dropKey, dropKeys, followValue, getKey, holdKeys, isWhere, keepKeys, readValue, SAME_POINT, shiftKeys, stretchKeys, toInside, WHERE, withoutKeys } from './keyPoints';
+import { KEY_NAMES, TICKS_PER_SECOND, type Clip, type KeyName, type MoveId, type MovePoint, type Place } from './types';
 
 const SLIDE = 0.7 * TICKS_PER_SECOND;
 const GROWTH = 1.6;
@@ -27,22 +27,34 @@ const followAll = (points: MovePoint[], at: number): Place => ({
   opacity: clamp(followValue(points, at, (point) => point.opacity), 0, 1),
 });
 
+const hasWhereKeys = ({ keys }: Pick<Clip, 'keys'>): boolean => WHERE.some((name) => keys?.[name]?.length);
+
 /** Where something on top of the video is at a time. */
-export const getPlaceAt = ({ place, points, start }: Clip, time: number): Place | undefined => (place && points?.length ? followAll(points, time - start) : place);
+export const getPlaceAt = (clip: Clip, time: number): Place | undefined => {
+  const place = clip.place && clip.points?.length ? followAll(clip.points, time - clip.start) : clip.place;
+  return place && hasWhereKeys(clip) ? holdKeys({ ...clip, place }, time).place : place;
+};
 
 /** How the picture of a clip is placed at a time. */
-export const getViewAt = ({ view, points, place, start, fit }: Clip, time: number): View | undefined => {
+export const getViewAt = (clip: Clip, time: number): View | undefined => {
+  const { points, place, start, fit } = clip;
   if (place || !points?.length) {
-    return view;
+    return !place && hasWhereKeys(clip) ? holdKeys(clip, time).view : clip.view;
   }
   const { x, y, size, turn } = followAll(points, time - start);
   return { x, y, turn, size: Math.max(getSmallestView(fit), size) };
 };
 
 /** Every way the picture of a clip is ever placed. */
-export const getViews = (clip: Clip): (View | undefined)[] => (clip.points?.length && !clip.place ? clip.points : [clip.view]);
+export const getViews = (clip: Clip): (View | undefined)[] => {
+  if (clip.place || !hasWhereKeys(clip)) {
+    return clip.points?.length && !clip.place ? clip.points : [clip.view];
+  }
+  return WHERE.flatMap((name) => clip.keys?.[name] ?? []).map(({ at }) => getViewAt(clip, clip.start + at));
+};
 
-export const getLargestPlace = ({ place, points }: Clip): number => (place ? Math.max(place.size, ...(points ?? []).map(({ size }) => size)) : 1);
+export const getLargestPlace = ({ place, points, keys }: Clip): number =>
+  place ? Math.max(place.size, ...(points ?? []).map(({ size }) => size), ...(keys?.size ?? []).map(({ value }) => value)) : 1;
 
 /** The clip as it is at one moment, for whatever shows or changes it. */
 export const holdAt = (clip: Clip, time: number): Clip => holdKeys(clip.points?.length ? { ...clip, place: getPlaceAt(clip, time), view: getViewAt(clip, time) } : clip, time);
@@ -54,23 +66,61 @@ const getNow = (clip: Clip, time: number): Place => {
   return place ?? { x: view?.x ?? 0, y: view?.y ?? 0, size: view?.size ?? 1, turn: view?.turn ?? 0, opacity: 1 };
 };
 
+/** Every value gets points of its own, at the same moments and with the same way in between. */
+const splitPoints = (clip: Clip): Clip => {
+  const { points, place } = clip;
+  if (!points?.length) {
+    return clip;
+  }
+  const getKeys = (name: Exclude<keyof Place, 'at'>) => points.map((point) => ({ at: point.at, value: point[name], ease: point.ease }));
+  const isFading = points.some(({ opacity }) => opacity !== points[0].opacity);
+  return {
+    ...clip,
+    points: undefined,
+    move: undefined,
+    place: place && !isFading ? { ...place, opacity: points[0].opacity } : place,
+    keys: { ...(place && isFading && { opacity: getKeys('opacity') }), ...clip.keys, ...Object.fromEntries(WHERE.map((name) => [name, getKeys(name)])) },
+  };
+};
+
+const getSplit = ({ points, move, place, keys }: Clip): Partial<Clip> => ({ points, move, place, keys });
+
+/** Whether a value has points, and one right here. Older projects have one kind of point for all of a move. */
+export const getKeyState = (clip: Clip, name: KeyName, time: number): { hasPoints: boolean; isOnPoint: boolean } => {
+  const isJoined = isWhere(name) && Boolean(clip.points?.length) && !clip.move;
+  const hasPoints = isJoined || Boolean(clip.keys?.[name]?.length);
+  const at = toInside(clip, time);
+  return { hasPoints, isOnPoint: hasPoints && ((isJoined && getPoint(clip, at) !== undefined) || getKey(clip, name, at) !== undefined) };
+};
+
+/** Adds a point for one value, or takes it away again. */
+export const toggleKey = (clip: Clip, name: KeyName, time: number): Partial<Clip> => {
+  const now = isWhere(name) ? splitPoints(clip) : clip;
+  const at = toInside(now, time);
+  const change = getKey(now, name, at) ? dropKey(now, name, at) : { keys: addKey(now, name, at, readValue(holdAt(now, at), name)) };
+  return now === clip ? change : { ...getSplit(now), ...change };
+};
+
+/** Whether the clip has a point here for where it is. */
+export const isOnMovePoint = (clip: Clip, time: number): boolean => getPoint(clip, time) !== undefined || WHERE.some((name) => getKey(clip, name, time));
+export const hasMovePoints = (clip: Clip): boolean => Boolean(clip.points?.length) || hasWhereKeys(clip);
+
 /** Remembers where the clip is right now, or goes to somewhere else by then. */
 export const setPoint = (clip: Clip, time: number, place: Place = getNow(clip, time)): Partial<Clip> => {
-  const at = getPoint(clip, time)?.at ?? Math.round(time - clip.start);
-  const others = (clip.points ?? []).filter((point) => point.at !== at);
-  return { move: undefined, points: orderBy([...others, { ...toPlace(place), at, ease: getPoint(clip, time)?.ease }], 'at') };
+  const now = splitPoints(clip);
+  const names: KeyName[] = [...WHERE, ...(now.keys?.opacity && place.opacity !== getNow(clip, time).opacity ? (['opacity'] as const) : [])];
+  const keys = names.reduce((all, name) => addKey({ ...now, keys: all }, name, time, place[name as keyof Place]), now.keys);
+  return { ...getSplit(now), place: now.place && { ...now.place, opacity: place.opacity }, keys };
 };
 
 export const removePoint = (clip: Clip, time: number): Partial<Clip> => {
-  const gone = getPoint(clip, time);
-  const points = clip.points?.filter((point) => point !== gone);
-  // Points outside of the clip can't be seen, so without another one inside it stays where it is
-  return points?.some(({ at }) => at >= 0 && at < clip.duration) ? { points, move: undefined } : stopMoving(clip, time);
+  const now = splitPoints(clip);
+  return WHERE.reduce<Partial<Clip>>((all, name) => (getKey(now, name, time) ? { ...all, ...dropKey({ ...now, ...all }, name, time) } : all), getSplit(now));
 };
 
 export const stopMoving = (clip: Clip, time: number): Partial<Clip> => {
   const { place, view } = holdAt(clip, time);
-  return { points: undefined, move: undefined, place, view };
+  return { ...(hasWhereKeys(clip) && dropKeys(clip, WHERE, time)), points: undefined, move: undefined, place, view };
 };
 
 /** Puts a clip that moves somewhere. A ready-made move comes along, and otherwise that's where the clip is at this time. */
@@ -112,7 +162,7 @@ export const changeAt = (clip: Clip, time: number, change: Partial<Clip>): Parti
 export const removeMoment = (clip: Clip, at: number): Partial<Clip> => {
   const time = clip.start + at;
   const change = KEY_NAMES.reduce<Partial<Clip>>((all, name) => (getKey(clip, name, time) ? { ...all, ...dropKey({ ...clip, ...all }, name, time) } : all), {});
-  return !clip.move && getPoint(clip, time) ? { ...change, ...removePoint({ ...clip, ...change }, time) } : change;
+  return !clip.move && getPoint(clip, time) ? removePoint({ ...clip, ...change }, time) : change;
 };
 
 /** Width is how much of the frame it takes from left to right. */
@@ -123,13 +173,14 @@ export const makeMove = (clip: Clip, move: Exclude<MoveId, 'path'>, width: numbe
   }
   const [begin, end] = [{ ...place, at: 0 }, { ...place, at: duration }];
   const isLeft = place.x <= 0.5;
+  const keys = withoutKeys(clip, WHERE);
   switch (move) {
     case 'slide':
-      return { move, points: [{ ...begin, x: isLeft ? -width / 2 - 0.02 : 1 + width / 2 + 0.02 }, { ...end, at: Math.round(Math.min(SLIDE, duration / 2)) }] };
+      return { move, keys, points: [{ ...begin, x: isLeft ? -width / 2 - 0.02 : 1 + width / 2 + 0.02 }, { ...end, at: Math.round(Math.min(SLIDE, duration / 2)) }] };
     case 'grow':
-      return { move, points: [begin, { ...end, size: place.size * GROWTH }] };
+      return { move, keys, points: [begin, { ...end, size: place.size * GROWTH }] };
     default:
-      return { move, points: [{ ...begin, size: place.size * GROWTH }, end] };
+      return { move, keys, points: [{ ...begin, size: place.size * GROWTH }, end] };
   }
 };
 
@@ -149,7 +200,7 @@ export const followPath = (clip: Clip, drawn: { x: number; y: number }[]): Parti
     const between = (whole * part - lengths[next - 1]) / Math.max(1e-9, lengths[next] - lengths[next - 1]);
     return { ...place, x: from.x + (to.x - from.x) * between, y: from.y + (to.y - from.y) * between, at: Math.round(duration * part) };
   });
-  return { move: 'path', points };
+  return { move: 'path', points, keys: withoutKeys(clip, WHERE) };
 };
 
 type Moving = Pick<Clip, 'points' | 'keys'>;

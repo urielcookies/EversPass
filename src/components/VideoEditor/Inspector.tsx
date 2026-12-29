@@ -1,4 +1,5 @@
 import { isEqual } from 'lodash-es';
+import { Diamond } from 'lucide-react';
 import { useStore } from '@nanostores/react';
 import { usePageText } from '@/i18n/usePageText';
 import { Button } from '@/components/ui/button';
@@ -6,16 +7,18 @@ import { $preview, PREVIEWS, setPreview, type Preview } from '@/lib/videoEditor/
 import { cleanView, getSmallestView, LARGEST_VIEW, MOST_TURN, setFit, USUAL_VIEW, type View } from '@/lib/videoEditor/framing';
 import { USUAL_STRENGTH } from '@/lib/videoEditor/effects';
 import { getTransitionSeconds } from '@/lib/videoEditor/transitions';
+import { FadeButtons, SlowMoves } from './FadeTools';
 import { LoopChips, MoveChips, MovePoints } from './MoveTools';
 import { EffectChips, PAN_ZOOM, setEveryTransition, TransitionChips } from './MotionChips';
 import MomentPicker from './MomentPicker';
 import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { LOOKS } from '@/lib/videoEditor/looks';
-import { changeAt, removePoint, setPoint, stopMoving } from '@/lib/videoEditor/moves';
+import { changeAt, hasMovePoints, removePoint, setPoint, stopMoving } from '@/lib/videoEditor/moves';
 import { changeClip, changesSound, getSpan, getSpeed, getVideoClips, NO_END, setRamp, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
-import { isSongFile, toSeconds, toTicks, type Clip, type Crop, type KeyName, type Look, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
+import { isSongFile, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Crop, type KeyName, type Look, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
 import { NO_CROP, withoutKeys } from '@/lib/videoEditor/keyPoints';
+import { makeSlowMove, pointFades, pointZoom, toggleFade, type FadeName } from '@/lib/videoEditor/fades';
 import ColorPanel from './ColorPanel';
 import { KeyButton } from './KeyPoints';
 import { Chips, NumberField, Section, Slider, toPercent } from './controls';
@@ -139,6 +142,10 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
   const speed = getSpeed(clip);
   const changeRamp: ChangeRamp = (ramp, part) => onChange((current) => (ramp ? setRamp(current, id, ramp, part) : setSpeed(current, id, 1)), part && `ramp-${id}`);
   const isFirst = getVideoClips(timeline)[0]?.id === id;
+  const ratio = media && media.height > 0 ? media.width / media.height : 1;
+  /** What is on top of the video zooms inside its own edges, which its size can't do. */
+  const hasPointZoom = isMain && !zoom;
+  const fadeNames: FadeName[] = [...(hasPicture ? (['opacity'] as const) : []), ...(media?.hasSound && !clip.isFrozen ? (['volume'] as const) : [])];
 
   return (
     <>
@@ -237,19 +244,19 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
             value={clip.fit === 'fit' && clip.backdrop ? 'blur' : clip.fit}
             onChange={(next) => update({ ...setFit(clip, next === 'fill' ? 'fill' : 'fit'), backdrop: next === 'blur' ? next : undefined }, 'fit')}
           />
-          {slide('Size', view.size, [getSmallestView(clip.fit), LARGEST_VIEW, 0.01], 1, toPercent, (size) => setView({ size }))}
-          {slide('Left and right', view.x, [-1, 1, 0.01], 0, toPercent, (x) => setView({ x }))}
-          {slide('Up and down', view.y, [-1, 1, 0.01], 0, toPercent, (y) => setView({ y }))}
-          {slide('Straighten', view.turn, [-MOST_TURN, MOST_TURN, 0.5], 0, (value) => `${value}°`, (turn) => setView({ turn }))}
+          {slide('Size', view.size, [getSmallestView(clip.fit), LARGEST_VIEW, 0.01], 1, toPercent, (size) => setView({ size }), 'size')}
+          {slide('Left and right', view.x, [-1, 1, 0.01], 0, toPercent, (x) => setView({ x }), 'x')}
+          {slide('Up and down', view.y, [-1, 1, 0.01], 0, toPercent, (y) => setView({ y }), 'y')}
+          {slide('Straighten', view.turn, [-MOST_TURN, MOST_TURN, 0.5], 0, (value) => `${value}°`, (turn) => setView({ turn }), 'turn')}
           <p className="text-xs text-slate-600 dark:text-slate-400">{t('You can also drag the picture itself, and pinch or scroll to make it larger.')}</p>
         </Section>
       )}
       {shows('place') && place && (
         <Section part="place" title={t('Place')}>
-          {slide('Left and right', place.x, [0, 1, 0.005], 0.5, toPercent, (x) => setPlace({ x }))}
-          {slide('Up and down', place.y, [0, 1, 0.005], 0.5, toPercent, (y) => setPlace({ y }))}
-          {slide('Size', place.size, [0.05, 2, 0.01], 1, toPercent, (size) => setPlace({ size }))}
-          {slide('Turn', place.turn, [-180, 180, 1], 0, (value) => `${value}°`, (turn) => setPlace({ turn }))}
+          {slide('Left and right', place.x, [0, 1, 0.005], 0.5, toPercent, (x) => setPlace({ x }), 'x')}
+          {slide('Up and down', place.y, [0, 1, 0.005], 0.5, toPercent, (y) => setPlace({ y }), 'y')}
+          {slide('Size', place.size, [0.05, 2, 0.01], 1, toPercent, (size) => setPlace({ size }), 'size')}
+          {slide('Turn', place.turn, [-180, 180, 1], 0, (value) => `${value}°`, (turn) => setPlace({ turn }), 'turn')}
           {slide('Opacity', place.opacity, [0, 1, 0.01], 1, toPercent, (opacity) => setPlace({ opacity }), 'opacity')}
         </Section>
       )}
@@ -269,19 +276,31 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       )}
       {shows('zoom') && hasPicture && (
         <Section part="zoom" title={t('Zoom')}>
-          {slide('At the start', zoom?.from ?? 1, [1, 2, 0.01], 1, toPercent, (from) => update({ zoom: { to: 1, ...zoom, from } }, 'zoom'))}
-          {slide('At the end', zoom?.to ?? 1, [1, 2, 0.01], 1, toPercent, (to) => update({ zoom: { from: 1, ...zoom, to } }, 'zoom'))}
-          <Chips<number>
-            label={t('Slow move')}
-            items={[
-              { value: -1, name: t('To the left') },
-              { value: 0, name: t('No move') },
-              { value: 1, name: t('To the right') },
-            ]}
-            value={zoom?.across ?? 0}
-            onChange={(across) => update({ zoom: across ? { from: Math.max(zoom?.from ?? 1, PAN_ZOOM), to: Math.max(zoom?.to ?? 1, PAN_ZOOM), across } : zoom && zoom.from === zoom.to ? undefined : zoom && { ...zoom, across: undefined } }, 'move')}
-          />
-          {zoom && slide('Takes', toSeconds(zoom.over ?? clip.duration), [0.1, Math.max(0.2, toSeconds(clip.duration)), 0.05], toSeconds(clip.duration), toTime, (over) => update({ zoom: { ...zoom, over: over >= toSeconds(clip.duration) - 0.03 ? undefined : toTicks(over) } }, 'zoom'))}
+          {hasPointZoom ? (
+            <SlowMoves onChoose={(move) => changeNow((now) => makeSlowMove(now, move, ratio, SHAPE_RATIOS[timeline.shape]))} />
+          ) : (
+            <>
+              {slide('At the start', zoom?.from ?? 1, [1, 2, 0.01], 1, toPercent, (from) => update({ zoom: { to: 1, ...zoom, from } }, 'zoom'))}
+              {slide('At the end', zoom?.to ?? 1, [1, 2, 0.01], 1, toPercent, (to) => update({ zoom: { from: 1, ...zoom, to } }, 'zoom'))}
+              <Chips<number>
+                label={t('Slow move')}
+                items={[
+                  { value: -1, name: t('To the left') },
+                  { value: 0, name: t('No move') },
+                  { value: 1, name: t('To the right') },
+                ]}
+                value={zoom?.across ?? 0}
+                onChange={(across) => update({ zoom: across ? { from: Math.max(zoom?.from ?? 1, PAN_ZOOM), to: Math.max(zoom?.to ?? 1, PAN_ZOOM), across } : zoom && zoom.from === zoom.to ? undefined : zoom && { ...zoom, across: undefined } }, 'move')}
+              />
+              {zoom && slide('Takes', toSeconds(zoom.over ?? clip.duration), [0.1, Math.max(0.2, toSeconds(clip.duration)), 0.05], toSeconds(clip.duration), toTime, (over) => update({ zoom: { ...zoom, over: over >= toSeconds(clip.duration) - 0.03 ? undefined : toTicks(over) } }, 'zoom'))}
+              {isMain && zoom && !hasMovePoints(clip) && (
+                <Button variant="secondary-cta" className="h-10 w-full" onClick={() => changeNow((now) => pointZoom(now, ratio, SHAPE_RATIOS[timeline.shape]))}>
+                  <Diamond />
+                  {t('Change it with points')}
+                </Button>
+              )}
+            </>
+          )}
         </Section>
       )}
       {shows('movement') && (place || (isMain && hasPicture)) && (
@@ -340,8 +359,14 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       )}
       {shows('fades') && (
         <Section part="fades" title={t('Fades')}>
-          {!text && slide('Comes in', toSeconds(clip.fadeIn ?? 0), [0, 4, 0.05], 0, toTime, (seconds) => update({ fadeIn: toTicks(seconds) || undefined }, 'in'))}
-          {!text && slide('Goes away', toSeconds(clip.fadeOut ?? 0), [0, 6, 0.05], 0, toTime, (seconds) => update({ fadeOut: toTicks(seconds) || undefined }, 'out'))}
+          {!text && fadeNames.map((name) => <FadeButtons key={name} name={name} clip={clip} hasTitle={fadeNames.length > 1} onToggle={(side) => changeNow((now) => toggleFade(now, fadeNames, name, side))} />)}
+          {!text && ((clip.fadeIn ?? 0) > 0 || (clip.fadeOut ?? 0) > 0) && (
+            <Button variant="secondary-cta" className="h-10 w-full" onClick={() => changeNow((now) => pointFades(now, fadeNames))}>
+              <Diamond />
+              {t('Change it with points')}
+            </Button>
+          )}
+          {!text && <p className="text-xs text-slate-600 dark:text-slate-400">{t('A fade is two points on the clip. Drag them on the timeline to make it longer or shorter.')}</p>}
           {text && <p className="text-sm text-slate-600 dark:text-slate-400">{t('Titles come in and go away by themselves.')}</p>}
         </Section>
       )}
