@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isEqual, partition } from 'lodash-es';
-import { Camera, ChartSpline, Check, ChevronDown, CircleDot, ClipboardCopy, Eye, FolderOpen, Palette, SlidersHorizontal, Sparkle, Spline, Equal, Wand2, type LucideIcon } from 'lucide-react';
+import { Camera, ChartSpline, Check, ChevronDown, ClipboardCopy, Eye, FolderOpen, ListOrdered, Sparkle, Equal, Wand2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -43,8 +43,8 @@ interface ColorToolsOptions {
   onCompare: (isComparing: boolean) => void;
 }
 
-type ColorTray = 'looks' | 'camera' | 'grain';
-export type ColorPart = 'graph' | 'copy' | 'camera' | 'light' | 'grain' | 'wheels' | 'curves' | 'look';
+type ColorTray = 'camera' | 'grain';
+export type ColorPart = 'graph' | 'copy' | 'grain' | 'steps';
 
 interface ProToolsOptions {
   /** Every value shows next to the video already. */
@@ -244,6 +244,15 @@ export const useColorTools = ({ timeline, byId, target, getShown, getTime, chang
         }
       });
     }
+    // The same goes for the steps of a camera
+    const joined = timeline.cameraSteps?.map((item) => {
+      const mediaIds = kinds.find(({ key }) => key === item.key)?.clips.map(({ mediaId }) => mediaId) ?? [];
+      return mediaIds.every((id) => item.mediaIds.includes(id)) ? item : { ...item, mediaIds: [...new Set([...item.mediaIds, ...mediaIds])] };
+    });
+    if (joined?.some((item, index) => item !== timeline.cameraSteps?.[index])) {
+      change((current) => ({ ...current, cameraSteps: joined }));
+      return;
+    }
     if (alike.size > 0) {
       change((current) => [...alike].reduce((result, [id, used]) => updateClip(result, id, { camera: used }), current));
       return;
@@ -338,20 +347,6 @@ export const useColorTools = ({ timeline, byId, target, getShown, getTime, chang
   const grainOf = target ?? clips[0];
 
   const trays: Record<ColorTray, () => Omit<ToolTray, 'onClose'>> = {
-    looks: () => ({
-      title: t('Creative look'),
-      content: withStrength(
-        <Chips<string | null>
-          isRow
-          label={target ? t('Look of this clip') : t('Look of the whole video')}
-          items={[{ value: null, name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...lutItems, addItem]}
-          value={look?.id || null}
-          onChange={(id) => (id === ADD ? pickLut(chooseLook) : chooseLook(id))}
-        />,
-        look,
-        (next) => saveLook(next, 'look-strength'),
-      ),
-    }),
     camera: () => ({
       title: t('Camera'),
       content: withStrength(
@@ -484,12 +479,8 @@ export const useColorTools = ({ timeline, byId, target, getShown, getTime, chang
       ...(hasValues ? [] : [part('Copy color', ClipboardCopy, 'copy')]),
       fixTool,
       ...(clips.length > 1 ? [{ label: 'Even out clips', icon: Equal, onClick: () => setIsEveningOut(true), isDisabled: isWorking }] : []),
-      part('Camera', Camera, 'camera', 'camera'),
-      part('Light and color', SlidersHorizontal, 'light'),
       part('Less grain', Sparkle, 'grain', 'grain'),
-      part('Color wheels', CircleDot, 'wheels'),
-      part('Curves', Spline, 'curves'),
-      part('Creative look', Palette, 'look', 'looks'),
+      part('Color steps', ListOrdered, 'steps'),
       { label: 'My LUTs', icon: FolderOpen, onClick: () => setIsListOpen(true) },
       beforeTool,
     ];
@@ -520,6 +511,8 @@ export const useColorTools = ({ timeline, byId, target, getShown, getTime, chang
     remindCamera,
     filmed,
     getCameraItems,
+    kinds,
+    nameKind,
     lutItems,
     pickLut,
     addLutFiles: (files: File[]): Promise<Lut[]> => add(files),

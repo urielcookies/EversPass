@@ -109,9 +109,7 @@ const VALUE_TRAYS = {
   volume: { title: 'Sound', part: 'sound' },
   crop: { title: 'Crop', part: 'crop' },
   blur: { title: 'Opacity and blur', part: 'opacity' },
-  light: { title: 'Light and color', part: 'light' },
-  wheels: { title: 'Color wheels', part: 'wheels' },
-  curves: { title: 'Curves', part: 'curves' },
+  steps: { title: 'Color steps', part: 'steps' },
   graph: { title: 'Light graph', part: 'graph' },
   copy: { title: 'Copy color', part: 'copy' },
   preview: { title: 'Preview plays', part: 'preview' },
@@ -656,7 +654,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const showColor = (part: ColorPart) => {
     if (hasValues) {
       shownPart.show([part]);
-    } else if (part === 'light' || part === 'wheels' || part === 'curves' || part === 'graph' || part === 'copy') {
+    } else if (part === 'steps' || part === 'graph' || part === 'copy') {
       openTray(part);
     }
   };

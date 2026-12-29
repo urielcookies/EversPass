@@ -1,7 +1,7 @@
-import type { ItemColor } from './compositor';
+import { getStages } from './colorSteps';
+import type { ColorStage, ItemColor } from './compositor';
 import type { Lut } from './cube';
 import { getStandardLut } from './log';
-import { getMatchTable } from './cameraMatch';
 import { findLut, STANDARD } from './luts';
 import type { Clip, Look, LogKind, Timeline } from './types';
 
@@ -70,12 +70,6 @@ const toValues = ({ id, strength }: Look): LookValues | null => {
   return values;
 };
 
-/** What to do with a clip's colors, or null to leave them alone. */
-export const getLookValues = (timeline: Timeline, clip: Clip): LookValues | null => {
-  const look = clip.look ?? timeline.look;
-  return look ? toValues(look) : null;
-};
-
 /** How a clip looks before any color work, which is like the camera it was matched to. */
 export const getLog = ({ match }: Clip, log: LogKind | null | undefined): LogKind | undefined => (match ? match.log : (log ?? undefined));
 
@@ -84,23 +78,19 @@ export const getCamera = (timeline: Timeline, clip: Clip, log: LogKind | null | 
 
 export const getCameraLut = ({ id }: Look, log: LogKind | undefined): Lut | null => (id === STANDARD ? getStandardLut(log ?? 'slog3-cine') : findLut(id));
 
+const readStages = (timeline: Timeline, clip: Clip, filmedLog: LogKind | null | undefined): ColorStage[] =>
+  getStages(timeline, clip, { log: filmedLog ?? undefined, camera: getCamera(timeline, clip, filmedLog), getCameraLut, findLut, getValues: toValues });
+
+/** What a ready-made look does at the very end, or null to leave the colors alone. */
+export const getLookValues = (timeline: Timeline, clip: Clip): LookValues | null => readStages(timeline, clip, undefined).at(-1)?.look ?? null;
+
 /** Everything that happens to a clip's colors before its look, or null when that's nothing. */
 export const getItemColor = (timeline: Timeline, clip: Clip, filmedLog: LogKind | null | undefined): ItemColor | null => {
-  const log = getLog(clip, filmedLog);
-  const camera = getCamera(timeline, clip, filmedLog);
-  const look = clip.look ?? timeline.look;
-  const cameraLut = camera && getCameraLut(camera, log);
-  const table = look && findLut(look.id);
-  if (!cameraLut && !table && !clip.grade && !clip.match) {
-    return null;
-  }
-  return {
-    isLog: log !== undefined,
-    grade: clip.grade,
-    ...(clip.match && { match: { lut: getMatchTable(clip.match), strength: 1 } }),
-    ...(camera && cameraLut && { camera: { lut: cameraLut, strength: camera.strength } }),
-    ...(look && table && { table: { lut: table, strength: look.strength } }),
-  };
+  const stages = readStages(timeline, clip, filmedLog);
+  const { look: _, ...last } = stages.at(-1) ?? { isLog: getLog(clip, filmedLog) !== undefined };
+  const clean = clip.grade?.clean;
+  const before = stages.slice(0, -1);
+  return Object.keys(last).length === 1 && before.length === 0 && !clean ? null : { ...last, clean, ...(before.length > 0 && { before }) };
 };
 
 /** The same video as the camera filmed it, to see what the colors do. */
@@ -108,5 +98,7 @@ export const withoutColors = (timeline: Timeline): Timeline => ({
   ...timeline,
   look: undefined,
   camera: undefined,
-  clips: timeline.clips.map((clip) => (clip.look || clip.camera || clip.grade || clip.match ? { ...clip, look: undefined, camera: undefined, grade: undefined, match: undefined } : clip)),
+  steps: undefined,
+  cameraSteps: undefined,
+  clips: timeline.clips.map((clip) => (clip.look || clip.camera || clip.grade || clip.match || clip.steps ? { ...clip, look: undefined, camera: undefined, grade: undefined, match: undefined, steps: undefined } : clip)),
 });

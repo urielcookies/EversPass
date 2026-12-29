@@ -1,4 +1,4 @@
-import type { Lut, LutTable } from './cube';
+import type { LutTable } from './cube';
 import type { Mask, Point } from './behind';
 import { getViewTransform, type View } from './framing';
 import { CURVE_STEPS, getCurveTable } from './grade';
@@ -48,6 +48,7 @@ uniform float seed;
 uniform vec3 shadows;
 uniform vec3 highlights;
 uniform bool hasColor;
+uniform bool isOnTheWay;
 uniform bool isLog;
 uniform float clean;
 uniform vec3 gains;
@@ -142,7 +143,7 @@ vec3 bend(vec3 rgb, float steepness) {
   return mix(low, high, greaterThan(rgb, vec3(MIDDLE)));
 }
 vec3 grade(vec3 rgb) {
-  if (matchStrength > 0.0) { rgb = lookUp(match, rgb, matchSteps, matchFrom, matchTo); }
+  if (matchStrength > 0.0) { rgb = mix(rgb, lookUp(match, rgb, matchSteps, matchFrom, matchTo), matchStrength); }
   if (gains != vec3(1.0)) {
     if (isLog) {
       rgb = clamp(lightToLog(logToLight(rgb) * gains), 0.0, 1.0);
@@ -295,7 +296,7 @@ void main() {
   rgb = clamp(decorate(rgb), 0.0, 1.0);
   rgb = mix(rgb, vec3(1.0), flash);
   // Skies would show steps in eight bits, and half a step of noise hides them
-  if (hasColor || soft.x > 0.0) { rgb += (random(gl_FragCoord.xy) + random(gl_FragCoord.yx + 0.5) - 1.0) / 255.0; }
+  if ((hasColor || soft.x > 0.0) && !isOnTheWay) { rgb += (random(gl_FragCoord.xy) + random(gl_FragCoord.yx + 0.5) - 1.0) / 255.0; }
   if (bars > 0.0 && abs(onFrame.y - 0.5) > 0.5 - 0.2 * bars) { rgb = vec3(0.0); }
   if (isLit) { rgb = mix(rgb, vec3(0.05, 0.65, 0.95), 0.5); }
   rgb *= light;
@@ -308,15 +309,24 @@ void main() {
   color = vec4(rgb, texel.a * opacity * edge * seen);
 }`;
 
-/** What happens to a clip's colors before its look. */
-export interface ItemColor {
+/** Color work that fits into one go, in the order of these fields. */
+export interface ColorStage {
   /** The numbers are log, so light is changed the way a camera would. */
   isLog: boolean;
   /** Makes it look like another camera filmed it. */
   match?: { lut: LutTable; strength: number };
-  camera?: { lut: Lut; strength: number };
+  camera?: { lut: LutTable; strength: number };
   grade?: Grade;
-  table?: { lut: Lut; strength: number };
+  table?: { lut: LutTable; strength: number };
+  look?: LookValues;
+}
+
+/** What happens to a clip's colors before its look. */
+export interface ItemColor extends ColorStage {
+  /** Takes away grain before anything else, from 0 to 1. */
+  clean?: number;
+  /** What didn't fit has to be done first, each on what the one before it made. */
+  before?: ColorStage[];
 }
 
 /** One picture of a frame, from the bottom to the top. */
@@ -553,7 +563,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
   };
   const useColor = (color: ItemColor | null | undefined) => {
     gl.uniform1i(at('hasColor'), color ? 1 : 0);
-    gl.uniform1f(at('clean'), color?.grade?.clean ?? 0);
+    gl.uniform1f(at('clean'), color?.clean ?? 0);
     if (!color) {
       return;
     }
@@ -608,6 +618,55 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
       gl.uniform3f(at('highlights'), ...look.highlights);
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+  let passes: { texture: WebGLTexture; framebuffer: WebGLFramebuffer; width: number; height: number }[] = [];
+  const canKeepMore = Boolean(gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float'));
+  const getPass = (index: number, width: number, height: number) => {
+    const known = passes[index];
+    if (known?.width === width && known.height === height) {
+      return known;
+    }
+    if (known) {
+      gl.deleteTexture(known.texture);
+      gl.deleteFramebuffer(known.framebuffer);
+    }
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, canKeepMore ? gl.RGBA16F : gl.RGBA8, width, height);
+    setUp(gl.TEXTURE_2D);
+    const framebuffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    passes[index] = { texture, framebuffer, width, height };
+    return passes[index];
+  };
+  /** Does the color work that doesn't fit into the last go, on a copy of the whole picture. */
+  const developFirst = (item: SceneItem, ratio: number): SceneItem => {
+    const { color, width, height } = item;
+    if (!color?.before?.length) {
+      return item;
+    }
+    const target: WebGLFramebuffer | null = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    const viewport: Int32Array = gl.getParameter(gl.VIEWPORT);
+    const own = width / height;
+    gl.disable(gl.BLEND);
+    gl.uniform1i(at('isNarrow'), 0);
+    gl.uniform1i(at('isOnTheWay'), 1);
+    gl.uniform1f(at('ratio'), own);
+    gl.viewport(0, 0, width, height);
+    const texture = color.before.reduce((from, stage, index) => {
+      const pass = getPass(index % 2, width, height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, pass.framebuffer);
+      drawItem({ texture: from, width, height, isUpsideDown: true, color: { ...stage, clean: index === 0 ? color.clean : undefined }, look: stage.look }, 1, own);
+      return pass.texture;
+    }, item.texture);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    gl.uniform1f(at('ratio'), ratio);
+    gl.uniform1i(at('isOnTheWay'), 0);
+    gl.uniform1i(at('isNarrow'), isNarrow ? 1 : 0);
+    gl.enable(gl.BLEND);
+    return { ...item, texture, color: { ...color, before: undefined, clean: undefined } };
   };
   let small: { texture: WebGLTexture; framebuffer: WebGLFramebuffer; width: number; height: number }[] = [];
   const getSmall = (ratio: number) => {
@@ -675,7 +734,8 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
       gl.uniform1i(at('table'), TABLE_UNIT);
       gl.uniform1i(at('curves'), CURVES_UNIT);
       gl.uniform1i(at('mask'), MASK_UNIT);
-      items.forEach((item) => {
+      items.forEach((source) => {
+        const item = developFirst(source, ratio);
         if (item.hasBackdrop) {
           drawBackdrop(item, light, ratio);
         }

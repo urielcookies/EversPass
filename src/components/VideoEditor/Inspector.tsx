@@ -13,16 +13,15 @@ import { EffectChips, PAN_ZOOM, setEveryTransition, TransitionChips } from './Mo
 import MomentPicker from './MomentPicker';
 import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
-import { LOOKS } from '@/lib/videoEditor/looks';
 import { changeAt, hasMovePoints, removePoint, setPoint, stopMoving } from '@/lib/videoEditor/moves';
 import { changeClip, changesSound, getSpan, getSpeed, getVideoClips, NO_END, setRamp, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
-import { isSongFile, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Crop, type KeyName, type Look, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
+import { isSongFile, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Crop, type KeyName, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
 import { NO_CROP, withoutKeys } from '@/lib/videoEditor/keyPoints';
 import { makeSlowMove, pointFades, pointZoom, toggleFade, type FadeName } from '@/lib/videoEditor/fades';
 import ColorPanel from './ColorPanel';
 import { KeyButton } from './KeyPoints';
 import { Chips, NumberField, Section, Slider, toPercent } from './controls';
-import { startLook, type ColorTools } from './useColorTools';
+import type { ColorTools } from './useColorTools';
 import SpeedCurve, { RampChips, type ChangeRamp } from './SpeedCurve';
 import type { ImproveTools } from './useImproveTools';
 import type { ChangeTimeline } from './useTimelineHistory';
@@ -65,7 +64,7 @@ const MOST_CROP = 0.95;
 /** In seconds. The slider only goes to 20, where it's still easy to aim. */
 const LONGEST_FREEZE = 600;
 /** What shows with the color tools. Everything else belongs to the editing tools. */
-const COLOR_PARTS = ['graph', 'copy', 'camera', 'light', 'grain', 'wheels', 'curves', 'look'] as const;
+const COLOR_PARTS = ['graph', 'copy', 'grain', 'steps'] as const;
 const EDIT_PARTS = ['title', 'speed', 'freeze', 'moment', 'transition', 'steady', 'position', 'place', 'crop', 'opacity', 'zoom', 'movement', 'effect', 'sound', 'fades', 'video-fades', 'preview'] as const;
 export type ValuePart = (typeof COLOR_PARTS)[number] | (typeof EDIT_PARTS)[number];
 export const VALUE_PAGES: Record<'edit' | 'color', readonly ValuePart[]> = { edit: EDIT_PARTS, color: COLOR_PARTS };
@@ -79,30 +78,10 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
-  const lookItems = [{ value: null, name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...color.lutItems];
 
   /** Sounds and pictures alike: every value with one of these can change while the clip plays. */
   const getKeyButton = (label: string, name: KeyName) =>
     clip && <KeyButton label={t(label)} name={name} clip={clip} time={time} getTime={getTime} onChange={(getChange) => onChange((current) => changeClip(current, clip.id, getChange))} />;
-
-  const lookFields = (look: Look | undefined, group: string, save: (look: Look | undefined) => void) => (
-    <>
-      <Chips<string | null>
-        label={t('Creative look')}
-        items={lookItems}
-        value={look?.id ?? null}
-        onChange={(id) => {
-          save(id ? startLook(id, look, 1) : undefined);
-          if (id) {
-            color.remindCamera(clip ? [clip] : color.filmed);
-          }
-        }}
-      />
-      {look && (
-        <Slider key={group} label={t('Strength')} value={look.strength} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => save({ ...look, strength })} onDone={onDone} extra={getKeyButton('Strength', 'look')} />
-      )}
-    </>
-  );
 
   if (!clip) {
     return (
@@ -323,6 +302,8 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           media={media}
           tools={color}
           onChange={update}
+          onChangeTimeline={onChange}
+          getTime={getTime}
           onChangeAll={(change) => onChange((current) => getVideoClips(current).reduce((result, item) => updateClip(result, item.id, { ...change, keys: withoutKeys(item) }), current))}
           getKeyButton={getKeyButton}
           onDone={onDone}
@@ -330,7 +311,6 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           shows={shows}
         />
       )}
-      {shows('look') && hasPicture && <Section part="look" title={t('Creative look')}>{lookFields(clip.look, `look-${id}`, (look) => update({ look }, 'look'))}</Section>}
       {shows('effect') && isMain && hasPicture && (
         <Section part="effect" title={t('Effect')}>
           <EffectChips clip={clip} onChange={(changes) => update(changes, 'effect')} />

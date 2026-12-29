@@ -187,7 +187,7 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
       const comes = fadeIn > 0 ? clamp((time - start) / fadeIn, 0, 1) : 1;
       const goes = fadeOut > 0 ? clamp((start + duration - time) / fadeOut, 0, 1) : 1;
       // The look of the whole video isn't for what is on top of it
-      const own = { ...timeline, look: undefined };
+      const own = { ...timeline, look: undefined, steps: undefined };
       items.push({ ...picture, place, zoom: getZoom(clip, time), opacity: comes * goes, look: getLookValues(own, clip), color: getItemColor(own, clip, getMedia(clip)?.log), steady: steadyClip(clip, getMedia(clip), picture, time), soft: getSoft(clip), crop: clip.crop });
     }
   });

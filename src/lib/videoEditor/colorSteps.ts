@@ -1,0 +1,199 @@
+import { compact, isEmpty, mapValues, omit, pick } from 'lodash-es';
+import type { ColorStage } from './compositor';
+import type { Lut, LutTable } from './cube';
+import { getMatchTable } from './cameraMatch';
+import { cleanGrade } from './grade';
+import { withoutKeys } from './keyPoints';
+import type { LookValues } from './looks';
+import type { Clip, ColorStep, ColorStepKind, Curves, Grade, KeyName, LogKind, Look, Timeline, Wheel } from './types';
+
+/** What a camera does with light, so it comes before the LUT of the camera. */
+const LIGHTS = ['exposure', 'warmth', 'tint'] as const;
+/** The second step that one grade can need. */
+const OTHER = 'other';
+const TONES = ['contrast', 'highlights', 'shadows', 'saturation'] as const;
+
+/** This step uses what the clip has in its own fields, so every other tool changes it too. */
+export const isOwn = ({ id, kind }: ColorStep): boolean => id === kind;
+const hasPoints = ({ keys }: Clip, names: readonly KeyName[]): boolean => names.some((name) => keys?.[name]?.length);
+const toOwn = (kind: ColorStepKind): ColorStep => ({ id: kind, kind });
+
+const getLights = (grade: Grade | undefined): Grade | undefined => cleanGrade(pick(grade, LIGHTS));
+const getTones = (grade: Grade | undefined): Grade | undefined => cleanGrade(omit(grade, [...LIGHTS, 'clean']));
+
+/** The usual order: the camera's light, its LUT, everything else about light and color, and the look. One grade is on both sides of the LUT then, which takes two steps. */
+const getUsualSteps = (clip: Clip, camera: Look | undefined): ColorStep[] => {
+  const [lights, tones] = [getLights(clip.grade), getTones(clip.grade)];
+  const hasTones = tones !== undefined || hasPoints(clip, TONES);
+  const hasLights = lights !== undefined || hasPoints(clip, LIGHTS);
+  const own = toOwn('adjust');
+  const isSplit = Boolean(camera?.id && hasTones);
+  // Points can only belong to the clip's own grade
+  const [before, after] = !isSplit
+    ? [(hasLights || hasTones) && own, undefined]
+    : hasPoints(clip, TONES)
+      ? [lights && { id: OTHER, kind: 'adjust' as const, grade: lights }, own]
+      : [hasLights && own, { id: OTHER, kind: 'adjust' as const, grade: tones }];
+  return compact([clip.match && toOwn('match'), before, camera?.id && toOwn('camera'), after, clip.look?.id && toOwn('look')]);
+};
+
+/** The steps of a clip, with a place for what other tools gave it since. */
+export const getClipSteps = (clip: Clip, camera: Look | undefined): ColorStep[] => {
+  if (!clip.steps) {
+    return getUsualSteps(clip, camera);
+  }
+  const missing = (kind: ColorStepKind, has: unknown) => (has && !clip.steps?.some(({ id }) => id === kind) ? [toOwn(kind)] : []);
+  const afterMatch = clip.steps.findLastIndex(({ kind }) => kind === 'match') + 1;
+  const [first, rest] = [clip.steps.slice(0, afterMatch), clip.steps.slice(afterMatch)];
+  const beforeLook = rest.findIndex(({ kind }) => kind === 'look');
+  const [middle, last] = beforeLook < 0 ? [rest, []] : [rest.slice(0, beforeLook), rest.slice(beforeLook)];
+  return [
+    ...missing('match', clip.match),
+    ...first,
+    ...missing('adjust', getLights(clip.grade) ?? getTones(clip.grade)),
+    ...middle,
+    ...missing('camera', camera?.id),
+    ...last,
+    ...missing('look', clip.look?.id),
+  ];
+};
+
+/** The clip with its steps written down, before someone changes them for the first time. */
+export const startSteps = (clip: Clip, camera: Look | undefined): Clip & { steps: ColorStep[] } => {
+  const steps = getClipSteps(clip, camera);
+  if (clip.steps || !steps.some(({ id }) => id === OTHER)) {
+    return { ...clip, steps };
+  }
+  const hasTonePoints = hasPoints(clip, TONES);
+  return { ...clip, steps, grade: cleanGrade({ ...(hasTonePoints ? getTones(clip.grade) : getLights(clip.grade)), clean: clip.grade?.clean }), keys: hasTonePoints ? withoutKeys(clip, LIGHTS) : clip.keys };
+};
+
+export const getWholeSteps = ({ steps, look }: Pick<Timeline, 'steps' | 'look'>): ColorStep[] => {
+  const all = steps ?? [];
+  return look?.id && !all.some(({ id }) => id === 'look') ? [toOwn('look'), ...all] : all;
+};
+
+export const getCameraSteps = ({ cameraSteps }: Timeline, mediaId: string): ColorStep[] => cameraSteps?.find(({ mediaIds }) => mediaIds.includes(mediaId))?.steps ?? [];
+
+const scaleWheel = (wheel: Wheel | undefined, by: number): Wheel | undefined => wheel && [wheel[0] * by, wheel[1] * by, wheel[2] * by];
+const scaleCurves = (curves: Curves | undefined, by: number): Curves | undefined =>
+  curves && mapValues(curves, (points) => points?.map(([from, to]) => [from, from + (to - from) * by] as const));
+
+const scaleGrade = (grade: Grade, by: number): Grade => {
+  if (by === 1) {
+    return grade;
+  }
+  const { dark, middle, bright, curves, ...values } = grade;
+  return { ...mapValues(values, (value) => (value ?? 0) * by), dark: scaleWheel(dark, by), middle: scaleWheel(middle, by), bright: scaleWheel(bright, by), curves: scaleCurves(curves, by) };
+};
+
+type Work = { kind: 'lut'; lut: LutTable; strength: number } | { kind: 'light'; grade: Grade; isLog: boolean } | { kind: 'tone'; grade: Grade } | { kind: 'look'; values: LookValues };
+
+/** The painter does these in one go, in this order. */
+const LUT_PLACES = [
+  { place: 0, name: 'match' },
+  { place: 2, name: 'camera' },
+  { place: 4, name: 'table' },
+] as const;
+const [LIGHT_PLACE, TONE_PLACE, LOOK_PLACE] = [1, 3, 5];
+
+/** Fits the work into as few goes as possible. Most videos need only one. */
+export const toStages = (works: Work[], isLog: boolean): ColorStage[] => {
+  const stages: ColorStage[] = [];
+  let last = LOOK_PLACE;
+  works.forEach((work) => {
+    const next = work.kind === 'lut' ? LUT_PLACES.find(({ place }) => place > last) : undefined;
+    const place = work.kind === 'light' ? LIGHT_PLACE : work.kind === 'tone' ? TONE_PLACE : work.kind === 'look' ? LOOK_PLACE : (next?.place ?? 0);
+    if (place <= last || (work.kind === 'lut' && !next)) {
+      stages.push({ isLog });
+    }
+    const stage = stages[stages.length - 1];
+    last = place;
+    switch (work.kind) {
+      case 'lut':
+        stage[next?.name ?? 'match'] = { lut: work.lut, strength: work.strength };
+        break;
+      case 'light':
+        stage.isLog = work.isLog;
+        stage.grade = work.grade;
+        break;
+      case 'tone':
+        stage.grade = { ...stage.grade, ...work.grade };
+        break;
+      default:
+        stage.look = work.values;
+    }
+  });
+  return stages;
+};
+
+interface Tables {
+  /** How the file was filmed. */
+  log: LogKind | undefined;
+  camera: Look | undefined;
+  getCameraLut: (look: Look, log: LogKind | undefined) => Lut | null;
+  findLut: (id: string) => Lut | null;
+  getValues: (look: Look) => LookValues | null;
+}
+
+/** Everything that happens to a clip's colors, from its own steps to the ones of the whole video. */
+export const getStages = (timeline: Timeline, source: Clip, { log: filmed, camera, getCameraLut, findLut, getValues }: Tables): ColorStage[] => {
+  let log = filmed;
+  const clip = startSteps(source, camera);
+  const own = clip.steps;
+  const [after, before] = [own.filter(({ isAfter }) => isAfter), own.filter(({ isAfter }) => !isAfter)];
+  // A clip with a look of its own doesn't want the one of the whole video
+  const whole = getWholeSteps(timeline).filter((step) => !isOwn(step) || !clip.look);
+  const readStep = (step: ColorStep, isWhole: boolean): Work[] => {
+    if (step.isOff) {
+      return [];
+    }
+    if (step.kind === 'adjust') {
+      const grade = scaleGrade((isOwn(step) ? clip.grade : step.grade) ?? {}, step.strength ?? 1);
+      const [lights, tones] = [getLights(grade), getTones(grade)];
+      return [...(lights ? [{ kind: 'light' as const, grade: lights, isLog: log !== undefined }] : []), ...(tones ? [{ kind: 'tone' as const, grade: tones }] : [])];
+    }
+    if (step.kind === 'match' && isOwn(step)) {
+      if (!clip.match) {
+        return [];
+      }
+      log = clip.match.log;
+      return [{ kind: 'lut', lut: getMatchTable(clip.match), strength: 1 }];
+    }
+    const look = !isOwn(step) ? step.look : step.kind === 'camera' ? camera : isWhole ? timeline.look : clip.look;
+    if (!look?.id || look.strength === 0) {
+      return [];
+    }
+    const lut = step.kind === 'camera' ? getCameraLut(look, log) : findLut(look.id);
+    if (lut) {
+      log = step.kind === 'camera' ? undefined : log;
+      return [{ kind: 'lut', lut, strength: look.strength }];
+    }
+    const values = getValues(look);
+    return values ? [{ kind: 'look', values }] : [];
+  };
+  const works = [...before, ...getCameraSteps(timeline, clip.mediaId), ...after].flatMap((step) => readStep(step, false)).concat(whole.flatMap((step) => readStep(step, true)));
+  return toStages(works, log !== undefined);
+};
+
+export const mapStepLooks = (steps: ColorStep[], change: (look: Look) => Look): ColorStep[] => steps.map((step) => (step.look ? { ...step, look: change(step.look) } : step));
+
+/** What a step does, wherever that is kept. */
+export const readStep = (step: ColorStep, clip: Clip | undefined, timeline: Timeline, camera: Look | undefined): Pick<ColorStep, 'look' | 'grade'> => {
+  if (!isOwn(step)) {
+    return pick(step, ['look', 'grade']);
+  }
+  return step.kind === 'adjust' ? { grade: cleanGrade(omit(clip?.grade, 'clean')) } : step.kind === 'camera' ? { look: camera } : { look: clip ? clip.look : timeline.look };
+};
+
+/** The first step of a kind is the clip's own, so the rest of the editor knows it too. */
+export const placeSteps = (steps: ColorStep[], clip: Clip): Pick<Clip, 'steps' | 'grade' | 'camera' | 'look'> => {
+  const own = (['adjust', 'camera', 'look'] as const).flatMap((kind) => steps.find((step) => step.kind === kind) ?? []);
+  const find = (kind: ColorStepKind) => own.find((step) => step.kind === kind);
+  return {
+    steps: steps.map((step) => (own.includes(step) ? { ...omit(step, ['look', 'grade']), id: step.kind } : step)),
+    grade: cleanGrade({ ...find('adjust')?.grade, clean: clip.grade?.clean }),
+    camera: find('camera')?.look ?? clip.camera,
+    look: find('look')?.look ?? clip.look,
+  };
+};

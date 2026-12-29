@@ -58,7 +58,7 @@ export const SlowMoves = ({ onChoose }: { onChoose: (move: SlowMove) => void }) 
     <>
       <div className="grid grid-cols-2 gap-1.5">
         {SLOW_MOVES.map(({ move, name, icon: Icon }) => (
-          <Button key={move} variant="secondary-cta" className="h-10 min-w-0 px-2" onClick={() => onChoose(move)}>
+          <Button key={move} variant="secondary-cta" className="h-10 min-w-0 gap-1.5 px-2 text-[13px]" onClick={() => onChoose(move)}>
             <Icon />
             <span className="truncate">{t(name)}</span>
           </Button>

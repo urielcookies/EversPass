@@ -106,7 +106,7 @@ const measure = async (timeline: Timeline, clip: Clip, media: Media, grade: Grad
   const gl = canvas.getContext('webgl2');
   const strip = await loadStrip(media.strip);
   const whole = painter.load(strip, strip.width, strip.height);
-  const color = getItemColor({ ...timeline, look: undefined }, { ...clip, look: undefined, grade }, media.log ?? undefined);
+  const color = getItemColor({ ...timeline, look: undefined, steps: undefined }, { ...clip, look: undefined, grade, steps: clip.steps?.filter(({ kind }) => kind !== 'look') }, media.log ?? undefined);
   const pixels = new Uint8Array(size * MOMENTS);
   for (let moment = 0; moment < MOMENTS; moment += 1) {
     const seconds = toSeconds(clip.offset + getSpan(clip) * ((moment + 0.5) / MOMENTS));
@@ -210,7 +210,7 @@ const readStills = async (timeline: Timeline, clip: Clip, media: Media): Promise
     const gl = canvas.getContext('webgl2');
     const strip = await loadStrip(media.strip);
     const whole = painter.load(strip, strip.width, strip.height);
-    const color = getItemColor({ ...timeline, look: undefined, camera: undefined }, { ...clip, look: undefined, grade: undefined, camera: undefined }, media.log);
+    const color = getItemColor({ ...timeline, look: undefined, camera: undefined, steps: undefined, cameraSteps: undefined }, { ...clip, look: undefined, grade: undefined, camera: undefined, steps: undefined }, media.log);
     return Array.from({ length: STILLS }, (_, moment) => {
       const seconds = toSeconds(clip.offset + getSpan(clip) * ((moment + 0.5) / STILLS));
       const { x, y, width, height } = getStripCell(strip, media.stripCount ?? 1, seconds, toSeconds(media.duration));

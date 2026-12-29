@@ -1,11 +1,12 @@
 import { compact, isPlainObject, mapKeys, mapValues, omit, sum, sumBy, uniq } from 'lodash-es';
 import type { LutTable } from './cube';
 import { readSaved } from './linkedFiles';
+import { mapStepLooks } from './colorSteps';
 import { $luts, adoptLut, loadLuts, toLookId } from './luts';
 import { withOwnPart, withOwnParts } from './ownParts';
 import { deleteProject, listCutouts, listMedia, saveCutout, saveFile, saveMedia, saveProject } from './storage';
 import { createId } from './timeline';
-import { SHAPES, type Clip, type Cutout, type Look, type Media, type Timeline, type TrackKind, type VideoProject } from './types';
+import { SHAPES, type Clip, type ColorStep, type Cutout, type Look, type Media, type Timeline, type TrackKind, type VideoProject } from './types';
 
 export const PROJECT_ENDING = '.everspass';
 
@@ -98,8 +99,13 @@ const unpack = async (value: unknown, readPart: (index: number) => Promise<unkno
   return Object.fromEntries(await Promise.all(entries.map(async ([key, item]) => [key, await unpack(item, readPart)])));
 };
 
-const getLooks = ({ clips, look, camera, styledFrom = [] }: Timeline): Look[] =>
-  compact([look, camera, ...[...clips, ...styledFrom].flatMap((clip) => [clip.look, clip.camera])]);
+const getLooks = ({ clips, look, camera, styledFrom = [], steps = [], cameraSteps = [] }: Timeline): Look[] =>
+  compact([
+    look,
+    camera,
+    ...[...clips, ...styledFrom].flatMap((clip) => [clip.look, clip.camera]),
+    ...[steps, ...cameraSteps.map((item) => item.steps), ...clips.map((clip) => clip.steps ?? []), ...styledFrom.map((clip) => clip.steps ?? [])].flat().map((step) => step.look),
+  ]);
 
 const getFileName = (name: string, extra: string): string => `${name.replace(/[\\/:*?"<>|\s]+/g, ' ').trim() || 'video'}${extra && ` (${extra})`}${PROJECT_ENDING}`;
 
@@ -254,18 +260,22 @@ export const readProjectFile = async (file: File): Promise<Notes> => {
 /** The same timeline, for media and tables that have other ids here. */
 const translate = (timeline: Timeline, mediaIds: Record<string, string>, lookIds: Record<string, string>): Timeline => {
   const toLook = (look: Look | undefined) => look && { ...look, id: lookIds[look.id] ?? look.id };
-  const toClip = <T extends Pick<Clip, 'mediaId' | 'look' | 'camera'>>(clip: T): T => ({
+  const toSteps = (steps: ColorStep[]) => mapStepLooks(steps, (look) => ({ ...look, id: lookIds[look.id] ?? look.id }));
+  const toClip = <T extends Pick<Clip, 'mediaId' | 'look' | 'camera' | 'steps'>>(clip: T): T => ({
     ...clip,
     mediaId: mediaIds[clip.mediaId] ?? clip.mediaId,
     ...(clip.look && { look: toLook(clip.look) }),
     ...(clip.camera && { camera: toLook(clip.camera) }),
+    ...(clip.steps && { steps: toSteps(clip.steps) }),
   });
-  const { captions, look, camera, styledFrom } = timeline;
+  const { captions, look, camera, styledFrom, steps, cameraSteps } = timeline;
   return {
     ...timeline,
     clips: timeline.clips.map(toClip),
     ...(look && { look: toLook(look) }),
     ...(camera && { camera: toLook(camera) }),
+    ...(steps && { steps: toSteps(steps) }),
+    ...(cameraSteps && { cameraSteps: cameraSteps.map((item) => ({ ...item, mediaIds: item.mediaIds.map((id) => mediaIds[id] ?? id), steps: toSteps(item.steps) })) }),
     ...(styledFrom && { styledFrom: styledFrom.map(toClip) }),
     ...(captions && { captions: { ...captions, words: mapKeys(captions.words, (_, id) => mediaIds[id] ?? id) } }),
   };

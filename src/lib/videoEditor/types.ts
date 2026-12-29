@@ -119,6 +119,33 @@ export interface Grade {
   clean?: number;
 }
 
+export type ColorStepKind = 'match' | 'camera' | 'adjust' | 'look';
+
+/** One step of color work. They happen in their order, and each one gets what the one before it made. */
+export interface ColorStep {
+  /** The kind itself for the step that uses the clip's own match, camera, grade or look, or the look of the whole video. */
+  id: string;
+  kind: ColorStepKind;
+  /** What someone called it. */
+  name?: string;
+  isOff?: boolean;
+  /** Only for steps that don't use what the clip has. */
+  look?: Look;
+  grade?: Grade;
+  /** How much of an adjust step is there. LUTs and looks know that themselves. */
+  strength?: number;
+  /** It waits for the steps of its camera, where the LUT for all of its clips is. */
+  isAfter?: boolean;
+}
+
+/** Color work for every clip of one camera. */
+export interface CameraSteps {
+  /** The camera, and how it filmed. */
+  key: string;
+  mediaIds: string[];
+  steps: ColorStep[];
+}
+
 /** Where a clip is at one moment. Between two of them it moves. Clips of the video itself use the numbers of a view. */
 export interface MovePoint extends Place {
   /** From the start of the clip, in ticks. It can be outside of the clip after a cut, so the move goes on like before. */
@@ -225,6 +252,8 @@ export interface Clip {
   /** Turns what the camera filmed into normal colors. It comes before all other color work. */
   camera?: Look;
   grade?: Grade;
+  /** The order of its color work, with more steps in between. Missing means the usual order. */
+  steps?: ColorStep[];
   /** How much shaking is taken away, from 0 to 1. */
   steady?: number;
   /** Plays the sound with less noise, once that was made for its file. */
@@ -282,6 +311,9 @@ export interface Timeline {
   look?: Look;
   /** For every clip that was filmed in log. */
   camera?: Look;
+  /** Color work after everything that clips have of their own: first for the clips of a camera, then for the whole video. */
+  cameraSteps?: CameraSteps[];
+  steps?: ColorStep[];
   captions?: Captions;
   /** How loud the song stays while a clip is heard, from 0 to 1. */
   songUnder?: number;

@@ -286,6 +286,7 @@ export const resetClip = (timeline: Timeline, id: string): Timeline => {
     return timeline;
   }
   const { trackId, mediaId, start, duration, offset, isFrozen, dissolve, transition, camera, match, isFromStyle, speed, ramp } = clip;
+  const keptSteps = clip.steps?.filter(({ kind }) => kind === 'camera' || kind === 'match');
   const kept: Clip = {
     id,
     trackId,
@@ -298,6 +299,7 @@ export const resetClip = (timeline: Timeline, id: string): Timeline => {
     transition,
     camera,
     match,
+    steps: keptSteps?.length ? keptSteps : undefined,
     isFromStyle,
     speed,
     ramp,
