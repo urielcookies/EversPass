@@ -16,7 +16,7 @@ import { buildScene, fromCopy, getDissolve, getZoom, needsScene, SceneArt, type 
 import { createClipVolume, createMix } from './sound';
 import { readStretched } from './stretch';
 import { StillReader } from './stills';
-import { changesSound, getLength, getMediaTime, getReelSpeed, getSpeedAt, getTopSpeed, getVideoClipAt, getVideoClips } from './timeline';
+import { changesSound, getEnd, getLength, getMediaTime, getReelSpeed, getSpeedAt, getTopSpeed, getVideoClipAt, getVideoClips } from './timeline';
 import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Timeline } from './types';
 
 /** Seconds of sound to have ready, and how early to open the next clip. */
@@ -69,7 +69,7 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setT
 
 /** Plays a timeline. The sound keeps the time, and pictures follow it. */
 /** What only changes how a video looks, so it can go on playing. */
-const LOOKS_ONLY = ['look', 'match', 'camera', 'grade', 'steps', 'view', 'fit', 'zoom', 'steady', 'place', 'opacity', 'blur', 'crop', 'text'] as const;
+const LOOKS_ONLY = ['look', 'match', 'camera', 'grade', 'steps', 'view', 'fit', 'zoom', 'steady', 'keep', 'place', 'opacity', 'blur', 'crop', 'text'] as const;
 
 const playsTheSame = (before: Timeline, after: Timeline): boolean =>
   before.shape === after.shape &&
@@ -77,6 +77,32 @@ const playsTheSame = (before: Timeline, after: Timeline): boolean =>
   isEqual([before.fadeIn, before.fadeOut, before.songUnder], [after.fadeIn, after.fadeOut, after.songUnder]) &&
   before.clips.length === after.clips.length &&
   before.clips.every((clip, index) => clip === after.clips[index] || isEqual(omit(clip, LOOKS_ONLY), omit(after.clips[index], LOOKS_ONLY)));
+
+/** A clip that became two where they still play like one. */
+interface Cut {
+  oldId: string;
+  newId: string;
+  at: number;
+}
+
+const findCut = (before: Timeline, after: Timeline): Cut | null => {
+  const index = after.clips.findIndex(({ id }, place) => id !== before.clips[place]?.id);
+  const [old, first, second] = [before.clips[index - 1], after.clips[index - 1], after.clips[index]];
+  const isCut =
+    after.clips.length === before.clips.length + 1 &&
+    old !== undefined &&
+    old !== first &&
+    old.id === first.id &&
+    first.trackId === second.trackId &&
+    first.start === old.start &&
+    getEnd(first) === second.start &&
+    getEnd(second) === getEnd(old) &&
+    second.mediaId === old.mediaId &&
+    Math.abs(getMediaTime(old, second.start) - getMediaTime(second, second.start)) <= 1 &&
+    isEqual(after.tracks, before.tracks) &&
+    after.clips.every((clip, place) => clip === first || clip === second || clip === before.clips[place > index ? place - 1 : place]);
+  return isCut ? { oldId: old.id, newId: second.id, at: second.start } : null;
+};
 
 export class Player {
   private timeline: Timeline;
@@ -141,6 +167,12 @@ export class Player {
     }
     if (this.isPlaying && playsTheSame(this.timeline, timeline)) {
       this.timeline = timeline;
+      return;
+    }
+    const cut = this.isPlaying ? findCut(this.timeline, timeline) : null;
+    if (cut && this.time >= cut.at) {
+      this.timeline = timeline;
+      this.goOnAfter(cut);
       return;
     }
     this.pause();
@@ -346,6 +378,17 @@ export class Player {
       this.decoders.close();
     }
   };
+
+  /** The pictures and the sound that play already are right for the new half too. */
+  private goOnAfter({ oldId, newId }: Cut): void {
+    if (this.soundingClips.has(oldId)) {
+      this.soundingClips.add(newId);
+    }
+    if (this.reel?.clipId === oldId) {
+      this.reel.clipId = newId;
+    }
+    this.layers.rename(oldId, newId);
+  }
 
   private setTime(time: number): void {
     this.time = Math.round(clamp(time, 0, getLength(this.timeline)));
@@ -823,7 +866,7 @@ export class Player {
     if (this.isPlaying || this.isScrubbing || this.isDisposed || time !== this.shownTime) {
       return;
     }
-    const copy = sample && clip && this.painter.copy(sample, undefined, false, Math.max(1, getZoom(clip, time)) * getViewZoom(getViewAt(clip, time), SHAPE_RATIOS[this.timeline.shape]));
+    const copy = sample && clip && this.painter.copy(sample, undefined, false, Math.max(1, getZoom(clip, time)) * (clip.keep?.zoom ?? 1) * getViewZoom(getViewAt(clip, time), SHAPE_RATIOS[this.timeline.shape]));
     const photo = clip && this.art.getPhoto(this.getMedia(clip.mediaId));
     const before = clip && getDissolve(this.timeline, clip)?.before;
     this.compose(this.timeline, clip, time, {

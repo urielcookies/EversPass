@@ -1,9 +1,9 @@
 import type { LutTable } from './cube';
-import type { Mask, Point } from './behind';
+import { readRuns, type Mask, type Point } from './behind';
 import { getViewTransform, type View } from './framing';
 import { CURVE_STEPS, getCurveTable } from './grade';
 import type { LookValues } from './looks';
-import type { Clip, Crop, Curves, Grade, Place } from './types';
+import type { Clip, Crop, Curves, Grade, Place, StepArea } from './types';
 
 const VERTEX = `#version 300 es
 in vec2 corner;
@@ -90,6 +90,11 @@ uniform float seconds;
 uniform bool hasMask;
 uniform bool isLit;
 uniform sampler2D mask;
+/** Colors change everywhere with 0, only inside of the mask with 1, and only around it with 2. */
+uniform int area;
+uniform float areaSoft;
+uniform vec4 areaPart;
+uniform bool isAreaUpsideDown;
 uniform vec4 inside;
 /** What is left of the picture, from left, top, right and bottom. */
 uniform vec4 crop;
@@ -276,6 +281,23 @@ vec3 decorate(vec3 rgb) {
   }
   return rgb;
 }
+/** How much of the color work a place gets. */
+float getShare() {
+  vec2 at = (place - areaPart.xy) / areaPart.zw;
+  if (isAreaUpsideDown) { at.y = 1.0 - at.y; }
+  float share = texture(mask, at).r;
+  if (areaSoft > 0.0) {
+    vec2 size = vec2(textureSize(mask, 0));
+    vec2 reach = vec2(size.y / size.x, 1.0) * areaSoft;
+    float turn = random(gl_FragCoord.xy) * 0.6;
+    for (int index = 1; index < 40; index += 1) {
+      float angle = float(index) * 2.3999632 + turn;
+      share += texture(mask, at + vec2(cos(angle), sin(angle)) * sqrt(float(index) / 40.0) * reach).r;
+    }
+    share /= 40.0;
+  }
+  return area == 1 ? share : 1.0 - share;
+}
 void main() {
   if (reveal == 1 && onFrame.x > revealed * 1.06) { discard; }
   if (reveal == 2 && length((onFrame - 0.5) * vec2(ratio, 1.0)) > revealed * length(vec2(ratio, 1.0)) * 0.51) { discard; }
@@ -284,8 +306,10 @@ void main() {
   if (seen == 0.0) { discard; }
   vec4 texel = readPicture();
   vec3 rgb = clean > 0.0 && soft.x == 0.0 && blur == vec2(0.0) && split == 0.0 && torn == 0.0 && tape == 0.0 ? takeOutGrain(texel.rgb) : texel.rgb;
+  vec3 asBefore = rgb;
   if (hasColor) { rgb = grade(rgb); }
   if (hasLook) { rgb = develop(rgb); }
+  if (area != 0) { rgb = mix(asBefore, rgb, getShare()); }
   if (glow > 0.0) {
     vec3 halo = around(place, vec2(float(textureSize(picture, 0).y) / float(textureSize(picture, 0).x), 1.0) * 0.035 * (inside.w - inside.y)).rgb;
     if (hasColor) { halo = grade(halo); }
@@ -319,6 +343,10 @@ export interface ColorStage {
   grade?: Grade;
   table?: { lut: LutTable; strength: number };
   look?: LookValues;
+  /** Changes only a part of the picture. These never come last, because the last ones are drawn right into the frame. */
+  only?: StepArea;
+  /** The outline of that part in this picture. */
+  mask?: Mask;
 }
 
 /** What happens to a clip's colors before its look. */
@@ -393,6 +421,8 @@ const [CAMERA_UNIT, TABLE_UNIT, CURVES_UNIT] = [1, 2, 3];
 /** After the three that the painter uses for our own decoder. */
 const MATCH_UNIT = 7;
 const MASK_UNIT = 8;
+/** How far a very soft edge goes, as a part of the picture's height. */
+const SOFTEST_AREA = 0.12;
 
 /** How much light each color gets. Warmth and tint keep the picture as bright as it was. */
 const getGains = ({ exposure = 0, warmth = 0, tint = 0 }: Grade): [number, number, number] => {
@@ -439,29 +469,15 @@ export const findInPicture = (item: Pick<SceneItem, 'width' | 'height' | 'fit' |
 export const readMask = ({ cutout, index }: Mask): Uint8Array => {
   const { masks, starts, width, height } = cutout;
   const pixels = new Uint8Array(width * height);
-  const end = starts[index + 1] ?? masks.length;
-  let from = starts[index];
   let to = 0;
-  while (from < end) {
-    const value = masks[from];
-    from += 1;
-    if (value !== 0 && value !== 255) {
+  readRuns(masks, starts[index], starts[index + 1] ?? masks.length, (value, length) => {
+    if (length === 1) {
       pixels[to] = value;
-      to += 1;
-      continue;
+    } else {
+      pixels.fill(value, to, to + length);
     }
-    let count = 0;
-    let bits = 0;
-    let part = 128;
-    while (part > 127 && from < end) {
-      part = masks[from];
-      count += (part & 127) * 2 ** bits;
-      bits += 7;
-      from += 1;
-    }
-    pixels.fill(value, to, to + count);
-    to += count;
-  }
+    to += length;
+  });
   return pixels;
 };
 
@@ -544,11 +560,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     gl.activeTexture(gl.TEXTURE0);
   };
   let mask: { of: Mask; texture: WebGLTexture } | null = null;
-  const useMask = (of: Mask | undefined) => {
-    gl.uniform1i(at('hasMask'), of ? 1 : 0);
-    if (!of) {
-      return;
-    }
+  const loadMask = (of: Mask) => {
     const isNew = mask?.of.cutout !== of.cutout || mask.of.index !== of.index;
     gl.activeTexture(gl.TEXTURE0 + MASK_UNIT);
     mask = { of, texture: mask?.texture ?? gl.createTexture() };
@@ -560,6 +572,22 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
       setUp(gl.TEXTURE_2D);
     }
     gl.activeTexture(gl.TEXTURE0);
+  };
+  const useMask = (of: Mask | undefined) => {
+    gl.uniform1i(at('hasMask'), of ? 1 : 0);
+    if (of) {
+      loadMask(of);
+    }
+  };
+  /** The outline is for the filmed picture, which can be only a part of the texture. */
+  const useArea = ({ only, mask: of }: ColorStage, { part = WHOLE, isUpsideDown = false }: SceneItem) => {
+    gl.uniform1i(at('area'), of && only ? (only.isAround ? 2 : 1) : 0);
+    if (of && only) {
+      loadMask(of);
+      gl.uniform1f(at('areaSoft'), only.softness * SOFTEST_AREA);
+      gl.uniform4f(at('areaPart'), part[0], part[1], part[2], part[3]);
+      gl.uniform1i(at('isAreaUpsideDown'), isUpsideDown ? 1 : 0);
+    }
   };
   const useColor = (color: ItemColor | null | undefined) => {
     gl.uniform1i(at('hasColor'), color ? 1 : 0);
@@ -657,6 +685,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     const texture = color.before.reduce((from, stage, index) => {
       const pass = getPass(index % 2, width, height);
       gl.bindFramebuffer(gl.FRAMEBUFFER, pass.framebuffer);
+      useArea(stage, item);
       drawItem({ texture: from, width, height, isUpsideDown: true, color: { ...stage, clean: index === 0 ? color.clean : undefined }, look: stage.look }, 1, own);
       return pass.texture;
     }, item.texture);
@@ -664,6 +693,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     gl.uniform1f(at('ratio'), ratio);
     gl.uniform1i(at('isOnTheWay'), 0);
+    gl.uniform1i(at('area'), 0);
     gl.uniform1i(at('isNarrow'), isNarrow ? 1 : 0);
     gl.enable(gl.BLEND);
     return { ...item, texture, color: { ...color, before: undefined, clean: undefined } };

@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -71,6 +71,8 @@ interface EditToolsOptions {
   onRecord: () => void;
   /** Puts a title behind a person or a thing. Missing where this device can't do it. */
   onBehind?: () => void;
+  /** Someone taps a person or a thing in a clip, to change only its colors or to keep it in place. Missing like the one above. */
+  onObject?: (clip: Clip, purpose: ObjectPurpose, stepId?: string) => void;
   onAddLayer: () => void;
   /** Missing where nothing can be dragged to the timeline. */
   onDragTitle?: (isDragging: boolean) => void;
@@ -91,6 +93,8 @@ interface EditToolsOptions {
   getCanvas: () => HTMLCanvasElement | null;
 }
 
+export type ObjectPurpose = 'color' | 'keep';
+
 /** What a tool opens where only the most important choices show. */
 type RowTray = 'length' | 'move' | 'under' | 'place' | 'speed' | 'zoom' | 'blend' | 'fades' | 'volume';
 
@@ -107,6 +111,7 @@ const VALUE_TRAYS = {
   effect: { title: 'Effects', part: 'effect' },
   fades: { title: 'Fades', part: 'fades' },
   volume: { title: 'Sound', part: 'sound' },
+  keep: { title: 'Keep in place', part: 'keep' },
   crop: { title: 'Crop', part: 'crop' },
   blur: { title: 'Opacity and blur', part: 'opacity' },
   steps: { title: 'Color steps', part: 'steps' },
@@ -195,6 +200,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     isBusy: options.isBusy,
     isComparing: options.isComparing,
     onCompare: options.onCompare,
+    onObject: options.onObject && ((clip, stepId) => options.onObject?.(clip, 'color', stepId)),
   });
 
   const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
@@ -303,6 +309,16 @@ export const useEditTools = (options: EditToolsOptions) => {
   const behindTools: HintedTool[] = options.onBehind
     ? [{ label: 'Behind something', icon: SendToBack, hint: selected?.behind && !isBehindThroughout(timeline, selected) ? 'A part is in front again' : 'Someone stays in front', onClick: options.onBehind, isOn: selected?.behind ? true : undefined }]
     : [];
+  /** Its values only make sense once someone was chosen. */
+  const openKeep = () => {
+    if (!selected) {
+      return;
+    }
+    showTray('keep');
+    if (!selected.keep) {
+      options.onObject?.(selected, 'keep');
+    }
+  };
   const setLoop = ({ id }: Clip, loop: StickerLoop | null) => {
     const clip = timeline.clips.find((current) => current.id === id);
     if (clip?.text) {
@@ -430,6 +446,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           onDone={endStep}
           onEditTitle={editTitle}
           onBehind={options.onBehind}
+          onKeep={options.onObject && ((clip) => options.onObject?.(clip, 'keep'))}
           color={color}
           improve={improve}
           onSeparate={separate}
@@ -636,6 +653,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       ),
       ...(isMain ? [{ label: 'Transition', icon: Blend, onClick: () => openTray('blend'), isDisabled: getVideoClips(timeline).length < 2, isShown: isPart('transition') }] : []),
       ...(isVideo ? pro({ ...improve.steadyTool, ...(options.hasValues && { onClick: () => shownPart.show(['steady']) }), isShown: isPart('steady') }) : []),
+      ...(isMain && isVideo && (options.onObject || selected.keep) ? pro({ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep') }) : []),
       { label: 'Position', icon: Move, onClick: () => openTray('place'), isShown: isPart('position') || isPart('place') },
       ...pro(
         { label: 'Crop', icon: Crop, onClick: () => openTray('crop'), isShown: isPart('crop') },
@@ -857,6 +875,8 @@ export const useEditTools = (options: EditToolsOptions) => {
         return isVideo && !target.isFrozen;
       case 'moment':
         return isVideo;
+      case 'keep':
+        return target?.trackId === VIDEO_TRACK_ID && target.keep !== undefined;
       case 'blend':
       case 'effect':
         return target?.trackId === VIDEO_TRACK_ID;

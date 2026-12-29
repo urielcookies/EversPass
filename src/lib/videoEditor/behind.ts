@@ -33,6 +33,8 @@ const LOOK_EVERY = 0.062;
 const CLOSEST = 1 / 61;
 /** Going backwards reads a short piece at a time, because phones can't keep many pictures. */
 const PIECE = 0.35;
+/** Less than this part of the picture is only a mistake, or something that is hidden. */
+const LEAST_SEEN = 0.0002;
 /** How far from the closest picture an outline still fits, in seconds. */
 const SLACK = 0.1;
 
@@ -65,6 +67,33 @@ export const holdCutouts = (all: Cutout[]): void => {
 };
 export const holdCutout = (cutout: Cutout): void => void cutouts.set(cutout.id, cutout);
 export const forgetDraft = (): void => void cutouts.delete(DRAFT_ID);
+export const hasDraft = (): boolean => cutouts.has(DRAFT_ID);
+
+/** Every cutout that a video still uses. */
+export const getUsedCutouts = ({ clips }: Timeline): Set<string> => new Set(clips.flatMap(({ behind = [], steps = [] }) => [...behind, ...steps.flatMap(({ only }) => only?.cutouts ?? [])]));
+
+/** Goes through the packed numbers of one picture, and says how often each one comes in a row. */
+export const readRuns = (masks: Uint8Array, start: number, end: number, onRun: (value: number, length: number) => void): void => {
+  let from = start;
+  while (from < end) {
+    const value = masks[from];
+    from += 1;
+    if (value !== 0 && value !== 255) {
+      onRun(value, 1);
+      continue;
+    }
+    let count = 0;
+    let bits = 0;
+    let part = 128;
+    while (part > 127 && from < end) {
+      part = masks[from];
+      count += (part & 127) * 2 ** bits;
+      bits += 7;
+      from += 1;
+    }
+    onRun(value, count);
+  }
+};
 
 /** One picture of a cutout. */
 export interface Mask {
@@ -73,7 +102,7 @@ export interface Mask {
 }
 
 /** The outline that belongs in front of a title at a moment of a file, or null when nothing was followed there. */
-export const findMask = ({ behind = [] }: Clip, mediaId: string, seconds: number): Mask | null => {
+export const findMask = ({ behind = [] }: Pick<Clip, 'behind'>, mediaId: string, seconds: number): Mask | null => {
   for (const id of behind) {
     const cutout = cutouts.get(id);
     if (cutout?.mediaId !== mediaId) {
@@ -90,6 +119,29 @@ export const findMask = ({ behind = [] }: Clip, mediaId: string, seconds: number
   }
   return null;
 };
+
+/** The middle of a cutout in one picture, or null when it can't be seen there. */
+export const getMaskCenter = ({ cutout: { masks, starts, width, height }, index }: Mask): Point | null => {
+  let [count, across, down, at] = [0, 0, 0, 0];
+  readRuns(masks, starts[index], starts[index + 1] ?? masks.length, (value, length) => {
+    let left = value === 255 ? length : 0;
+    let from = at;
+    at += length;
+    while (left > 0) {
+      const x = from % width;
+      const here = Math.min(left, width - x);
+      count += here;
+      across += here * (x + here / 2);
+      down += here * (Math.floor(from / width) + 0.5);
+      from += here;
+      left -= here;
+    }
+  });
+  return count < width * height * LEAST_SEEN ? null : { x: across / count / width, y: down / count / height };
+};
+
+/** Whether a part of a clip was followed from its start to its end. */
+export const isFollowedThroughout = (ids: string[], timeline: Timeline, clip: Clip): boolean => isBehindThroughout(timeline, { ...clip, behind: ids });
 
 /** How often it's checked whether a title is behind something, in ticks. */
 const CHECK_EVERY = toTicks(0.2);
@@ -113,12 +165,12 @@ export const getPartUnder = (timeline: Timeline, title: Clip, clip: Clip): { fro
   const end = Math.min(getEnd(title), getEnd(clip));
   const ends = [from, end - 1].map((time) => toSeconds(getMediaTime(clip, time)));
   // It goes on a little while the next clip blends in
-  const tail = after?.dissolve && getEnd(title) > getEnd(clip) && !clip.isFrozen ? toSeconds(after.dissolve) : 0;
+  const tail = after?.dissolve && getEnd(title) >= getEnd(clip) && !clip.isFrozen ? toSeconds(after.dissolve) : 0;
   return { from: Math.max(0, Math.min(...ends) - (clip.isReversed ? tail : 0)), to: Math.max(...ends) + (clip.isReversed ? 0 : tail) };
 };
 
 /** A new cutout takes the place of the ones for the same moments. */
-export const putBehind = ({ behind = [] }: Clip, { id, mediaId, times }: Cutout): string[] => {
+export const putBehind = ({ behind = [] }: Pick<Clip, 'behind'>, { id, mediaId, times }: Cutout): string[] => {
   const isReplaced = (old: Cutout | undefined) =>
     old === undefined || (old.mediaId === mediaId && (times.length === 0 || old.times.length === 0 || (old.times[0] <= times[times.length - 1] && old.times[old.times.length - 1] >= times[0])));
   return [...behind.filter((known) => !isReplaced(cutouts.get(known))), id];

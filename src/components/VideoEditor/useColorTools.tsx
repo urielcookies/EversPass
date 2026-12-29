@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isEqual, partition } from 'lodash-es';
-import { Camera, ChartSpline, Check, ChevronDown, ClipboardCopy, Eye, FolderOpen, ListOrdered, Sparkle, Equal, Wand2, type LucideIcon } from 'lucide-react';
+import { Camera, ChartSpline, Check, ChevronDown, ClipboardCopy, Eye, FolderOpen, ListOrdered, Sparkle, SquareDashedMousePointer, Equal, Wand2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -14,7 +14,7 @@ import { loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { getStripCell, loadStrip } from '@/lib/videoEditor/strips';
 import { changeAt } from '@/lib/videoEditor/moves';
-import { changeClip, getSpan, getVideoClips, updateClip, type VideoPart } from '@/lib/videoEditor/timeline';
+import { changeClip, getSpan, getVideoClips, updateClip, VIDEO_TRACK_ID, type VideoPart } from '@/lib/videoEditor/timeline';
 import { toSeconds, type Clip, type Look, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { Chips, Range, type Tool, TRAY_ROW } from './controls';
@@ -41,6 +41,8 @@ interface ColorToolsOptions {
   isBusy: boolean;
   isComparing: boolean;
   onCompare: (isComparing: boolean) => void;
+  /** Someone taps a person or a thing, and only that changes. Missing where this device can't do it. */
+  onObject?: (clip: Clip, stepId?: string) => void;
 }
 
 type ColorTray = 'camera' | 'grain';
@@ -198,7 +200,7 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
 };
 
 /** Looks, LUTs and everything that puts light and color right with one tap. */
-export const useColorTools = ({ timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare }: ColorToolsOptions) => {
+export const useColorTools = ({ timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject }: ColorToolsOptions) => {
   const { t } = usePageText();
   const [tray, setTray] = useState<ColorTray | null>(null);
   const [isListOpen, setIsListOpen] = useState(false);
@@ -481,6 +483,22 @@ export const useColorTools = ({ timeline, byId, target, getShown, getTime, chang
       ...(clips.length > 1 ? [{ label: 'Even out clips', icon: Equal, onClick: () => setIsEveningOut(true), isDisabled: isWorking }] : []),
       part('Less grain', Sparkle, 'grain', 'grain'),
       part('Color steps', ListOrdered, 'steps'),
+      ...(onObject
+        ? [
+            {
+              label: 'Select an object',
+              icon: SquareDashedMousePointer,
+              isDisabled: isEmpty || (target !== undefined && target.trackId !== VIDEO_TRACK_ID),
+              onClick: () => {
+                const clip = target ?? getShown();
+                if (clip) {
+                  onShow('steps');
+                  onObject(clip);
+                }
+              },
+            },
+          ]
+        : []),
       { label: 'My LUTs', icon: FolderOpen, onClick: () => setIsListOpen(true) },
       beforeTool,
     ];
@@ -509,6 +527,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, getTime, chang
     isWorking,
     luts,
     remindCamera,
+    pickObject: onObject,
     filmed,
     getCameraItems,
     kinds,

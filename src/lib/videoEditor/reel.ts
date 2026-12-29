@@ -49,7 +49,7 @@ export class Reel {
   private isClosed = false;
 
   constructor(
-    readonly clipId: string,
+    public clipId: string,
     track: InputVideoTrack,
     from: number,
     to: number,

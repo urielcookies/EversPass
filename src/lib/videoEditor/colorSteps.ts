@@ -5,7 +5,7 @@ import { getMatchTable } from './cameraMatch';
 import { cleanGrade } from './grade';
 import { withoutKeys } from './keyPoints';
 import type { LookValues } from './looks';
-import type { Clip, ColorStep, ColorStepKind, Curves, Grade, KeyName, LogKind, Look, Timeline, Wheel } from './types';
+import type { Clip, ColorStep, ColorStepKind, Curves, Grade, KeyName, LogKind, Look, StepArea, Timeline, Wheel } from './types';
 
 /** What a camera does with light, so it comes before the LUT of the camera. */
 const LIGHTS = ['exposure', 'warmth', 'tint'] as const;
@@ -87,7 +87,7 @@ const scaleGrade = (grade: Grade, by: number): Grade => {
   return { ...mapValues(values, (value) => (value ?? 0) * by), dark: scaleWheel(dark, by), middle: scaleWheel(middle, by), bright: scaleWheel(bright, by), curves: scaleCurves(curves, by) };
 };
 
-type Work = { kind: 'lut'; lut: LutTable; strength: number } | { kind: 'light'; grade: Grade; isLog: boolean } | { kind: 'tone'; grade: Grade } | { kind: 'look'; values: LookValues };
+type Work = { only?: StepArea } & ({ kind: 'lut'; lut: LutTable; strength: number } | { kind: 'light'; grade: Grade; isLog: boolean } | { kind: 'tone'; grade: Grade } | { kind: 'look'; values: LookValues });
 
 /** The painter does these in one go, in this order. */
 const LUT_PLACES = [
@@ -102,10 +102,12 @@ export const toStages = (works: Work[], isLog: boolean): ColorStage[] => {
   const stages: ColorStage[] = [];
   let last = LOOK_PLACE;
   works.forEach((work) => {
+    const isElsewhere = work.only !== stages[stages.length - 1]?.only;
+    last = isElsewhere ? LOOK_PLACE : last;
     const next = work.kind === 'lut' ? LUT_PLACES.find(({ place }) => place > last) : undefined;
     const place = work.kind === 'light' ? LIGHT_PLACE : work.kind === 'tone' ? TONE_PLACE : work.kind === 'look' ? LOOK_PLACE : (next?.place ?? 0);
     if (place <= last || (work.kind === 'lut' && !next)) {
-      stages.push({ isLog });
+      stages.push({ isLog, ...(work.only && { only: work.only }) });
     }
     const stage = stages[stages.length - 1];
     last = place;
@@ -124,7 +126,7 @@ export const toStages = (works: Work[], isLog: boolean): ColorStage[] => {
         stage.look = work.values;
     }
   });
-  return stages;
+  return stages[stages.length - 1]?.only ? [...stages, { isLog }] : stages;
 };
 
 interface Tables {
@@ -172,7 +174,7 @@ export const getStages = (timeline: Timeline, source: Clip, { log: filmed, camer
     const values = getValues(look);
     return values ? [{ kind: 'look', values }] : [];
   };
-  const works = [...before, ...getCameraSteps(timeline, clip.mediaId), ...after].flatMap((step) => readStep(step, false)).concat(whole.flatMap((step) => readStep(step, true)));
+  const works = [...before, ...getCameraSteps(timeline, clip.mediaId), ...after].flatMap((step) => readStep(step, false).map((work) => (step.only ? { ...work, only: step.only } : work))).concat(whole.flatMap((step) => readStep(step, true)));
   return toStages(works, log !== undefined);
 };
 

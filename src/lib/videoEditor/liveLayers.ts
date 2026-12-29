@@ -67,6 +67,15 @@ export class LiveLayers {
     });
   }
 
+  /** The clip that plays has another id now, because it was cut. */
+  rename(oldId: string, newId: string): void {
+    const reel = this.reels.get(oldId);
+    if (reel) {
+      this.reels.delete(oldId);
+      this.reels.set(newId, reel);
+    }
+  }
+
   getPlaying(id: string): ScenePicture | null {
     const picture = this.reels.get(id)?.current;
     return picture ? fromCopy(picture) : null;

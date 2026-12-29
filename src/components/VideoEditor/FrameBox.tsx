@@ -18,6 +18,8 @@ interface FrameBoxProps {
   onTap: (event: MouseEvent<HTMLElement>) => void;
   /** It already shows as a whole, so there is nowhere to go. */
   onStuck: () => void;
+  /** Something stays at its place in the frame, and a finger moves that place. The distances are parts of the frame. */
+  onSpot?: (across: number, down: number) => void;
 }
 
 /** Less than this is a tap, in pixels. */
@@ -27,7 +29,7 @@ const STICKY = 0.012;
 const WHEEL_REST_MS = 350;
 
 /** Over the preview, to move the picture of the selected clip with a finger and to pinch it larger. */
-const FrameBox = ({ clip, media, ratio, getZoomNow, onStart, onChange, onDone, onTap, onStuck }: FrameBoxProps) => {
+const FrameBox = ({ clip, media, ratio, getZoomNow, onStart, onChange, onDone, onTap, onStuck, onSpot }: FrameBoxProps) => {
   const { t } = usePageText();
   const boxRef = useRef<HTMLDivElement>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
@@ -84,6 +86,10 @@ const FrameBox = ({ clip, media, ratio, getZoomNow, onStart, onChange, onDone, o
       resize(spread() / before);
     }
     const height = event.currentTarget.clientHeight || 1;
+    if (onSpot) {
+      onSpot(across / count / (event.currentTarget.clientWidth || 1), down / count / height);
+      return;
+    }
     const framed = getFramed(viewRef.current);
     if (count === 1 && framed.roomX < STICKY && framed.roomY < STICKY) {
       gesture.wasStuck = true;

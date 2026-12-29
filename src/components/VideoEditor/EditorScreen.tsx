@@ -29,12 +29,12 @@ import {
   ZoomOut,
   type LucideIcon,
 } from 'lucide-react';
-import { clamp, compact, keyBy, partition, sumBy, union, without } from 'lodash-es';
+import { clamp, compact, keyBy, partition, pick, sumBy, union, without } from 'lodash-es';
 import { useStore } from '@nanostores/react';
 import { DropIn } from '@/components/Editor/MotionParts';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
-import { canPutBehind, DRAFT_ID, holdCutout, holdCutouts, isBehindThroughout, putBehind } from '@/lib/videoEditor/behind';
+import { canPutBehind, DRAFT_ID, getUsedCutouts, holdCutout, holdCutouts, isBehindThroughout, putBehind } from '@/lib/videoEditor/behind';
 import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace } from '@/lib/videoEditor/beatCuts';
 import { findFrameRate } from '@/lib/videoEditor/frameRates';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
@@ -54,7 +54,9 @@ import { addReportDetails } from '@/lib/report/describeDevice';
 import { noteStep } from '@/lib/report/lastSteps';
 import { describeClips } from '@/lib/videoEditor/describeClips';
 import { $preview } from '@/lib/videoEditor/lightPreview';
-import { withoutColors } from '@/lib/videoEditor/looks';
+import { startSteps } from '@/lib/videoEditor/colorSteps';
+import { startKeep } from '@/lib/videoEditor/keepInPlace';
+import { getCamera, withoutColors } from '@/lib/videoEditor/looks';
 import { $luts } from '@/lib/videoEditor/luts';
 import { findStripCell } from '@/lib/videoEditor/strips';
 import type { ProjectToSave } from '@/lib/videoEditor/projectFile';
@@ -94,6 +96,7 @@ import {
   trimEnd,
   updateClip,
   VIDEO_TRACK_ID,
+  createId,
   type FilePart,
   type NewClip,
   type VideoPart,
@@ -129,7 +132,8 @@ import TimelineView, { type TimelineHandle } from './Timeline';
 import TitleLength from './TitleLength';
 import ToolTabs, { type ToolTab } from './ToolTabs';
 import TurnNote from './TurnNote';
-import { useEditTools } from './useEditTools';
+import { $chosenStep, USUAL_EDGE } from './ColorSteps';
+import { useEditTools, type ObjectPurpose } from './useEditTools';
 import { useMediaQuery } from './useMediaQuery';
 import ProjectFileDialog from './ProjectFileDialog';
 import { useProjectMedia, type FailedFile } from './useProjectMedia';
@@ -252,16 +256,18 @@ const makeThumbnail = (canvas: HTMLCanvasElement): Promise<Blob | null> => {
 
 /** Takes over the bottom of the screen, and plays something of its own instead of the video. */
 interface OpenTool {
-  name: 'pick' | 'tap' | 'voice' | 'behind';
+  name: 'pick' | 'tap' | 'voice' | 'behind' | 'object';
   timeline: Timeline;
   /** What it can fill the video with. */
   sources: VideoPart[];
   /** The title that goes behind something, and the moment that shows first. */
   title?: { clip: Clip; start: number };
+  /** Why someone chooses an object in that clip, and the color step it's for when there is one already. */
+  object?: { purpose: ObjectPurpose; stepId?: string };
 }
 
 /** These happen at the red line, so it stays there. */
-const STAYS_AT_LINE: (OpenTool['name'] | undefined)[] = ['voice', 'behind'];
+const STAYS_AT_LINE: (OpenTool['name'] | undefined)[] = ['voice', 'behind', 'object'];
 
 const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd, guideAnswers, onGuideAnswers, from, onChange, onRisk, onClose, leaveRef }: EditorScreenProps) => {
   const { t, lang } = usePageText();
@@ -516,7 +522,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   useEffect(() => void canPutBehind().then(setHasBehind), []);
   useEffect(() => {
     let isCurrent = true;
-    const used = new Set(project.timeline.clips.flatMap(({ behind = [] }) => behind));
+    const used = getUsedCutouts(project.timeline);
     void listCutouts(project.id)
       .then((all) => {
         const [kept, old] = partition(all, ({ id }) => used.has(id));
@@ -1330,15 +1336,21 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     setTool({ name: 'behind', timeline: updateClip(timeline, title.id, { behind: [DRAFT_ID] }), sources: [], title: { clip: title, start } });
     player?.seek(start);
   };
-  const keepBehind = async (title: Clip, cutout: Cutout) => {
+  const storeCutout = async (cutout: Cutout): Promise<boolean> => {
     try {
       await saveCutout(project.id, cutout);
     } catch (error) {
       setMessage(isStorageFull(error) ? 'There is no room left in this browser for that.' : "That couldn't be saved in this browser.");
       setTool(null);
-      return;
+      return false;
     }
     holdCutout(cutout);
+    return true;
+  };
+  const keepBehind = async (title: Clip, cutout: Cutout) => {
+    if (!(await storeCutout(cutout))) {
+      return;
+    }
     const next = changeClip(timelineRef.current, title.id, (clip) => ({ behind: putBehind(clip, cutout) }));
     timelineRef.current = next;
     change(() => next);
@@ -1350,6 +1362,54 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const putInFront = (title: Clip) => {
     change((current) => updateClip(current, title.id, { behind: undefined }));
     setTool(null);
+  };
+
+  const openObject = ({ id }: Clip, purpose: ObjectPurpose, stepId?: string) => {
+    const clip = timeline.clips.find((item) => item.id === id);
+    if (!clip) {
+      return;
+    }
+    player?.pause();
+    if (getTrack(timeline, clip.trackId)?.isLocked) {
+      setMessage('That track is locked.');
+      return;
+    }
+    const time = player?.getTime() ?? 0;
+    const start = time >= clip.start && time < getEnd(clip) ? time : clip.start;
+    setSelectedId(id);
+    // All of the picture is there to tap on while someone chooses what stays in place
+    setTool({ name: 'object', timeline: purpose === 'keep' ? updateClip(timeline, id, { keep: undefined }) : timeline, sources: [], title: { clip, start }, object: { purpose, stepId } });
+    player?.seek(start);
+  };
+  const finishObject = (next: Timeline, message: string, time: number) => {
+    timelineRef.current = next;
+    change(() => next);
+    setTool(null);
+    setMessage(message);
+    player?.seek(time);
+  };
+  const colorObject = async ({ id }: Clip, cutout: Cutout, stepId = createId()) => {
+    if (!(await storeCutout(cutout))) {
+      return;
+    }
+    const next = changeClip(timelineRef.current, id, (clip) => {
+      const started = startSteps(clip, getCamera(timelineRef.current, clip, byId[clip.mediaId]?.log));
+      const old = started.steps.find((step) => step.id === stepId);
+      const only = { softness: USUAL_EDGE, ...old?.only, cutouts: putBehind({ behind: old?.only?.cutouts }, cutout) };
+      const steps = old ? started.steps.map((step) => (step === old ? { ...step, only } : step)) : [...started.steps, { id: stepId, kind: 'adjust' as const, only }];
+      return { ...pick(started, ['grade', 'keys']), steps };
+    });
+    $chosenStep.set(stepId);
+    finishObject(next, 'Now change its light and color. The rest of the picture stays as it is.', player?.getTime() ?? 0);
+  };
+  const keepObject = (clip: Clip, cutout: Cutout) => {
+    const keep = startKeep(cutout, clip, SHAPE_RATIOS[timeline.shape]);
+    if (keep) {
+      finishObject(updateClip(timelineRef.current, clip.id, { keep }), 'It stays in the middle now. Press play to see it, or drag it to another place.', clip.start);
+    } else {
+      setTool(null);
+      setMessage("It can hardly be seen in this clip, so it can't be followed.");
+    }
   };
 
   const closeTool = useCallback(() => setTool(null), []);
@@ -1599,6 +1659,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     onChangeSong: () => void chooseFiles(['audio'], 'new song'),
     onRecord: openRecorder,
     onBehind: hasBehind ? openBehind : undefined,
+    onObject: hasBehind ? openObject : undefined,
     onAddLayer: () => void chooseFiles(['video', 'image'], 'layer'),
     onDragTitle: isCompact || canTurn ? undefined : setIsTitleDragged,
     onSplit: split,
@@ -1818,6 +1879,13 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {t('Back to guided mode')}
     </Button>
   );
+
+  const moveSpot = (across: number, down: number) =>
+    selected &&
+    change(
+      (current) => changeClip(current, selected.id, ({ keep }) => (keep ? { keep: { ...keep, x: clamp(keep.x + across, 0, 1), y: clamp(keep.y + down, 0, 1) } } : {})),
+      `spot-${selected.id}`,
+    );
 
   const findOnTop = (event: MouseEvent<HTMLElement>): Clip | undefined => {
     const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
@@ -2070,6 +2138,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                       onDone={endStep}
                       onTap={pressPreview}
                       onStuck={() => setMessage('All of this picture shows already. Make it larger first, then you can move it.')}
+                      onSpot={held.keep && moveSpot}
                     />
                   )}
                 </AtRedLine>
@@ -2208,8 +2277,23 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {tool?.name === 'voice' && (
         <RecordVoice player={player} length={length} isPlaying={isPlaying} subscribeTime={subscribeTime} onCancel={closeTool} onFinish={(...recorded) => void keepVoice(...recorded)} />
       )}
+      {tool?.name === 'object' && tool.title && (
+        <BehindTool
+          heading={tool.object?.purpose === 'keep' ? 'Keep in place' : 'Select an object'}
+          timeline={tool.timeline}
+          title={tool.title.clip}
+          start={tool.title.start}
+          byId={byId}
+          getOpen={getOpen}
+          player={player}
+          frame={frameRef.current}
+          onCancel={closeTool}
+          onFinish={async (cutout) => (tool.object?.purpose === 'keep' ? keepObject(tool.title!.clip, cutout) : colorObject(tool.title!.clip, cutout, tool.object?.stepId))}
+        />
+      )}
       {tool?.name === 'behind' && tool.title && (
         <BehindTool
+          heading="Behind something"
           timeline={tool.timeline}
           title={tool.title.clip}
           start={tool.title.start}

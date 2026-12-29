@@ -136,6 +136,30 @@ export interface ColorStep {
   strength?: number;
   /** It waits for the steps of its camera, where the LUT for all of its clips is. */
   isAfter?: boolean;
+  /** Changes a part of the picture and not all of it. */
+  only?: StepArea;
+}
+
+/** A person or a thing that was followed, or everything around it. */
+export interface StepArea {
+  /** The ids of its cutouts. */
+  cutouts: string[];
+  isAround?: boolean;
+  /** How soft its edge is, from 0 to 1. */
+  softness: number;
+}
+
+/** Something that stays at the same place of the frame while the clip plays. */
+export interface KeepInPlace {
+  /** Where it is in the picture, in seconds into the file, so it stays right through every cut. */
+  path: { times: number[]; xs: number[]; ys: number[] };
+  /** Where it goes in the frame, from 0 to 1. */
+  x: number;
+  y: number;
+  /** How much closer the picture is, so there is room to move it. */
+  zoom: number;
+  /** How slowly the picture follows, in seconds. */
+  softness: number;
 }
 
 /** Color work for every clip of one camera. */
@@ -256,6 +280,8 @@ export interface Clip {
   steps?: ColorStep[];
   /** How much shaking is taken away, from 0 to 1. */
   steady?: number;
+  /** Only for clips of the video itself. */
+  keep?: KeepInPlace;
   /** Plays the sound with less noise, once that was made for its file. */
   hasCleanVoice?: boolean;
   /** Another style can replace it. */

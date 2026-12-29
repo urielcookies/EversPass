@@ -16,8 +16,10 @@ import { describeTime } from './describeTime';
 import { formatTime } from './formatTime';
 
 interface BehindToolProps {
-  /** How the video is while someone chooses, with the title behind what they tap. */
+  heading: string;
+  /** How the video is while someone chooses. */
   timeline: Timeline;
+  /** The title that goes behind it, or the clip it is in. It's followed for as long as this shows. */
   title: Clip;
   /** The moment that shows first. */
   start: number;
@@ -45,8 +47,8 @@ type Step = 'loading' | 'looking' | 'tapping' | 'following' | 'failed';
 
 const isStopped = (error: unknown): boolean => error instanceof DOMException && error.name === 'AbortError';
 
-/** Someone taps a person or a thing, and the title goes behind it. */
-const BehindTool = ({ timeline, title, start, byId, getOpen, player, frame, onCancel, onFinish, onRemove }: BehindToolProps) => {
+/** Someone taps a person or a thing, and it's followed through the video. */
+const BehindTool = ({ heading, timeline, title, start, byId, getOpen, player, frame, onCancel, onFinish, onRemove }: BehindToolProps) => {
   const { t } = usePageText();
   const [step, setStep] = useState<Step>('loading');
   const [done, setDone] = useState(0);
@@ -224,7 +226,7 @@ const BehindTool = ({ timeline, title, start, byId, getOpen, player, frame, onCa
 
   return (
     <section
-      aria-label={t('Behind something')}
+      aria-label={t(heading)}
       data-behind-tool={step}
       className="shrink-0 space-y-3 border-t border-slate-200 px-4 pb-4 pt-3 dark:border-slate-800 [[data-sideways]_&]:w-[21rem] [[data-sideways]_&]:overflow-y-auto [[data-sideways]_&]:border-l [[data-sideways]_&]:border-t-0"
     >
@@ -244,7 +246,7 @@ const BehindTool = ({ timeline, title, start, byId, getOpen, player, frame, onCa
         )}
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h2 className="font-bold leading-tight [font-stretch:112%]">{t('Behind something')}</h2>
+          <h2 className="font-bold leading-tight [font-stretch:112%]">{t(heading)}</h2>
           <p role="status" className="min-h-10 text-sm text-slate-600 dark:text-slate-400">
             {status}
           </p>

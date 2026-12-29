@@ -252,7 +252,7 @@ export class FrameComposer {
 
   private getView(clip: Clip): number {
     const { width, height } = this.painter.getSize();
-    return Math.max(...getViews(clip).map((view) => getViewZoom(view, width / height)));
+    return (clip.keep?.zoom ?? 1) * Math.max(...getViews(clip).map((view) => getViewZoom(view, width / height)));
   }
 
   /** Steady pictures are a little closer, so they need more pixels. */

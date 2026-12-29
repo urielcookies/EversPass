@@ -58,7 +58,7 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeTimeline, 
                   <Wand2 />
                   {t('Fix light')}
                 </Button>
-                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" onClick={() => $copied.set({ camera: clip.camera, look: clip.look, grade: clip.grade, steps: clip.steps })}>
+                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" onClick={() => $copied.set({ camera: clip.camera, look: clip.look, grade: clip.grade, steps: clip.steps?.filter(({ only }) => !only) })}>
                   <Copy />
                   {t('Copy color')}
                 </Button>

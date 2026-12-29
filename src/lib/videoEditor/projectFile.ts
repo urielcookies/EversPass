@@ -1,4 +1,5 @@
 import { compact, isPlainObject, mapKeys, mapValues, omit, sum, sumBy, uniq } from 'lodash-es';
+import { getUsedCutouts } from './behind';
 import type { LutTable } from './cube';
 import { readSaved } from './linkedFiles';
 import { mapStepLooks } from './colorSteps';
@@ -137,7 +138,7 @@ export const estimateWithClips = (media: Media[]): number =>
 export const makeProjectFile = async (saved: ProjectToSave, hasClips: boolean, extra = ''): Promise<SavedProjectFile> => {
   const { project } = saved;
   const [all, cutouts] = await Promise.all([loadProjectMedia(saved), listCutouts(project.id), loadLuts()]);
-  const usedCutouts = new Set(project.timeline.clips.flatMap(({ behind = [] }) => behind));
+  const usedCutouts = getUsedCutouts(project.timeline);
   // Nobody has a voice that was recorded here as a file of their own
   const wanted = all.filter(({ isVoice }) => hasClips || isVoice);
   const found = await Promise.all(wanted.map(async (item) => ({ item, file: await readSaved(item) })));

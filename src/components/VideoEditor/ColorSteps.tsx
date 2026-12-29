@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useStore } from '@nanostores/react';
+import { atom } from 'nanostores';
 import { clamp, isEqual, omit, pick } from 'lodash-es';
-import { ArrowDown, ArrowUp, Bookmark, Camera, Cctv, Copy, Ellipsis, Eye, EyeOff, FileUp, GripVertical, Palette, Pencil, Plus, SlidersHorizontal, Trash2, X, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, Camera, Cctv, Copy, Ellipsis, Eye, EyeOff, FileUp, GripVertical, Palette, Pencil, Plus, SlidersHorizontal, SquareDashedMousePointer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
+import { isFollowedThroughout } from '@/lib/videoEditor/behind';
 import type { CameraKind } from '@/lib/videoEditor/cameraName';
 import { getCameraSteps, getWholeSteps, isOwn, placeSteps, readStep, startSteps } from '@/lib/videoEditor/colorSteps';
 import { cleanGrade } from '@/lib/videoEditor/grade';
 import { GRADES, withoutKeys } from '@/lib/videoEditor/keyPoints';
 import { getCamera, LOOKS } from '@/lib/videoEditor/looks';
 import { changeAt } from '@/lib/videoEditor/moves';
-import { changeClip, createId, updateClip } from '@/lib/videoEditor/timeline';
+import { changeClip, createId, updateClip, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
 import type { Clip, ColorStep, ColorStepKind, Grade, KeyName, Look, Media, Timeline, Wheel } from '@/lib/videoEditor/types';
 import { $workflows, READY_WORKFLOWS, saveWorkflows } from '@/lib/videoEditor/workflows';
 import { cn } from '@/lib/utils';
@@ -32,6 +34,9 @@ const NONE: Look = { id: '', strength: 0 };
 /** Every row is as high as this, so a finger's way says which place it's over. */
 const ROW = 48;
 const [CLIP, WHOLE] = ['clip', 'whole'];
+/** The step whose values show. It's still the same one after someone chose an object for it. */
+export const $chosenStep = atom<string | null>(null);
+export const USUAL_EDGE = 0.1;
 
 const toSigned = (value: number): string => `${value > 0 ? '+' : ''}${Math.round(value * 100)}`;
 const toLight = (value: number): string => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
@@ -135,13 +140,13 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
   const { t } = usePageText();
   const workflows = useStore($workflows);
   const [scope, setScope] = useState(CLIP);
-  const [chosenId, setChosenId] = useState<string | null>(null);
+  const chosenId = useStore($chosenStep);
+  const setChosenId = (id: string) => $chosenStep.set(id);
   const [namedId, setNamedId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [drag, setDrag] = useState<{ id: string; from: number; to: number; y: number; moved: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  useEffect(() => setChosenId(null), [clip.id, scope]);
 
   const kind: CameraKind | undefined = tools.kinds.find(({ clips }) => clips.some(({ mediaId }) => mediaId === clip.mediaId));
   const isWhole = scope === WHOLE;
@@ -224,11 +229,14 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
   };
   const saveWorkflow = (name: string) => {
     setIsSaving(false);
-    // What was learned from two clips only fits those
-    saveWorkflows([...workflows, { id: createId(), name, steps: steps.map((step) => ({ ...omit(step, ['look', 'grade']), ...(step.kind === 'match' && isOwn(step) ? {} : valuesOf(step)), id: createId() })) }]);
+    // What was learned from two clips only fits those, and an object is only in its own clip
+    saveWorkflows([...workflows, { id: createId(), name, steps: steps.filter(({ only }) => !only).map((step) => ({ ...omit(step, ['look', 'grade']), ...(step.kind === 'match' && isOwn(step) ? {} : valuesOf(step)), id: createId() })) }]);
   };
 
   const getHint = (step: ColorStep): string | null => {
+    if (step.only) {
+      return t(step.only.isAround ? 'Everything else' : 'Only the object');
+    }
     const { look } = valuesOf(step);
     if (step.kind === 'match' && isOwn(step)) {
       return clip.match?.to ?? null;
@@ -298,9 +306,47 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       </>
     );
   };
+  const { pickObject } = tools;
+  const areaChoice = (step: ColorStep) => {
+    const { only } = step;
+    if (!isClip || clip.trackId !== VIDEO_TRACK_ID || (step.kind !== 'adjust' && step.kind !== 'look') || (!only && !pickObject)) {
+      return null;
+    }
+    if (!only) {
+      return (
+        <Button variant="secondary-cta" className="h-10 w-full" onClick={() => pickObject?.(clip, isOwn(step) ? undefined : step.id)}>
+          <SquareDashedMousePointer />
+          {t('Only an object')}
+        </Button>
+      );
+    }
+    return (
+      <>
+        <Chips<string>
+          label={t('What changes')}
+          items={[{ value: 'object', name: t('Only the object') }, { value: 'around', name: t('Everything else') }]}
+          value={only.isAround ? 'around' : 'object'}
+          onChange={(value) => updateStep(step.id, { only: { ...only, isAround: value === 'around' || undefined } })}
+        />
+        <Slider label={t('Soft edge')} value={only.softness} min={0} max={1} step={0.01} usual={USUAL_EDGE} format={toPercent} onChange={(softness) => updateStep(step.id, { only: { ...only, softness } }, 'edge')} onDone={onDone} />
+        {!isFollowedThroughout(only.cutouts, timeline, clip) && <p className="text-xs text-amber-800 dark:text-amber-200">{t('A part of this clip has nothing chosen yet. Choose the object again there.')}</p>}
+        <div className="grid grid-cols-2 gap-1.5">
+          {pickObject && (
+            <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => pickObject(clip, step.id)}>
+              {t('Choose again')}
+            </Button>
+          )}
+          <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => updateStep(step.id, { only: undefined })}>
+            {t('Whole picture')}
+          </Button>
+        </div>
+      </>
+    );
+  };
   const chosenValues = chosen && (
     <div key={`${scope}-${chosen.id}`} className={cn('space-y-3 pt-1', chosen.isOff && 'opacity-50')}>
       <p className="text-sm font-bold">{chosen.name ?? t(KINDS[chosen.kind].name)}</p>
+      {areaChoice(chosen)}
       {chosen.kind === 'adjust' ? (
         <>
           {isClip && getCameraSteps(timeline, clip.mediaId).length > 0 && (

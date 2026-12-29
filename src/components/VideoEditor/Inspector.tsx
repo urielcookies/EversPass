@@ -15,9 +15,11 @@ import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { changeAt, hasMovePoints, removePoint, setPoint, stopMoving } from '@/lib/videoEditor/moves';
 import { changeClip, changesSound, getSpan, getSpeed, getVideoClips, NO_END, setRamp, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
-import { isSongFile, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Crop, type KeyName, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
+import { isSongFile, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Crop, type KeepInPlace, type KeyName, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
 import { NO_CROP, withoutKeys } from '@/lib/videoEditor/keyPoints';
 import { makeSlowMove, pointFades, pointZoom, toggleFade, type FadeName } from '@/lib/videoEditor/fades';
+import { getPartUnder } from '@/lib/videoEditor/behind';
+import { CLOSEST_KEEP, isKeptThroughout } from '@/lib/videoEditor/keepInPlace';
 import ColorPanel from './ColorPanel';
 import { KeyButton } from './KeyPoints';
 import { Chips, NumberField, Section, Slider, toPercent } from './controls';
@@ -37,6 +39,8 @@ interface InspectorProps {
   onEditTitle: () => void;
   /** Missing where this device can't do it. */
   onBehind?: () => void;
+  /** Chooses what stays in place. Missing like the one above. */
+  onKeep?: (clip: Clip) => void;
   color: ColorTools;
   improve: ImproveTools;
   /** Takes the sound out of the clip. */
@@ -65,7 +69,7 @@ const MOST_CROP = 0.95;
 const LONGEST_FREEZE = 600;
 /** What shows with the color tools. Everything else belongs to the editing tools. */
 const COLOR_PARTS = ['graph', 'copy', 'grain', 'steps'] as const;
-const EDIT_PARTS = ['title', 'speed', 'freeze', 'moment', 'transition', 'steady', 'position', 'place', 'crop', 'opacity', 'zoom', 'movement', 'effect', 'sound', 'fades', 'video-fades', 'preview'] as const;
+const EDIT_PARTS = ['title', 'speed', 'freeze', 'moment', 'transition', 'steady', 'keep', 'position', 'place', 'crop', 'opacity', 'zoom', 'movement', 'effect', 'sound', 'fades', 'video-fades', 'preview'] as const;
 export type ValuePart = (typeof COLOR_PARTS)[number] | (typeof EDIT_PARTS)[number];
 export const VALUE_PAGES: Record<'edit' | 'color', readonly ValuePart[]> = { edit: EDIT_PARTS, color: COLOR_PARTS };
 
@@ -74,7 +78,7 @@ const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Ligh
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
@@ -111,6 +115,9 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
   const view = clip.view ?? USUAL_VIEW;
   const setView = (change: Partial<View>) => update({ view: cleanView({ ...view, ...change }) }, 'view');
   const setPlace = (change: Partial<Place>) => place && update({ place: { ...place, ...change } }, 'place');
+  const { keep } = clip;
+  const part = getPartUnder(timeline, clip, clip);
+  const setKeep = (change: Partial<KeepInPlace>) => keep && update({ keep: { ...keep, ...change } }, 'keep');
   const crop = clip.crop ?? NO_CROP;
   const setCrop = (change: Partial<Crop>) => {
     const next = { ...crop, ...change };
@@ -211,6 +218,34 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           )}
         </Section>
       )}
+      {shows('keep') && isMain && isMoving && (keep || onKeep) && (
+        <Section part="keep" title={t('Keep in place')}>
+          {keep ? (
+            <>
+              {slide('Left and right', keep.x, [0, 1, 0.005], 0.5, toPercent, (x) => setKeep({ x }))}
+              {slide('Up and down', keep.y, [0, 1, 0.005], 0.5, toPercent, (y) => setKeep({ y }))}
+              {slide('How close', keep.zoom, [1, CLOSEST_KEEP, 0.01], 1, toPercent, (closer) => setKeep({ zoom: closer }))}
+              {slide('How softly it follows', keep.softness, [0, 2, 0.05], 0.4, toTime, (softness) => setKeep({ softness }))}
+              <p className="text-xs text-slate-600 dark:text-slate-400">{t("You can also drag the picture. If it can't get all the way to its place, make it closer.")}</p>
+              {!isKeptThroughout(keep, part.from, part.to) && <p className="text-xs text-amber-800 dark:text-amber-200">{t('In a part of this clip nobody was followed or can be seen, so the picture stays still there.')}</p>}
+              <div className="grid grid-cols-2 gap-1.5">
+                {onKeep && (
+                  <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => onKeep(clip)}>
+                    {t('Choose again')}
+                  </Button>
+                )}
+                <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => update({ keep: undefined }, 'no-keep')}>
+                  {t('Stop following')}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <Button variant="secondary-cta" className="h-10 w-full" onClick={() => onKeep?.(clip)}>
+              {t('Choose who or what')}
+            </Button>
+          )}
+        </Section>
+      )}
       {shows('position') && isMain && hasPicture && (
         <Section part="position" title={t('Position')}>
           <Chips<Clip['fit'] | 'blur'>
@@ -224,8 +259,8 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
             onChange={(next) => update({ ...setFit(clip, next === 'fill' ? 'fill' : 'fit'), backdrop: next === 'blur' ? next : undefined }, 'fit')}
           />
           {slide('Size', view.size, [getSmallestView(clip.fit), LARGEST_VIEW, 0.01], 1, toPercent, (size) => setView({ size }), 'size')}
-          {slide('Left and right', view.x, [-1, 1, 0.01], 0, toPercent, (x) => setView({ x }), 'x')}
-          {slide('Up and down', view.y, [-1, 1, 0.01], 0, toPercent, (y) => setView({ y }), 'y')}
+          {!keep && slide('Left and right', view.x, [-1, 1, 0.01], 0, toPercent, (x) => setView({ x }), 'x')}
+          {!keep && slide('Up and down', view.y, [-1, 1, 0.01], 0, toPercent, (y) => setView({ y }), 'y')}
           {slide('Straighten', view.turn, [-MOST_TURN, MOST_TURN, 0.5], 0, (value) => `${value}°`, (turn) => setView({ turn }), 'turn')}
           <p className="text-xs text-slate-600 dark:text-slate-400">{t('You can also drag the picture itself, and pinch or scroll to make it larger.')}</p>
         </Section>

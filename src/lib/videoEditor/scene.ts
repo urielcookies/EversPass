@@ -1,11 +1,12 @@
 import { clamp, partition } from 'lodash-es';
-import { DRAFT_ID, findMask, type Mask, type Point } from './behind';
+import { DRAFT_ID, findMask, hasDraft, type Mask, type Point } from './behind';
 import { drawCaption } from './captionArt';
 import { getCaptionAt, getCaptionPlace, getCaptionStyle, type CaptionLine } from './captions';
-import { findInPicture, type ItemMotion, type SceneItem } from './compositor';
+import { findInPicture, type ItemColor, type ItemMotion, type SceneItem } from './compositor';
 import { getEffect, joinMotions } from './effects';
 import { moveAcross } from './framing';
 import { getLight } from './levels';
+import { getKeptView } from './keepInPlace';
 import { getItemColor, getLookValues } from './looks';
 import type { OpenMedia } from './media';
 import { getViewAt, holdAt } from './moves';
@@ -57,9 +58,11 @@ export const needsScene = (timeline: Timeline, main: Clip | undefined, time: num
   getLayersAt(timeline, time).length > 0 ||
   getCaptionAt(timeline, time) !== null ||
   getLight(timeline, time) < 1 ||
+  hasDraft() ||
   (main !== undefined &&
     (main.zoom !== undefined ||
       main.view !== undefined ||
+      main.keep !== undefined ||
       main.points !== undefined ||
       main.keys !== undefined ||
       main.opacity !== undefined ||
@@ -81,8 +84,19 @@ export const getZoom = ({ zoom, start, duration }: Clip, time: number): number =
 };
 
 /** Where a clip's picture is at a time, with a slow move across. */
-const getView = (timeline: Timeline, clip: Clip, picture: ScenePicture, time: number): SceneItem['view'] =>
-  clip.zoom?.across
+const getView = (timeline: Timeline, clip: Clip, picture: ScenePicture, time: number, steady: Float32Array | null): SceneItem['view'] =>
+  clip.keep
+    ? getKeptView({
+        keep: clip.keep,
+        view: getViewAt(clip, time),
+        fit: clip.fit,
+        picture: (picture.width * (picture.part?.[2] ?? 1)) / (picture.height * (picture.part?.[3] ?? 1)),
+        ratio: SHAPE_RATIOS[timeline.shape],
+        zoom: getZoom(clip, time),
+        steady,
+        seconds: picture.seconds ?? toSeconds(getMediaTime(clip, time)),
+      })
+    : clip.zoom?.across
     ? moveAcross(getViewAt(clip, time), (picture.width * (picture.part?.[2] ?? 1)) / (picture.height * (picture.part?.[3] ?? 1)), SHAPE_RATIOS[timeline.shape], clip.fit, getZoom(clip, time), clip.zoom.across, clamp((time - clip.start) / clip.duration, 0, 1))
     : getViewAt(clip, time);
 
@@ -93,20 +107,33 @@ const MOST_TITLE_BLUR = 0.035;
 /** Strong blur needs smaller steps at the beginning, where every bit shows. */
 const getSoft = ({ blur = 0, text }: Clip, other = 0): number => Math.hypot((text ? MOST_TITLE_BLUR : MOST_BLUR) * blur ** 1.5, other);
 
+/** Finds the outlines for color work on only a part of the picture. Where nothing was followed, that work is left out. */
+const placeAreas = (color: ItemColor | null, mediaId: string, seconds: number): ItemColor | null =>
+  color?.before?.some(({ only }) => only)
+    ? {
+        ...color,
+        before: color.before.flatMap((stage) => {
+          const mask = stage.only && findMask({ behind: stage.only.cutouts }, mediaId, seconds);
+          return !stage.only ? [stage] : mask ? [{ ...stage, mask }] : [];
+        }),
+      }
+    : color;
+
 /** A clip of the video itself, with its own effect and what a transition does to it. */
 const buildClip = (timeline: Timeline, source: Clip, picture: ScenePicture, time: number, media: OpenMedia | undefined, motion: ItemMotion): SceneItem => {
   // Its view goes on by itself, because a slow move across needs the time too
   const clip = { ...holdAt(source, time), view: source.view };
+  const steady = steadyClip(clip, media, picture, time);
   const moved = clip.effect ? joinMotions(getEffect(clip.effect, toSeconds(time - clip.start)), motion) : motion;
   return {
     ...picture,
     ...moved,
     fit: clip.fit,
-    view: getView(timeline, clip, picture, time),
+    view: getView(timeline, clip, picture, time, steady),
     zoom: getZoom(clip, time) * (moved.zoom ?? 1),
     look: getLookValues(timeline, clip),
-    color: getItemColor(timeline, clip, media?.log),
-    steady: steadyClip(clip, media, picture, time),
+    color: placeAreas(getItemColor(timeline, clip, media?.log), clip.mediaId, picture.seconds ?? toSeconds(getMediaTime(clip, time))),
+    steady,
     hasBackdrop: clip.backdrop === 'blur',
     opacity: (moved.opacity ?? 1) * (clip.opacity ?? 1),
     soft: getSoft(clip, moved.soft),
@@ -115,12 +142,13 @@ const buildClip = (timeline: Timeline, source: Clip, picture: ScenePicture, time
 };
 
 /** Which place of a clip's own picture someone tapped in the frame. */
-export const findTapped = (timeline: Timeline, clip: Clip, size: { width: number; height: number }, media: OpenMedia | undefined, time: number, tap: Point): Point =>
-  findInPicture(
-    { ...size, fit: clip.fit, view: getViewAt(clip, time), zoom: getZoom(clip, time), steady: getSteady(media?.motion, clip.steady, toSeconds(getMediaTime(clip, time))) },
-    SHAPE_RATIOS[timeline.shape],
-    tap,
-  );
+export const findTapped = (timeline: Timeline, clip: Clip, size: { width: number; height: number }, media: OpenMedia | undefined, time: number, tap: Point): Point => {
+  const steady = getSteady(media?.motion, clip.steady, toSeconds(getMediaTime(clip, time)));
+  const view = clip.keep
+    ? getKeptView({ keep: clip.keep, view: getViewAt(clip, time), fit: clip.fit, picture: size.width / size.height, ratio: SHAPE_RATIOS[timeline.shape], zoom: getZoom(clip, time), steady, seconds: toSeconds(getMediaTime(clip, time)) })
+    : getViewAt(clip, time);
+  return findInPicture({ ...size, fit: clip.fit, view, zoom: getZoom(clip, time), steady }, SHAPE_RATIOS[timeline.shape], tap);
+};
 
 export interface SceneSources {
   main: ScenePicture | null;
@@ -153,6 +181,13 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
     }
     addUnder(main, sources.main, after, 1);
   }
+  // What someone is choosing right now lights up
+  under.forEach(({ item, mediaId, seconds, part }) => {
+    const mask = hasDraft() && findMask({ behind: [DRAFT_ID] }, mediaId, seconds);
+    if (mask) {
+      items.push({ ...item, mask, hasBackdrop: false, opacity: (item.opacity ?? 1) * part, isLit: true });
+    }
+  });
   const findFront = (clip: Clip): { mask: Mask; item: SceneItem; part: number }[] =>
     clip.behind
       ? under.flatMap(({ item, mediaId, seconds, part }) => {
