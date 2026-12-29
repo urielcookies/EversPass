@@ -1,4 +1,4 @@
-import { isEqual } from 'lodash-es';
+import { isEqual, round } from 'lodash-es';
 import { Diamond } from 'lucide-react';
 import { useStore } from '@nanostores/react';
 import { usePageText } from '@/i18n/usePageText';
@@ -261,7 +261,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           {slide('Size', view.size, [getSmallestView(clip.fit), LARGEST_VIEW, 0.01], 1, toPercent, (size) => setView({ size }), 'size')}
           {!keep && slide('Left and right', view.x, [-1, 1, 0.01], 0, toPercent, (x) => setView({ x }), 'x')}
           {!keep && slide('Up and down', view.y, [-1, 1, 0.01], 0, toPercent, (y) => setView({ y }), 'y')}
-          {slide('Straighten', view.turn, [-MOST_TURN, MOST_TURN, 0.5], 0, (value) => `${value}°`, (turn) => setView({ turn }), 'turn')}
+          {slide('Straighten', view.turn, [-MOST_TURN, MOST_TURN, 0.5], 0, (value) => `${round(value, 1)}°`, (turn) => setView({ turn }), 'turn')}
           <p className="text-xs text-slate-600 dark:text-slate-400">{t('You can also drag the picture itself, and pinch or scroll to make it larger.')}</p>
         </Section>
       )}
@@ -270,7 +270,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           {slide('Left and right', place.x, [0, 1, 0.005], 0.5, toPercent, (x) => setPlace({ x }), 'x')}
           {slide('Up and down', place.y, [0, 1, 0.005], 0.5, toPercent, (y) => setPlace({ y }), 'y')}
           {slide('Size', place.size, [0.05, 2, 0.01], 1, toPercent, (size) => setPlace({ size }), 'size')}
-          {slide('Turn', place.turn, [-180, 180, 1], 0, (value) => `${value}°`, (turn) => setPlace({ turn }), 'turn')}
+          {slide('Turn', place.turn, [-180, 180, 1], 0, (value) => `${Math.round(value)}°`, (turn) => setPlace({ turn }), 'turn')}
           {slide('Opacity', place.opacity, [0, 1, 0.01], 1, toPercent, (opacity) => setPlace({ opacity }), 'opacity')}
         </Section>
       )}

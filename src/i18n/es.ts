@@ -994,7 +994,7 @@ export const es: Record<string, string> = {
   'Check that it plays on your device, then add it again.': 'Revisa que se reproduzca en tu dispositivo y agrégalo otra vez.',
   'Export': 'Exportar',
   'Export your video': 'Exporta tu video',
-  'It saves as an MP4, which plays almost everywhere.': 'Se guarda como MP4, que se reproduce casi en cualquier lugar.',
+  'It saves as an MP4, which plays almost everywhere. Then you can download it, share it, or send it to one of your albums.': 'Se guarda como MP4, que se reproduce casi en cualquier lugar. Después puedes descargarlo, compartirlo o enviarlo a uno de tus álbumes.',
   'Resolution': 'Resolución',
   'Frames per second': 'Cuadros por segundo',
   'Like your clips': 'Como tus clips',

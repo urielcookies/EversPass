@@ -321,7 +321,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onSav
   }
 
   return (
-    <EditorDialog title={t('Export your video')} description={t('It saves as an MP4, which plays almost everywhere.')} onClose={onClose}>
+    <EditorDialog title={t('Export your video')} description={t('It saves as an MP4, which plays almost everywhere. Then you can download it, share it, or send it to one of your albums.')} onClose={onClose}>
       {step.problem && (
         <p role="alert" className="rounded-md bg-amber-100 px-3 py-2.5 text-sm text-amber-900">
           {t(step.problem)}{' '}

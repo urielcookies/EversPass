@@ -1951,6 +1951,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {iconButton('Redo', Redo2, redo, { isDisabled: !canRedo })}
     </>
   );
+  const splitButton = barButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: isCompact ? undefined : 'S' });
   const snapButton = barButton('Snap to edges', Magnet, () => setIsSnapping((current) => !current), { isPressed: isSnapping });
   const loadingNotice = copyProgress && <ClipsLoading progress={copyProgress} onStop={stopCopies} onContinue={() => void startCopies()} />;
   const sidePanel = (
@@ -2070,6 +2071,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
             {!isCompact && historyButtons}
             {isSideways && (
               <>
+                {splitButton}
                 {snapButton}
                 {zoomButtons}
               </>
@@ -2330,7 +2332,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
               </div>
               {playButton}
               <div className="flex items-center justify-end">
-                {barButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: isCompact ? undefined : 'S' })}
+                {splitButton}
                 {!isSimple && (
                   <>
                     {barButton('Duplicate', Copy, duplicate, { isDisabled: selectedClips.length === 0 })}
