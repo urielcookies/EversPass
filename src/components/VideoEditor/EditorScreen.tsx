@@ -52,6 +52,7 @@ import { getLayersAt, getZoom } from '@/lib/videoEditor/scene';
 import { closeMeter } from '@/lib/videoEditor/autoColor';
 import { addReportDetails } from '@/lib/report/describeDevice';
 import { noteStep } from '@/lib/report/lastSteps';
+import { ProjectError } from '@/lib/videoEditor/convertProject';
 import { describeClips } from '@/lib/videoEditor/describeClips';
 import { $preview } from '@/lib/videoEditor/lightPreview';
 import { startSteps } from '@/lib/videoEditor/colorSteps';
@@ -696,8 +697,12 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     }
     try {
       await updateProject(project.id, pending);
-    } catch {
-      setMessage("Your latest changes couldn't be saved in this browser.");
+    } catch (error) {
+      setMessage(
+        error instanceof ProjectError && error.problem === 'newer'
+          ? "This video was changed in another tab with a newer version of EversPass. Reload the page, because changes made here aren't saved."
+          : "Your latest changes couldn't be saved in this browser.",
+      );
     }
   }, [project.id]);
 

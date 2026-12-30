@@ -1,9 +1,11 @@
 import { compact, groupBy, mapValues, omit, orderBy, sumBy } from 'lodash-es';
+import { convertProject, getVersion, isNewer, ProjectError } from './convertProject';
 import type { Lut } from './cube';
 import type { Cutout, Media, VideoProject } from './types';
 
 // Its own database, so it never touches the photo editor's.
 const DATABASE_NAME = 'everspass-video-editor';
+/** Has to go up with the first change of the format, see STEPS in convertProject. */
 const DATABASE_VERSION = 2;
 const PROJECTS = 'projects';
 const MEDIA = 'media';
@@ -32,7 +34,8 @@ const openDatabase = (): Promise<IDBDatabase> =>
       );
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    // A newer version of the page raised the number
+    request.onerror = () => reject(request.error?.name === 'VersionError' ? new ProjectError('newer', { cause: request.error }) : request.error);
   });
 
 const runTransaction = async <T>(
@@ -54,29 +57,48 @@ const runTransaction = async <T>(
   }
 };
 
+/** One that can't be opened is still in the list, so it can't look like it was deleted. */
+const toListed = (saved: VideoProject): VideoProject => {
+  try {
+    return convertProject(saved);
+  } catch (error) {
+    return { ...saved, timeline: { shape: 'landscape', tracks: [], clips: [] }, problem: error instanceof ProjectError ? error.problem : 'broken' };
+  }
+};
+
 export const listProjects = async (): Promise<VideoProject[]> => {
   const projects = await runTransaction<VideoProject[]>([PROJECTS], 'readonly', (transaction) =>
     transaction.objectStore(PROJECTS).getAll(),
   );
-  return orderBy(projects ?? [], 'updatedAt', 'desc');
+  return orderBy((projects ?? []).map(toListed), 'updatedAt', 'desc');
 };
 
 export const saveProject = async (project: VideoProject): Promise<void> => {
   await runTransaction([PROJECTS], 'readwrite', (transaction) => {
-    transaction.objectStore(PROJECTS).put(project);
+    transaction.objectStore(PROJECTS).put({ ...project, version: getVersion() });
   });
 };
 
-/** A late save must not bring back a project that was just deleted. */
+/** A late save must not bring back a project that was just deleted, or replace one that a newer version of the page saved. */
 export const updateProject = async (id: string, changes: Partial<VideoProject>): Promise<void> => {
+  let problem: unknown;
   await runTransaction([PROJECTS], 'readwrite', (transaction) => {
     const store = transaction.objectStore(PROJECTS);
     const request: IDBRequest<VideoProject | undefined> = store.get(id);
     request.onsuccess = () => {
-      if (request.result) {
-        store.put({ ...request.result, ...changes, updatedAt: Date.now() });
+      const saved = request.result;
+      if (!saved) {
+        return;
+      }
+      try {
+        store.put({ ...convertProject(saved), ...changes, updatedAt: Date.now() });
+      } catch (error) {
+        problem = error;
+        transaction.abort();
       }
     };
+  }).catch((error: unknown) => {
+    throw problem ?? error;
   });
 };
 
@@ -100,10 +122,11 @@ export const clearRemoved = async (projectId: string): Promise<void> => {
   await runTransaction([PROJECTS, MEDIA, FILES], 'readwrite', (transaction) => {
     const request: IDBRequest<VideoProject | undefined> = transaction.objectStore(PROJECTS).get(projectId);
     request.onsuccess = () => {
-      if (!request.result) {
+      const saved = request.result && toListed(request.result);
+      if (!saved || saved.problem) {
         return;
       }
-      const { clips, styledFrom = [] } = request.result.timeline;
+      const { clips, styledFrom = [] } = saved.timeline;
       const used = new Set([...clips, ...styledFrom].map(({ mediaId }) => mediaId));
       removed.forEach((item) => {
         if (used.has(item.id)) {
@@ -154,8 +177,14 @@ export const listCutouts = async (projectId: string): Promise<Cutout[]> =>
   compact(((await runTransaction<StoredFile[]>([FILES], 'readonly', (transaction) => transaction.objectStore(FILES).getAll(getCutoutKeys(projectId)))) ?? []).map(({ cutout }) => cutout));
 
 export const deleteCutouts = async (projectId: string, ids: string[]): Promise<void> => {
-  await runTransaction([FILES], 'readwrite', (transaction) => {
-    ids.forEach((id) => transaction.objectStore(FILES).delete(getCutoutKey(projectId, id)));
+  await runTransaction([PROJECTS, FILES], 'readwrite', (transaction) => {
+    const request: IDBRequest<VideoProject | undefined> = transaction.objectStore(PROJECTS).get(projectId);
+    request.onsuccess = () => {
+      if (request.result && isNewer(request.result)) {
+        return;
+      }
+      ids.forEach((id) => transaction.objectStore(FILES).delete(getCutoutKey(projectId, id)));
+    };
   });
 };
 

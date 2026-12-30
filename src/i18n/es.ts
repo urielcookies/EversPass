@@ -968,6 +968,16 @@ export const es: Record<string, string> = {
   'That track is locked.': 'Esa pista está bloqueada.',
   "That's too close to the edge of the clip.": 'Está muy cerca del borde del clip.',
   "Your latest changes couldn't be saved in this browser.": 'No se pudieron guardar tus últimos cambios en este navegador.',
+  "This video was changed in another tab with a newer version of EversPass. Reload the page, because changes made here aren't saved.":
+    'Este video se cambió en otra pestaña con una versión más nueva de EversPass. Recarga la página, porque los cambios que hagas aquí no se guardan.',
+  'Your videos were saved with a newer version of EversPass. Connect to the internet and reload the page to see them.':
+    'Tus videos se guardaron con una versión más nueva de EversPass. Conéctate a internet y recarga la página para verlos.',
+  'Reload the page to open this video': 'Recarga la página para abrir este video',
+  'It was last changed with a newer version of EversPass.': 'Se cambió por última vez con una versión más nueva de EversPass.',
+  "This video can't be opened right now": 'Este video no se puede abrir por ahora',
+  'It was made with an older version of EversPass, and something went wrong when opening it. Nothing in it was changed or deleted. Please report this problem.':
+    'Se hizo con una versión anterior de EversPass y algo salió mal al abrirlo. No se cambió ni se borró nada. Por favor, informa de este problema.',
+  'Reload the page': 'Recargar la página',
   "This device is out of space, so new clips won't be here after you leave.": 'Este dispositivo ya no tiene espacio, así que los clips nuevos no estarán aquí cuando salgas.',
   "1 file wasn't added": '1 archivo no se agregó',
   "{count} files weren't added": '{count} archivos no se agregaron',

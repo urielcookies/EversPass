@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stops a push when a check fails. To push anyway: git push --no-verify
+# Turned on once on each computer with: git config core.hooksPath .githooks
+
+if curl -s -o /dev/null http://localhost:4330; then
+  echo "Something already runs on port 4330, so the tests would check an old build. Stop it and push again."
+  exit 1
+fi
+
+npx tsc --noEmit && npm test -- --project desktop

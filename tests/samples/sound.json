@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "moments": [
+    1,
+    2,
+    3,
+    5
+  ],
+  "project": {
+    "name": "sound",
+    "timeline": {
+      "shape": "square",
+      "songUnder": 0.3,
+      "fadeIn": 120000,
+      "fadeOut": 240000,
+      "tracks": [
+        {
+          "id": "video",
+          "kind": "video"
+        },
+        {
+          "id": "music",
+          "kind": "music"
+        },
+        {
+          "id": "music2",
+          "kind": "music",
+          "isMuted": true
+        }
+      ],
+      "clips": [
+        {
+          "id": "a",
+          "trackId": "video",
+          "mediaId": "clip",
+          "start": 0,
+          "offset": 0,
+          "duration": 240000,
+          "fit": "fill",
+          "speed": 2,
+          "isHeard": true,
+          "hasSpeedSound": true
+        },
+        {
+          "id": "b",
+          "trackId": "video",
+          "mediaId": "clip",
+          "start": 240000,
+          "offset": 240000,
+          "duration": 480000,
+          "fit": "fill",
+          "isReversed": true,
+          "volume": 0.5,
+          "dissolve": 96000
+        },
+        {
+          "id": "c",
+          "trackId": "video",
+          "mediaId": "clip",
+          "start": 720000,
+          "offset": 480000,
+          "duration": 240000,
+          "fit": "fill",
+          "isFrozen": true
+        },
+        {
+          "id": "d",
+          "trackId": "video",
+          "mediaId": "clip",
+          "start": 960000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fill",
+          "ramp": [
+            {
+              "at": 0,
+              "speed": 1
+            },
+            {
+              "at": 480000,
+              "speed": 2
+            },
+            {
+              "at": 960000,
+              "speed": 1
+            }
+          ]
+        },
+        {
+          "id": "song1",
+          "trackId": "music",
+          "mediaId": "song",
+          "start": 0,
+          "offset": 120000,
+          "duration": 720000,
+          "fit": "fill",
+          "volume": 0.8,
+          "fadeIn": 120000,
+          "tail": 120000
+        },
+        {
+          "id": "song2",
+          "trackId": "music",
+          "mediaId": "song",
+          "start": 720000,
+          "offset": 480000,
+          "duration": 720000,
+          "fit": "fill",
+          "keys": {
+            "volume": [
+              {
+                "at": 0,
+                "value": 1
+              },
+              {
+                "at": 480000,
+                "value": 0.2
+              }
+            ]
+          },
+          "fadeOut": 240000
+        },
+        {
+          "id": "voice",
+          "trackId": "music2",
+          "mediaId": "clip",
+          "start": 0,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fill",
+          "isSound": true
+        }
+      ],
+      "styledFrom": [
+        {
+          "mediaId": "clip",
+          "offset": 0,
+          "duration": 960000,
+          "fit": "fill"
+        }
+      ],
+      "styledSong": {
+        "id": "song1",
+        "offset": 0,
+        "duration": 1440000
+      }
+    }
+  },
+  "media": [
+    {
+      "id": "clip",
+      "projectId": "sample",
+      "name": "clip.mp4",
+      "size": 224821,
+      "kind": "video",
+      "duration": 960000,
+      "width": 640,
+      "height": 360,
+      "hasSound": true,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261442
+    },
+    {
+      "id": "song",
+      "projectId": "sample",
+      "name": "song.m4a",
+      "size": 50314,
+      "kind": "music",
+      "duration": 1440000,
+      "width": 0,
+      "height": 0,
+      "hasSound": true,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261445
+    }
+  ]
+}

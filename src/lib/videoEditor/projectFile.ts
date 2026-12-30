@@ -1,5 +1,6 @@
 import { compact, isPlainObject, mapKeys, mapValues, omit, sum, sumBy, uniq } from 'lodash-es';
 import { getUsedCutouts } from './behind';
+import { convertProject, getVersion, ProjectError } from './convertProject';
 import type { LutTable } from './cube';
 import { readSaved } from './linkedFiles';
 import { mapStepLooks } from './colorSteps';
@@ -14,8 +15,6 @@ export const PROJECT_ENDING = '.everspass';
 /** Every project file starts with this. After it comes how long the notes are, the notes, and then all parts one after another. */
 const START = 'EVERSPASS VIDEO\n';
 const START_BYTES = START.length + 4;
-/** Goes up when an older EversPass couldn't open the file anymore. */
-const VERSION = 1;
 const TRACK_KINDS: TrackKind[] = ['video', 'music', 'layer', 'text'];
 
 type PartKind = 'file' | 'bytes' | 'floats';
@@ -34,8 +33,9 @@ interface PartMark {
 }
 
 interface Notes {
+  /** The same one that saved videos have. */
   version: number;
-  project: Pick<VideoProject, 'name' | 'timeline' | 'thumbnail'>;
+  project: Pick<VideoProject, 'version' | 'name' | 'timeline' | 'thumbnail'>;
   media: Media[];
   luts: ({ lookId: string; name: string } & LutTable)[];
   /** What titles are behind. Files from before this was possible have none. */
@@ -47,8 +47,11 @@ interface Notes {
 export type ProjectFileProblem = 'kind' | 'newer' | 'incomplete' | 'broken';
 
 export class ProjectFileError extends Error {
-  constructor(readonly problem: ProjectFileProblem) {
-    super(problem);
+  constructor(
+    readonly problem: ProjectFileProblem,
+    options?: ErrorOptions,
+  ) {
+    super(problem, options);
     this.name = 'ProjectFileError';
   }
 }
@@ -137,6 +140,10 @@ export const estimateWithClips = (media: Media[]): number =>
  */
 export const makeProjectFile = async (saved: ProjectToSave, hasClips: boolean, extra = ''): Promise<SavedProjectFile> => {
   const { project } = saved;
+  if (project.problem) {
+    // Its real timeline isn't here, so the file would be empty
+    throw new ProjectError(project.problem);
+  }
   const [all, cutouts] = await Promise.all([loadProjectMedia(saved), listCutouts(project.id), loadLuts()]);
   const usedCutouts = getUsedCutouts(project.timeline);
   // Nobody has a voice that was recorded here as a file of their own
@@ -147,7 +154,7 @@ export const makeProjectFile = async (saved: ProjectToSave, hasClips: boolean, e
   );
   const lookIds = uniq(getLooks(project.timeline).map(({ id }) => id));
   const notes: Notes = {
-    version: VERSION,
+    version: getVersion(),
     project: { name: project.name, timeline: project.timeline, thumbnail: project.thumbnail },
     media: all.map((item) => (files[item.id] ? item : withoutPictures(item))),
     luts: $luts
@@ -228,6 +235,14 @@ const isUsable = ({ project, media, luts, cutouts = [], files }: Partial<Notes>)
   );
 };
 
+const convertNotes = ({ version, project, ...others }: Partial<Notes>): Partial<Notes> => {
+  try {
+    return { ...others, version: getVersion(), project: project && convertProject({ ...project, version }) };
+  } catch (cause) {
+    throw new ProjectFileError('broken', { cause });
+  }
+};
+
 /** What is in a project file. The clips in it aren't read yet. */
 export const readProjectFile = async (file: File): Promise<Notes> => {
   const start = await file.slice(0, START_BYTES).arrayBuffer();
@@ -248,14 +263,15 @@ export const readProjectFile = async (file: File): Promise<Notes> => {
   if (!isAmount(written.version) || !Array.isArray(written.parts) || !written.parts.every(({ size }) => isAmount(size))) {
     throw new ProjectFileError('broken');
   }
-  if (written.version > VERSION) {
+  if (written.version > getVersion()) {
     throw new ProjectFileError('newer');
   }
   const notes = (await unpack(omit(written, 'parts'), readParts(file, partsFrom, written.parts))) as Partial<Notes>;
-  if (!isUsable(notes)) {
+  const converted = convertNotes(notes);
+  if (!isUsable(converted)) {
     throw new ProjectFileError('broken');
   }
-  return notes as Notes;
+  return converted as Notes;
 };
 
 /** The same timeline, for media and tables that have other ids here. */

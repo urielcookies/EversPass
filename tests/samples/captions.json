@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "moments": [
+    1,
+    3,
+    5
+  ],
+  "project": {
+    "name": "captions",
+    "timeline": {
+      "shape": "portrait",
+      "tracks": [
+        {
+          "id": "video",
+          "kind": "video"
+        }
+      ],
+      "clips": [
+        {
+          "id": "a",
+          "trackId": "video",
+          "mediaId": "clip",
+          "start": 0,
+          "offset": 0,
+          "duration": 960000,
+          "fit": "fill"
+        },
+        {
+          "id": "b",
+          "trackId": "video",
+          "mediaId": "photo",
+          "start": 960000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fill"
+        }
+      ],
+      "captions": {
+        "style": "highlight",
+        "words": {
+          "clip": [
+            {
+              "text": "This",
+              "from": 0.2,
+              "to": 0.6
+            },
+            {
+              "text": "is",
+              "from": 0.6,
+              "to": 0.9
+            },
+            {
+              "text": "our",
+              "from": 0.9,
+              "to": 1.3
+            },
+            {
+              "text": "lake",
+              "from": 1.3,
+              "to": 1.9
+            },
+            {
+              "text": "and",
+              "from": 2,
+              "to": 2.3,
+              "startsLine": true
+            },
+            {
+              "text": "our",
+              "from": 2.3,
+              "to": 2.6
+            },
+            {
+              "text": "boat",
+              "from": 2.6,
+              "to": 3.6
+            }
+          ]
+        },
+        "y": 0.7,
+        "size": 1.2,
+        "color": "#ffffff",
+        "activeColor": "#102010"
+      }
+    }
+  },
+  "media": [
+    {
+      "id": "clip",
+      "projectId": "sample",
+      "name": "clip.mp4",
+      "size": 224821,
+      "kind": "video",
+      "duration": 960000,
+      "width": 640,
+      "height": 360,
+      "hasSound": true,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261442
+    },
+    {
+      "id": "photo",
+      "projectId": "sample",
+      "name": "photo.jpg",
+      "size": 9449,
+      "kind": "picture",
+      "duration": 720000,
+      "width": 960,
+      "height": 640,
+      "hasSound": false,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261443
+    }
+  ]
+}

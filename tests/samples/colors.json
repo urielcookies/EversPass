@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "moments": [
+    1,
+    3,
+    5,
+    7
+  ],
+  "project": {
+    "name": "colors",
+    "timeline": {
+      "shape": "landscape",
+      "look": {
+        "id": "golden",
+        "strength": 0.8
+      },
+      "tracks": [
+        {
+          "id": "video",
+          "kind": "video"
+        },
+        {
+          "id": "music",
+          "kind": "music"
+        }
+      ],
+      "clips": [
+        {
+          "id": "a",
+          "trackId": "video",
+          "mediaId": "photo",
+          "start": 0,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fill",
+          "grade": {
+            "exposure": 0.4,
+            "contrast": 0.25,
+            "highlights": -0.3,
+            "shadows": 0.3,
+            "warmth": -0.4,
+            "tint": 0.2,
+            "saturation": 0.35
+          }
+        },
+        {
+          "id": "b",
+          "trackId": "video",
+          "mediaId": "photo",
+          "start": 480000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fill",
+          "look": {
+            "id": "mono",
+            "strength": 1
+          },
+          "grade": {
+            "dark": [
+              0,
+              0.05,
+              0.2
+            ],
+            "middle": [
+              0.1,
+              0,
+              -0.05
+            ],
+            "bright": [
+              0.15,
+              0.05,
+              -0.1
+            ]
+          }
+        },
+        {
+          "id": "c",
+          "trackId": "video",
+          "mediaId": "photo",
+          "start": 960000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fill",
+          "grade": {
+            "exposure": -0.3,
+            "curves": {
+              "all": [
+                [
+                  0,
+                  0.1
+                ],
+                [
+                  0.5,
+                  0.4
+                ],
+                [
+                  1,
+                  0.95
+                ]
+              ],
+              "red": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0.5,
+                  0.65
+                ],
+                [
+                  1,
+                  1
+                ]
+              ]
+            }
+          },
+          "look": {
+            "id": "night",
+            "strength": 0.6
+          },
+          "steps": [
+            {
+              "id": "look",
+              "kind": "look"
+            },
+            {
+              "id": "adjust",
+              "kind": "adjust"
+            },
+            {
+              "id": "more",
+              "kind": "adjust",
+              "name": "Greener",
+              "grade": {
+                "tint": -0.6,
+                "saturation": 0.4
+              },
+              "strength": 0.7
+            },
+            {
+              "id": "unused",
+              "kind": "adjust",
+              "grade": {
+                "exposure": 2
+              },
+              "isOff": true
+            }
+          ]
+        },
+        {
+          "id": "d",
+          "trackId": "video",
+          "mediaId": "clip",
+          "start": 1440000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fill"
+        }
+      ],
+      "steps": [
+        {
+          "id": "whole",
+          "kind": "adjust",
+          "name": "All of it",
+          "grade": {
+            "contrast": 0.3,
+            "warmth": 0.25
+          },
+          "strength": 0.5
+        }
+      ],
+      "cameraSteps": [
+        {
+          "key": "unknown",
+          "mediaIds": [
+            "clip"
+          ],
+          "steps": [
+            {
+              "id": "cam",
+              "kind": "adjust",
+              "grade": {
+                "exposure": -0.5,
+                "saturation": -0.5
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "media": [
+    {
+      "id": "clip",
+      "projectId": "sample",
+      "name": "clip.mp4",
+      "size": 224821,
+      "kind": "video",
+      "duration": 960000,
+      "width": 640,
+      "height": 360,
+      "hasSound": true,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261442
+    },
+    {
+      "id": "photo",
+      "projectId": "sample",
+      "name": "photo.jpg",
+      "size": 9449,
+      "kind": "picture",
+      "duration": 720000,
+      "width": 960,
+      "height": 640,
+      "hasSound": false,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261443
+    }
+  ]
+}

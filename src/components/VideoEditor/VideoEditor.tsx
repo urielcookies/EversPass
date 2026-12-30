@@ -1,20 +1,23 @@
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { omit } from 'lodash-es';
+import EditorDialog from '@/components/Editor/EditorDialog';
 import { closeIntoList } from '@/components/Editor/editorMotion';
 import LoadFailed from '@/components/LoadFailed';
+import { Button } from '@/components/ui/button';
 import type { GuideAnswers } from '@/components/VideoEditor/Guide';
 import StartScreen from '@/components/VideoEditor/StartScreen';
 import { localizePath } from '@/i18n';
 import { getPageLang, usePageText } from '@/i18n/usePageText';
 import { findClosed } from '@/lib/report/closedEarly';
-import { noteStep } from '@/lib/report/lastSteps';
+import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { clearExports } from '@/lib/videoEditor/exportVideo';
 import { changeEditorMode } from '@/lib/videoEditor/editorMode';
 import type { AddedFile } from '@/lib/videoEditor/linkedFiles';
+import { ProjectError } from '@/lib/videoEditor/convertProject';
 import { needsReload } from '@/lib/videoEditor/ownParts';
 import { deleteProject, listProjects, removeCopies, saveProject, updateProject } from '@/lib/videoEditor/storage';
 import { createId, createTimeline } from '@/lib/videoEditor/timeline';
-import type { Shape, VideoProject } from '@/lib/videoEditor/types';
+import type { ProjectProblem, Shape, VideoProject } from '@/lib/videoEditor/types';
 
 const OPEN_VIDEO_KEY = 'everspass-open-video';
 
@@ -77,12 +80,19 @@ const isVideoStep = (state: unknown): boolean =>
 const setHistoryStep = (method: 'pushState' | 'replaceState', isVideo: boolean, address?: string): void =>
   History.prototype[method].call(window.history, { ...window.history.state, isEditorVideo: isVideo }, '', address);
 
+const REASONS: Record<ProjectProblem, { title: string; description: string }> = {
+  newer: { title: 'Reload the page to open this video', description: 'It was last changed with a newer version of EversPass.' },
+  broken: { title: "This video can't be opened right now", description: 'It was made with an older version of EversPass, and something went wrong when opening it. Nothing in it was changed or deleted. Please report this problem.' },
+};
+
 const VideoEditor = () => {
   const { t } = usePageText();
   const [projects, setProjects] = useState<VideoProject[]>([]);
   const [open, setOpen] = useState<VideoProject | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isBlocked, setIsBlocked] = useState(false);
+  const [isOutdated, setIsOutdated] = useState(false);
+  const [problem, setProblem] = useState<ProjectProblem | null>(null);
   const [EditorScreen, setEditorScreen] = useState<EditorScreenType | null>(null);
   const [failure, setFailure] = useState<Error | null>(null);
   const openRef = useRef(open);
@@ -97,10 +107,23 @@ const VideoEditor = () => {
   /** What a new video begins with. */
   const firstRef = useRef<{ id: string; files: AddedFile[] } | null>(null);
 
+  const showProblem = useCallback((found: ProjectProblem) => {
+    noteError(new Error(`A saved video can't be opened: ${found}`));
+    setProblem(found);
+  }, []);
+
+  /** Whether it is only because a newer version of the page was here. */
+  const showBlocked = useCallback((error: unknown): boolean => {
+    const isOld = error instanceof ProjectError && error.problem === 'newer';
+    setIsOutdated(isOld);
+    setIsBlocked(!isOld);
+    return isOld;
+  }, []);
+
   const refresh = useCallback(async () => {
     const saved = await listProjects();
     const latest = latestRef.current;
-    setProjects(saved.map((item) => (latest?.id === item.id && latest.updatedAt > item.updatedAt ? latest : item)));
+    setProjects(saved.map((item) => (latest?.id === item.id && !item.problem && latest.updatedAt > item.updatedAt ? latest : item)));
     return saved;
   }, []);
 
@@ -109,12 +132,17 @@ const VideoEditor = () => {
       .then(async (closed) => {
         const saved = await refresh();
         // The same video could close the page again
-        setOpen((closed !== 'video' && saved.find(({ id }) => id === readOpen())) || null);
+        const last = closed !== 'video' && saved.find(({ id }) => id === readOpen());
+        if (last && last.problem) {
+          showProblem(last.problem);
+        } else {
+          setOpen(last || null);
+        }
       })
-      .catch(() => setIsBlocked(true))
+      .catch(showBlocked)
       .finally(() => setHasLoaded(true));
     void clearExports();
-  }, [refresh]);
+  }, [refresh, showBlocked, showProblem]);
 
   const openId = open?.id ?? null;
   const isWaiting = EditorScreen === null;
@@ -220,7 +248,10 @@ const VideoEditor = () => {
       updatedAt: Date.now(),
     };
     // Without storage it can still be edited, just not kept
-    await saveProject(project).catch(() => setIsBlocked(true));
+    const isOld = await saveProject(project).then(() => false, showBlocked);
+    if (isOld) {
+      return;
+    }
     placeRef.current = null;
     firstRef.current = { id: project.id, files };
     if (isGuided) {
@@ -291,11 +322,23 @@ const VideoEditor = () => {
           {t("This browser is blocking storage, so videos won't be kept after you leave.")}
         </p>
       )}
+      {isOutdated && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
+          <p>{t('Your videos were saved with a newer version of EversPass. Connect to the internet and reload the page to see them.')}</p>
+          <button type="button" onClick={() => window.location.reload()} className="py-1.5 font-semibold underline underline-offset-4">
+            {t('Reload the page')}
+          </button>
+        </div>
+      )}
       <StartScreen
         projects={projects}
         onCreate={(files, isGuided) => void create(files, { isGuided })}
         onCreateEmpty={(shape) => void create([], { shape })}
         onOpen={(project, place) => {
+          if (project.problem) {
+            showProblem(project.problem);
+            return;
+          }
           placeRef.current = place;
           noteStep('opened a video');
           setOpen(project);
@@ -314,6 +357,13 @@ const VideoEditor = () => {
         onFreeUp={(project) => void freeUp(project)}
         onDelete={(project) => void remove(project)}
       />
+      {problem && (
+        <EditorDialog title={t(REASONS[problem].title)} description={t(REASONS[problem].description)} onClose={() => setProblem(null)}>
+          <Button variant="primary-cta" className="h-11 w-full" onClick={() => window.location.reload()}>
+            {t('Reload the page')}
+          </Button>
+        </EditorDialog>
+      )}
     </>
   );
 };

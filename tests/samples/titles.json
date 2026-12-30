@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "moments": [
+    1,
+    2,
+    4,
+    6
+  ],
+  "project": {
+    "name": "titles",
+    "timeline": {
+      "shape": "landscape",
+      "tracks": [
+        {
+          "id": "text2",
+          "kind": "text"
+        },
+        {
+          "id": "text1",
+          "kind": "text"
+        },
+        {
+          "id": "video",
+          "kind": "video"
+        }
+      ],
+      "clips": [
+        {
+          "id": "a",
+          "trackId": "video",
+          "mediaId": "photo",
+          "start": 0,
+          "offset": 0,
+          "duration": 720000,
+          "fit": "fill"
+        },
+        {
+          "id": "b",
+          "trackId": "video",
+          "mediaId": "clip",
+          "start": 720000,
+          "offset": 0,
+          "duration": 960000,
+          "fit": "fill"
+        },
+        {
+          "id": "t1",
+          "trackId": "text1",
+          "mediaId": "",
+          "start": 0,
+          "offset": 0,
+          "duration": 720000,
+          "fit": "fit",
+          "place": {
+            "x": 0.5,
+            "y": 0.36,
+            "size": 1,
+            "turn": 0,
+            "opacity": 1
+          },
+          "text": {
+            "subtitle": "At the lake",
+            "color": "#ffffff",
+            "title": "Our day",
+            "design": "wide"
+          }
+        },
+        {
+          "id": "t2",
+          "trackId": "text1",
+          "mediaId": "",
+          "start": 720000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fit",
+          "place": {
+            "x": 0.4,
+            "y": 0.6,
+            "size": 0.8,
+            "turn": -8,
+            "opacity": 1
+          },
+          "text": {
+            "subtitle": "",
+            "color": "#ffd84a",
+            "title": "Big news",
+            "design": "bold",
+            "motion": "none",
+            "away": "cut",
+            "backing": "outline"
+          }
+        },
+        {
+          "id": "t3",
+          "trackId": "text1",
+          "mediaId": "",
+          "start": 1200000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fit",
+          "place": {
+            "x": 0.5,
+            "y": 0.5,
+            "size": 1,
+            "turn": 0,
+            "opacity": 0.8
+          },
+          "text": {
+            "subtitle": "Goodbye",
+            "color": "#ffffff",
+            "title": "The end",
+            "design": "dramatic",
+            "motion": "soft",
+            "away": "blur",
+            "backing": "box"
+          }
+        },
+        {
+          "id": "s1",
+          "trackId": "text2",
+          "mediaId": "",
+          "start": 240000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fit",
+          "place": {
+            "x": 0.82,
+            "y": 0.22,
+            "size": 1.2,
+            "turn": 12,
+            "opacity": 1
+          },
+          "text": {
+            "subtitle": "",
+            "color": "#e0503c",
+            "title": "Heart",
+            "design": "sticker",
+            "sticker": "heart",
+            "loop": "beat"
+          }
+        },
+        {
+          "id": "t4",
+          "trackId": "text2",
+          "mediaId": "",
+          "start": 720000,
+          "offset": 0,
+          "duration": 960000,
+          "fit": "fit",
+          "place": {
+            "x": 0.3,
+            "y": 0.82,
+            "size": 2.4,
+            "turn": 0,
+            "opacity": 1
+          },
+          "text": {
+            "subtitle": "",
+            "color": "#ffffff",
+            "title": "Label",
+            "design": "label"
+          },
+          "fadeIn": 120000,
+          "fadeOut": 120000
+        }
+      ]
+    }
+  },
+  "media": [
+    {
+      "id": "clip",
+      "projectId": "sample",
+      "name": "clip.mp4",
+      "size": 224821,
+      "kind": "video",
+      "duration": 960000,
+      "width": 640,
+      "height": 360,
+      "hasSound": true,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261442
+    },
+    {
+      "id": "photo",
+      "projectId": "sample",
+      "name": "photo.jpg",
+      "size": 9449,
+      "kind": "picture",
+      "duration": 720000,
+      "width": 960,
+      "height": 640,
+      "hasSound": false,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261443
+    }
+  ]
+}

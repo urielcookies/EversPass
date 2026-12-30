@@ -1,0 +1,287 @@
+{
+  "version": 1,
+  "moments": [
+    1,
+    2,
+    4,
+    5,
+    7,
+    9
+  ],
+  "project": {
+    "name": "points",
+    "timeline": {
+      "shape": "landscape",
+      "tracks": [
+        {
+          "id": "layer1",
+          "kind": "layer"
+        },
+        {
+          "id": "video",
+          "kind": "video"
+        }
+      ],
+      "clips": [
+        {
+          "id": "a",
+          "trackId": "video",
+          "mediaId": "photo",
+          "start": 0,
+          "offset": 0,
+          "duration": 720000,
+          "fit": "fill",
+          "keys": {
+            "size": [
+              {
+                "at": 0,
+                "value": 1
+              },
+              {
+                "at": 480000,
+                "value": 2
+              }
+            ],
+            "x": [
+              {
+                "at": 0,
+                "value": -1,
+                "ease": "even"
+              },
+              {
+                "at": 480000,
+                "value": 1
+              }
+            ],
+            "turn": [
+              {
+                "at": 0,
+                "value": 0
+              },
+              {
+                "at": 480000,
+                "value": 10
+              }
+            ]
+          }
+        },
+        {
+          "id": "b",
+          "trackId": "video",
+          "mediaId": "photo",
+          "start": 720000,
+          "offset": 0,
+          "duration": 720000,
+          "fit": "fill",
+          "keys": {
+            "exposure": [
+              {
+                "at": 0,
+                "value": 0,
+                "ease": "start"
+              },
+              {
+                "at": 480000,
+                "value": 1.2
+              }
+            ],
+            "opacity": [
+              {
+                "at": 0,
+                "value": 1,
+                "ease": "hold"
+              },
+              {
+                "at": 360000,
+                "value": 0.5
+              }
+            ],
+            "blur": [
+              {
+                "at": 0,
+                "value": 0
+              },
+              {
+                "at": 480000,
+                "value": 0.6
+              }
+            ],
+            "cropLeft": [
+              {
+                "at": 0,
+                "value": 0,
+                "ease": "end"
+              },
+              {
+                "at": 480000,
+                "value": 0.4
+              }
+            ]
+          },
+          "crop": {
+            "left": 0,
+            "right": 0.1,
+            "top": 0.1,
+            "bottom": 0
+          }
+        },
+        {
+          "id": "c",
+          "trackId": "video",
+          "mediaId": "tall",
+          "start": 1440000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fit",
+          "backdrop": "blur",
+          "dissolve": 240000,
+          "transition": "slide"
+        },
+        {
+          "id": "d",
+          "trackId": "video",
+          "mediaId": "photo",
+          "start": 1920000,
+          "offset": 0,
+          "duration": 480000,
+          "fit": "fill",
+          "view": {
+            "size": 1.6,
+            "x": 0.5,
+            "y": -0.4,
+            "turn": 5
+          },
+          "zoom": {
+            "from": 1,
+            "to": 1.4
+          },
+          "effect": {
+            "id": "bars",
+            "strength": 0.7
+          },
+          "opacity": 0.8
+        },
+        {
+          "id": "l1",
+          "trackId": "layer1",
+          "mediaId": "clip",
+          "start": 240000,
+          "offset": 0,
+          "duration": 960000,
+          "fit": "fill",
+          "place": {
+            "x": 0.25,
+            "y": 0.3,
+            "size": 0.35,
+            "turn": 0,
+            "opacity": 1
+          },
+          "points": [
+            {
+              "x": 0.25,
+              "y": 0.3,
+              "size": 0.35,
+              "turn": 0,
+              "opacity": 1,
+              "at": 0,
+              "ease": "even"
+            },
+            {
+              "x": 0.75,
+              "y": 0.7,
+              "size": 0.5,
+              "turn": 20,
+              "opacity": 0.7,
+              "at": 720000
+            }
+          ],
+          "crop": {
+            "left": 0.2,
+            "right": 0.2,
+            "top": 0,
+            "bottom": 0
+          }
+        },
+        {
+          "id": "l2",
+          "trackId": "layer1",
+          "mediaId": "tall",
+          "start": 1680000,
+          "offset": 0,
+          "duration": 720000,
+          "fit": "fill",
+          "place": {
+            "x": 0.8,
+            "y": 0.5,
+            "size": 0.25,
+            "turn": 0,
+            "opacity": 1
+          },
+          "move": "grow",
+          "points": [
+            {
+              "x": 0.8,
+              "y": 0.5,
+              "size": 0.1,
+              "turn": 0,
+              "opacity": 1,
+              "at": 0
+            },
+            {
+              "x": 0.8,
+              "y": 0.5,
+              "size": 0.25,
+              "turn": 0,
+              "opacity": 1,
+              "at": 240000
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "media": [
+    {
+      "id": "clip",
+      "projectId": "sample",
+      "name": "clip.mp4",
+      "size": 224821,
+      "kind": "video",
+      "duration": 960000,
+      "width": 640,
+      "height": 360,
+      "hasSound": true,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261442
+    },
+    {
+      "id": "photo",
+      "projectId": "sample",
+      "name": "photo.jpg",
+      "size": 9449,
+      "kind": "picture",
+      "duration": 720000,
+      "width": 960,
+      "height": 640,
+      "hasSound": false,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261443
+    },
+    {
+      "id": "tall",
+      "projectId": "sample",
+      "name": "tall-photo.jpg",
+      "size": 10534,
+      "kind": "picture",
+      "duration": 720000,
+      "width": 640,
+      "height": 960,
+      "hasSound": false,
+      "log": null,
+      "camera": null,
+      "filmedAt": 1798626261444
+    }
+  ]
+}

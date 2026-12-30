@@ -352,12 +352,19 @@ export interface Timeline {
   styledSong?: Pick<Clip, 'id' | 'offset' | 'duration'>;
 }
 
+/** Why a saved video can't be opened by this version of the page. */
+export type ProjectProblem = 'newer' | 'broken';
+
 export interface VideoProject {
   id: string;
+  /** Of the format, see convertProject. Without one it is the first. */
+  version?: number;
   name: string;
   timeline: Timeline;
   updatedAt: number;
   thumbnail?: Blob;
+  /** Only in the list, and never saved. Its timeline is empty there. */
+  problem?: ProjectProblem;
 }
 
 /** Why a file can't be used here. */

@@ -1,0 +1,55 @@
+import type { ProjectProblem, Timeline, VideoProject } from './types';
+
+type ConvertStep = (timeline: Timeline) => Timeline;
+
+/**
+ * One for each change of the format, from version 1 to 2, from 2 to 3, and so on. Saved videos and project files both go through them.
+ * They never change or leave the list, because people can come back with a video of any age.
+ *
+ * The first step has to raise DATABASE_VERSION in storage.ts in the same release. Pages from before December 30, 2026 don't know about versions,
+ * and would save an old edit over a converted one. With a higher number, they can't open the storage at all.
+ */
+export const STEPS: ConvertStep[] = [];
+
+/** Goes up when an older EversPass couldn't open the video or file anymore. */
+export const getVersion = (): number => STEPS.length + 1;
+
+export class ProjectError extends Error {
+  constructor(
+    readonly problem: ProjectProblem,
+    options?: ErrorOptions,
+  ) {
+    super(problem, options);
+    this.name = 'ProjectError';
+  }
+}
+
+type Saved = Pick<VideoProject, 'version' | 'timeline'>;
+
+/** Videos from before there were versions have none. */
+const getSavedVersion = ({ version = 1 }: Pick<Saved, 'version'>): number => version;
+
+export const isNewer = (saved: Pick<Saved, 'version'>): boolean => getSavedVersion(saved) > getVersion();
+
+/** The same video in the format of today. What is passed in stays as it was. */
+export const convertProject = <T extends Saved>(saved: T): T => {
+  const version = getSavedVersion(saved);
+  if (isNewer(saved)) {
+    throw new ProjectError('newer');
+  }
+  if (!Number.isInteger(version) || version < 1) {
+    throw new ProjectError('broken');
+  }
+  if (version === getVersion()) {
+    return { ...saved, version };
+  }
+  try {
+    const timeline = STEPS.slice(version - 1).reduce((current, convert) => convert(current), structuredClone(saved.timeline));
+    if (!Array.isArray(timeline.tracks) || !Array.isArray(timeline.clips)) {
+      throw new TypeError('A step lost the tracks or clips');
+    }
+    return { ...saved, timeline, version: getVersion() };
+  } catch (cause) {
+    throw new ProjectError('broken', { cause });
+  }
+};
