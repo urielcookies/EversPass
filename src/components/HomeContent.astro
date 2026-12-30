@@ -18,18 +18,18 @@ const t = useTranslations(lang);
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-[1.05fr_1fr] gap-12 lg:gap-4 items-center">
     <div>
       <div>
-        <h1 class="display hero-title">
-          {t("Share Event Photos in")} 
+        <h1 class="display hero-title lg:text-[min(5.9vw,4.8rem)]">
+          {t("Collect Event Photos From")} 
           <span class="relative">
-            <span class="block">{t("Seconds.")}</span>
+            <span class="block">{t("Every Guest.")}</span>
           </span>
-          <span class="hero-kicker block mt-4">{t("Delight Every Guest.")}</span>
+          <span class="hero-kicker block mt-4">{t("One QR Code. No App.")}</span>
         </h1>
       </div>
     
       <div>
         <p class="mt-6 max-w-lg text-lg sm:text-xl tone-soft leading-relaxed">
-          {t("No zip files. No email threads. No compression. Create a temporary, private photo-sharing page. Guests scan a QR code and download originals in seconds.")}
+          {t("Guests scan a QR code, add their own photos and videos, and download everyone's in original quality. The album is private and deletes itself after 24 hours.")}
           <span class="font-semibold tone-ink">{t("No accounts, no hassle.")}</span>
         </p>
       </div>
@@ -128,8 +128,8 @@ const t = useTranslations(lang);
           <div class="display mt-5 text-6xl text-red-500 dark:text-red-400">
             <span>1</span>
           </div>
-          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Upload Your Photos")}</h3>
-          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Add photos and videos from any device: phone, tablet, or computer. You choose if guests can add theirs too.")}</p>
+          <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Everyone Adds Photos")}</h3>
+          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Add yours from any device, and let your guests add theirs. You choose who can.")}</p>
         </div>
 
         <!-- Step 2 -->
@@ -139,7 +139,7 @@ const t = useTranslations(lang);
             <span>2</span>
           </div>
           <h3 class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{t("Share the QR or Link")}</h3>
-          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Guests scan a code or tap a link. No app download, no sign-up. Works instantly across iOS, Android, and desktop.")}</p>
+          <p class="mt-2 text-slate-700 dark:text-slate-300">{t("Guests scan a code or tap a link to open the album. No app download, no sign-up.")}</p>
         </div>
 
         <!-- Step 3 -->
@@ -226,14 +226,14 @@ const t = useTranslations(lang);
   
   <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <h2 class="display closing-title tone-ink">
-      {t("Ready to Simplify Your Photo Sharing?")}
+      {t("Ready to Collect Everyone's Photos?")}
     </h2>
 
     <div class="mt-10 grid items-end gap-12 lg:grid-cols-[1fr_1.35fr]">
     <div class="lg:pb-24">
     <div>
       <p class="max-w-md text-xl tone-soft mb-8 leading-relaxed">
-        {t("Create an album in seconds, share a link, and let everyone grab their photos.")}
+        {t("Create an album in seconds, share the QR code, and let everyone add and download photos.")}
         <span class="font-semibold tone-ink">{t("No setup. No sign-up. Just works.")}</span>
       </p>
     </div>
