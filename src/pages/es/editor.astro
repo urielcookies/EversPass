@@ -1,6 +1,7 @@
 ---
 import Layout from '@/layouts/Layout.astro';
-import App from '@/components/SPA';
+import PhotoEditor from '@/components/Editor/PhotoEditor';
+import PhotoEditorInfo from '@/components/PhotoEditorInfo.astro';
 import { SITE_URL } from '@/lib/constants';
 import PageLoading from '@/components/PageLoading.astro';
 
@@ -14,11 +15,12 @@ if (Astro.url.hostname.startsWith('app.')) {
     <script>
       // Starts loading now instead of after the login code, which matters on a slow connection
       void import('react-dom/client');
-      void import('@/components/SPA');
-      void import('@/components/SPA/pages/Editor');
+      void import('@/components/Editor/PhotoEditor');
     </script>
   </Fragment>
   <PageLoading>
-    <App client:only="react" />
+    <h1 slot="known" class="sr-only">Editor de fotos</h1>
+    <PhotoEditor client:only="react" />
   </PageLoading>
+  <PhotoEditorInfo />
 </Layout>

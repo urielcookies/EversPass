@@ -1,4 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type ReactNode,
+} from 'react';
 import { compact, isEqual, pick } from 'lodash-es';
 import { X } from 'lucide-react';
 import AdjustmentPanel from '@/components/Editor/AdjustmentPanel';
@@ -27,6 +38,7 @@ import ToolRail, { TOOLS, type Tool } from '@/components/Editor/ToolRail';
 import { closeIntoList, playEntrance, slideTools } from '@/components/Editor/editorMotion';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
+import LoadFailed from '@/components/LoadFailed';
 import LogoLoader from '@/components/LogoLoader';
 import { Button } from '@/components/ui/button';
 import { localizePath } from '@/i18n';
@@ -280,7 +292,7 @@ const measureProject = async ({ id, thumbnail }: EditorProject): Promise<PhotoDe
   return { ratio, takenAt: await readTakenAt(file) };
 };
 
-const Editor = () => {
+const PhotoEditor = () => {
   const { t } = usePageText('editor');
   const [projects, setProjects] = useState<EditorProject[]>([]);
   const [savedPresets, setSavedPresets] = useState<SavedPreset[]>([]);
@@ -534,6 +546,9 @@ const Editor = () => {
       isCurrent = false;
     };
   }, [image, isCropping, photo]);
+
+  /** Nothing is saved yet, so the page scrolls normally and shows the text below. */
+  const isStart = !photo && hasLoadedSaved && !isReturning && projects.length === 0;
 
   const openPhotoId = photo?.id;
   const isPhotoOpen = photo !== null;
@@ -1325,14 +1340,52 @@ const Editor = () => {
     }
   };
 
-  const handleDrop = (event: DragEvent) => {
-    event.preventDefault();
+  const openDropped = (dropped: FileList) => {
     setIsDragging(false);
-    const files = [...event.dataTransfer.files];
+    const files = [...dropped];
     if (files.length > 0 && !isOpening && !progress) {
       void openFiles(files);
     }
   };
+  const openDroppedRef = useRef(openDropped);
+  openDroppedRef.current = openDropped;
+
+  const handleDrop = (event: DragEvent) => {
+    event.preventDefault();
+    openDropped(event.dataTransfer.files);
+  };
+
+  // The text below the start screen isn't part of the editor, and the browser would leave to show the photo
+  useEffect(() => {
+    if (!isStart) {
+      return;
+    }
+    const handleOver = (event: globalThis.DragEvent) => {
+      if (!event.defaultPrevented && event.dataTransfer?.types.includes('Files')) {
+        event.preventDefault();
+        setIsDragging(true);
+      }
+    };
+    const handleLeave = ({ relatedTarget }: globalThis.DragEvent) => {
+      if (!relatedTarget) {
+        setIsDragging(false);
+      }
+    };
+    const handleOutsideDrop = (event: globalThis.DragEvent) => {
+      if (!event.defaultPrevented && event.dataTransfer?.types.includes('Files')) {
+        event.preventDefault();
+        openDroppedRef.current(event.dataTransfer.files);
+      }
+    };
+    document.addEventListener('dragover', handleOver);
+    document.addEventListener('dragleave', handleLeave);
+    document.addEventListener('drop', handleOutsideDrop);
+    return () => {
+      document.removeEventListener('dragover', handleOver);
+      document.removeEventListener('dragleave', handleLeave);
+      document.removeEventListener('drop', handleOutsideDrop);
+    };
+  }, [isStart]);
 
   const changeAdjustments = (
     update: (current: Adjustments) => Adjustments,
@@ -1972,10 +2025,12 @@ const Editor = () => {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       data-page-waiting={isWaiting || undefined}
+      data-editor-full={!isStart || undefined}
       className={cn(
-        'fixed inset-x-0 bottom-0 z-40 flex flex-col bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100',
+        'flex flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100',
+        !isStart && 'fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)]',
         // The nav bar stays visible above, and is shorter while a photo is open.
-        photo ? 'top-12' : 'top-16',
+        !isStart && (photo ? 'top-12' : 'top-16'),
       )}
     >
       <input
@@ -2232,7 +2287,7 @@ const Editor = () => {
         ) : (
           hasLoadedSaved &&
           !isReturning &&
-          (projects.length > 0 ? (
+          (!isStart ? (
             <>
               <PhotoLibrary
                 {...savedPhotosProps}
@@ -2259,12 +2314,16 @@ const Editor = () => {
         <LogoLoader
           isShown={isOpening && !isPhotoReady && !progress}
           label={t('Opening photo. RAW files can take a few seconds.')}
-          className="pointer-events-none absolute inset-0 z-10 justify-center bg-white/80 dark:bg-slate-950/80"
+          className={cn(
+            'pointer-events-none inset-0 z-10 justify-center bg-white/80 dark:bg-slate-950/80',
+            isStart ? 'fixed top-16' : 'absolute',
+          )}
         />
         <div
           className={cn(
-            'pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-2 px-4',
-            photo ? 'top-[4.25rem] lg:pr-[25.5rem]' : 'top-3',
+            'pointer-events-none inset-x-0 z-10 flex flex-col items-center gap-2 px-4',
+            isStart ? 'fixed top-[4.75rem]' : 'absolute',
+            !isStart && (photo ? 'top-[4.25rem] lg:pr-[25.5rem]' : 'top-3'),
           )}
         >
           {progress && (
@@ -2483,4 +2542,25 @@ const Editor = () => {
   );
 };
 
-export default Editor;
+/** Without this, a mistake in the code would leave the page loading forever. */
+class SafePhotoEditor extends Component<object, { hasFailed: boolean }> {
+  state = { hasFailed: false };
+
+  static getDerivedStateFromError() {
+    return { hasFailed: true };
+  }
+
+  render(): ReactNode {
+    return this.state.hasFailed ? (
+      <LoadFailed
+        message="This page couldn't be loaded. Check your connection and try again."
+        onRetry={() => window.location.reload()}
+        area="photo"
+      />
+    ) : (
+      <PhotoEditor />
+    );
+  }
+}
+
+export default SafePhotoEditor;

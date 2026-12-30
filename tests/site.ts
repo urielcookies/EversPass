@@ -3,11 +3,14 @@ import { expect, test as base, type Page } from '@playwright/test';
 
 export const getFile = (name: string): string => fileURLToPath(new URL(`./files/${name}`, import.meta.url));
 
-/** Every React part of a page waits for the login code, so this stands in for it. Nobody is ever signed in. */
+/** Every React part of a page waits for the login code, so this stands in for it. Only the login cookie makes someone signed in. */
 const LOGIN_CODE = `(() => {
-  const state = { client: { sessions: [], signIn: {}, signUp: {} }, session: null, user: null, organization: null };
+  const isSignedIn = /__client_uat=[1-9]/.test(document.cookie);
+  const user = isSignedIn ? { id: 'test-user' } : null;
+  const session = isSignedIn ? { id: 'test-session', user } : null;
+  const state = { client: { sessions: [], signIn: {}, signUp: {} }, session, user, organization: null };
   const known = {
-    ...state, loaded: false, status: 'loading', version: 'test', instanceType: 'production', isSignedIn: false,
+    ...state, loaded: false, status: 'loading', version: 'test', instanceType: 'production', isSignedIn,
     load: async () => { known.loaded = true; known.status = 'ready'; },
     addListener: (listener) => { listener(state); return () => {}; },
     openSignIn: (options) => { window.askedToSignIn = options; },

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useClerk, useUser } from '@clerk/clerk-react';
+import { useStore } from '@nanostores/react';
+import { $clerkStore, $isLoadedStore, $userStore } from '@clerk/astro/client';
 import { clamp, reject, sumBy, times } from 'lodash-es';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import ReportLink from '@/components/Report/ReportLink';
@@ -58,8 +59,8 @@ const describe = ({ session: { total_photos: total }, isShared }: SessionChoice,
 
 const SendToSession = ({ count, videoBytes, onSend, onClose }: SendToSessionProps) => {
   const { t, localize } = usePageText('editor');
-  const { openSignIn } = useClerk();
-  const { isLoaded, user } = useUser();
+  const isLoaded = useStore($isLoadedStore);
+  const user = useStore($userStore);
   const [loadedChoices, setChoices] = useState<SessionChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -142,7 +143,7 @@ const SendToSession = ({ count, videoBytes, onSend, onClose }: SendToSessionProp
     // This dialog blocks clicks outside of it, which would include the login window.
     onClose();
     const editorPath = localize(isVideo ? '/video-editor' : '/editor');
-    openSignIn({
+    $clerkStore.get()?.openSignIn({
       fallbackRedirectUrl: editorPath,
       signUpFallbackRedirectUrl: editorPath,
       appearance: signInAppearance,

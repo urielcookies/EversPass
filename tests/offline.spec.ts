@@ -1,8 +1,8 @@
 import { expect, test } from './site';
 
-for (const { address, title } of [
-  { address: '/editor', title: 'Photo Editor' },
-  { address: '/video-editor', title: 'Video Editor' },
+for (const { address, title, button } of [
+  { address: '/editor', title: 'Photo Editor', button: 'Choose photos' },
+  { address: '/video-editor', title: 'Video Editor', button: /^Make a video/ },
 ]) {
   test(`${title} opens without internet after one visit`, async ({ page, context }) => {
     await page.goto(address);
@@ -15,6 +15,8 @@ for (const { address, title } of [
     await context.setOffline(true);
     await page.reload();
     await expect(heading).toBeVisible();
+    // The title comes with the page, and this only once the editor itself runs
+    await expect(page.getByRole('button', { name: button })).toBeVisible();
   });
 }
 

@@ -1,0 +1,81 @@
+---
+import { getLang, localizePath, useTranslations } from '@/i18n';
+
+const lang = getLang(Astro.url.pathname);
+const t = useTranslations(lang);
+
+const features = [
+  {
+    title: t('RAW, JPEG and more'),
+    text: t('Open JPEG, PNG and WebP photos, or RAW files from cameras like Canon, Nikon, Sony, Fujifilm, Panasonic and Olympus.'),
+  },
+  {
+    title: t('Light and color'),
+    text: t('Fix exposure, contrast, shadows and white balance, use curves, or start from a preset or film look.'),
+  },
+  {
+    title: t('Masks and retouching'),
+    text: t('Change only the sky, a face or any area you paint, and remove spots with one tap.'),
+  },
+  {
+    title: t('Many photos at once'),
+    text: t('Use the look of one photo on the others, then download them all together.'),
+  },
+];
+
+const questions = [
+  {
+    question: t('Are my photos uploaded?'),
+    answer: t('No. You edit them on your own device, and they stay there until you send them to an album.'),
+  },
+  {
+    question: t('Do I need an account?'),
+    answer: t('No. Open a photo and start editing. There is nothing to install and nothing to pay.'),
+  },
+  {
+    question: t('Will my photos lose their size?'),
+    answer: t('No. They download at full size as JPEG or PNG, and your original files are never changed.'),
+  },
+  {
+    question: t('Does it work without internet?'),
+    answer: t('Yes, after you have opened it once on that device. You only need internet to send photos to an album.'),
+  },
+];
+
+const titleClass = 'text-2xl font-bold text-slate-950 [font-stretch:112%] dark:text-white';
+const textClass = 'mt-1.5 leading-relaxed text-slate-600 dark:text-slate-400';
+---
+{/* Part of the page itself, so search engines can read it before any code runs. People with an account know it already */}
+<section data-when="signed-out" class="photo-editor-info mt-14 border-t border-slate-200 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-10 dark:border-slate-800 lg:mt-20 lg:pt-14">
+  <h2 class={titleClass}>{t('A free photo editor in your browser')}</h2>
+  <p class={`${textClass} max-w-2xl`}>
+    {t('Edit photos from your phone or camera on any device, and share them with everyone who was there.')}
+    {' '}
+    <a href={localizePath('/albums', lang)} data-astro-reload class="font-medium text-sky-700 underline underline-offset-2 dark:text-sky-300">{t('Create an album')}</a>
+  </p>
+  <div class="mt-8 grid gap-x-10 gap-y-7 sm:grid-cols-2">
+    {features.map(({ title, text }) => (
+      <div>
+        <h3 class="font-semibold text-slate-950 dark:text-white">{title}</h3>
+        <p class={textClass}>{text}</p>
+      </div>
+    ))}
+  </div>
+
+  <h2 class={`${titleClass} mt-14`}>{t('Common questions')}</h2>
+  <div class="mt-6 grid gap-x-10 gap-y-7 sm:grid-cols-2">
+    {questions.map(({ question, answer }) => (
+      <div>
+        <h3 class="font-semibold text-slate-950 dark:text-white">{question}</h3>
+        <p class={textClass}>{answer}</p>
+      </div>
+    ))}
+  </div>
+</section>
+
+<style>
+  /* Saved photos and an open photo fill the screen, so there would be nothing but this behind them */
+  :global(.page-loading:has([data-editor-full])) + .photo-editor-info {
+    display: none;
+  }
+</style>

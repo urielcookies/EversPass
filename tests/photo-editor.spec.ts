@@ -183,3 +183,72 @@ test('sending to an album asks to sign in, and comes back to the editor', async 
   const asked = await page.evaluate(() => (window as Window & { askedToSignIn?: object }).askedToSignIn);
   expect(asked).toMatchObject({ fallbackRedirectUrl: '/editor', signUpFallbackRedirectUrl: '/editor' });
 });
+
+test('search engines can read the page before any code runs', async ({ request }) => {
+  for (const { address, title, text } of [
+    { address: '/editor', title: 'Photo Editor', text: 'A free photo editor in your browser' },
+    { address: '/es/editor', title: 'Editor de fotos', text: 'Un editor de fotos gratis en tu navegador' },
+  ]) {
+    const html = await (await request.get(address)).text();
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
+    expect(html).toContain(text);
+  }
+});
+
+test('the text below is there on the start screen, and gone once there are photos', async ({ page }) => {
+  await start(page);
+  const text = page.getByRole('heading', { name: 'A free photo editor in your browser' });
+  await text.scrollIntoViewIfNeeded();
+  await expect(text).toBeInViewport();
+  await choose(page, 'photo.jpg');
+  await expect(page.getByRole('img', { name: 'Photo preview' })).toBeVisible();
+  await expect(text).toBeHidden();
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Edit photo.jpg' })).toBeVisible();
+  await expect(text).toBeHidden();
+});
+
+test('people with an account do not see the text below', async ({ page }) => {
+  // Set in the page, since the server would ask the real login about it
+  await page.addInitScript(() => {
+    document.cookie = '__client_uat=1';
+  });
+  await start(page);
+  await expect(page.getByRole('button', { name: 'Choose photos' })).toBeVisible();
+  await page.waitForFunction(() => (window as Window & { Clerk?: { loaded: boolean } }).Clerk?.loaded);
+  await expect(page.getByRole('heading', { name: 'A free photo editor in your browser' })).toBeHidden();
+});
+
+test('a photo dropped on the text below still opens', async ({ page }) => {
+  await start(page);
+  const photo = (await readFile(getFile('photo.jpg'))).toString('base64');
+  const files = await page.evaluateHandle((base64) => {
+    const transfer = new DataTransfer();
+    const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+    transfer.items.add(new File([bytes], 'photo.jpg', { type: 'image/jpeg' }));
+    return transfer;
+  }, photo);
+  await expect(page.getByRole('button', { name: 'Choose photos' })).toBeEnabled();
+  await page.getByRole('heading', { name: 'Common questions' }).dispatchEvent('drop', { dataTransfer: files });
+  await expect(page.getByRole('img', { name: 'Photo preview' })).toBeVisible();
+});
+
+test('the language button changes the editor and the text below without a reload', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => Object.assign(window, { isSamePage: true }));
+  await page.locator('a[data-lang-switch="es"]').first().evaluate((link: HTMLElement) => link.click());
+  await expect(page.getByRole('heading', { level: 1, name: 'Editor de fotos' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Preguntas comunes' })).toBeVisible();
+  expect(await page.evaluate(() => 'isSamePage' in window)).toBe(true);
+});
+
+test('the page does not load the code of the old app', async ({ page }) => {
+  const code: Promise<string>[] = [];
+  page.on('response', (response) => {
+    if (response.url().endsWith('.js') && response.url().includes('/_astro/')) {
+      code.push(response.text());
+    }
+  });
+  await openPhoto(page);
+  expect((await Promise.all(code)).filter((text) => text.includes('/albums/photos/$sessionId'))).toEqual([]);
+});

@@ -19,7 +19,7 @@ const Root = () => {
   const { isSignedIn, isLoaded } = useUser();
   const { pathname } = useLocation();
 
-  const isPublic = includes(['/signin', '/signup', '/editor', '/es/editor', '/video-editor', '/es/video-editor'], pathname);
+  const isPublic = includes(['/signin', '/signup', '/video-editor', '/es/video-editor'], pathname);
 
   useEffect(() => {
     if (isLoaded && !isSignedIn && !isPublic) {
@@ -77,20 +77,6 @@ const signUpRoute = createRoute({
   component: SignUp,
 });
 
-const Editor = lazyRouteComponent(() => import('@/components/SPA/pages/Editor'));
-
-const editorRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/editor',
-  component: Editor,
-});
-
-const spanishEditorRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/es/editor',
-  component: Editor,
-});
-
 const VideoEditor = lazyRouteComponent(() => import('@/components/SPA/pages/VideoEditor'));
 
 const videoEditorRoute = createRoute({
@@ -112,8 +98,6 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   signInRoute,
   signUpRoute,
-  editorRoute,
-  spanishEditorRoute,
   videoEditorRoute,
   spanishVideoEditorRoute,
 ]);
