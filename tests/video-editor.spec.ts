@@ -40,13 +40,13 @@ const exportVideo = async (page: Page): Promise<void> => {
 
 test('the start screen says what it is and lets someone make a video', async ({ page }) => {
   await start(page);
-  await expect(page).toHaveTitle('Video Editor | EversPass');
+  await expect(page).toHaveTitle('Free Video Editor With No Watermark | EversPass');
   await expect(page.getByRole('button', { name: /^Make a video/ })).toBeInViewport();
 });
 
 test('the start screen is in Spanish', async ({ page }) => {
   await start(page, '/es/video-editor', 'Editor de video');
-  await expect(page).toHaveTitle('Editor de video | EversPass');
+  await expect(page).toHaveTitle('Editor de video gratis sin marca de agua | EversPass');
 });
 
 test('clips and songs go on the timeline, and nothing is outside the screen', async ({ page }) => {
@@ -134,4 +134,91 @@ test('sending a video to an album asks to sign in, and comes back to the editor'
   await page.getByRole('dialog').getByRole('button', { name: 'sign in' }).click();
   const asked = await page.evaluate(() => (window as Window & { askedToSignIn?: object }).askedToSignIn);
   expect(asked).toMatchObject({ fallbackRedirectUrl: '/video-editor', signUpFallbackRedirectUrl: '/video-editor' });
+});
+
+test('search engines can read the page before any code runs', async ({ request }) => {
+  for (const { address, title, text } of [
+    { address: '/video-editor', title: 'Video Editor', text: 'A free video editor in your browser' },
+    { address: '/es/video-editor', title: 'Editor de video', text: 'Un editor de video gratis en tu navegador' },
+  ]) {
+    const html = await (await request.get(address)).text();
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
+    expect(html).toContain(text);
+    expect(html).not.toMatch(/coming soon|muy pronto/i);
+  }
+});
+
+test('the text below is there on the start screen, and gone once there are videos', async ({ page }) => {
+  await start(page);
+  const text = page.getByRole('heading', { name: 'A free video editor in your browser' });
+  await text.scrollIntoViewIfNeeded();
+  await expect(text).toBeInViewport();
+  await makeVideo(page, 'clip.mp4');
+  await expect(text).toBeHidden();
+  await page.getByRole('button', { name: 'All videos', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open My video' })).toBeVisible();
+  await expect(text).toBeHidden();
+});
+
+test('people with an account do not see the text below', async ({ page }) => {
+  // Set in the page, since the server would ask the real login about it
+  await page.addInitScript(() => {
+    document.cookie = '__client_uat=1';
+  });
+  await start(page);
+  await expect(page.getByRole('button', { name: /^Make a video/ })).toBeVisible();
+  await page.waitForFunction(() => (window as Window & { Clerk?: { loaded: boolean } }).Clerk?.loaded);
+  await expect(page.getByRole('heading', { name: 'A free video editor in your browser' })).toBeHidden();
+});
+
+test('the language button changes the editor and the text below without a reload', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => Object.assign(window, { isSamePage: true }));
+  await page.locator('a[data-lang-switch="es"]').first().evaluate((link: HTMLElement) => link.click());
+  await expect(page.getByRole('heading', { level: 1, name: 'Editor de video' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Preguntas comunes' })).toBeVisible();
+  expect(await page.evaluate(() => 'isSamePage' in window)).toBe(true);
+});
+
+test('the page does not load the code of the old app', async ({ page }) => {
+  const code: Promise<string>[] = [];
+  page.on('response', (response) => {
+    if (response.url().endsWith('.js') && response.url().includes('/_astro/')) {
+      code.push(response.text());
+    }
+  });
+  await makeVideo(page, 'clip.mp4');
+  expect((await Promise.all(code)).filter((text) => text.includes('/albums/photos/$sessionId'))).toEqual([]);
+});
+
+test('a video opened before its screen has loaded waits for it, and says so when it cannot load', async ({ page }) => {
+  let release = (_isLoaded: boolean): void => undefined;
+  const isLoaded = new Promise<boolean>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/_astro\/EditorScreen\.[^/]+\.js$/, async (route) => ((await isLoaded) ? route.continue() : route.abort()));
+  await start(page);
+  await page.getByRole('button', { name: /^Make a video/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Landscape' }).click();
+  await expect(page.locator('.page-loading-ghost')).toBeVisible();
+  release(false);
+  await expect(page.getByRole('alert')).toContainText("This page couldn't be loaded");
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await expect(page.getByRole('button', { name: 'Try again' }).last()).toBeVisible();
+});
+
+test('nothing jumps when the editor takes the place of the loading ghost', async ({ page }) => {
+  await page.addInitScript(() => {
+    const measured = Object.assign(window, { jumped: 0 });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        measured.jumped += (entry as PerformanceEntry & { value: number }).value;
+      }
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  await start(page);
+  await expect(page.getByRole('heading', { name: 'A free video editor in your browser' })).toBeVisible();
+  await page.waitForTimeout(500);
+  // Google calls anything up to this good
+  expect(await page.evaluate(() => (window as Window & { jumped?: number }).jumped)).toBeLessThan(0.1);
 });

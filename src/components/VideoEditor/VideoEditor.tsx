@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { omit } from 'lodash-es';
 import { closeIntoList } from '@/components/Editor/editorMotion';
-import EditorScreen from '@/components/VideoEditor/EditorScreen';
+import LoadFailed from '@/components/LoadFailed';
 import type { GuideAnswers } from '@/components/VideoEditor/Guide';
 import StartScreen from '@/components/VideoEditor/StartScreen';
 import { localizePath } from '@/i18n';
@@ -39,6 +39,15 @@ const readOpen = (): string | null => {
   }
 };
 
+/** Most of the code is in here, so it comes after the start screen. */
+const loadEditorScreen = () => import('@/components/VideoEditor/EditorScreen');
+type EditorScreenType = Awaited<ReturnType<typeof loadEditorScreen>>['default'];
+
+// A video that opens by itself needs it right away
+if (readOpen()) {
+  void loadEditorScreen().catch(() => undefined);
+}
+
 const GUIDED_KEY = 'everspass-guided-video';
 /** The answers so far, for each of those videos. */
 type GuidedVideos = Record<string, Partial<GuideAnswers>>;
@@ -74,6 +83,8 @@ const VideoEditor = () => {
   const [open, setOpen] = useState<VideoProject | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isBlocked, setIsBlocked] = useState(false);
+  const [EditorScreen, setEditorScreen] = useState<EditorScreenType | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
   /** The video as it was left, which can be newer than what is saved. */
@@ -106,6 +117,22 @@ const VideoEditor = () => {
   }, [refresh]);
 
   const openId = open?.id ?? null;
+  const isWaiting = EditorScreen === null;
+  // Asks again when a video is opened, in case the internet was gone the first time
+  useEffect(() => {
+    if (!isWaiting) {
+      return;
+    }
+    let isCurrent = true;
+    loadEditorScreen().then(
+      ({ default: loaded }) => isCurrent && setEditorScreen(() => loaded),
+      (error: unknown) => isCurrent && openId && setFailure(error instanceof Error ? error : new Error(String(error))),
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [isWaiting, openId]);
+
   if (openId && latestRef.current?.id !== openId) {
     latestRef.current = null;
   }
@@ -227,26 +254,34 @@ const VideoEditor = () => {
     await refresh();
   };
 
+  if (failure) {
+    throw failure;
+  }
   if (!hasLoaded) {
     return null;
   }
   if (open) {
+    if (!EditorScreen) {
+      return <div data-editor-full data-page-waiting />;
+    }
     return (
-      <EditorScreen
-        key={open.id}
-        project={open}
-        firstFiles={firstRef.current?.id === open.id ? firstRef.current.files : undefined}
-        isGuided={guidedRef.current[open.id] !== undefined && !guidedRef.current[open.id].leftAt}
-        onGuideLeave={(leftAt) => changeGuided(open.id, { ...guidedRef.current?.[open.id], leftAt })}
-        onGuideEnd={() => changeGuided(open.id, null)}
-        guideAnswers={guidedRef.current[open.id]}
-        onGuideAnswers={(answers) => changeGuided(open.id, answers)}
-        from={placeRef.current}
-        onChange={change}
-        onRisk={() => rememberOpen(null)}
-        onClose={() => void close()}
-        leaveRef={leaveRef}
-      />
+      <div data-editor-full className="contents">
+        <EditorScreen
+          key={open.id}
+          project={open}
+          firstFiles={firstRef.current?.id === open.id ? firstRef.current.files : undefined}
+          isGuided={guidedRef.current[open.id] !== undefined && !guidedRef.current[open.id].leftAt}
+          onGuideLeave={(leftAt) => changeGuided(open.id, { ...guidedRef.current?.[open.id], leftAt })}
+          onGuideEnd={() => changeGuided(open.id, null)}
+          guideAnswers={guidedRef.current[open.id]}
+          onGuideAnswers={(answers) => changeGuided(open.id, answers)}
+          from={placeRef.current}
+          onChange={change}
+          onRisk={() => rememberOpen(null)}
+          onClose={() => void close()}
+          leaveRef={leaveRef}
+        />
+      </div>
     );
   }
   return (
@@ -283,4 +318,25 @@ const VideoEditor = () => {
   );
 };
 
-export default VideoEditor;
+/** Without this, a mistake in the code would leave the page loading forever. */
+class SafeVideoEditor extends Component<object, { hasFailed: boolean }> {
+  state = { hasFailed: false };
+
+  static getDerivedStateFromError() {
+    return { hasFailed: true };
+  }
+
+  render(): ReactNode {
+    return this.state.hasFailed ? (
+      <LoadFailed
+        message="This page couldn't be loaded. Check your connection and try again."
+        onRetry={() => window.location.reload()}
+        area="video"
+      />
+    ) : (
+      <VideoEditor />
+    );
+  }
+}
+
+export default SafeVideoEditor;

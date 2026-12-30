@@ -20,6 +20,20 @@ for (const { address, title, button } of [
   });
 }
 
+test('a video can be made without internet after one visit', async ({ page, context }) => {
+  await page.goto('/video-editor');
+  await expect(page.getByRole('button', { name: /^Make a video/ })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(async () => Boolean(await caches.match(`${location.origin}/video-editor`))), { timeout: 30_000 })
+    .toBe(true);
+  await page.waitForTimeout(2000);
+  await context.setOffline(true);
+  await page.reload();
+  await page.getByRole('button', { name: /^Make a video/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Landscape' }).click();
+  await expect(page.getByRole('button', { name: 'All videos', exact: true })).toBeVisible();
+});
+
 test('saved album photos are gone from the device after 24 hours', async ({ page }) => {
   await page.goto('/editor');
   const getSaved = () =>

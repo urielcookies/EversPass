@@ -1,0 +1,83 @@
+---
+import { getLang, localizePath, useTranslations } from '@/i18n';
+
+const lang = getLang(Astro.url.pathname);
+const t = useTranslations(lang);
+
+const features = [
+  {
+    title: t('Everything on one timeline'),
+    text: t('Put videos, photos and songs together, then cut, split and move them.'),
+  },
+  {
+    title: t('Help to get started'),
+    text: t('Guided mode asks for your clips, a style and a song, and makes a first version that you can change.'),
+  },
+  {
+    title: t('Titles and captions'),
+    text: t('Add titles and stickers, and get captions of what people say.'),
+  },
+  {
+    title: t('Color and movement'),
+    text: t('Fix the colors of your clips, use your own LUTs, and change the speed.'),
+  },
+];
+
+const questions = [
+  {
+    question: t('Are my clips uploaded?'),
+    answer: t('No. You edit them on your own device, and nothing is sent until you add your video to an album.'),
+  },
+  {
+    question: t('Is there a watermark?'),
+    answer: t('No. Your video downloads as an MP4 with nothing added to it, in up to 4K if your device can make it.'),
+  },
+  {
+    question: t('Do I need an account?'),
+    answer: t('No. Choose your clips and start editing. There is nothing to install and nothing to pay.'),
+  },
+  {
+    question: t('Does it work without internet?'),
+    answer: t('Yes, after you have opened it once on that device. Captions need internet the first time you use them.'),
+  },
+];
+
+const titleClass = 'text-2xl font-bold text-slate-950 [font-stretch:112%] dark:text-white';
+const textClass = 'mt-1.5 leading-relaxed text-slate-600 dark:text-slate-400';
+---
+{/* Part of the page itself, so search engines can read it before any code runs. People with an account know it already */}
+<section data-when="signed-out" class="video-editor-info mt-14 border-t border-slate-200 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-10 dark:border-slate-800 lg:mt-20 lg:pt-14">
+  <h2 class={titleClass}>{t('A free video editor in your browser')}</h2>
+  <p class={`${textClass} max-w-2xl`}>
+    {t('Turn the clips from your phone or camera into a video, and share it with everyone who was there.')}
+    {' '}
+    <a href={localizePath('/albums', lang)} data-astro-reload class="font-medium text-sky-700 underline underline-offset-2 dark:text-sky-300">{t('Create an album')}</a>
+  </p>
+  <div class="mt-8 grid gap-x-10 gap-y-7 sm:grid-cols-2">
+    {features.map(({ title, text }) => (
+      <div>
+        <h3 class="font-semibold text-slate-950 dark:text-white">{title}</h3>
+        <p class={textClass}>{text}</p>
+      </div>
+    ))}
+  </div>
+
+  <h2 class={`${titleClass} mt-14`}>{t('Common questions')}</h2>
+  <div class="mt-6 grid gap-x-10 gap-y-7 sm:grid-cols-2">
+    {questions.map(({ question, answer }) => (
+      <div>
+        <h3 class="font-semibold text-slate-950 dark:text-white">{question}</h3>
+        <p class={textClass}>{answer}</p>
+      </div>
+    ))}
+  </div>
+</section>
+
+<style>
+  /* Someone with saved videos knows it already, and an open video fills the screen */
+  :global(.page-loading:has([data-editor-full])) + .video-editor-info,
+  /* It would jump up when the editor takes the place of the ghost */
+  :global(.page-loading:not(:has(astro-island > *))) + .video-editor-info {
+    display: none;
+  }
+</style>

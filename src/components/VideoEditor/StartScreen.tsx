@@ -133,7 +133,7 @@ const StartScreen = ({ projects, onCreate, onCreateEmpty, onOpen, onOpenFile, on
 
   return (
     // Starts as high as the albums page, unless a warning comes first
-    <div ref={listRef} data-photo-scroll className="relative pb-10 first:-mt-[72px] lg:first:-mt-12">
+    <div ref={listRef} data-photo-scroll data-editor-full={projects.length > 0 || undefined} className="relative pb-10 first:-mt-[72px] lg:first:-mt-12">
       <h1 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
         {t('Video Editor')}
       </h1>

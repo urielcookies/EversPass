@@ -1,5 +1,5 @@
 import { ClerkProvider, useUser } from '@clerk/clerk-react'
-import { createRoute, createRootRoute, createRouter, RouterProvider, Outlet, useLocation, lazyRouteComponent } from '@tanstack/react-router';
+import { createRoute, createRootRoute, createRouter, RouterProvider, Outlet, useLocation } from '@tanstack/react-router';
 import LoadFailed from '@/components/LoadFailed';
 import NotFoundPage from '@/components/NotFound';
 import { useEffect, useState, type ComponentProps } from 'react';
@@ -19,7 +19,7 @@ const Root = () => {
   const { isSignedIn, isLoaded } = useUser();
   const { pathname } = useLocation();
 
-  const isPublic = includes(['/signin', '/signup', '/video-editor', '/es/video-editor'], pathname);
+  const isPublic = includes(['/signin', '/signup'], pathname);
 
   useEffect(() => {
     if (isLoaded && !isSignedIn && !isPublic) {
@@ -77,20 +77,6 @@ const signUpRoute = createRoute({
   component: SignUp,
 });
 
-const VideoEditor = lazyRouteComponent(() => import('@/components/SPA/pages/VideoEditor'));
-
-const videoEditorRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/video-editor',
-  component: VideoEditor,
-});
-
-const spanishVideoEditorRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/es/video-editor',
-  component: VideoEditor,
-});
-
 const routeTree = rootRoute.addChildren([
   homeRoute,
   photoRoute,
@@ -98,8 +84,6 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   signInRoute,
   signUpRoute,
-  videoEditorRoute,
-  spanishVideoEditorRoute,
 ]);
 
 const PageFailed = () => (

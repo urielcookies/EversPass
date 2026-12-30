@@ -1,6 +1,7 @@
 ---
 import Layout from '@/layouts/Layout.astro';
-import App from '@/components/SPA';
+import VideoEditor from '@/components/VideoEditor/VideoEditor';
+import VideoEditorInfo from '@/components/VideoEditorInfo.astro';
 import { SITE_URL } from '@/lib/constants';
 import PageLoading from '@/components/PageLoading.astro';
 
@@ -9,16 +10,17 @@ if (Astro.url.hostname.startsWith('app.')) {
   return Astro.redirect(`${SITE_URL}/es/video-editor`);
 }
 ---
-<Layout title="Editor de video | EversPass" description="Muy pronto en EversPass: un editor de video gratis que funciona en tu navegador. Sin cuenta, y tus clips se quedan en tu dispositivo.">
+<Layout title="Editor de video gratis sin marca de agua | EversPass" description="Haz videos gratis en tu navegador. Corta clips, agrega música, títulos y subtítulos, y exporta hasta en 4K sin marca de agua. Sin cuenta ni instalar nada.">
   <Fragment slot="head">
     <script>
       // Starts loading now instead of after the login code, which matters on a slow connection
       void import('react-dom/client');
-      void import('@/components/SPA');
-      void import('@/components/SPA/pages/VideoEditor');
+      void import('@/components/VideoEditor/VideoEditor');
     </script>
   </Fragment>
   <PageLoading>
-    <App client:only="react" />
+    <h1 slot="known" class="sr-only">Editor de video</h1>
+    <VideoEditor client:only="react" />
   </PageLoading>
+  <VideoEditorInfo />
 </Layout>
