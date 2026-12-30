@@ -5,19 +5,20 @@ import { cn } from '@/lib/utils';
 
 interface StorageMeterProps {
   usedBytes: number;
+  limitGB?: number;
   className?: string;
 }
 
 const MB = 1024 ** 2;
-const LIMIT_MB = storageLimitGB * 1024;
 const NEARLY_FULL = 0.8;
 
 /** Shows how much storage is left, with a bar for how much is used. */
-const StorageMeter = ({ usedBytes, className }: StorageMeterProps) => {
+const StorageMeter = ({ usedBytes, limitGB = storageLimitGB, className }: StorageMeterProps) => {
   const { t } = usePageText();
+  const limitMB = limitGB * 1024;
   const usedMB = usedBytes / MB;
-  const leftMB = Math.floor(clamp(LIMIT_MB - usedMB, 0, LIMIT_MB));
-  const usedPercent = clamp((usedMB / LIMIT_MB) * 100, 0, 100);
+  const leftMB = Math.floor(clamp(limitMB - usedMB, 0, limitMB));
+  const usedPercent = clamp((usedMB / limitMB) * 100, 0, 100);
   const isNearlyFull = usedPercent >= NEARLY_FULL * 100;
   const left = leftMB >= 1024 ? `${Number((leftMB / 1024).toFixed(1))} GB` : `${leftMB} MB`;
 
@@ -32,7 +33,7 @@ const StorageMeter = ({ usedBytes, className }: StorageMeterProps) => {
         >
           {t('{size} left', { size: left })}
         </span>
-        <span>{t('of {limit} GB', { limit: storageLimitGB })}</span>
+        <span>{t('of {limit} GB', { limit: limitGB })}</span>
       </p>
       <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
         <div

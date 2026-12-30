@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
-import { isEmpty, sumBy, without } from 'lodash-es';
+import { isEmpty, reject, sumBy, without } from 'lodash-es';
 import { Plus } from 'lucide-react';
 import { useSliding } from './albumMotion';
 import AlbumCard from './AlbumCard';
@@ -152,7 +152,7 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
             <h1 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
               {t('Albums')}
             </h1>
-            <StorageMeter usedBytes={sumBy(sessions, 'total_photos_bytes')} />
+            <StorageMeter usedBytes={sumBy(reject(sessions, 'pass_until'), 'total_photos_bytes')} />
           </div>
           {isFull && (
             <p className="text-sm leading-snug text-slate-600 dark:text-slate-400 max-sm:mt-1 max-sm:w-full sm:text-right">

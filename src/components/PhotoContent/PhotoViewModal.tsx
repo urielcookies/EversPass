@@ -14,7 +14,7 @@ interface PhotoViewModalProps {
   totalPhotos: number;
   activePhotoId: string;
   likedIds: Set<string>;
-  canDelete: boolean;
+  canDelete: (photo: PhotoRecord) => boolean;
   onChange: (photoId: string) => void;
   onClose: () => void;
   onToggleLike: (photoId: string) => void;
@@ -146,7 +146,7 @@ const PhotoViewModal = ({
             <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download')} className={iconClasses}>
               <Download className="h-6 w-6" />
             </button>
-            <PhotoMenu photo={photo} label={t('Options')} canDelete={canDelete} onDelete={onDelete} className={iconClasses} />
+            <PhotoMenu photo={photo} label={t('Options')} canDelete={canDelete(photo)} onDelete={onDelete} className={iconClasses} />
           </div>
 
           <div className="relative min-h-0 flex-1 px-20">

@@ -12,6 +12,8 @@ interface GhostCountdownProps {
 }
 
 const ALBUM_MINUTES = 24 * 60;
+const DAY_MINUTES = 24 * 60;
+const DAYS_FROM_MINUTES = 2 * DAY_MINUTES;
 const GHOST_TOP = 4;
 const GHOST_HEIGHT = 56;
 const GHOST_PATH =
@@ -28,6 +30,13 @@ const useMinutesLeft = (expiresAt: string): number => {
   return minutes;
 };
 
+const getShortLabel = (minutes: number, t: Translate): string => {
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
+  return minutes >= DAYS_FROM_MINUTES ? t('{count} days', { count: Math.round(minutes / DAY_MINUTES) }) : `${Math.round(minutes / 60)} h`;
+};
+
 const getLabel = (minutes: number, t: Translate): string => {
   if (minutes < 1) {
     return t('Gone in less than a minute');
@@ -35,11 +44,14 @@ const getLabel = (minutes: number, t: Translate): string => {
   if (minutes < 60) {
     return minutes === 1 ? t('Gone in 1 minute') : t('Gone in {count} minutes', { count: minutes });
   }
+  if (minutes >= DAYS_FROM_MINUTES) {
+    return t('Gone in {count} days', { count: Math.round(minutes / DAY_MINUTES) });
+  }
   const hours = Math.round(minutes / 60);
   return hours === 1 ? t('Gone in 1 hour') : t('Gone in {count} hours', { count: hours });
 };
 
-/** The ghost empties from the top as the album's 24 hours run out. */
+/** The ghost empties from the top as the album's last 24 hours run out. */
 const GhostCountdown = ({ expiresAt, isShort = false, className }: GhostCountdownProps) => {
   const { t } = usePageText();
   const clipId = useId();
@@ -66,7 +78,7 @@ const GhostCountdown = ({ expiresAt, isShort = false, className }: GhostCountdow
       {isShort ? (
         <>
           <span className="sr-only">{label}</span>
-          <span aria-hidden="true">{minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}</span>
+          <span aria-hidden="true">{getShortLabel(minutes, t)}</span>
         </>
       ) : (
         label

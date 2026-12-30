@@ -4,7 +4,6 @@ import { Play, Plus, X } from 'lucide-react';
 import { clamp, partition, round, sumBy } from 'lodash-es';
 import { Dialog, DialogOverlay, DialogPortal } from '@/components/ui/dialog';
 import { usePageText } from '@/i18n/usePageText';
-import { storageLimitGB } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { getPreview } from '@/stores/uploadsStore';
 
@@ -13,6 +12,7 @@ interface UploadPhotosModalProps {
   files: File[];
   albumName: string;
   usedBytes: number;
+  limitGB: number;
   onChange: (files: File[]) => void;
   onAddMore: () => void;
   onAdd: (files: File[]) => void;
@@ -20,7 +20,6 @@ interface UploadPhotosModalProps {
 
 const DEFAULT_SHAPE = 1;
 const MEGABYTE = 1024 ** 2;
-const LIMIT_BYTES = storageLimitGB * 1024 * MEGABYTE;
 
 const formatSize = (bytes: number): string =>
   bytes >= 1024 * MEGABYTE ? `${round(bytes / (1024 * MEGABYTE), 1)} GB` : `${Math.max(Math.round(bytes / MEGABYTE), 1)} MB`;
@@ -88,14 +87,15 @@ const PickedPhoto = ({ file, isFitting, onRemove }: PickedPhotoProps) => {
 
 interface StorageBarProps {
   usedBytes: number;
+  limitBytes: number;
   addedBytes: number;
   hasTooBig: boolean;
 }
 
 /** What is used already, and how much of the rest the picked photos would take. */
-const StorageBar = ({ usedBytes, addedBytes, hasTooBig }: StorageBarProps) => {
+const StorageBar = ({ usedBytes, limitBytes, addedBytes, hasTooBig }: StorageBarProps) => {
   // A few photos should still show up as a sliver
-  const getWidth = (bytes: number) => (bytes > 0 ? `max(${clamp((bytes / LIMIT_BYTES) * 100, 0, 100)}%, 6px)` : 0);
+  const getWidth = (bytes: number) => (bytes > 0 ? `max(${clamp((bytes / limitBytes) * 100, 0, 100)}%, 6px)` : 0);
   return (
     <div aria-hidden className="mt-2 flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
       {usedBytes > 0 && <div className="shrink-0 bg-sky-700 dark:bg-sky-500" style={{ width: getWidth(usedBytes) }} />}
@@ -111,7 +111,7 @@ const StorageBar = ({ usedBytes, addedBytes, hasTooBig }: StorageBarProps) => {
 };
 
 /** A last look at the picked photos. Uploading them happens on the album's page, not in here. */
-const UploadPhotosModal = ({ files, albumName, usedBytes, onChange, onAddMore, onAdd }: UploadPhotosModalProps) => {
+const UploadPhotosModal = ({ files, albumName, usedBytes, limitGB, onChange, onAddMore, onAdd }: UploadPhotosModalProps) => {
   const { t } = usePageText();
   // Keeps the photos on screen while the window slides away
   const lastFilesRef = useRef(files);
@@ -128,7 +128,8 @@ const UploadPhotosModal = ({ files, albumName, usedBytes, onChange, onAddMore, o
     return key;
   };
 
-  const leftBytes = Math.max(LIMIT_BYTES - usedBytes, 0);
+  const limitBytes = limitGB * 1024 * MEGABYTE;
+  const leftBytes = Math.max(limitBytes - usedBytes, 0);
   // Checked first, so nobody waits for a big video to upload only to have it refused
   let freeBytes = leftBytes;
   const [fitting, tooBig] = partition(shown, ({ size }) => {
@@ -195,7 +196,7 @@ const UploadPhotosModal = ({ files, albumName, usedBytes, onChange, onAddMore, o
                   ? t("You have {left} left. What doesn't fit won't be added.", { left: formatSize(leftBytes) })
                   : t('{size}, and you have {left} left', { size: formatSize(totalBytes), left: formatSize(leftBytes) })}
               </p>
-              <StorageBar usedBytes={usedBytes} addedBytes={sumBy(fitting, 'size')} hasTooBig={tooBig.length > 0} />
+              <StorageBar usedBytes={usedBytes} limitBytes={limitBytes} addedBytes={sumBy(fitting, 'size')} hasTooBig={tooBig.length > 0} />
             </div>
             <button
               type="button"

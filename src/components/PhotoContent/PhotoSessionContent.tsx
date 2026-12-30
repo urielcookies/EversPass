@@ -241,8 +241,13 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
             // Check if URL processor already saved this session
             const existingInvitedSession = localStorageData?.invitedSessions?.[effectiveSessionId];
             
-            // A link with another key can allow more than the saved one
-            if (!existingInvitedSession || !isEqual(existingInvitedSession.albumKey, albumKey)) {
+            const expiresAt = _session.record.expires_at;
+            // A link with another key can allow more than the saved one, and an album can last longer than its link says
+            if (
+              !existingInvitedSession ||
+              !isEqual(existingInvitedSession.albumKey, albumKey) ||
+              existingInvitedSession.expire_at !== expiresAt
+            ) {
               // URL processor didn't run or failed, so handle it here as fallback
               const { is_mine: isMine, device_id: ownerId, access } = _session.record;
               const isGuestAccess = !isMine && (!ownerId || !isEqual(localDeviceId, ownerId));
@@ -255,7 +260,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
                     albumKey,
                     sessionName: urlData?.sessionName || _session.record.name,
                     roleId: access ?? roleIdParams,
-                    expire_at: urlData?.expire_at || _session?.record.expires_at,
+                    expire_at: expiresAt,
                   },
                 };
 
@@ -396,6 +401,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
         roleId={effectiveRoleId}
         user={user || null}
         isCreating={isCreating}
+        onSessionChange={(changes) => setSession((current) => current && { ...current, ...changes })}
       />
       <AlertDialog open={hasCreateFailed}>
         <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-lg">

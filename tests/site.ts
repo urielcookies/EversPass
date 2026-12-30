@@ -1,6 +1,9 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test as base, type Page } from '@playwright/test';
 
+/** Made up, to write share links the way the site does. */
+export const LINK_KEY = 'made-up-for-tests';
+
 export const getFile = (name: string): string => fileURLToPath(new URL(`./files/${name}`, import.meta.url));
 
 /** Every React part of a page waits for the login code, so this stands in for it. Only the login cookie makes someone signed in. */

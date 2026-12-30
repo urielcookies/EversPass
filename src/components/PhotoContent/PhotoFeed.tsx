@@ -22,7 +22,7 @@ interface PhotoFeedProps {
   /** The photo to open on. */
   selectedPhotoId: string | null;
   likedIds: Set<string>;
-  canDelete: boolean;
+  canDelete: (photo: PhotoRecord) => boolean;
   onToggleLike: (photoId: string) => void;
   onDownload: (photo: PhotoRecord) => void;
   onDelete: (photoId: string) => void;
@@ -325,7 +325,7 @@ const PhotoFeed = ({ photos, totalPhotos, selectedPhotoId, likedIds, canDelete, 
                 <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download photo {position}', { position })} className={cn(iconClasses, 'ml-auto')}>
                   <Download className="h-6 w-6" />
                 </button>
-                <PhotoMenu photo={photo} label={t('Options for photo {position}', { position })} canDelete={canDelete} onDelete={onDelete} className={iconClasses} />
+                <PhotoMenu photo={photo} label={t('Options for photo {position}', { position })} canDelete={canDelete(photo)} onDelete={onDelete} className={iconClasses} />
               </div>
             </div>
           </article>

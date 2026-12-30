@@ -3,6 +3,7 @@ import PricingArt from './Home/PricingArt.astro';
 import FaqArt from './Home/FaqArt.astro';
 import ClosingParty from './Home/ClosingParty.astro';
 import { getLang, localizePath, useTranslations } from '@/i18n';
+import { eventPass } from '@/lib/constants';
 
 const lang = getLang(Astro.url.pathname);
 const t = useTranslations(lang);
@@ -120,8 +121,8 @@ const t = useTranslations(lang);
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg tone-ink">{t("3GB Storage")}</span>
-              <p class="text-sm tone-soft">{t("~300 high-res photos across your albums, fewer with videos")}</p>
+              <span class="font-bold text-lg tone-ink">{t("5GB Storage")}</span>
+              <p class="text-sm tone-soft">{t("~1,000 photos across your albums, fewer with videos")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -158,20 +159,23 @@ const t = useTranslations(lang);
         </a>
       </div>
 
-      <!-- Standard Plan -->
+      <!-- Event Pass -->
       <div class="film-box film-box-large tone tone-gold flex flex-col p-7 sm:p-10">
         
         <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
-          <h3 class="display text-3xl sm:text-4xl tone-ink">{t("Standard Monthly")}</h3>
-          <div class="bg-red-600 px-3 py-1 text-sm font-semibold text-white">
-            {t("Recommended")}
+          <h3 class="display text-3xl sm:text-4xl tone-ink">{t("Event Pass")}</h3>
+          <div data-pass-soon>
+            <div class="bg-red-600 px-3 py-1 text-sm font-semibold text-white">
+              {t("Coming Soon")}
+            </div>
           </div>
         </div>
         
-        <p class="tone-soft mb-8 text-lg">{t("Ideal for regular event hosts, small businesses, and anyone who wants the full EversPass experience.")}</p>
+        <p class="tone-soft mb-8 text-lg">{t("For the events you want to keep longer. You pay once, for one album, and there is no subscription.")}</p>
         
         <div class="film-box-price flex items-baseline mb-9">
-          <span class="display text-[8.2vw] sm:text-6xl xl:text-7xl tone-ink">{t("Coming Soon")}</span>
+          <span data-pass-price class="display text-7xl sm:text-8xl tone-ink">${eventPass.priceDollars}</span>
+          <span class="ml-3 text-xl font-semibold tone-soft">{t("per event")}</span>
         </div>
         
         <ul class="grid gap-x-8 gap-y-5 sm:grid-cols-2 flex-grow">
@@ -189,8 +193,8 @@ const t = useTranslations(lang);
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg tone-ink">{t("100GB Storage")}</span>
-              <p class="text-sm tone-soft">{t("~10,000 photos or 100+ videos")}</p>
+              <span class="font-bold text-lg tone-ink">{t("{size} GB for One Album").replace("{size}", String(eventPass.storageGB))}</span>
+              <p class="text-sm tone-soft">{t("~10,000 photos, fewer with videos")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -198,8 +202,8 @@ const t = useTranslations(lang);
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg tone-ink">{t("Up to 7-Day Expiration")}</span>
-              <p class="text-sm tone-soft">{t("Flexible album duration")}</p>
+              <span class="font-bold text-lg tone-ink">{t("Up to {days} Days").replace("{days}", String(eventPass.days))}</span>
+              <p class="text-sm tone-soft">{t("You pick the day it deletes itself")}</p>
             </div>
           </li>
           <li class="flex items-start">
@@ -207,20 +211,18 @@ const t = useTranslations(lang);
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
             </svg>
             <div>
-              <span class="font-bold text-lg tone-ink">{t("Analytics Dashboard")}</span>
-              <p class="text-sm tone-soft">{t("Track views, downloads & engagement")}</p>
-            </div>
-          </li>
-          <li class="flex items-start">
-            <svg class="h-6 w-6 text-sky-700 dark:text-sky-300 mr-3 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
-              <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
-            </svg>
-            <div>
-              <span class="font-bold text-lg tone-ink">{t("Priority Support")}</span>
-              <p class="text-sm tone-soft">{t("Fast response when you need help")}</p>
+              <span class="font-bold text-lg tone-ink">{t("One Payment")}</span>
+              <p class="text-sm tone-soft">{t("Nothing renews by itself")}</p>
             </div>
           </li>
         </ul>
+
+        <div data-pass-buy hidden>
+          <a href={localizePath('/albums', lang)} class="mt-10 block w-full tone-button font-semibold text-lg py-4 px-6 rounded-md text-center transition-colors">
+            {t("Start With a Free Album")}
+          </a>
+          <p class="mt-3 text-center text-sm tone-soft">{t("Then upgrade it from its page.")}</p>
+        </div>
       </div>
     </div>
     
@@ -283,7 +285,7 @@ const t = useTranslations(lang);
           <div class="flex items-start gap-4">
             <div>
               <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-3">{t("Can I extend albums?")}</h3>
-              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Not yet. Free plan albums are fixed at 24 hours to maintain our privacy-first approach. Albums of up to 7 days are coming soon with the Standard plan.")}</p>
+              <p class="max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-400">{t("Not yet. The Event Pass, coming soon, will give one album up to 90 days, and you'll pick the day it deletes itself. Free albums always last 24 hours.")}</p>
             </div>
           </div>
         </div>
@@ -336,6 +338,29 @@ const t = useTranslations(lang);
     </div>
   </div>
 </section>
+
+<script>
+  import { BACKEND_API } from '@/lib/constants';
+
+  // This page is built ahead of time, and only the server knows whether passes can be bought yet
+  const showOffer = async (): Promise<void> => {
+    const buy = document.querySelector<HTMLElement>('[data-pass-buy]');
+    const soon = document.querySelector<HTMLElement>('[data-pass-soon]');
+    const price = document.querySelector<HTMLElement>('[data-pass-price]');
+    if (!buy || !soon || !price) {
+      return;
+    }
+    const answer = await fetch(`${BACKEND_API}/event-pass`).catch(() => null);
+    const offer: { is_available: boolean; price_cents: number } | null = answer?.ok ? await answer.json() : null;
+    if (offer?.is_available) {
+      price.textContent = `$${offer.price_cents / 100}`;
+      soon.hidden = true;
+      buy.hidden = false;
+    }
+  };
+
+  document.addEventListener('astro:page-load', () => void showOffer());
+</script>
 
 <style>
   /* Each plan is a film box: a lid on top and printed bands around it. */

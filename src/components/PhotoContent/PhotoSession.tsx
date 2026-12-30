@@ -25,10 +25,12 @@ import {
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import HoldMenu from '@/components/HoldMenu';
+import EventPass from '@/components/PhotoContent/EventPass';
 import StorageMeter from '@/components/SessionContent/StorageMeter';
 import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
 import { usePageText } from '@/i18n/usePageText';
-import { storageLimitGB } from '@/lib/constants';
+import { getUploaderTag } from '@/lib/access';
+import { getStorageLimitGB } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { deletePhotoById } from '@/services/deletePhotoById';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
@@ -83,6 +85,7 @@ interface PhotoSessionProps {
   user: User | null;
   /** Already open, but the backend hasn't answered yet, so nothing can be sent to it. */
   isCreating?: boolean;
+  onSessionChange: (changes: Partial<SessionRecord>) => void;
 }
 
 const PHONE_QUERY = '(max-width: 767px)';
@@ -168,6 +171,7 @@ const PhotoSession = ({
   roleId,
   user,
   isCreating = false,
+  onSessionChange,
 }: PhotoSessionProps) => {
   const { t, localize } = usePageText();
   const deletedIds = useStore($deletedPhotoIds);
@@ -226,7 +230,12 @@ const PhotoSession = ({
   }, [isCreating, session.id, session.name, session.expires_at]);
 
   const canEdit = roleId === 'EDITOR' || roleId === 'OWNER';
-  const usedShare = allSessionsSize / (storageLimitGB * 1024 ** 3);
+  const uploaderTag = useMemo(() => (roleId === 'EDITOR' ? getUploaderTag(session.id) : null), [roleId, session.id]);
+  /** Guests who can add photos can only take back their own, once the server says who added each one. */
+  const canDelete = (photo: PhotoRecord): boolean =>
+    roleId === 'OWNER' || (uploaderTag !== null && (photo.uploader_tag === undefined || photo.uploader_tag === uploaderTag));
+  const limitGB = getStorageLimitGB(session);
+  const usedShare = allSessionsSize / (limitGB * 1024 ** 3);
   const isFull = usedShare >= 1;
   const albumName = session.name || t('Album');
   const isFeed = isPhone && oneView && !isSelecting;
@@ -803,9 +812,13 @@ const PhotoSession = ({
         </div>
       )}
 
+      {session.is_mine && !isCreating && !isSelecting && !isFeed && (
+        <EventPass session={session} user={user} onChange={onSessionChange} />
+      )}
+
       {canEdit && usedShare >= NEARLY_FULL && (
         <div className="mx-auto max-w-7xl px-3.5 pb-4 sm:px-6 lg:px-8">
-          <StorageMeter usedBytes={allSessionsSize} />
+          <StorageMeter usedBytes={allSessionsSize} limitGB={limitGB} />
           {isFull && (
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
               {t('Storage is full. Delete photos or albums to add more.')}
@@ -861,7 +874,7 @@ const PhotoSession = ({
                 totalPhotos={photosInAlbum}
                 selectedPhotoId={selectedPhotoId}
                 likedIds={likedIds}
-                canDelete={canEdit}
+                canDelete={canDelete}
                 onToggleLike={handleToggleLike}
                 onDownload={(photo) => void handleSave([photo])}
                 onDelete={(photoId) => askToDelete([photoId])}
@@ -914,7 +927,7 @@ const PhotoSession = ({
       {isSelecting ? (
         <SelectionBar
           count={selectedPhotos.length}
-          canDelete={canEdit}
+          canDelete={canEdit && selectedPhotos.every(canDelete)}
           isSaving={saving !== null}
           onCancel={stopSelecting}
           onSelectAll={() => void handleSelectAll()}
@@ -958,6 +971,7 @@ const PhotoSession = ({
         files={pickedFiles}
         albumName={albumName}
         usedBytes={allSessionsSize + sumBy(uploads.filter(isActive), 'size')}
+        limitGB={limitGB}
         onChange={setPickedFiles}
         onAddMore={() => pickerRef.current?.click()}
         onAdd={handleAddPicked}
@@ -978,7 +992,7 @@ const PhotoSession = ({
           totalPhotos={photosInAlbum}
           activePhotoId={activePhotoId}
           likedIds={likedIds}
-          canDelete={canEdit}
+          canDelete={canDelete}
           onChange={setActivePhotoId}
           onClose={() => setActivePhotoId(null)}
           onToggleLike={handleToggleLike}
@@ -1005,7 +1019,7 @@ const PhotoSession = ({
               onSelect: () => void handleSave([heldPhoto]),
             },
             { label: t('Select'), Icon: CircleCheck, onSelect: () => selectPhoto(heldPhoto.id) },
-            ...(canEdit
+            ...(canDelete(heldPhoto)
               ? [{ label: t('Delete'), Icon: Trash2, isDanger: true, onSelect: () => askToDelete([heldPhoto.id]) }]
               : []),
           ]}

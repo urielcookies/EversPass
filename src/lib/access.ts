@@ -81,8 +81,14 @@ export const getShareKey = (sessionId: string, roleId: RoleId): string | undefin
 
 export const getKeyHeaders = (albumKey?: string | null): Headers => (albumKey ? { 'X-Album-Key': albumKey } : {});
 
-/** Uses the album's own key, because a login token could run out during a long upload. */
+/**
+ * Uses the album's own key, because a login token could run out during a long upload.
+ * This browser's key goes along, so guests can later delete the photos they added.
+ */
 export const getAlbumHeaders = (sessionId: string): Headers => {
   const keys = albumKeys.get(sessionId);
-  return getKeyHeaders(keys?.owner_key ?? keys?.editor_key);
+  return { ...getKeyHeaders(keys?.owner_key ?? keys?.editor_key), 'X-Guest-Key': getGuestKey() };
 };
+
+/** What the backend puts on the photos this browser added to an album. */
+export const getUploaderTag = (sessionId: string): string => CryptoJS.SHA256(`${sessionId}:${getGuestId()}`).toString();

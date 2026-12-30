@@ -7,7 +7,7 @@ import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePageText, type Translate } from '@/i18n/usePageText';
-import { maxSessions, storageLimitGB } from '@/lib/constants';
+import { getStorageLimitGB, maxSessions, storageLimitGB } from '@/lib/constants';
 import { countKnownAlbums } from '@/lib/knownAlbums';
 import {
   getKnownChoices,
@@ -231,11 +231,16 @@ const SendToSession = ({ count, videoBytes, onSend, onClose }: SendToSessionProp
     }
 
     const own = reject(choices, 'isShared');
-    const usedBytes = sumBy(own, ({ session }) => session.total_photos_bytes);
+    const usedBytes = sumBy(own.filter(({ session }) => !session.pass_until), ({ session }) => session.total_photos_bytes);
     const freeMB = Math.floor(Math.max(0, storageLimitGB * 1024 ** 3 - usedBytes) / MB);
     const isSingle = Boolean(linked);
     // Albums of other people use their own storage, which only the server knows
     const isTooLarge = isVideo && videoBytes / MB > freeMB;
+    const hasRoom = ({ session, isShared }: SessionChoice): boolean =>
+      !isVideo ||
+      isShared ||
+      isSingle ||
+      (session.pass_until ? session.total_photos_bytes + videoBytes <= getStorageLimitGB(session) * 1024 ** 3 : !isTooLarge);
     return (
       <>
         {isTooLarge && !isSingle && (
@@ -249,7 +254,7 @@ const SendToSession = ({ count, videoBytes, onSend, onClose }: SendToSessionProp
               <li key={choice.session.id}>
                 <button
                   type="button"
-                  disabled={isTooLarge && !choice.isShared && !isSingle}
+                  disabled={!hasRoom(choice)}
                   onClick={() => onSend(choice)}
                   className="flex w-full disabled:opacity-40 items-center justify-between gap-3 rounded-md border border-slate-300 px-3 py-2.5 text-left text-sm hover:border-sky-500 dark:border-slate-700"
                 >

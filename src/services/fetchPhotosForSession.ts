@@ -19,6 +19,8 @@ interface PhotoRecord {
   width?: number | null;
   height?: number | null;
   video_thumbnail_url?: string | null;
+  /** Says which photos this browser added, without saying who added the others. */
+  uploader_tag?: string | null;
 }
 interface PagedPhotoResponse {
   page: number;

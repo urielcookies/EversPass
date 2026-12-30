@@ -20,6 +20,8 @@ interface SessionRecord {
   is_mine: boolean;
   editor_key: string | null;
   owner_key: string | null;
+  /** The latest day the owner can pick, for an album with an Event Pass. */
+  pass_until?: string | null;
 }
 
 interface PaginatedSessions {

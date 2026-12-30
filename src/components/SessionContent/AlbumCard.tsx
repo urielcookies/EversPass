@@ -41,6 +41,7 @@ interface Cover {
 const PHOTOS_TO_CHECK = 500;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 
 const getImage = (photo: PhotoRecord): string | null | undefined =>
   photo.media_type === 'video' ? photo.video_thumbnail_url : photo.thumbnail_800_url;
@@ -141,6 +142,9 @@ const TimeLeft = ({ expiresAt }: { expiresAt: string }) => {
     }
     if (remaining < HOUR_MS) {
       return t('{count} min left', { count: Math.max(1, Math.floor(remaining / MINUTE_MS)) });
+    }
+    if (remaining >= 2 * DAY_MS) {
+      return t('{count} days left', { count: Math.round(remaining / DAY_MS) });
     }
     return t('{count}h left', { count: Math.floor(remaining / HOUR_MS) });
   };

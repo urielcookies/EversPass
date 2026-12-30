@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { LINK_KEY } from './tests/site';
 
 const PORT = 4330;
 const ADDRESS = `http://localhost:${PORT}`;
@@ -33,6 +34,9 @@ export default defineConfig({
       PUBLIC_PROD_SITE_URL: ADDRESS,
       PUBLIC_CLERK_PUBLISHABLE_KEY: LOGIN_KEY,
       CLERK_SECRET_KEY: 'sk_live_made_up_for_tests',
+      // Answered by the tests themselves
+      PUBLIC_EVERSCODE_API: `${ADDRESS}/test-api`,
+      PUBLIC_SECRET_OBFUSCATION_KEY: LINK_KEY,
     },
   },
 });
