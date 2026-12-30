@@ -360,6 +360,7 @@ const keep = async ({ version, pages, files, lang, isInstalled, isWhole, isSigne
     // Where the installed app starts, in any language
     await keepPage(version, '/albums', false);
   }
+  const settings = await caches.open(SETTINGS);
   const marks = (await settings.keys()).filter(({ url }) => url.includes('/whole/') && !url.includes(`/whole/${version}/`));
   await Promise.all(marks.map((request) => settings.delete(request)));
   await cleanPictures();
