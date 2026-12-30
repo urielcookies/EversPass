@@ -4,6 +4,7 @@ import { convertProject, getVersion, ProjectError } from './convertProject';
 import type { LutTable } from './cube';
 import { readSaved } from './linkedFiles';
 import { mapStepLooks } from './colorSteps';
+import { $ownFonts, adoptFont, loadOwnFonts, toFontId, type OwnFont } from './fonts';
 import { $luts, adoptLut, loadLuts, toLookId } from './luts';
 import { withOwnPart, withOwnParts } from './ownParts';
 import { deleteProject, listCutouts, listMedia, saveCutout, saveFile, saveMedia, saveProject } from './storage';
@@ -38,6 +39,8 @@ interface Notes {
   project: Pick<VideoProject, 'version' | 'name' | 'timeline' | 'thumbnail'>;
   media: Media[];
   luts: ({ lookId: string; name: string } & LutTable)[];
+  /** The fonts someone added that this video uses. Files from before this was possible have none. */
+  fonts?: (Pick<OwnFont, 'name' | 'bytes'> & { fontId: string })[];
   /** What titles are behind. Files from before this was possible have none. */
   cutouts?: Cutout[];
   /** The clips themselves, by the id of what is known about them. */
@@ -111,6 +114,8 @@ const getLooks = ({ clips, look, camera, styledFrom = [], steps = [], cameraStep
     ...[steps, ...cameraSteps.map((item) => item.steps), ...clips.map((clip) => clip.steps ?? []), ...styledFrom.map((clip) => clip.steps ?? [])].flat().map((step) => step.look),
   ]);
 
+const getFontIds = ({ clips, captions, styledFrom = [] }: Timeline): string[] => compact([captions?.font, ...[...clips, ...styledFrom].map(({ text }) => text?.font)]);
+
 const getFileName = (name: string, extra: string): string => `${name.replace(/[\\/:*?"<>|\s]+/g, ' ').trim() || 'video'}${extra && ` (${extra})`}${PROJECT_ENDING}`;
 
 /** What can be made again from the clip itself. */
@@ -144,8 +149,9 @@ export const makeProjectFile = async (saved: ProjectToSave, hasClips: boolean, e
     // Its real timeline isn't here, so the file would be empty
     throw new ProjectError(project.problem);
   }
-  const [all, cutouts] = await Promise.all([loadProjectMedia(saved), listCutouts(project.id), loadLuts()]);
+  const [all, cutouts] = await Promise.all([loadProjectMedia(saved), listCutouts(project.id), loadLuts(), loadOwnFonts()]);
   const usedCutouts = getUsedCutouts(project.timeline);
+  const usedFonts = getFontIds(project.timeline);
   // Nobody has a voice that was recorded here as a file of their own
   const wanted = all.filter(({ isVoice }) => hasClips || isVoice);
   const found = await Promise.all(wanted.map(async (item) => ({ item, file: await readSaved(item) })));
@@ -161,6 +167,10 @@ export const makeProjectFile = async (saved: ProjectToSave, hasClips: boolean, e
       .get()
       .filter((lut) => lookIds.includes(toLookId(lut)))
       .map(({ id, ...lut }) => ({ ...lut, lookId: toLookId({ id, ...lut }) })),
+    fonts: $ownFonts
+      .get()
+      .filter((font) => usedFonts.includes(toFontId(font)))
+      .map((font) => ({ name: font.name, bytes: font.bytes, fontId: toFontId(font) })),
     cutouts: cutouts.filter(({ id }) => usedCutouts.has(id)),
     files,
   };
@@ -216,7 +226,7 @@ const isCutout = ({ id, mediaId, width, height, times, starts, masks }: Partial<
   masks instanceof Uint8Array;
 
 /** Files can come from anywhere, and a wrong one shouldn't stop the editor from opening. */
-const isUsable = ({ project, media, luts, cutouts = [], files }: Partial<Notes>): boolean => {
+const isUsable = ({ project, media, luts, fonts = [], cutouts = [], files }: Partial<Notes>): boolean => {
   const { shape, tracks, clips } = project?.timeline ?? {};
   if (!isText(project?.name) || !shape || !SHAPES.includes(shape) || !Array.isArray(tracks) || !Array.isArray(clips)) {
     return false;
@@ -229,6 +239,8 @@ const isUsable = ({ project, media, luts, cutouts = [], files }: Partial<Notes>)
     media.every(({ id, name, size, duration }) => isText(id) && isText(name) && isAmount(size) && isAmount(duration)) &&
     Array.isArray(luts) &&
     luts.every(({ lookId, name, size, values }) => isText(lookId) && isText(name) && values instanceof Float32Array && values.length === size ** 3 * 3) &&
+    Array.isArray(fonts) &&
+    fonts.every(({ fontId, name, bytes }) => isText(fontId) && isText(name) && bytes instanceof Uint8Array) &&
     Array.isArray(cutouts) &&
     cutouts.every(isCutout) &&
     isPlainObject(files)
@@ -274,16 +286,18 @@ export const readProjectFile = async (file: File): Promise<Notes> => {
   return converted as Notes;
 };
 
-/** The same timeline, for media and tables that have other ids here. */
-const translate = (timeline: Timeline, mediaIds: Record<string, string>, lookIds: Record<string, string>): Timeline => {
+/** The same timeline, for media, tables and fonts that have other ids here. */
+const translate = (timeline: Timeline, mediaIds: Record<string, string>, lookIds: Record<string, string>, fontIds: Record<string, string>): Timeline => {
   const toLook = (look: Look | undefined) => look && { ...look, id: lookIds[look.id] ?? look.id };
   const toSteps = (steps: ColorStep[]) => mapStepLooks(steps, (look) => ({ ...look, id: lookIds[look.id] ?? look.id }));
-  const toClip = <T extends Pick<Clip, 'mediaId' | 'look' | 'camera' | 'steps'>>(clip: T): T => ({
+  const toFont = <T extends { font?: string }>(lettered: T): T => (lettered.font ? { ...lettered, font: fontIds[lettered.font] ?? lettered.font } : lettered);
+  const toClip = <T extends Pick<Clip, 'mediaId' | 'look' | 'camera' | 'steps' | 'text'>>(clip: T): T => ({
     ...clip,
     mediaId: mediaIds[clip.mediaId] ?? clip.mediaId,
     ...(clip.look && { look: toLook(clip.look) }),
     ...(clip.camera && { camera: toLook(clip.camera) }),
     ...(clip.steps && { steps: toSteps(clip.steps) }),
+    ...(clip.text && { text: toFont(clip.text) }),
   });
   const { captions, look, camera, styledFrom, steps, cameraSteps } = timeline;
   return {
@@ -294,7 +308,7 @@ const translate = (timeline: Timeline, mediaIds: Record<string, string>, lookIds
     ...(steps && { steps: toSteps(steps) }),
     ...(cameraSteps && { cameraSteps: cameraSteps.map((item) => ({ ...item, mediaIds: item.mediaIds.map((id) => mediaIds[id] ?? id), steps: toSteps(item.steps) })) }),
     ...(styledFrom && { styledFrom: styledFrom.map(toClip) }),
-    ...(captions && { captions: { ...captions, words: mapKeys(captions.words, (_, id) => mediaIds[id] ?? id) } }),
+    ...(captions && { captions: { ...toFont(captions), words: mapKeys(captions.words, (_, id) => mediaIds[id] ?? id) } }),
   };
 };
 
@@ -305,7 +319,7 @@ interface OpenOptions {
 }
 
 /** Makes a project of its own out of it, so opening the same file twice never changes the first one. */
-export const keepProject = async ({ project, media, luts, cutouts = [], files }: Notes, { signal, onProgress }: OpenOptions): Promise<VideoProject> => {
+export const keepProject = async ({ project, media, luts, fonts = [], cutouts = [], files }: Notes, { signal, onProgress }: OpenOptions): Promise<VideoProject> => {
   const id = createId();
   const mediaIds = Object.fromEntries(media.map((item) => [item.id, createId()]));
   await loadLuts();
@@ -313,7 +327,14 @@ export const keepProject = async ({ project, media, luts, cutouts = [], files }:
   for (const { lookId, name, ...table } of luts) {
     lookIds[lookId] = toLookId(await adoptLut(name, table));
   }
-  const kept: VideoProject = { ...project, id, timeline: translate(project.timeline, mediaIds, lookIds), updatedAt: Date.now() };
+  const fontIds: Record<string, string> = {};
+  for (const { fontId, name, bytes } of fonts) {
+    const font = await adoptFont(name, bytes);
+    if (font) {
+      fontIds[fontId] = toFontId(font);
+    }
+  }
+  const kept: VideoProject = { ...project, id, timeline: translate(project.timeline, mediaIds, lookIds, fontIds), updatedAt: Date.now() };
   const total = sumBy(Object.values(files), 'size') || 1;
   let done = 0;
   try {

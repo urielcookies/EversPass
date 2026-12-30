@@ -1,5 +1,6 @@
 import type { CaptionStyle } from './captions';
-import { getFont, type DrawnTitle } from './titles';
+import { getFont } from './fonts';
+import type { DrawnTitle } from './titles';
 
 const WIDEST = 0.88;
 const LEADING = 1.22;

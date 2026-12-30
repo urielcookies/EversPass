@@ -22,6 +22,8 @@ interface TimelineClipProps {
   /** Others are selected too, so its edges can't be dragged. */
   isOneOfMany: boolean;
   isLocked: boolean;
+  /** A finger moves it up and down instead of scrolling. */
+  canChangeRow: boolean;
   /** Where it is being dragged to, in pixels. */
   dragLeft: number | null;
   isStill: boolean;
@@ -35,7 +37,7 @@ const HANDLE_CLASS =
 const FULL_HANDLE_CLASS = 'after:h-3/5 after:bg-red-600 dark:after:bg-red-600';
 
 const TimelineClip = memo(
-  ({ clip, media, isMissing, isDrawing, pixelsPerSecond, height, isSelected, isOneOfMany, isLocked, dragLeft, isStill, visibleFrom, visibleTo }: TimelineClipProps) => {
+  ({ clip, media, isMissing, isDrawing, pixelsPerSecond, height, isSelected, isOneOfMany, isLocked, canChangeRow, dragLeft, isStill, visibleFrom, visibleTo }: TimelineClipProps) => {
     const { t } = usePageText();
     const left = dragLeft ?? toSeconds(clip.start) * pixelsPerSecond;
     const width = toSeconds(clip.duration) * pixelsPerSecond;
@@ -78,6 +80,7 @@ const TimelineClip = memo(
           dragLeft === null && !isStill && 'transition-[left,width] duration-200 ease-[cubic-bezier(0.3,0.9,0.3,1)] motion-reduce:transition-none',
           dragLeft !== null ? 'z-30 cursor-grabbing' : 'cursor-grab',
           isSelected && 'z-20',
+          canChangeRow && 'touch-none',
           isLocked && 'cursor-not-allowed saturate-50',
         )}
         style={{ left, width }}
@@ -122,7 +125,7 @@ const TimelineClip = memo(
               )}
             >
               {(width > 110 || text) && <span className="min-w-0 truncate">{text ? name : name?.replace(/\.[^.]+$/, '')}</span>}
-              {!text && <span className="shrink-0 tabular-nums">{duration}</span>}
+              <span className="shrink-0 tabular-nums">{duration}</span>
               {clip.isFrozen && (
                 <span className="flex shrink-0 items-center">
                   <Snowflake className="h-3 w-3" />

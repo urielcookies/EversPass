@@ -1,45 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
-import { getAwayOf, getBackingOf, getMotionOf, getTitleDesign, TITLE_DESIGNS } from '@/lib/videoEditor/titles';
-import { TITLE_AWAYS, TITLE_BACKINGS, TITLE_MOTIONS, type TitleAway, type TitleBacking, type TitleMotion, type TitleText } from '@/lib/videoEditor/types';
+import type { TitleText } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
-import { Chips } from './controls';
+import { BehindLetters, ComesAndGoes, DesignPicker, TitleFont } from './TitleLook';
 import TitlePreview from './TitlePreview';
 
 export const TITLE_COLORS = ['#ffffff', '#111411', '#f4c95d', '#f08a6b', '#8fd0ac', '#8fb8e8'];
-
-const MOTION_NAMES: Record<TitleMotion, string> = { rise: 'Rises', open: 'Opens', pop: 'Pops', slam: 'Slams in', soft: 'Fades in', slow: 'Slow fade', focus: 'Out of the blur', slide: 'From the side', words: 'Word after word', type: 'Letter by letter', fast: 'Fast letters', letters: 'Letters fade in', drift: 'Drifts apart', none: 'Just there' };
-const AWAY_NAMES: Record<TitleAway, string> = { soft: 'Fades out', cut: 'Hard cut', blur: 'Into the blur' };
-const BACKING_NAMES: Record<TitleBacking, string> = { shadow: 'Shadow', outline: 'Outline', glow: 'Glow', box: 'Box', none: 'Nothing' };
-
-interface DesignButtonProps {
-  id: string;
-  name: string;
-  color: string;
-  isChosen: boolean;
-  onChoose: () => void;
-}
-
-/** A design shows its own name in its own letters. */
-export const DesignButton = ({ id, name, color, isChosen, onChoose }: DesignButtonProps) => {
-  const text = useMemo<TitleText>(() => ({ title: name, subtitle: '', design: id, color }), [color, id, name]);
-  return (
-    <button
-      type="button"
-      aria-label={name}
-      aria-pressed={isChosen}
-      onClick={onChoose}
-      className={cn(
-        'w-28 shrink-0 rounded-md border border-slate-700 bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500',
-        isChosen && 'border-amber-400 ring-1 ring-inset ring-amber-400',
-      )}
-    >
-      <TitlePreview text={text} className="h-12" />
-    </button>
-  );
-};
 
 /** The colors to choose from, and any other one. */
 export const ColorDots = ({ color, onChange }: { color: string | null; onChange: (color: string) => void }) => {
@@ -79,24 +47,19 @@ interface TitleDialogProps {
   picture?: HTMLCanvasElement | null;
   /** Leaves out what most titles don't need. */
   isSimple?: boolean;
+  /** What can be added with one tap. */
+  children?: ReactNode;
   onSave: (text: TitleText) => void;
   onClose: () => void;
 }
 
-const FIELD_CLASS =
+export const FIELD_CLASS =
   'w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950';
 
-const TitleDialog = ({ text, picture = null, isSimple = false, onSave, onClose }: TitleDialogProps) => {
+const TitleDialog = ({ text, picture = null, isSimple = false, children, onSave, onClose }: TitleDialogProps) => {
   const { t } = usePageText();
-  const [draft, setDraft] = useState<TitleText>(text ?? { title: '', subtitle: '', design: 'wide', color: '#ffffff' });
+  const [draft, setDraft] = useState<TitleText>(text ?? { title: '', subtitle: '', design: 'basic', color: '#ffffff' });
   const update = (change: Partial<TitleText>) => setDraft((current) => ({ ...current, ...change }));
-  /** A design brings its own color and way of coming in, unless someone chose others. */
-  const chooseDesign = (design: string) =>
-    setDraft((current) => ({
-      ...current,
-      design,
-      color: current.color === getTitleDesign(current.design).color ? getTitleDesign(design).color : current.color,
-    }));
   const isEmpty = !draft.title.trim() && !draft.subtitle.trim();
 
   const shown = useMemo(() => (isEmpty ? { ...draft, title: t('Title') } : draft), [draft, isEmpty, t]);
@@ -112,6 +75,7 @@ const TitleDialog = ({ text, picture = null, isSimple = false, onSave, onClose }
           }
         }}
       >
+        {children}
         {picture ? (
           <TitlePreview text={shown} isMoving picture={picture} />
         ) : (
@@ -137,25 +101,13 @@ const TitleDialog = ({ text, picture = null, isSimple = false, onSave, onClose }
             className={FIELD_CLASS}
           />
         </div>
-        <div role="group" aria-label={t('Design')} className="-mx-5 grid grid-flow-col grid-rows-2 justify-start gap-1.5 overflow-x-auto px-5 [scrollbar-width:none]">
-          {TITLE_DESIGNS.map(({ id, name, color }) => (
-            <DesignButton key={id} id={id} name={t(name)} color={color} isChosen={draft.design === id} onChoose={() => chooseDesign(id)} />
-          ))}
-        </div>
+        <DesignPicker text={draft} onChange={update} className="-mx-5 px-5" />
         <div className="space-y-1.5">
-          <p className="text-sm">{t('How it comes in')}</p>
-          <Chips<TitleMotion> isRow label={t('How it comes in')} items={TITLE_MOTIONS.map((value) => ({ value, name: t(MOTION_NAMES[value]) }))} value={getMotionOf(draft)} onChange={(motion) => update({ motion })} />
+          <p className="text-sm">{t('Font')}</p>
+          <TitleFont text={draft} canAdd={!isSimple} onChange={update} />
         </div>
-        <div className="space-y-1.5">
-          <p className="text-sm">{t('How it goes away')}</p>
-          <Chips<TitleAway> isRow label={t('How it goes away')} items={TITLE_AWAYS.map((value) => ({ value, name: t(AWAY_NAMES[value]) }))} value={getAwayOf(draft)} onChange={(away) => update({ away })} />
-        </div>
-        {!isSimple && (
-          <div className="space-y-1.5">
-            <p className="text-sm">{t('Behind the letters')}</p>
-            <Chips<TitleBacking> isRow label={t('Behind the letters')} items={TITLE_BACKINGS.map((value) => ({ value, name: t(BACKING_NAMES[value]) }))} value={getBackingOf(draft)} onChange={(backing) => update({ backing })} />
-          </div>
-        )}
+        <ComesAndGoes text={draft} onChange={update} />
+        {!isSimple && <BehindLetters text={draft} onChange={update} />}
         <ColorDots color={draft.color} onChange={(color) => update({ color })} />
         <Button type="submit" variant="primary-cta" className="h-11 w-full" disabled={isEmpty}>
           {text ? t('Save') : t('Add it')}

@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { isEqual, round } from 'lodash-es';
 import { Diamond } from 'lucide-react';
 import { useStore } from '@nanostores/react';
@@ -69,7 +70,7 @@ const MOST_CROP = 0.95;
 const LONGEST_FREEZE = 600;
 /** What shows with the color tools. Everything else belongs to the editing tools. */
 const COLOR_PARTS = ['graph', 'copy', 'grain', 'steps'] as const;
-const EDIT_PARTS = ['title', 'speed', 'freeze', 'moment', 'transition', 'steady', 'keep', 'position', 'place', 'crop', 'opacity', 'zoom', 'movement', 'effect', 'sound', 'fades', 'video-fades', 'preview'] as const;
+const EDIT_PARTS = ['title', 'speed', 'freeze', 'moment', 'transition', 'position', 'place', 'crop', 'fades', 'blur', 'zoom', 'movement', 'effect', 'steady', 'keep', 'sound', 'video-fades', 'preview'] as const;
 export type ValuePart = (typeof COLOR_PARTS)[number] | (typeof EDIT_PARTS)[number];
 export const VALUE_PAGES: Record<'edit' | 'color', readonly ValuePart[]> = { edit: EDIT_PARTS, color: COLOR_PARTS };
 
@@ -132,6 +133,28 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
   /** What is on top of the video zooms inside its own edges, which its size can't do. */
   const hasPointZoom = isMain && !zoom;
   const fadeNames: FadeName[] = [...(hasPicture ? (['opacity'] as const) : []), ...(media?.hasSound && !clip.isFrozen ? (['volume'] as const) : [])];
+  const opacitySlider = place
+    ? slide('Opacity', place.opacity, [0, 1, 0.01], 1, toPercent, (opacity) => setPlace({ opacity }), 'opacity')
+    : slide('Opacity', clip.opacity ?? 1, [0, 1, 0.01], 1, toPercent, (opacity) => update({ opacity: opacity === 1 ? undefined : opacity }, 'opacity'), 'opacity');
+  const fades = shows('fades') && (
+    <Section part="fades" title={t(hasPicture ? 'Opacity and fades' : 'Fades')}>
+      {!text &&
+        fadeNames.map((name) => (
+          <Fragment key={name}>
+            <FadeButtons name={name} clip={clip} hasTitle={fadeNames.length > 1} onToggle={(side) => changeNow((now) => toggleFade(now, fadeNames, name, side))} />
+            {name === 'opacity' && opacitySlider}
+          </Fragment>
+        ))}
+      {!text && ((clip.fadeIn ?? 0) > 0 || (clip.fadeOut ?? 0) > 0) && (
+        <Button variant="secondary-cta" className="h-10 w-full" onClick={() => changeNow((now) => pointFades(now, fadeNames))}>
+          <Diamond />
+          {t('Change it with points')}
+        </Button>
+      )}
+      {!text && <p className="text-xs text-slate-600 dark:text-slate-400">{t('A fade is two points on the clip. Drag them on the timeline to make it longer or shorter.')}</p>}
+      {text && <p className="text-sm text-slate-600 dark:text-slate-400">{t('Titles come in and go away by themselves.')}</p>}
+    </Section>
+  );
 
   return (
     <>
@@ -207,45 +230,6 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           )}
         </Section>
       )}
-      {shows('steady') && isMoving && (
-        <Section part="steady" title={t('Shaky video')}>
-          {media?.motion ? (
-            slide('Steady', clip.steady ?? 0, [0, 1, 0.01], 0, toPercent, (steady) => update({ steady: steady || undefined }, 'steady'))
-          ) : (
-            <Button variant="secondary-cta" className="h-10 w-full" onClick={() => improve.makeSteady([clip], 0.6)}>
-              {t('Make it steady')}
-            </Button>
-          )}
-        </Section>
-      )}
-      {shows('keep') && isMain && isMoving && (keep || onKeep) && (
-        <Section part="keep" title={t('Keep in place')}>
-          {keep ? (
-            <>
-              {slide('Left and right', keep.x, [0, 1, 0.005], 0.5, toPercent, (x) => setKeep({ x }))}
-              {slide('Up and down', keep.y, [0, 1, 0.005], 0.5, toPercent, (y) => setKeep({ y }))}
-              {slide('How close', keep.zoom, [1, CLOSEST_KEEP, 0.01], 1, toPercent, (closer) => setKeep({ zoom: closer }))}
-              {slide('How softly it follows', keep.softness, [0, 2, 0.05], 0.4, toTime, (softness) => setKeep({ softness }))}
-              <p className="text-xs text-slate-600 dark:text-slate-400">{t("You can also drag the picture. If it can't get all the way to its place, make it closer.")}</p>
-              {!isKeptThroughout(keep, part.from, part.to) && <p className="text-xs text-amber-800 dark:text-amber-200">{t('In a part of this clip nobody was followed or can be seen, so the picture stays still there.')}</p>}
-              <div className="grid grid-cols-2 gap-1.5">
-                {onKeep && (
-                  <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => onKeep(clip)}>
-                    {t('Choose again')}
-                  </Button>
-                )}
-                <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => update({ keep: undefined }, 'no-keep')}>
-                  {t('Stop following')}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <Button variant="secondary-cta" className="h-10 w-full" onClick={() => onKeep?.(clip)}>
-              {t('Choose who or what')}
-            </Button>
-          )}
-        </Section>
-      )}
       {shows('position') && isMain && hasPicture && (
         <Section part="position" title={t('Position')}>
           <Chips<Clip['fit'] | 'blur'>
@@ -271,7 +255,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           {slide('Up and down', place.y, [0, 1, 0.005], 0.5, toPercent, (y) => setPlace({ y }), 'y')}
           {slide('Size', place.size, [0.05, 2, 0.01], 1, toPercent, (size) => setPlace({ size }), 'size')}
           {slide('Turn', place.turn, [-180, 180, 1], 0, (value) => `${Math.round(value)}°`, (turn) => setPlace({ turn }), 'turn')}
-          {slide('Opacity', place.opacity, [0, 1, 0.01], 1, toPercent, (opacity) => setPlace({ opacity }), 'opacity')}
+          {text && opacitySlider}
         </Section>
       )}
       {shows('crop') && hasPicture && (
@@ -282,9 +266,9 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           {slide('Bottom', crop.bottom, [0, MOST_CROP, 0.005], 0, toPercent, (bottom) => setCrop({ bottom }), 'cropBottom')}
         </Section>
       )}
-      {shows('opacity') && (text || hasPicture) && (
-        <Section part="opacity" title={t(place ? 'Blur' : 'Opacity and blur')}>
-          {!place && slide('Opacity', clip.opacity ?? 1, [0, 1, 0.01], 1, toPercent, (opacity) => update({ opacity: opacity === 1 ? undefined : opacity }, 'opacity'), 'opacity')}
+      {hasPicture && fades}
+      {shows('blur') && (text || hasPicture) && (
+        <Section part="blur" title={t('Blur')}>
           {slide('Blur', clip.blur ?? 0, [0, 1, 0.01], 0, toPercent, (blur) => update({ blur: blur || undefined }, 'blur'), 'blur')}
         </Section>
       )}
@@ -352,6 +336,45 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           {clip.effect && slide('Strength', clip.effect.strength, [0.05, 1, 0.01], USUAL_STRENGTH, toPercent, (strength) => clip.effect && update({ effect: { ...clip.effect, strength } }, 'effect-strength'), 'effect')}
         </Section>
       )}
+      {shows('steady') && isMoving && (
+        <Section part="steady" title={t('Shaky video')}>
+          {media?.motion ? (
+            slide('Steady', clip.steady ?? 0, [0, 1, 0.01], 0, toPercent, (steady) => update({ steady: steady || undefined }, 'steady'))
+          ) : (
+            <Button variant="secondary-cta" className="h-10 w-full" onClick={() => improve.makeSteady([clip], 0.6)}>
+              {t('Make it steady')}
+            </Button>
+          )}
+        </Section>
+      )}
+      {shows('keep') && isMain && isMoving && (keep || onKeep) && (
+        <Section part="keep" title={t('Keep in place')}>
+          {keep ? (
+            <>
+              {slide('Left and right', keep.x, [0, 1, 0.005], 0.5, toPercent, (x) => setKeep({ x }))}
+              {slide('Up and down', keep.y, [0, 1, 0.005], 0.5, toPercent, (y) => setKeep({ y }))}
+              {slide('How close', keep.zoom, [1, CLOSEST_KEEP, 0.01], 1, toPercent, (closer) => setKeep({ zoom: closer }))}
+              {slide('How softly it follows', keep.softness, [0, 2, 0.05], 0.4, toTime, (softness) => setKeep({ softness }))}
+              <p className="text-xs text-slate-600 dark:text-slate-400">{t("You can also drag the picture. If it can't get all the way to its place, make it closer.")}</p>
+              {!isKeptThroughout(keep, part.from, part.to) && <p className="text-xs text-amber-800 dark:text-amber-200">{t('In a part of this clip nobody was followed or can be seen, so the picture stays still there.')}</p>}
+              <div className="grid grid-cols-2 gap-1.5">
+                {onKeep && (
+                  <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => onKeep(clip)}>
+                    {t('Choose again')}
+                  </Button>
+                )}
+                <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => update({ keep: undefined }, 'no-keep')}>
+                  {t('Stop following')}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <Button variant="secondary-cta" className="h-10 w-full" onClick={() => onKeep?.(clip)}>
+              {t('Choose who or what')}
+            </Button>
+          )}
+        </Section>
+      )}
       {shows('sound') && !text && media?.hasSound && !clip.isFrozen && (!changesSound(clip) || clip.hasSpeedSound) && (
         <Section part="sound" title={t('Sound')}>
           {slide('Volume', clip.volume ?? 1, [0, 2, 0.01], 1, toPercent, (volume) => update({ volume: volume === 1 ? undefined : volume }, 'volume'), 'volume')}
@@ -372,19 +395,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           <Chips<string> label={t('Clean voice')} items={[{ value: 'no', name: t('As filmed') }, { value: 'yes', name: t('Clean voice') }]} value={clip.hasCleanVoice ? 'yes' : 'no'} onChange={(value) => (value === 'yes') !== Boolean(clip.hasCleanVoice) && improve.toggleVoice(clip)} />
         </Section>
       )}
-      {shows('fades') && (
-        <Section part="fades" title={t('Fades')}>
-          {!text && fadeNames.map((name) => <FadeButtons key={name} name={name} clip={clip} hasTitle={fadeNames.length > 1} onToggle={(side) => changeNow((now) => toggleFade(now, fadeNames, name, side))} />)}
-          {!text && ((clip.fadeIn ?? 0) > 0 || (clip.fadeOut ?? 0) > 0) && (
-            <Button variant="secondary-cta" className="h-10 w-full" onClick={() => changeNow((now) => pointFades(now, fadeNames))}>
-              <Diamond />
-              {t('Change it with points')}
-            </Button>
-          )}
-          {!text && <p className="text-xs text-slate-600 dark:text-slate-400">{t('A fade is two points on the clip. Drag them on the timeline to make it longer or shorter.')}</p>}
-          {text && <p className="text-sm text-slate-600 dark:text-slate-400">{t('Titles come in and go away by themselves.')}</p>}
-        </Section>
-      )}
+      {!hasPicture && fades}
     </>
   );
 };

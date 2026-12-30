@@ -17,7 +17,8 @@ import { NumberField, Slider } from './controls';
 import { formatTime } from './formatTime';
 import GuideClips from './GuideClips';
 import SongPartFrame from './SongPartFrame';
-import { ColorDots, DesignButton } from './TitleDialog';
+import { ColorDots } from './TitleDialog';
+import { DesignButton } from './TitleLook';
 import { SwitchRow, useGuideCaptions, type GuideCaptions } from './useCaptionTools';
 import { PictureCards } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
@@ -402,7 +403,7 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, getOpen, pl
   useEffect(() => {
     if (isOpen) {
       let isCurrent = true;
-      void loadTitleFonts(design).then(() => isCurrent && setFontsFor(design));
+      void loadTitleFonts({ design }).then(() => isCurrent && setFontsFor(design));
       return () => {
         isCurrent = false;
       };

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { noteStep } from '@/lib/report/lastSteps';
 import { isBehindThroughout } from '@/lib/videoEditor/behind';
+import type { LastView } from '@/lib/videoEditor/lastView';
 import type { Player } from '@/lib/videoEditor/player';
 import { getLayerSize, getTitlePlace } from '@/lib/videoEditor/layerBox';
 import { loadTitleFonts } from '@/lib/videoEditor/titles';
@@ -24,7 +25,9 @@ import ShortenDialog from './ShortenDialog';
 import SongPartDialog from './SongPartDialog';
 import StickerDialog from './StickerDialog';
 import StyleDialog from './StyleDialog';
+import TemplateRow from './TemplateRow';
 import TitleDialog from './TitleDialog';
+import TitleWriter from './TitleWriter';
 import { ToolList, type HintedTool, type ToolPage, type ToolTray } from './ToolTabs';
 import { useCaptionTools } from './useCaptionTools';
 import { useColorTools, type ColorPart } from './useColorTools';
@@ -35,6 +38,7 @@ import { RampChips } from './SpeedCurve';
 import { useShownPart } from './useShownPart';
 import { useSpeeds } from './useSpeeds';
 import { useImproveTools } from './useImproveTools';
+import { useTitleTools } from './useTitleTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 /** The track is null for a new one above the others, and missing where any with room will do. */
@@ -49,6 +53,10 @@ interface EditToolsOptions {
   isPro: boolean;
   /** There's room for the list of files next to the video. */
   hasList: boolean;
+  /** The tab and what was open there the last time. */
+  start: Pick<LastView, 'page' | 'tray'> | null;
+  /** The keyboard would cover a window, so titles are written right on the video. */
+  writesOnVideo: boolean;
   /** There's room to show every value of what's selected next to the video. */
   hasValues: boolean;
   byId: Record<string, Media | undefined>;
@@ -109,11 +117,11 @@ const VALUE_TRAYS = {
   zoom: { title: 'Zoom', part: 'zoom' },
   blend: { title: 'Transition from the clip before', part: 'transition' },
   effect: { title: 'Effects', part: 'effect' },
-  fades: { title: 'Fades', part: 'fades' },
+  fades: { title: 'Opacity and fades', part: 'fades' },
   volume: { title: 'Sound', part: 'sound' },
   keep: { title: 'Keep in place', part: 'keep' },
   crop: { title: 'Crop', part: 'crop' },
-  blur: { title: 'Opacity and blur', part: 'opacity' },
+  blur: { title: 'Blur', part: 'blur' },
   steps: { title: 'Color steps', part: 'steps' },
   graph: { title: 'Light graph', part: 'graph' },
   copy: { title: 'Copy color', part: 'copy' },
@@ -121,6 +129,8 @@ const VALUE_TRAYS = {
 } as const satisfies Record<string, { title: string; part: ValuePart }>;
 type ValueTray = keyof typeof VALUE_TRAYS;
 type Tray = RowTray | ValueTray;
+const TRAYS: Tray[] = [...(Object.keys(VALUE_TRAYS) as ValueTray[]), 'under'];
+const TOOL_PAGES: ToolPage[] = ['media', 'edit', 'color'];
 type ZoomKind = 'none' | 'closer' | 'away' | 'quick' | 'left' | 'right';
 
 const ZOOMS: Record<ZoomKind, Clip['zoom']> = {
@@ -144,8 +154,11 @@ const getZoomKind = (zoom: Clip['zoom']): ZoomKind => (zoom?.across ? (zoom.acro
 export const useEditTools = (options: EditToolsOptions) => {
   const { timeline, byId, selected, player, getOpen, change, endStep, undo, onSelect, onMessage, onResult } = options;
   const { t } = usePageText();
-  const [tab, setTab] = useState<ToolPage>(options.hasValues || options.hasList ? 'media' : 'edit');
-  const [tray, setTray] = useState<Tray | null>(null);
+  /** A new title waits for its fonts, and the video can change until then. */
+  const timelineRef = useRef(timeline);
+  timelineRef.current = timeline;
+  const [tab, setTab] = useState<ToolPage>(() => TOOL_PAGES.find((name) => name === options.start?.page) ?? (options.hasValues || options.hasList ? 'media' : 'edit'));
+  const [tray, setTray] = useState<Tray | null>(() => TRAYS.find((name) => name === options.start?.tray) ?? null);
   const [isStyling, setIsStyling] = useState(false);
   const [isWriting, setIsWriting] = useState<'new' | 'edit' | null>(null);
   /** Where someone let go of a new title. Otherwise it goes to the red line. */
@@ -188,6 +201,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const videoTrack = getTrack(timeline, VIDEO_TRACK_ID);
   const captions = useCaptionTools({ timeline, name: options.name, byId, getOpen, player, isPro: options.isPro, change, endStep, onMessage });
   const color = useColorTools({
+    startTray: options.start?.tray,
     timeline,
     byId,
     target,
@@ -203,12 +217,14 @@ export const useEditTools = (options: EditToolsOptions) => {
     onObject: options.onObject && ((clip, stepId) => options.onObject?.(clip, 'color', stepId)),
   });
 
+  const titles = useTitleTools({ timeline, selected, byId, getOpen, player, isPro: options.isPro, startTray: options.start?.tray, change, onSelect, onMessage });
+
   const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
 
   const page = tab === 'media' && !options.hasList ? 'edit' : tab;
   /** Titles and songs have no colors, so there would be nothing to show. */
   const hasValues = options.hasValues && (page === 'color' ? target : selected) !== undefined;
-  const shownPart = useShownPart(hasValues && page !== 'media' ? `${page} ${selected?.id} ${selected?.isFrozen}` : null);
+  const shownPart = useShownPart(hasValues && page !== 'media' ? `${page} ${selected?.id} ${selected?.isFrozen}` : null, options.start?.tray);
   const isPart = (part: ValuePart) => shownPart.part === part;
 
   /** What belongs to the whole video and not to one clip. */
@@ -390,14 +406,15 @@ export const useEditTools = (options: EditToolsOptions) => {
     setIsWriting(null);
     setIsSticking(null);
     if (!text.sticker) {
-      await loadTitleFonts(text.design);
+      await loadTitleFonts(text);
     }
     if (isChange && selected) {
       update(selected, { text });
     } else {
-      const length = getLength(timeline);
+      const now = timelineRef.current;
+      const length = getLength(now);
       const start = Math.min(spot?.start ?? player?.getTime() ?? 0, Math.max(0, length - toTicks(1)));
-      const result = addTitle(timeline, text, start, length > 0 ? Math.min(toTicks(4), Math.max(toTicks(1), length - start)) : undefined, getTitlePlace(text, timeline.shape), spot?.trackId);
+      const result = addTitle(now, text, start, length > 0 ? Math.min(toTicks(4), Math.max(toTicks(1), length - start)) : undefined, getTitlePlace(text, now.shape), spot?.trackId);
       change(() => result.timeline);
       onSelect(result.newId);
       if (spot) {
@@ -415,6 +432,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     setTray(null);
     color.closeTray();
     captions.closeTray();
+    titles.closeTray();
     improve.closeTray();
     options.onCompare(false);
   };
@@ -574,6 +592,8 @@ export const useEditTools = (options: EditToolsOptions) => {
   /** Next to the video there's room for all of a clip's tools. */
   const simpleTools = options.hasList && selected ? [...simple.main.filter((tool) => tool !== moreTool && tool !== deleteTool), ...simple.more, ...(simple.main.includes(deleteTool) ? [deleteTool] : [])] : simple.main;
 
+  const inSection = (section: string, items: Tool[]): Tool[] => items.map((item) => ({ ...item, section }));
+
   /** What can be done with the selected thing, or what can be added when nothing is selected. */
   const getEditTools = (): Tool[] => {
     if (options.selectedCount > 1) {
@@ -581,36 +601,42 @@ export const useEditTools = (options: EditToolsOptions) => {
     }
     if (!selected) {
       return [
-        splitTool,
-        { label: 'Styles', icon: Sparkles, onClick: openStyles },
-        { label: 'Title', icon: Type, onClick: () => setIsWriting('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
-        { label: 'Stickers', icon: Sticker, onClick: () => setIsSticking('new'), isDisabled: isEmpty },
-        { label: 'Song', icon: Music, onClick: options.onAddSong },
-        { label: 'Voice', icon: Mic, onClick: options.onRecord },
-        ...(captions.isShown ? [captions.tool] : []),
-        ...pro(
-          { label: 'Quick Pick', icon: Zap, onClick: options.onQuickPick, isDisabled: !options.hasVideos },
-          { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
-          { label: 'On top', icon: Layers, onClick: options.onAddLayer, isDisabled: isEmpty },
-          fadesTool,
-          improve.steadyTool,
-          {
-            label: videoTrack?.isMuted ? 'Turn clips on' : 'Mute clips',
-            icon: VolumeX,
-            isOn: videoTrack?.isMuted === true,
-            isDisabled: isEmpty,
-            onClick: () => change((current) => updateTrack(current, VIDEO_TRACK_ID, { isMuted: !videoTrack?.isMuted })),
-          },
-          { label: 'Preview plays', icon: MonitorPlay, onClick: () => openTray('preview') },
-        ),
+        ...inSection('Add', [
+          { label: 'Title', icon: Type, onClick: () => setIsWriting('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
+          { label: 'Stickers', icon: Sticker, onClick: () => setIsSticking('new'), isDisabled: isEmpty },
+          { label: 'Song', icon: Music, onClick: options.onAddSong },
+          { label: 'Voice', icon: Mic, onClick: options.onRecord },
+          ...(captions.isShown ? [captions.tool] : []),
+          ...pro({ label: 'On top', icon: Layers, onClick: options.onAddLayer, isDisabled: isEmpty }),
+        ]),
+        ...inSection('Whole video', [
+          splitTool,
+          { label: 'Styles', icon: Sparkles, onClick: openStyles },
+          ...pro(
+            { label: 'Quick Pick', icon: Zap, onClick: options.onQuickPick, isDisabled: !options.hasVideos },
+            { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
+            fadesTool,
+            improve.steadyTool,
+            {
+              label: videoTrack?.isMuted ? 'Turn clips on' : 'Mute clips',
+              icon: VolumeX,
+              isOn: videoTrack?.isMuted === true,
+              isDisabled: isEmpty,
+              onClick: () => change((current) => updateTrack(current, VIDEO_TRACK_ID, { isMuted: !videoTrack?.isMuted })),
+            },
+            { label: 'Preview plays', icon: MonitorPlay, onClick: () => openTray('preview') },
+          ),
+        ]),
       ];
     }
     if (selected.text) {
       return [
         { label: selected.text.sticker ? 'Another sticker' : 'Edit words', icon: Pencil, onClick: editTitle, isShown: isPart('title') },
+        ...(options.writesOnVideo ? titles.lookTools : []),
         ...behindTools,
-        ...pro({ label: 'Place', icon: SlidersHorizontal, onClick: () => openTray('exact'), isShown: isPart('place') }, { label: 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('opacity') }),
+        ...pro({ label: 'Place', icon: SlidersHorizontal, onClick: () => openTray('exact'), isShown: isPart('place') }, { label: 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('blur') }),
         { label: 'Movement', icon: Route, onClick: () => openTray('move'), isShown: isPart('movement') },
+        ...titles.templateTools,
         duplicateTool,
         deleteTool,
       ];
@@ -639,31 +665,35 @@ export const useEditTools = (options: EditToolsOptions) => {
     const hasSound = byId[selected.mediaId]?.hasSound === true && !selected.isFrozen;
     // The cut first, then the picture, then the sound. The values on the right have the same order
     return [
-      splitTool,
-      deleteTool,
-      ...pro(duplicateTool),
-      ...(isVideo ? [{ label: selected.isFrozen ? 'Length' : 'Speed', icon: Gauge, onClick: () => openTray('speed'), isShown: isPart(selected.isFrozen ? 'freeze' : 'speed') }] : []),
-      ...pro(
-        ...(isVideo
-          ? [
-              { label: 'Freeze', icon: Snowflake, onClick: options.onFreeze },
-              { label: 'Other moment', icon: GalleryHorizontal, onClick: () => openTray('moment'), isShown: isPart('moment') },
-            ]
-          : []),
-      ),
-      ...(isMain ? [{ label: 'Transition', icon: Blend, onClick: () => openTray('blend'), isDisabled: getVideoClips(timeline).length < 2, isShown: isPart('transition') }] : []),
-      ...(isVideo ? pro({ ...improve.steadyTool, ...(options.hasValues && { onClick: () => shownPart.show(['steady']) }), isShown: isPart('steady') }) : []),
-      ...(isMain && isVideo && (options.onObject || selected.keep) ? pro({ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep') }) : []),
-      { label: 'Position', icon: Move, onClick: () => openTray('place'), isShown: isPart('position') || isPart('place') },
-      ...pro(
-        { label: 'Crop', icon: Crop, onClick: () => openTray('crop'), isShown: isPart('crop') },
-        { label: isMain ? 'Opacity' : 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('opacity') },
-        { label: 'Zoom', icon: ZoomIn, onClick: () => openTray('zoom'), isShown: isPart('zoom') },
-        { label: 'Movement', icon: Route, onClick: () => openTray('move'), isShown: isPart('movement') },
-        ...(isMain ? [{ label: 'Effects', icon: WandSparkles, onClick: () => openTray('effect'), isShown: isPart('effect') }] : []),
-      ),
-      ...(hasSound ? [volumeTool] : []),
-      ...pro(...(hasSound ? [improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate }] : []), fadesTool),
+      ...inSection('Cut', [
+        splitTool,
+        deleteTool,
+        ...pro(duplicateTool),
+        ...(isVideo ? [{ label: selected.isFrozen ? 'Length' : 'Speed', icon: Gauge, onClick: () => openTray('speed'), isShown: isPart(selected.isFrozen ? 'freeze' : 'speed') }] : []),
+        ...pro(
+          ...(isVideo
+            ? [
+                { label: 'Freeze', icon: Snowflake, onClick: options.onFreeze },
+                { label: 'Other moment', icon: GalleryHorizontal, onClick: () => openTray('moment'), isShown: isPart('moment') },
+              ]
+            : []),
+        ),
+        ...(isMain ? [{ label: 'Transition', icon: Blend, onClick: () => openTray('blend'), isDisabled: getVideoClips(timeline).length < 2, isShown: isPart('transition') }] : []),
+      ]),
+      ...inSection('Picture', [
+        { label: 'Position', icon: Move, onClick: () => openTray('place'), isShown: isPart('position') || isPart('place') },
+        ...pro(
+          { label: 'Crop', icon: Crop, onClick: () => openTray('crop'), isShown: isPart('crop') },
+          { ...fadesTool, label: 'Opacity and fades' },
+          { label: 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('blur') },
+          { label: 'Zoom', icon: ZoomIn, onClick: () => openTray('zoom'), isShown: isPart('zoom') },
+          { label: 'Movement', icon: Route, onClick: () => openTray('move'), isShown: isPart('movement') },
+          ...(isMain ? [{ label: 'Effects', icon: WandSparkles, onClick: () => openTray('effect'), isShown: isPart('effect') }] : []),
+          ...(isVideo ? [{ ...improve.steadyTool, ...(options.hasValues && { onClick: () => shownPart.show(['steady']) }), isShown: isPart('steady') }] : []),
+          ...(isMain && isVideo && (options.onObject || selected.keep) ? [{ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep') }] : []),
+        ),
+      ]),
+      ...(hasSound ? inSection('Sound', [volumeTool, ...pro(improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate })]) : []),
       { label: 'Reset', icon: RotateCcw, onClick: () => reset(selected), isDisabled: resetClip(timeline, selected.id) === timeline },
     ];
   };
@@ -688,7 +718,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     return kindOf(clip) === 'music' ? 'This song' : clip.isSound ? 'This sound' : 'This clip';
   };
   // Colors of a title or a song don't exist, so there it's about the whole video
-  const heading = page === 'color' ? (target ? 'This clip' : 'Whole video') : options.selectedCount > 1 ? t('{count} clips selected', { count: options.selectedCount }) : selected ? getSelectedName(selected) : isPro ? 'Add to your video' : 'Your video';
+  const heading = page === 'color' ? (target ? 'This clip' : 'Whole video') : options.selectedCount > 1 ? t('{count} clips selected', { count: options.selectedCount }) : selected ? getSelectedName(selected) : 'Your video';
 
   const placeTray = (clip: Clip) => (
     <AtRedLine clip={clip} isPlaying={options.isPlaying} getTime={options.getTime} subscribeTime={options.subscribeTime}>
@@ -902,8 +932,9 @@ export const useEditTools = (options: EditToolsOptions) => {
     }
     const isWholeFade = tray === 'fades' && !selected;
     const ready = (tray === 'zoom' || isWholeFade) && rowTrays[tray]();
+    const hasNoOpacity = tray === 'fades' && (!selected || isHeardOnly(selected));
     return {
-      title: t(VALUE_TRAYS[tray].title),
+      title: t(hasNoOpacity ? 'Fades' : VALUE_TRAYS[tray].title),
       content: (
         <div data-tool-values>
           {ready && ready.content}
@@ -913,15 +944,35 @@ export const useEditTools = (options: EditToolsOptions) => {
     };
   };
   const opened = getOpened();
-  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : page === 'color' ? color.tray : page === 'edit' ? (captions.tray ?? improve.tray) : null;
+  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : page === 'color' ? color.tray : page === 'edit' ? (titles.tray ?? captions.tray ?? improve.tray) : null;
 
+  const written = isWriting === 'edit' ? (selected?.text ?? null) : null;
+  const templateRow = isWriting === 'new' && (
+    <TemplateRow
+      onUse={(template) => {
+        const spot = titleSpotRef.current;
+        closeTitle();
+        void titles.useTemplate(template, spot);
+      }}
+    />
+  );
   const dialogs = (
     <>
       {color.dialogs}
       {captions.dialogs}
       {improve.dialogs}
       {isSticking && <StickerDialog text={isSticking === 'edit' ? (selected?.text ?? null) : null} onChoose={(text) => void writeTitle(text)} onClose={() => setIsSticking(null)} />}
-      {isWriting && <TitleDialog text={isWriting === 'edit' ? (selected?.text ?? null) : null} picture={isPro ? null : options.getCanvas()} isSimple={!isPro} onSave={(text) => void writeTitle(text)} onClose={closeTitle} />}
+      {titles.dialogs}
+      {isWriting &&
+        (options.writesOnVideo ? (
+          <TitleWriter text={written} picture={options.getCanvas()} onSave={(text) => void writeTitle(text)} onClose={closeTitle}>
+            {templateRow}
+          </TitleWriter>
+        ) : (
+          <TitleDialog text={written} picture={isPro ? null : options.getCanvas()} isSimple={!isPro} onSave={(text) => void writeTitle(text)} onClose={closeTitle}>
+            {templateRow}
+          </TitleDialog>
+        ))}
       {isMoreOpen && simple.more.length > 0 && (
         <EditorDialog title={t(selected ? 'More for this clip' : 'More')} description={t(selected ? 'What fewer videos need.' : 'More to put on your video.')} onClose={() => setIsMoreOpen(false)}>
           <ToolList
@@ -1035,6 +1086,8 @@ export const useEditTools = (options: EditToolsOptions) => {
       : null,
     tools: tools[page],
     tray: activeTray,
+    /** What is open, to open it again the next time. */
+    trayName: hasValues ? (shownPart.part ?? undefined) : opened ? (tray ?? undefined) : page === 'color' ? color.trayName : page === 'edit' ? titles.trayName : undefined,
     dialogs,
     onValuesScroll: shownPart.onScroll,
     showPart: (part: ValuePart) => shownPart.show([part]),

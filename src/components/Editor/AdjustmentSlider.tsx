@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { clamp } from 'lodash-es';
+import { useFingerSlide } from '@/components/VideoEditor/controls';
 import { usePageText } from '@/i18n/usePageText';
 import type { SliderConfig } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
@@ -112,6 +113,7 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
     const next = anchor ? anchor.value + (raw - anchor.raw) * anchor.speed : raw;
     onChange(clamp(roundToStep(next, step), min, max));
   };
+  const finger = useFingerSlide(value, handleSlide);
 
   const zero = ((0 - min) / (max - min)) * 100;
   const position = ((value - min) / (max - min)) * 100;
@@ -152,14 +154,20 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
         onPointerDown={(event) => {
           startValueRef.current = value;
           startDrag(event.shiftKey);
+          finger.onPointerDown(event);
         }}
         // The finger was scrolling the panel, not sliding
-        onPointerCancel={() => onChange(startValueRef.current)}
+        onPointerCancel={(event) => {
+          finger.onPointerCancel(event);
+          onChange(startValueRef.current);
+        }}
         onPointerMove={(event) => {
           isShiftHeldRef.current = event.shiftKey;
+          finger.onPointerMove(event);
         }}
+        onPointerUp={finger.onPointerUp}
         onKeyDown={() => startDrag(false)}
-        onChange={handleSlide}
+        onChange={finger.onChange}
         onDoubleClick={() => onChange(0)}
         className={cn(
           'absolute inset-0 h-full w-full cursor-pointer touch-pan-y appearance-none bg-transparent focus:outline-none',

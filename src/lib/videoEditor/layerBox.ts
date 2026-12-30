@@ -36,6 +36,32 @@ export const getTitlePlace = (text: TitleText, shape: Shape): Place => {
   return { x: align === 'left' ? SIDE + width / 2 : 0.5, y, size: 1, turn: 0, opacity: 1 };
 };
 
+/** Sticks to a line within this part of the frame. */
+const STICKY = 0.015;
+/** The same room on all four sides, as a part of the frame's short side. */
+const MARGIN = 0.05;
+
+/** The lines something sticks to, as parts of the frame. */
+export interface GuideLines {
+  x: number | null;
+  y: number | null;
+}
+export const NO_LINES: GuideLines = { x: null, y: null };
+
+const stickAlong = (middle: number, size: number, margin: number): { at: number; line: number | null } => {
+  const edges = size < 1 - 2 * margin ? [{ at: margin + size / 2, line: margin }, { at: 1 - margin - size / 2, line: 1 - margin }] : [];
+  return [{ at: 0.5, line: 0.5 }, ...edges].find(({ at }) => Math.abs(middle - at) < STICKY) ?? { at: middle, line: null };
+};
+
+/** Where a layer goes when it's dragged near the middle, or with an edge near the margin. */
+export const stickToLines = (place: Place, { width, height }: LayerSize, ratio: number): { place: Place; lines: GuideLines } => {
+  // The edges of something turned aren't straight, so only its middle sticks
+  const [across, down] = place.turn === 0 ? [width, height] : [1, 1];
+  const x = stickAlong(place.x, across, MARGIN / Math.max(1, ratio));
+  const y = stickAlong(place.y, down, MARGIN * Math.min(1, ratio));
+  return { place: { ...place, x: x.at, y: y.at }, lines: { x: x.line, y: y.line } };
+};
+
 /** Whether a point is on a layer. Both go from 0 to 1. */
 export const isOnLayer = (x: number, y: number, { x: middle, y: center, turn }: Place, { width, height }: LayerSize, ratio: number): boolean => {
   const angle = (-turn * Math.PI) / 180;

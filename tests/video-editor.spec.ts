@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, getFile, test } from './site';
 
 const start = async (page: Page, address = '/video-editor', title = 'Video Editor'): Promise<void> => {
@@ -24,6 +24,23 @@ const playForAMoment = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.waitForTimeout(1200);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+};
+
+/** Puts a finger on the middle of something, moves it and lifts it. */
+const dragFinger = async (page: Page, target: Locator, across: number, down: number, pause = 0): Promise<void> => {
+  const fingers = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number }[]) =>
+    fingers.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const spot = (await target.boundingBox())!;
+  const [x, y] = [spot.x + spot.width / 2, spot.y + spot.height / 2];
+  await touch('touchStart', [{ x, y }]);
+  for (let step = 1; step <= 10; step++) {
+    await touch('touchMove', [{ x: x + (across * step) / 10, y: y + (down * step) / 10 }]);
+    await page.waitForTimeout(pause);
+  }
+  await touch('touchEnd', []);
+  // The timeline slides back under the red line for a moment
+  await page.waitForTimeout(400);
 };
 
 const splitClip = async (page: Page): Promise<void> => {
@@ -96,8 +113,465 @@ test('a title can be added', async ({ page }) => {
   await openTab(page, 'Edit');
   await page.getByRole('button', { name: /^Title/ }).first().click();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Title', exact: true }).fill('Our day');
-  await page.getByRole('dialog').getByRole('button', { name: 'Add it' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^(Add it|Done)$/ }).click();
   await expect(getClips(page, 'Our day')).toHaveCount(1);
+});
+
+test('a title shows how long it is, also while its edge is dragged', async ({ page }) => {
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  await page.getByRole('button', { name: /^Title/ }).first().click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Title', exact: true }).fill('Our day');
+  await page.getByRole('dialog').getByRole('button', { name: /^(Add it|Done)$/ }).click();
+  const title = getClips(page, 'Our day');
+  await expect(title.getByText('4.0s', { exact: true })).toBeVisible();
+
+  const edge = (await title.locator('[data-handle="start"]').boundingBox())!;
+  const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 50, y, { steps: 5 });
+  await expect(title.getByText(/^[23]\.\ds$/)).toBeVisible();
+  await page.mouse.up();
+  await expect(title.getByText(/^[23]\.\ds$/)).toBeVisible();
+});
+
+test('a dragged title sticks to the same margin in every corner, and to the middle', async ({ page }) => {
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  await page.getByRole('button', { name: /^Title/ }).first().click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Title', exact: true }).fill('Our day');
+  await page.getByRole('dialog').getByRole('button', { name: /^(Add it|Done)$/ }).click();
+  const title = page.getByRole('group', { name: 'Drag to move it' });
+  const lines = page.locator('[data-guide-line]');
+  const frame = (await title.locator('..').boundingBox())!;
+  const margin = Math.min(frame.width, frame.height) * 0.05;
+  const getRoom = async () => {
+    const box = (await title.boundingBox())!;
+    return { left: box.x - frame.x, right: frame.x + frame.width - box.x - box.width, top: box.y - frame.y, bottom: frame.y + frame.height - box.y - box.height };
+  };
+  await expect(lines).toHaveCount(0);
+
+  for (const [side, end] of [['left', 'top'], ['right', 'top'], ['right', 'bottom'], ['left', 'bottom']] as const) {
+    const room = await getRoom();
+    const box = (await title.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    // Almost there, so the last bit has to come from the line
+    const across = (room[side] - margin - 2) * (side === 'left' ? -1 : 1);
+    const down = (room[end] - margin - 1) * (end === 'top' ? -1 : 1);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + across / 2, y + down / 2, { steps: 3 });
+    await page.mouse.move(x + across, y + down, { steps: 3 });
+    await expect(lines).toHaveCount(2);
+    await page.mouse.up();
+    await expect(lines).toHaveCount(0);
+    const now = await getRoom();
+    expect(Math.abs(now[side] - margin)).toBeLessThan(0.6);
+    expect(Math.abs(now[end] - margin)).toBeLessThan(0.6);
+  }
+
+  const box = (await title.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + frame.width / 2 + 2, frame.y + frame.height / 2 + 1, { steps: 6 });
+  await expect(lines).toHaveCount(2);
+  await page.mouse.up();
+  const middle = await getRoom();
+  expect(Math.abs(middle.left - middle.right)).toBeLessThan(1);
+  expect(Math.abs(middle.top - middle.bottom)).toBeLessThan(1);
+});
+
+test('a finger moves a selected title to another row and back', async ({ page }, { project }) => {
+  test.skip(project.name === 'desktop', 'Fingers are for phones and tablets');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  for (const words of ['First', 'Second']) {
+    await page.getByRole('button', { name: /^Title/ }).first().click();
+    await page.getByRole('dialog').getByRole('textbox', { name: 'Title', exact: true }).fill(words);
+    await page.getByRole('dialog').getByRole('button', { name: /^(Add it|Done)$/ }).click();
+    await expect(getClips(page, words)).toHaveCount(1);
+    await page.getByRole('button', { name: 'Select nothing' }).click();
+  }
+  // Both titles have to fit on the screen
+  for (let press = 0; press < 3; press++) {
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+  }
+  const rows = page.locator('[data-row="text"]');
+  await expect(rows).toHaveCount(2);
+  const { width, height } = (await getClips(page, 'First').boundingBox())!;
+
+  const drag = (across: number, down: number) => dragFinger(page, getClips(page, 'Second'), across, down);
+
+  await drag(0, height + 5);
+  await expect(rows).toHaveCount(2);
+  await getClips(page, 'Second').tap();
+  await expect(getClips(page, 'Second')).toHaveAttribute('aria-pressed', 'true');
+  await drag(width + 12, 12);
+  await expect(rows).toHaveCount(2);
+  await drag(0, height + 5);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.locator('[data-clip]')).toHaveCount(2);
+  await drag(0, -height - 12);
+  await expect(rows).toHaveCount(2);
+  // A slow finger doesn't open the menu on its way
+  await dragFinger(page, getClips(page, 'Second'), 0, height + 5, 90);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(rows).toHaveCount(1);
+});
+
+test('a slider only follows a finger that goes sideways', async ({ page }, { project }) => {
+  test.skip(project.name !== 'phone-sideways', 'For fingers, and Simple has no volume here');
+  await makeVideo(page, 'clip.mp4');
+  const clip = (await getClips(page, 'clip.mp4').boundingBox())!;
+  await page.touchscreen.tap(clip.x + 60, clip.y + clip.height / 2);
+  await openTab(page, 'Edit');
+  await page.getByRole('button', { name: 'Volume', exact: true }).click();
+  const slider = page.getByRole('slider').first();
+  await expect(slider).toHaveValue('1');
+
+  const { width, height } = (await slider.boundingBox())!;
+  await slider.tap({ position: { x: width * 0.1, y: height / 2 } });
+  await page.waitForTimeout(400);
+  await expect(slider).toHaveValue('1');
+  await dragFinger(page, slider, 5, -60);
+  await expect(slider).toHaveValue('1');
+  await dragFinger(page, slider, -60, 0);
+  expect(Number(await slider.inputValue())).toBeLessThan(0.9);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(slider).toHaveValue('1');
+});
+
+test('a menu opens with a tap, and stays closed while scrolling', async ({ page }, { project }) => {
+  test.skip(project.name === 'desktop', 'A mouse opens it right away');
+  await makeVideo(page, 'clip.mp4', 'photo.jpg');
+  const sort = page.getByRole('button', { name: /^Sort by/ });
+  if (!(await sort.isVisible())) {
+    await openTab(page, 'Media');
+  }
+  const choices = page.getByRole('menuitemradio');
+  await dragFinger(page, sort, 0, -60);
+  await expect(choices).toHaveCount(0);
+  await sort.tap();
+  await expect(choices).not.toHaveCount(0);
+  await sort.tap();
+  await expect(choices).toHaveCount(0);
+});
+
+test('the i on a file shows what the file knows, and does not add it to the video', async ({ page }) => {
+  await makeVideo(page, 'clip.mp4', 'photo.jpg');
+  const about = page.getByRole('button', { name: 'About clip.mp4' });
+  if (!(await about.isVisible())) {
+    await openTab(page, 'Media');
+  }
+  await about.click();
+  const info = page.getByRole('dialog', { name: 'About this file' });
+  const getRow = (section: string, label: string) => info.getByRole('region', { name: section, exact: true }).locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
+  await expect(getRow('Picture', 'Size')).toHaveText('640 × 360');
+  await expect(getRow('Picture', 'Frames per second')).toHaveText('30');
+  await expect(getRow('Picture', 'Format')).toHaveText('H.264, 8-bit');
+  await expect(getRow('Sound', 'Format')).toHaveText('AAC');
+  await expect(getRow('Sound', 'Quality')).toHaveText('44.1 kHz, Mono');
+  await expect(getRow('File', 'Name')).toHaveText('clip.mp4');
+  await expect(getRow('File', 'Length')).toHaveText('4.0s');
+  // This one doesn't say when it was filmed, so nothing should claim it does
+  await expect(getRow('File', 'Date of the file')).toBeVisible();
+  await expect(info.getByRole('region', { name: 'Filmed' })).toHaveCount(0);
+  await info.getByRole('button', { name: 'Got it' }).click();
+  await expect(info).toHaveCount(0);
+  await expect(about).toBeVisible();
+  if (await page.getByRole('dialog', { name: 'Media' }).isVisible()) {
+    await page.keyboard.press('Escape');
+  }
+  await expect(getClips(page, 'clip.mp4')).toHaveCount(1);
+});
+
+const FONTS = 'src/styles/fonts';
+
+/** It saves by itself, shortly after the last change. */
+const waitForSave = (page: Page): Promise<void> => page.waitForTimeout(1200);
+
+/** Writes a title at the red line, in the window or right on the phone that is held sideways. */
+const writeTitle = async (page: Page, words: string): Promise<void> => {
+  await page.getByRole('button', { name: /^Title/ }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Add a title' });
+  await expect(dialog.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await dialog.getByRole('textbox', { name: 'Title' }).fill(words);
+};
+
+test('a title starts plain, gets another font, and says what is the default', async ({ page }, { project }) => {
+  test.skip(project.name === 'phone-sideways', 'It has no window there');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  await writeTitle(page, 'Ma\u00f1ana');
+  const dialog = page.getByRole('dialog', { name: 'Add a title' });
+  const fonts = dialog.getByRole('group', { name: 'Font', exact: true });
+  await expect(dialog.getByRole('button', { name: 'Basic' }).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: 'Just there (default)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(fonts.getByRole('button', { name: 'Default' })).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'Handwritten' }).click();
+  await fonts.getByRole('button', { name: 'Lobster' }).click();
+  // Another design keeps the font, and brings its own way of coming in
+  await dialog.getByRole('group', { name: 'Design' }).getByRole('button', { name: 'Elegant' }).click();
+  await expect(fonts.getByRole('button', { name: 'Lobster' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: 'Rises (default)' })).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('button', { name: 'Add it' }).click();
+  await page.getByRole('button', { name: 'Edit words' }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit the title' }).getByRole('button', { name: 'Lobster' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('an own font can be added, says which letters it lacks, and can be removed', async ({ page }, { project }) => {
+  test.skip(project.name !== 'desktop', 'Only Pro has it, and the window is the same everywhere');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  await writeTitle(page, 'Hello');
+  const dialog = page.getByRole('dialog', { name: 'Add a title' });
+  await dialog.getByRole('button', { name: 'My fonts' }).click();
+  const input = dialog.locator('input[type="file"]');
+  await input.setInputFiles([`${FONTS}/archivo-latin.woff2`, getFile('photo.jpg')]);
+  const own = dialog.getByRole('button', { name: 'archivo-latin', exact: true });
+  await expect(own).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('alert')).toContainText('photo.jpg');
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await input.setInputFiles(`${FONTS}/archivo-vietnamese.woff2`);
+  await expect(dialog.getByRole('status')).toContainText('This font has no B C D');
+  await dialog.getByRole('button', { name: 'Remove archivo-vietnamese' }).click();
+  await own.click();
+  await dialog.getByRole('button', { name: 'Add it' }).click();
+  await waitForSave(page);
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit words' }).click();
+  await expect(page.getByRole('button', { name: 'archivo-latin', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'archivo-vietnamese', exact: true })).toHaveCount(0);
+});
+
+test('an own font travels in the project file', async ({ page }, { project }) => {
+  test.skip(project.name !== 'desktop', 'Only Pro can add fonts');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  await writeTitle(page, 'Hello');
+  const dialog = page.getByRole('dialog', { name: 'Add a title' });
+  await dialog.getByRole('button', { name: 'My fonts' }).click();
+  await dialog.locator('input[type="file"]').setInputFiles(`${FONTS}/archivo-latin.woff2`);
+  const own = page.getByRole('button', { name: 'archivo-latin', exact: true });
+  await expect(own).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('button', { name: 'Add it' }).click();
+  await openTab(page, 'Export');
+  await page.getByRole('button', { name: 'Save the project as a file' }).click();
+  await page.getByRole('button', { name: /^With the clips/ }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download', exact: true }).click()]);
+  const buffer = await readFile(await download.path());
+  await page.keyboard.press('Escape');
+  // As if this browser never had it
+  await page.getByRole('button', { name: 'Edit words' }).click();
+  await page.getByRole('button', { name: 'Remove archivo-latin' }).click();
+  await expect(own).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'All videos' }).click();
+  await page.getByLabel('Open a project file').and(page.locator('input')).setInputFiles({ name: 'video.everspass', mimeType: 'application/octet-stream', buffer });
+  await getClips(page, 'Hello').click();
+  await page.getByRole('button', { name: 'Edit the title' }).click();
+  await expect(own).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a phone that is held sideways writes titles without a window', async ({ page }, { project }) => {
+  test.skip(project.name !== 'phone-sideways');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  await writeTitle(page, 'Hello');
+  const writer = page.getByRole('dialog', { name: 'Add a title' });
+  await expect(writer.getByRole('group', { name: 'Design' })).toHaveCount(0);
+  // The keyboard of a phone closes when nothing is being written in, even for a moment
+  await page.evaluate(() => document.addEventListener('focusout', ({ relatedTarget }) => { document.body.dataset.lostFocus = String(relatedTarget === null); }));
+  await writer.getByRole('button', { name: 'Second line' }).click();
+  await expect(writer.getByRole('textbox', { name: 'Date, place or name' })).toBeFocused();
+  expect(await page.evaluate(() => document.body.dataset.lostFocus)).toBe('false');
+  await writer.getByRole('textbox', { name: 'Date, place or name' }).fill('Chihuahua');
+  // A keyboard leaves very little, and the words have to stay in sight
+  const size = page.viewportSize()!;
+  for (const height of [90, 56, 30]) {
+    await page.setViewportSize({ ...size, height });
+    await writer.getByRole('textbox', { name: 'Title' }).focus();
+    await expect(writer.getByRole('textbox', { name: 'Title' })).toBeInViewport({ ratio: 0.9 });
+    await expect(writer.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 0.9 });
+  }
+  await page.setViewportSize(size);
+  await writer.getByRole('button', { name: 'Done' }).click();
+  await expect(getClips(page, 'Hello')).toHaveCount(1);
+  for (const [tool, choice] of [['Design', 'Bold'], ['Font', 'Oswald'], ['Text color', '#f4c95d'], ['In and out', 'Hard cut']]) {
+    await page.getByRole('button', { name: tool, exact: true }).click();
+    await page.getByRole('group', { name: tool, exact: true }).first().getByRole('button', { name: choice, exact: true }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Edit words' }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit the title' }).getByRole('textbox', { name: 'Title' })).toHaveValue('Hello');
+});
+
+test('a title becomes a template that fills in the date and time', async ({ page }, { project }) => {
+  test.skip(project.name === 'phone' || project.name === 'tablet', 'Only Pro has it');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  await writeTitle(page, 'Hello');
+  await page.getByRole('button', { name: /^(Add it|Done)$/ }).click();
+  await page.getByRole('button', { name: 'Save as template' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Save as template' });
+  await dialog.getByRole('textbox', { name: 'Name of the template' }).fill('When');
+  await dialog.getByRole('textbox', { name: 'Title' }).fill('');
+  await dialog.getByRole('button', { name: '+ Time', exact: true }).click();
+  await dialog.getByRole('button', { name: '+ Date' }).click();
+  await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('{time} {date}');
+  await dialog.getByRole('button', { name: '24 hours' }).click();
+  await dialog.getByRole('group', { name: 'Date' }).getByRole('button').last().click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Title/ }).first().click();
+  await page.getByRole('button', { name: 'Add When' }).click();
+  await expect(page.getByRole('region', { name: 'Timeline' }).locator('[aria-label]').filter({ hasText: /\d\d:\d\d \d{4}-\d\d-\d\d/ }).first()).toBeVisible();
+  // The clip has no date of its own, so nobody should trust this one blindly
+  await expect(page.getByText('This is the date of its file')).toBeVisible();
+  await page.getByRole('button', { name: 'Same look for all' }).click();
+  await expect(page.getByText('The other title from this template looks the same now.')).toBeVisible();
+  // It is there for the next video too, until someone removes it
+  await waitForSave(page);
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit words' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Title/ }).first().click();
+  await page.getByRole('button', { name: 'Remove When' }).click();
+  await page.getByRole('button', { name: 'Delete When?' }).click();
+  await expect(page.getByRole('button', { name: 'Add When' })).toHaveCount(0);
+});
+
+test('a change made while the fonts of a title load stays', async ({ page }, { project }) => {
+  test.skip(project.name !== 'desktop');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  await writeTitle(page, 'Hello');
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await page.getByRole('button', { name: 'Save as template' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Name of the template' }).fill('Again');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  // Like a slow connection, until the test lets them go
+  const waiting: (() => void)[] = [];
+  await page.exposeFunction('waitForFonts', () => new Promise<void>((resolve) => waiting.push(resolve)));
+  await page.evaluate(() => {
+    const load = FontFace.prototype.load;
+    FontFace.prototype.load = async function () {
+      await (window as unknown as { waitForFonts: () => Promise<void> }).waitForFonts();
+      return load.call(this);
+    };
+  });
+  const changeMeanwhile = async (title: string, titles: number, clips: number) => {
+    await getClips(page, 'clip.mp4').first().click();
+    await page.getByRole('button', { name: 'Duplicate', exact: true }).first().click();
+    await expect(getClips(page, 'clip.mp4')).toHaveCount(clips);
+    await expect(getClips(page, title)).toHaveCount(titles - 1);
+    waiting.splice(0).forEach((go) => go());
+    await expect(getClips(page, title)).toHaveCount(titles);
+    await expect(getClips(page, 'clip.mp4')).toHaveCount(clips);
+    await page.keyboard.press('Escape');
+  };
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Title/ }).first().click();
+  await page.getByRole('button', { name: 'Add Again' }).click();
+  await changeMeanwhile('Hello', 2, 2);
+  await writeTitle(page, 'Later');
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await changeMeanwhile('Later', 1, 3);
+});
+
+test('a video opens again where someone left it', async ({ page }) => {
+  await makeVideo(page, 'clip.mp4', 'photo.jpg');
+  await openTab(page, 'Edit');
+  await page.getByRole('button', { name: 'Zoom in' }).first().click();
+  await playForAMoment(page);
+  await writeTitle(page, 'Hello');
+  await page.getByRole('button', { name: /^(Add it|Done)$/ }).click();
+  const title = getClips(page, 'Hello');
+  await expect(title).toHaveCount(1);
+  const read = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith('everspass-video-view:'))?.[1]);
+  await page.waitForTimeout(1200);
+  const view = await read();
+  const width = (await title.boundingBox())!.width;
+  expect(JSON.parse(view ?? '{}')).toMatchObject({ page: 'edit', time: expect.any(Number) });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Edit words' })).toBeVisible();
+  await expect.poll(async () => (await title.boundingBox())?.width).toBeCloseTo(width, 0);
+  await page.waitForTimeout(1200);
+  expect(await read()).toBe(view);
+  await openTab(page, 'Color');
+  await page.waitForTimeout(1200);
+  await page.reload();
+  await expect(title).toHaveCount(1);
+  await expect(page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Color', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeDisabled();
+});
+
+test('a style without a title leaves no empty row behind', async ({ page }, { project }) => {
+  test.skip(['phone', 'tablet'].includes(project.name), 'Only Pro asks for the title of a style');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  const rows = page.locator('[data-row="text"]');
+  for (const { words, count } of [{ words: 'Our day', count: 1 }, { words: '', count: 0 }]) {
+    await page.getByRole('button', { name: 'Styles', exact: true }).click();
+    await page.getByRole('dialog').getByRole('textbox', { name: 'Title', exact: true }).fill(words);
+    await page.getByRole('dialog').getByRole('button', { name: 'Make my video' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(getClips(page, 'Our day')).toHaveCount(count);
+    await expect(rows).toHaveCount(count);
+  }
+});
+
+test('a point shows its time while it is dragged', async ({ page }, { project }) => {
+  test.skip(['phone', 'tablet'].includes(project.name), 'Fades of a clip are in Pro');
+  await makeVideo(page, 'clip.mp4');
+  // A click of the test tool itself can scroll the timeline out of place when the computer is busy
+  const clip = (await getClips(page, 'clip.mp4').boundingBox())!;
+  await page.mouse.click(clip.x + clip.width / 2, clip.y + clip.height / 2);
+  await openTab(page, 'Edit');
+  if (!(await page.getByRole('button', { name: 'Fade in' }).first().isVisible())) {
+    await page.getByRole('button', { name: 'Opacity and fades', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Fade in' }).first().click();
+
+  const point = getClips(page, 'clip.mp4').locator('[data-key]').nth(1);
+  const time = page.locator('[data-key-time]');
+  await expect(time).toHaveCount(0);
+  const spot = (await point.boundingBox())!;
+  const [x, y] = [spot.x + spot.width / 2, spot.y + spot.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y, { steps: 4 });
+  await expect(time).toHaveText(/^0:01:\d\d$/);
+  await page.mouse.move(x + 60, y, { steps: 4 });
+  await expect(time).toHaveText(/^0:02:\d\d$/);
+  await expect(time).toBeInViewport({ ratio: 1 });
+  await page.mouse.up();
+  await expect(time).toHaveCount(0);
+});
+
+test('the tools of Pro have titles, and opacity and fades are one tool', async ({ page }, { project }) => {
+  test.skip(['phone', 'tablet'].includes(project.name), 'Only Pro has titles above its tools');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  const getTool = (section: string, name: string) => page.locator('[data-tool-panel]').getByRole('group', { name: section, exact: true }).getByRole('button', { name, exact: true });
+  await expect(getTool('Add', 'Title')).toBeVisible();
+  await expect(getTool('Whole video', 'Fades')).toBeAttached();
+
+  const clip = (await getClips(page, 'clip.mp4').boundingBox())!;
+  await page.mouse.click(clip.x + clip.width / 2, clip.y + clip.height / 2);
+  await expect(getTool('Cut', 'Split')).toBeVisible();
+  await expect(getTool('Sound', 'Volume')).toBeAttached();
+  await expect(getTool('Picture', 'Opacity')).toHaveCount(0);
+  await getTool('Picture', 'Opacity and fades').click();
+  const opacity = page.getByRole('slider', { name: /^Opacity/ });
+  await expect(opacity).toBeInViewport();
+  const picture = page.getByRole('group', { name: 'Picture', exact: true }).getByRole('button', { name: 'Fade in' });
+  await expect(picture).toBeInViewport();
+  expect((await opacity.boundingBox())!.y).toBeGreaterThan((await picture.boundingBox())!.y);
+  await opacity.click();
+  await expect(opacity).toHaveValue(/^0\.(49|5|51)$/);
 });
 
 test('the video downloads as an MP4 that plays', async ({ page }) => {

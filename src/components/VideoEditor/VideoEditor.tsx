@@ -15,6 +15,7 @@ import { changeEditorMode } from '@/lib/videoEditor/editorMode';
 import type { AddedFile } from '@/lib/videoEditor/linkedFiles';
 import { ProjectError } from '@/lib/videoEditor/convertProject';
 import { needsReload } from '@/lib/videoEditor/ownParts';
+import { forgetView } from '@/lib/videoEditor/lastView';
 import { deleteProject, listProjects, removeCopies, saveProject, updateProject } from '@/lib/videoEditor/storage';
 import { createId, createTimeline } from '@/lib/videoEditor/timeline';
 import type { ProjectProblem, Shape, VideoProject } from '@/lib/videoEditor/types';
@@ -281,6 +282,7 @@ const VideoEditor = () => {
     setProjects((current) => current.filter((item) => item.id !== id));
     // One that couldn't be deleted comes back
     await deleteProject(id).catch(() => undefined);
+    forgetView(id);
     changeGuided(id, null);
     await refresh();
   };

@@ -1,13 +1,13 @@
 import { sortBy } from 'lodash-es';
+import { findFont, type FontId } from './fonts';
 import { isAudible } from './levels';
 import { getLength, getSpan, getSpeed, getTrack, getVideoClips } from './timeline';
-import type { FontName } from './titles';
 import { toSeconds, toTicks, type Captions, type CaptionWord, type Clip, type Media, type Timeline } from './types';
 
 export interface CaptionStyle {
   id: string;
   name: string;
-  font: FontName;
+  font: FontId;
   weight: number;
   /** As a part of the frame's short side. */
   size: number;
@@ -38,6 +38,12 @@ export const CAPTION_STYLES: CaptionStyle[] = [
 ];
 
 export const getCaptionStyle = (id: string): CaptionStyle => CAPTION_STYLES.find((style) => style.id === id) ?? CAPTION_STYLES[0];
+
+/** The style of these captions, with the font someone chose instead of its own. */
+export const getStyleOf = ({ style: id, font }: Pick<Captions, 'style' | 'font'>): CaptionStyle => {
+  const style = getCaptionStyle(id);
+  return { ...style, font: findFont(font) ?? style.font };
+};
 
 /** A pause this long, in seconds, starts another caption. */
 const PAUSE = 0.55;

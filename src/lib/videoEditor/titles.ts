@@ -1,37 +1,13 @@
 import { clamp } from 'lodash-es';
+import { findFont, getFont, isFontKnown, isFontLoaded, loadFont, loadOwnFonts, type FontId } from './fonts';
 import { drawSticker } from './stickers';
 import type { TitleAway, TitleBacking, TitleMotion, TitleText } from './types';
 
 export const DARK_BOX = 'rgb(12 14 12 / 0.72)';
 const LIGHT_BOX = 'rgb(255 255 255 / 0.86)';
 
-interface Font {
-  family: string;
-  source: string;
-  weight: string;
-  style?: string;
-}
-
-const HOST = 'https://fonts.gstatic.com/s/';
-const FONTS = {
-  montserrat: { family: 'Editor Montserrat', source: 'montserrat/v31/JTUSjIg1_i6t8kCHKm459WlhyyTh89Y.woff2', weight: '400 800' },
-  playfair: { family: 'Editor Playfair', source: 'playfairdisplay/v40/nuFiD-vYSZviVYUb_rj3ij__anPXDTzYgEM86xQ.woff2', weight: '400 800' },
-  playfairItalic: { family: 'Editor Playfair Italic', source: 'playfairdisplay/v40/nuFkD-vYSZviVYUb_rj3ij__anPXDTnogkk7yRZrPA.woff2', weight: '400 800' },
-  anton: { family: 'Editor Anton', source: 'anton/v27/1Ptgg87LROyAm3Kz-C8CSKlv.woff2', weight: '400' },
-  bebas: { family: 'Editor Bebas', source: 'bebasneue/v16/JTUSjIg69CK48gW7PXoo9WlhyyTh89Y.woff2', weight: '400' },
-  pacifico: { family: 'Editor Pacifico', source: 'pacifico/v23/FwZY7-Qmy14u9lezJ-6H6MmBp0u-.woff2', weight: '400' },
-  marker: { family: 'Editor Marker', source: 'permanentmarker/v16/Fh4uPib9Iyv2ucM6pGQMWimMp004La2Cf5b6jlg.woff2', weight: '400' },
-  abril: { family: 'Editor Abril', source: 'abrilfatface/v25/zOL64pLDlL1D99S8g8PtiKchq-dmjcDidBc.woff2', weight: '400' },
-  mono: { family: 'Editor Mono', source: 'spacemono/v17/i7dMIFZifjKcF5UAWdDRaPpZUFWaHi6WZ3Q.woff2', weight: '700' },
-  cinzel: { family: 'Editor Cinzel', source: 'cinzel/v26/8vIJ7ww63mVu7gt79mT7PkRXMw.woff2', weight: '400 800' },
-  vibes: { family: 'Editor Vibes', source: 'greatvibes/v21/RWmMoKWR9v4ksMfaWd_JN9XFiaQoDmlr.woff2', weight: '400' },
-  archivoBlack: { family: 'Editor Archivo Black', source: 'archivoblack/v23/HTxqL289NzCGg4MzN6KJ7eW6CYyF_jzx13E.woff2', weight: '400' },
-  caveat: { family: 'Editor Caveat', source: 'caveat/v23/Wnz6HAc5bAfYB2Q7ZjYYiAzcPA.woff2', weight: '500 700' },
-} satisfies Record<string, Font>;
-export type FontName = keyof typeof FONTS;
-
 interface Line {
-  font: FontName;
+  font: FontId;
   weight: number;
   /** Everything is a part of the frame's short side. */
   size: number;
@@ -63,6 +39,13 @@ export interface TitleDesign {
 }
 
 export const TITLE_DESIGNS: TitleDesign[] = [
+  {
+    id: 'basic',
+    name: 'Basic',
+    title: { font: 'inter', weight: 600, size: 0.1, spacing: 0 },
+    subtitle: { font: 'inter', weight: 500, size: 0.05, spacing: 0 },
+    gap: 0.014, align: 'middle', y: 0.5, motion: 'none', backing: 'shadow', color: '#ffffff',
+  },
   {
     id: 'wide',
     name: 'Wide',
@@ -163,39 +146,33 @@ export const TITLE_DESIGNS: TitleDesign[] = [
   },
 ];
 
-export const getTitleDesign = (id: string): TitleDesign => TITLE_DESIGNS.find((design) => design.id === id) ?? TITLE_DESIGNS[0];
+/** Saved titles can have a design that doesn't exist anymore. */
+const USUAL_DESIGN = 'wide';
 
-const loading = new Map<FontName, Promise<void>>();
-const loaded = new Set<FontName>();
+export const getTitleDesign = (id: string): TitleDesign => (TITLE_DESIGNS.find((design) => design.id === id) ?? TITLE_DESIGNS.find((design) => design.id === USUAL_DESIGN))!;
 
-export const loadFont = (name: FontName): Promise<void> => {
-  const { family, source, weight } = FONTS[name];
-  const promise =
-    loading.get(name) ??
-    new FontFace(family, `url(${HOST}${source})`, { weight }).load().then((face) => {
-      document.fonts.add(face);
-      loaded.add(name);
-    });
-  loading.set(name, promise);
-  // Without a connection it can try again later
-  promise.catch(() => loading.delete(name));
-  return promise;
+type Lettered = Pick<TitleText, 'design' | 'font'>;
+
+/** The design of a title, with the font someone chose instead of its own. */
+export const getDesignOf = ({ design: id, font }: Lettered): TitleDesign => {
+  const design = getTitleDesign(id);
+  const own = findFont(font);
+  return own ? { ...design, title: { ...design.title, font: own }, subtitle: { ...design.subtitle, font: own } } : design;
 };
 
-/** Gets a design's letters ready. Without a connection, the title shows in the device's own letters. */
-export const loadTitleFonts = async (id: string): Promise<void> => {
-  const { title, subtitle } = getTitleDesign(id);
+/** Gets a title's letters ready. Without a connection, it shows in the device's own letters. */
+export const loadTitleFonts = async (text: Lettered): Promise<void> => {
+  if (!isFontKnown(text.font)) {
+    await loadOwnFonts();
+  }
+  const { title, subtitle } = getDesignOf(text);
   await Promise.all([title, subtitle].map(({ font }) => loadFont(font).catch(() => undefined)));
 };
 
-export const hasTitleFonts = (id: string): boolean => {
-  const { title, subtitle } = getTitleDesign(id);
-  return loaded.has(title.font) && loaded.has(subtitle.font);
+export const hasTitleFonts = (text: Lettered): boolean => {
+  const { title, subtitle } = getDesignOf(text);
+  return isFontKnown(text.font) && isFontLoaded(title.font) && isFontLoaded(subtitle.font);
 };
-
-export const isFontLoaded = (name: FontName): boolean => loaded.has(name);
-
-export const getFont = ({ font, weight }: Pick<Line, 'font' | 'weight'>, size: number): string => `${weight} ${size}px "${FONTS[font].family}", Archivo, "Helvetica Neue", Arial, sans-serif`;
 
 const getLetters = (text: string, { isUpper }: Line): string[] => [...(isUpper ? text.toLocaleUpperCase() : text)];
 
@@ -249,7 +226,7 @@ export const getBackingOf = ({ design, backing }: TitleText): TitleBacking => ba
 const mixDark = (color: string, part: number): string => `rgb(${[1, 3, 5].map((at) => Math.round((Number.parseInt(color.slice(at, at + 2), 16) || 0) * part)).join(' ')})`;
 
 /** Dark letters need something bright around them, and bright ones something dark. */
-const isDark = (color: string): boolean => {
+export const isDark = (color: string): boolean => {
   const [red, green, blue] = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16) || 0);
   return red * 0.3 + green * 0.59 + blue * 0.11 < 110;
 };
@@ -277,8 +254,8 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
   if (text.sticker) {
     return drawSticker(text, frameWidth, frameHeight);
   }
-  const { title, subtitle, design: id, color } = text;
-  const design = getTitleDesign(id);
+  const { title, subtitle, color } = text;
+  const design = getDesignOf(text);
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   if (!context || (!title.trim() && !subtitle.trim())) {

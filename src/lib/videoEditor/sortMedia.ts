@@ -103,9 +103,13 @@ const readPhotoDate = async (file: Blob): Promise<number | null> => {
   return dates.length > 0 ? Math.min(...dates) : null;
 };
 
-/** When it was filmed, in milliseconds, or the file's own date when it doesn't say. */
-export const findFilmedAt = async ({ input, video, original, picture }: OpenMedia, file: Blob): Promise<number | null> => {
-  const saved = file instanceof File && isDate(file.lastModified) ? file.lastModified : null;
-  const reading = picture ? readPhotoDate(file) : (video || original) && input instanceof Input ? readVideoDate(input, saved) : null;
-  return (await reading?.catch(() => null)) ?? saved;
+const getSavedAt = (file: Blob): number | null => (file instanceof File && isDate(file.lastModified) ? file.lastModified : null);
+
+/** When it was filmed, in milliseconds, or null when the file doesn't say. */
+export const readFilmedAt = async ({ input, video, original, picture }: OpenMedia, file: Blob): Promise<number | null> => {
+  const reading = picture ? readPhotoDate(file) : (video || original) && input instanceof Input ? readVideoDate(input, getSavedAt(file)) : null;
+  return (await reading?.catch(() => null)) ?? null;
 };
+
+/** When it was filmed, in milliseconds, or the file's own date when it doesn't say. */
+export const findFilmedAt = async (open: OpenMedia, file: Blob): Promise<number | null> => (await readFilmedAt(open, file)) ?? getSavedAt(file);

@@ -1,9 +1,10 @@
 import { clamp, partition } from 'lodash-es';
 import { DRAFT_ID, findMask, hasDraft, type Mask, type Point } from './behind';
 import { drawCaption } from './captionArt';
-import { getCaptionAt, getCaptionPlace, getCaptionStyle, type CaptionLine } from './captions';
+import { getCaptionAt, getCaptionPlace, getCaptionStyle, getStyleOf, type CaptionLine } from './captions';
 import { findInPicture, type ItemColor, type ItemMotion, type SceneItem } from './compositor';
 import { getEffect, joinMotions } from './effects';
+import { isFontKnown, isFontLoaded, loadFont, loadOwnFonts } from './fonts';
 import { moveAcross } from './framing';
 import { getLight } from './levels';
 import { getKeptView } from './keepInPlace';
@@ -14,7 +15,7 @@ import type { Painter, PictureCopy } from './painter';
 import { getSteady } from './steady';
 import { getLoop } from './stickers';
 import { getMediaTime, getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
-import { countShown, drawTitle, getApart, getAwayOf, getMotionOf, getTitleMotion, hasTitleFonts, isFontLoaded, loadFont, loadTitleFonts } from './titles';
+import { countShown, drawTitle, getApart, getAwayOf, getDesignOf, getMotionOf, getTitleMotion, hasTitleFonts, loadTitleFonts } from './titles';
 import { getTransition } from './transitions';
 import { SHAPE_RATIOS, toSeconds, type Clip, type Timeline } from './types';
 
@@ -261,11 +262,11 @@ export class SceneArt {
       return null;
     }
     const { width, height } = this.painter.getSize();
-    const isReady = text.sticker !== undefined || hasTitleFonts(text.design);
+    const isReady = text.sticker !== undefined || hasTitleFonts(text);
     if (!isReady) {
-      void loadTitleFonts(text.design).then(() => hasTitleFonts(text.design) && this.onReady());
+      void loadTitleFonts(text).then(() => hasTitleFonts(text) && this.onReady());
     }
-    const key = JSON.stringify([text, width, height, isReady, shown, apart]);
+    const key = JSON.stringify([text, getDesignOf(text).title.font, width, height, isReady, shown, apart]);
     const known = this.titles.get(key);
     if (known && this.painter.holds(known.copy)) {
       return known;
@@ -289,14 +290,14 @@ export class SceneArt {
     if (!captions) {
       return null;
     }
-    const style = getCaptionStyle(captions.style);
+    const style = getStyleOf(captions);
     const { width, height } = this.painter.getSize();
-    const isReady = isFontLoaded(style.font);
+    const isReady = isFontKnown(captions.font) && isFontLoaded(style.font);
     if (!isReady) {
-      void loadFont(style.font).then(this.onReady, () => undefined);
+      void loadOwnFonts().then(() => loadFont(getStyleOf(captions).font)).then(this.onReady, () => undefined);
     }
     const texts = line.words.map(({ text }) => text);
-    const key = JSON.stringify([texts, style.active === 'none' ? 0 : active, style.id, captions.color, captions.activeColor, captions.size, width, height, isReady]);
+    const key = JSON.stringify([texts, style.active === 'none' ? 0 : active, style.id, style.font, captions.color, captions.activeColor, captions.size, width, height, isReady]);
     const known = this.captions.get(key);
     if (known && this.painter.holds(known.copy)) {
       return known;

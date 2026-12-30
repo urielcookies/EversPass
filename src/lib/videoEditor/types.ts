@@ -44,6 +44,8 @@ export interface TitleText {
   title: string;
   subtitle: string;
   design: string;
+  /** Where it's not the one of the design. */
+  font?: string;
   /** Like #ffffff. */
   color: string;
   /** How it comes in, where that's not how the design does it. */
@@ -52,6 +54,8 @@ export interface TitleText {
   away?: TitleAway;
   /** What helps to read it on a bright or busy picture, where that's not what the design has. */
   backing?: TitleBacking;
+  /** The one it was made from, by its id. */
+  template?: string;
   /** A picture instead of words: one of the shapes, or an emoji. The title is only its name then. */
   sticker?: string;
   /** What a sticker does again and again. */
@@ -306,6 +310,8 @@ export interface Captions {
   y?: number;
   /** How many times larger than the style has it. */
   size?: number;
+  /** Where it's not the one of the style. */
+  font?: string;
   color?: string;
   /** For the word that is being said, when the style lights it up. */
   activeColor?: string;

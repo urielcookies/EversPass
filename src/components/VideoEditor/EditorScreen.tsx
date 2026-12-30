@@ -57,6 +57,7 @@ import { describeClips } from '@/lib/videoEditor/describeClips';
 import { $preview } from '@/lib/videoEditor/lightPreview';
 import { startSteps } from '@/lib/videoEditor/colorSteps';
 import { startKeep } from '@/lib/videoEditor/keepInPlace';
+import { readView, saveView } from '@/lib/videoEditor/lastView';
 import { getCamera, withoutColors } from '@/lib/videoEditor/looks';
 import { $luts } from '@/lib/videoEditor/luts';
 import { findStripCell } from '@/lib/videoEditor/strips';
@@ -112,6 +113,7 @@ import ClipMenu, { type MenuAction } from './ClipMenu';
 import ExportDialog from './ExportDialog';
 import ClipsLoading from './ClipsLoading';
 import FailedFiles from './FailedFiles';
+import FileInfo from './FileInfo';
 import FilePreview, { EmptyPreview, pressPlayerKey, type FilePreviewHandle } from './FilePreview';
 import { formatFrames, formatTime } from './formatTime';
 import FrameBox from './FrameBox';
@@ -167,6 +169,8 @@ interface EditorScreenProps {
 
 const SAVE_DELAY_MS = 400;
 const COVER_DELAY_MS = 4_000;
+/** A browser that closes by itself doesn't say so first. */
+const VIEW_DELAY_MS = 1_000;
 const MESSAGE_MS = 4_000;
 /** Longer messages stay longer, for each letter. */
 const LETTER_MS = 65;
@@ -284,8 +288,10 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   // Upright there's no room for every control. Sideways there is, also for people who only turned their phone
   const isSimple = isUpright || (savedMode === 'simple' && !isSideways);
   const [name, setName] = useState(project.name);
+  /** Where someone was the last time. The questions always begin at their own place. */
+  const [lastView] = useState(() => (isGuided || firstFiles ? null : readView(project.id)));
   /** The one that was clicked last is the last one. */
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => (lastView?.selectedIds ?? []).filter((id) => project.timeline.clips.some((clip) => clip.id === id)));
   const setSelectedId = useCallback((id: string | null) => setSelectedIds(id ? [id] : []), []);
   const [player, setPlayer] = useState<Player | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -307,6 +313,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const [isBeatOpen, setIsBeatOpen] = useState(false);
   /** Only on a phone that is held upright. Everywhere else the list has a tab next to the video. */
   const [isMediaOpen, setIsMediaOpen] = useState(false);
+  const [aboutId, setAboutId] = useState<string | null>(null);
   /** The folder of the list that is open, or an empty text for the top of it. */
   const [folder, setFolder] = useState('');
   const [wantsMoreRoom, setWantsMoreRoom] = useState(false);
@@ -407,6 +414,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     };
   }, [getOpen, isLoading, timeline]);
 
+  const hasReturnedRef = useRef(false);
   const getCanvas = useCallback(() => canvasRef.current, []);
   const subscribeTime = useCallback((onTime: (time: number) => void) => {
     timeListenersRef.current.add(onTime);
@@ -448,12 +456,17 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           );
         },
       });
+      // Only the first time, because it can start again while the video is open
+      if (lastView && !hasReturnedRef.current) {
+        created.seek(Math.min(lastView.time, getLength(timelineRef.current)));
+      }
+      hasReturnedRef.current = true;
       setPlayer(created);
       return () => created.dispose();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The video preview could not start.');
     }
-  }, [getShown, setIsPaused]);
+  }, [getShown, lastView, setIsPaused]);
 
   // Otherwise people would think the editor is slow
   const knowsPowerRef = useRef(false);
@@ -755,6 +768,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
 
   const close = async () => {
     player?.pause();
+    keepViewRef.current();
     if (isEmpty && !isLoading && allMedia.length === 0) {
       // Nothing was ever added, so there's nothing to keep
       pendingRef.current = null;
@@ -1651,6 +1665,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     name,
     isPro: !isSimple,
     hasList: !isUpright,
+    start: lastView,
+    writesOnVideo: isSideways,
     hasValues: !isCompact && !isSimple,
     byId,
     selected,
@@ -1688,6 +1704,28 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     getCanvas,
   });
 
+  /** Another layout has a timeline of its own, which shows all of the video. */
+  const hasShownRef = useRef(false);
+  useEffect(() => {
+    hasShownRef.current ||= timelineViewRef.current !== null;
+  });
+  const keepViewRef = useRef(() => undefined as void);
+  keepViewRef.current = () => {
+    const view = timelineViewRef.current?.getView();
+    if (view && player && !isEmpty && !isGuideOpen && !tool) {
+      saveView(project.id, { ...view, time: player.getTime(), selectedIds, page: editTools.page, tray: editTools.trayName });
+    }
+  };
+  useLayoutEffect(() => {
+    const save = () => keepViewRef.current();
+    const timer = window.setInterval(save, VIEW_DELAY_MS);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', save);
+    };
+  }, []);
+
   /** Something else has the place of the tools and the timeline. */
   const hidesTools = tool !== null || isGuideOpen;
   useEffect(() => {
@@ -1714,7 +1752,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     }
   }, [isPlaying, isWideMedia, setTab]);
   // A video that was started already opens with its picture
-  const startsWithVideoRef = useRef(!isEmpty && !isCompact && !isSimple);
+  const startsWithVideoRef = useRef(!isEmpty && !isCompact && !isSimple && !lastView?.page);
   useLayoutEffect(() => {
     if (startsWithVideoRef.current) {
       startsWithVideoRef.current = false;
@@ -1792,6 +1830,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     },
     onUse: (item: Media) => putInVideo([item]),
     onUseAll: (items: Media[]) => putInVideo(items),
+    onAbout: setAboutId,
     getPart: (id: string) => parts[id],
   };
   /** Next to the timeline, files can be dragged there. */
@@ -2351,6 +2390,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           )}
           <TimelineView
             ref={timelineViewRef}
+            startView={hasShownRef.current ? null : lastView}
             timeline={timeline}
             byId={byId}
             isLoading={isLoading}
@@ -2376,6 +2416,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
             isLow={isSideways}
             height={isCompact ? null : timelineHeight}
             isSimple={isSimple}
+            formatClock={formatClock}
             onAddSong={() => void chooseFiles(['audio'], 'song')}
             onAddTitle={editTools.addTitle}
             onSelect={selectToEdit}
@@ -2427,6 +2468,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
         />
       )}
       {isMediaOpen && isUpright && <MediaDialog {...mediaList} onClose={() => setIsMediaOpen(false)} />}
+      {aboutId && byId[aboutId] && <FileInfo media={byId[aboutId]} getOpen={getOpen} onClose={() => setAboutId(null)} />}
       {isExportOpen && (
         <ExportDialog
           name={name}

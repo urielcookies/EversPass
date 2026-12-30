@@ -142,7 +142,7 @@ const StyleDialog = ({ timeline, byId, isSimple, isListening, onApply, onClose }
         value={pace}
         onChange={setPace}
       />
-      <Button variant="primary-cta" className="h-12 w-full text-base" disabled={isListening} onClick={() => void loadTitleFonts(style.title).then(() => onApply(applyStyle(timeline, getStyleSources(timeline, byId), byId, style, { title, subtitle, pace, placeTitle: getTitlePlace })))}>
+      <Button variant="primary-cta" className="h-12 w-full text-base" disabled={isListening} onClick={() => void loadTitleFonts({ design: style.title }).then(() => onApply(applyStyle(timeline, getStyleSources(timeline, byId), byId, style, { title, subtitle, pace, placeTitle: getTitlePlace })))}>
         {isListening ? t('Listening to your song') : t('Make my video')}
       </Button>
       {name === null ? (

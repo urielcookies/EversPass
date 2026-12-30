@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { isEqual } from 'lodash-es';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useFingerSlide } from '@/components/VideoEditor/controls';
 import { usePageText } from '@/i18n/usePageText';
 import { renderLooks } from '@/lib/editor/exportImage';
 import { applyStrength, BASIC_PRESETS, FILM_PRESETS, findStrength, type Preset } from '@/lib/editor/presets';
@@ -73,6 +74,13 @@ const PresetStrip = ({
     adjustable && !isUnedited ? (findStrength(adjustable.adjustments, adjustments) ?? 0) : 0;
   const canAdjust = adjustable !== undefined && !isEqual(adjustable.adjustments, DEFAULT_ADJUSTMENTS);
 
+  const finger = useFingerSlide(strength, (event) => {
+    if (adjustable) {
+      setLastUsedId(adjustable.id);
+      onStrengthChange(applyStrength(adjustable.adjustments, event.target.valueAsNumber));
+    }
+  });
+
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
     const name = newName?.trim();
@@ -91,17 +99,17 @@ const PresetStrip = ({
         max={100}
         value={strength}
         aria-label={t('Preset strength')}
-        onPointerDown={onStepEnd}
+        {...finger}
+        onPointerDown={(event) => {
+          onStepEnd();
+          finger.onPointerDown(event);
+        }}
         onKeyDown={(event) => {
           if (!event.repeat) {
             onStepEnd();
           }
         }}
-        onChange={(event) => {
-          setLastUsedId(adjustable.id);
-          onStrengthChange(applyStrength(adjustable.adjustments, event.target.valueAsNumber));
-        }}
-        className="h-6 min-w-0 flex-1 cursor-pointer accent-sky-600 dark:[color-scheme:dark]"
+        className="h-6 min-w-0 flex-1 cursor-pointer touch-pan-y accent-sky-600 dark:[color-scheme:dark]"
       />
       <span className="w-8 text-right tabular-nums">{strength}%</span>
     </label>

@@ -4,9 +4,58 @@ import { Check, ChevronRight, Circle } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
-const DropdownMenu = DropdownMenuPrimitive.Root
+const ToggleContext = React.createContext<() => void>(() => {})
 
-const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
+const DropdownMenu = ({
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Root>) => {
+  const [isOpen, setIsOpen] = React.useState(defaultOpen)
+  const isShown = open ?? isOpen
+  const change = (next: boolean) => {
+    setIsOpen(next)
+    onOpenChange?.(next)
+  }
+
+  return (
+    <ToggleContext.Provider value={() => change(!isShown)}>
+      <DropdownMenuPrimitive.Root open={isShown} onOpenChange={change} {...props} />
+    </ToggleContext.Provider>
+  )
+}
+
+/** Radix opens a menu as soon as a finger touches the button, also when that finger is scrolling. Here a finger has to tap it. */
+const DropdownMenuTrigger = React.forwardRef<
+  React.ElementRef<typeof DropdownMenuPrimitive.Trigger>,
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Trigger>
+>(({ onPointerDown, onClick, ...props }, ref) => {
+  const toggle = React.useContext(ToggleContext)
+  const isFingerRef = React.useRef(false)
+
+  return (
+    <DropdownMenuPrimitive.Trigger
+      ref={ref}
+      onPointerDown={(event) => {
+        onPointerDown?.(event)
+        isFingerRef.current = event.pointerType !== "mouse"
+        if (isFingerRef.current) {
+          event.preventDefault()
+        }
+      }}
+      onClick={(event) => {
+        onClick?.(event)
+        if (isFingerRef.current && !event.defaultPrevented) {
+          toggle()
+        }
+        isFingerRef.current = false
+      }}
+      {...props}
+    />
+  )
+})
+DropdownMenuTrigger.displayName = DropdownMenuPrimitive.Trigger.displayName
 
 const DropdownMenuGroup = DropdownMenuPrimitive.Group
 

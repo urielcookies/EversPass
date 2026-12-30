@@ -105,8 +105,8 @@ const TitlePreview = ({ text, isMoving = false, picture = null, className }: Tit
       step();
     };
     begin();
-    if (!hasTitleFonts(text.design)) {
-      void loadTitleFonts(text.design).then(() => !isGone && begin());
+    if (!hasTitleFonts(text)) {
+      void loadTitleFonts(text).then(() => !isGone && begin());
     }
     return () => {
       isGone = true;

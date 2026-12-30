@@ -10,10 +10,12 @@ const getValues = () => document.querySelector<HTMLElement>('[data-video-values]
 const getSections = (values: HTMLElement) => [...values.querySelectorAll<HTMLElement>('[data-part]')];
 
 /** Which values are on top at the right, so their tool can stay lit. */
-export const useShownPart = (/** Changes when other values show. */ shown: string | null) => {
+export const useShownPart = (/** Changes when other values show. */ shown: string | null, /** What was on top the last time. */ start?: string) => {
   const [part, setPart] = useState<string | null>(null);
   /** The sections on the way to the asked one don't count. */
   const waitRef = useRef(0);
+
+  const startRef = useRef(start);
 
   const look = () => {
     const values = getValues();
@@ -35,9 +37,16 @@ export const useShownPart = (/** Changes when other values show. */ shown: strin
   };
 
   useEffect(() => {
-    if (shown && !waitRef.current) {
-      look();
+    if (!shown || waitRef.current) {
+      return;
     }
+    const values = getValues();
+    const section = values && startRef.current && getSections(values).find(({ dataset }) => dataset.part === startRef.current);
+    if (section) {
+      section.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+    startRef.current = undefined;
+    look();
   }, [shown]);
   useEffect(() => () => window.clearTimeout(waitRef.current), []);
 

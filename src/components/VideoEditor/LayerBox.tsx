@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
 import { clamp } from 'lodash-es';
 import { usePageText } from '@/i18n/usePageText';
-import { getLayerSize } from '@/lib/videoEditor/layerBox';
-import { getBackingOf, getFont, getTitleDesign, hasTitleFonts, loadTitleFonts } from '@/lib/videoEditor/titles';
+import { getLayerSize, NO_LINES, stickToLines } from '@/lib/videoEditor/layerBox';
+import { getFont } from '@/lib/videoEditor/fonts';
+import { getBackingOf, getDesignOf, hasTitleFonts, loadTitleFonts } from '@/lib/videoEditor/titles';
 import type { Clip, Media, Place, TitleText } from '@/lib/videoEditor/types';
 import type { WrittenTitle } from './Guide';
 
@@ -19,8 +20,6 @@ interface LayerBoxProps {
   written?: WrittenTitle;
 }
 
-/** Sticks to the middle within this part of the frame. */
-const STICKY = 0.015;
 /** A finger that moves less than this, in pixels, only tapped. */
 const TAP = 10;
 /** How wide a title gets, as a part of the frame's width. */
@@ -33,7 +32,7 @@ const LARGEST = 3;
 /** The canvas draws the letters. This one is invisible over them, so the cursor is where the next letter goes. */
 const TitleField = ({ ref, written, text, scale, ratio }: { ref: Ref<HTMLTextAreaElement>; written: WrittenTitle; text: TitleText; scale: number; ratio: number }) => {
   const { t } = usePageText();
-  const { title: line, align } = getTitleDesign(text.design);
+  const { title: line, align } = getDesignOf(text);
   const widest = WIDEST * Math.max(1, ratio);
   const padding = getBackingOf(text) === 'box' ? PADDING.box : PADDING.other;
   const size = useMemo(() => {
@@ -83,17 +82,18 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
   /** Two fingers change its size and turn it. */
   const pinchRef = useRef<{ points: Map<number, { x: number; y: number }>; from: { distance: number; angle: number; place: Place } | null }>({ points: new Map(), from: null });
   const [isMoving, setIsMoving] = useState(false);
-  const [isInMiddle, setIsInMiddle] = useState({ x: false, y: false });
+  const [lines, setLines] = useState(NO_LINES);
   const [hasFonts, setHasFonts] = useState(false);
   const { place, text } = clip;
-  const design = text?.design;
 
   useEffect(() => {
-    if (design) {
-      setHasFonts(hasTitleFonts(design));
-      void loadTitleFonts(design).then(() => setHasFonts(true));
+    if (text) {
+      setHasFonts(hasTitleFonts(text));
+      void loadTitleFonts(text).then(() => setHasFonts(true));
     }
-  }, [design]);
+    // Only these say which letters it has
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text?.design, text?.font]);
 
   // The fonts change how wide a title is
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -156,12 +156,12 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
     }
     const x = clamp(drag.place.x + point.x - drag.x, 0, 1);
     const y = clamp(drag.place.y + point.y - drag.y, 0, 1);
-    const middle = { x: Math.abs(x - 0.5) < STICKY, y: Math.abs(y - 0.5) < STICKY };
-    if ((middle.x && !isInMiddle.x) || (middle.y && !isInMiddle.y)) {
+    const next = stickToLines({ ...place, x, y }, size, ratio);
+    if ((next.lines.x !== null && next.lines.x !== lines.x) || (next.lines.y !== null && next.lines.y !== lines.y)) {
       navigator.vibrate?.(8);
     }
-    setIsInMiddle(middle);
-    onChange({ ...place, x: middle.x ? 0.5 : x, y: middle.y ? 0.5 : y });
+    setLines(next.lines);
+    onChange(next.place);
   };
 
   const end = (event: PointerEvent) => {
@@ -175,7 +175,7 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
     }
     if (dragRef.current || (wasPinching && pinchRef.current.points.size === 0)) {
       dragRef.current = null;
-      setIsInMiddle({ x: false, y: false });
+      setLines(NO_LINES);
       onDone();
     }
   };
@@ -191,8 +191,8 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
           <span className="absolute inset-x-0 bottom-0 grid h-[20%] place-items-center px-3 text-center text-xs font-medium text-white">{t('Apps cover the dark parts with buttons')}</span>
         </>
       )}
-      {isInMiddle.x && <span aria-hidden className="absolute inset-y-0 left-1/2 w-px bg-amber-400" />}
-      {isInMiddle.y && <span aria-hidden className="absolute inset-x-0 top-1/2 h-px bg-amber-400" />}
+      {lines.x !== null && <span aria-hidden data-guide-line="x" className="absolute inset-y-0 w-px bg-amber-400" style={{ left: `${lines.x * 100}%` }} />}
+      {lines.y !== null && <span aria-hidden data-guide-line="y" className="absolute inset-x-0 h-px bg-amber-400" style={{ top: `${lines.y * 100}%` }} />}
       <div
         role="group"
         aria-label={t('Drag to move it')}

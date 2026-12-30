@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { useStore } from '@nanostores/react';
 import { without } from 'lodash-es';
-import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, ChevronLeft, Film, FolderPlus, ListPlus, Play, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, ChevronLeft, Film, FolderPlus, Info, ListPlus, Play, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -38,13 +38,15 @@ export interface MediaListProps {
   pickedIds?: string[];
   /** For fingers, where a tap puts the file in the video: plays it by itself first. */
   onWatch?: (id: string) => void;
+  /** Shows what the file knows about itself. */
+  onAbout: (id: string) => void;
   /** The piece of a file that someone chose, if there is one. */
   getPart?: (id: string) => FilePart | undefined;
   /** Someone right clicked a file. */
   onMenu?: (media: Media, event: MouseEvent) => void;
 }
 
-interface FilesProps extends Pick<MediaListProps, 'media' | 'usedIds' | 'folder' | 'onFolder' | 'onUse' | 'onDrag' | 'onPick' | 'pickedIds' | 'onWatch' | 'getPart' | 'onMenu'> {
+interface FilesProps extends Pick<MediaListProps, 'media' | 'usedIds' | 'folder' | 'onFolder' | 'onUse' | 'onDrag' | 'onPick' | 'pickedIds' | 'onWatch' | 'onAbout' | 'getPart' | 'onMenu'> {
   isWide: boolean;
   className?: string;
 }
@@ -126,7 +128,7 @@ const SortControls = () => {
 };
 
 /** What is in the folder that is open: its own folders first, and then its files. */
-const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, pickedIds = NO_IDS, onWatch, getPart, onMenu, isWide, className }: FilesProps) => {
+const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, pickedIds = NO_IDS, onWatch, onAbout, getPart, onMenu, isWide, className }: FilesProps) => {
   const { t } = usePageText();
   const listRef = useRef<HTMLDivElement>(null);
   const folders = listFolders(media, folder);
@@ -211,6 +213,17 @@ const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, picked
                       <span className={cn('shrink-0 tabular-nums', part ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400')}>{formatDuration(part?.duration ?? item.duration)}</span>
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    aria-label={t('About {name}', { name: item.name })}
+                    title={t('About this file')}
+                    onClick={() => onAbout(item.id)}
+                    className="absolute left-0 top-0 flex h-10 w-10 items-start justify-start rounded p-1 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                  >
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-950/75">
+                      <Info className="h-4 w-4" aria-hidden />
+                    </span>
+                  </button>
                   {onWatch && (
                     <span className="pointer-events-none absolute inset-x-0 top-0 flex aspect-video items-end justify-end">
                       <button
@@ -253,7 +266,7 @@ const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, picked
 };
 
 /** Everything added to this video, with what to do with it. With room for it, the folders get a place of their own. */
-const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, onFolder, onUse, onUseAll, onDrag, onPick, pickedIds, onWatch, getPart, onMenu, isWide = false, className }: MediaListProps & { isWide?: boolean; className?: string }) => {
+const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, onFolder, onUse, onUseAll, onDrag, onPick, pickedIds, onWatch, onAbout, getPart, onMenu, isWide = false, className }: MediaListProps & { isWide?: boolean; className?: string }) => {
   const { t } = usePageText();
   const sort = useStore($mediaSort);
   // Its last file can be gone
@@ -265,7 +278,7 @@ const MediaList = ({ media, usedIds, progress, onAddFiles, onAddFolder, folder, 
   /** Sideways there's only room for one row of them. */
   const buttonClass = 'h-10 w-full [[data-sideways]_&]:min-w-0 [[data-sideways]_&]:flex-1 [[data-sideways]_&]:gap-1 [[data-sideways]_&]:px-1.5 [[data-sideways]_&]:text-xs';
   const isBusy = progress !== null;
-  const files = <Files key={open} media={media} usedIds={usedIds} folder={open} onFolder={onFolder} onUse={onUse} onDrag={onDrag} onPick={onPick} pickedIds={pickedIds} onWatch={onWatch} getPart={getPart} onMenu={onMenu} isWide={isWide} className={className} />;
+  const files = <Files key={open} media={media} usedIds={usedIds} folder={open} onFolder={onFolder} onUse={onUse} onDrag={onDrag} onPick={onPick} pickedIds={pickedIds} onWatch={onWatch} onAbout={onAbout} getPart={getPart} onMenu={onMenu} isWide={isWide} className={className} />;
 
   const addButton = (
     <Button variant="primary-cta" className={cn(buttonClass, !isWide && 'min-w-0 flex-1')} disabled={isBusy} onClick={onAddFiles}>

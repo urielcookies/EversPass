@@ -1,6 +1,7 @@
 import { compact, groupBy, mapValues, omit, orderBy, sumBy } from 'lodash-es';
 import { convertProject, getVersion, isNewer, ProjectError } from './convertProject';
 import type { Lut } from './cube';
+import type { OwnFont } from './fonts';
 import type { Cutout, Media, VideoProject } from './types';
 
 // Its own database, so it never touches the photo editor's.
@@ -19,11 +20,15 @@ interface StoredFile {
   file?: Blob;
   link?: FileSystemFileHandle;
   cutout?: Cutout;
+  font?: OwnFont;
 }
 
 /** Cutouts are with the files, under the name of their project, so all of them can be found and deleted together. */
 const getCutoutKey = (projectId: string, id = ''): string => `cutout:${projectId}:${id}`;
 const getCutoutKeys = (projectId: string): IDBKeyRange => IDBKeyRange.bound(getCutoutKey(projectId), getCutoutKey(projectId, '\uffff'));
+
+/** Fonts someone added are with the files too, because a store of their own would need a new database version. */
+const getFontKey = (id = ''): string => `font:${id}`;
 
 const openDatabase = (): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
@@ -203,6 +208,21 @@ export const deleteLut = async (id: string): Promise<void> => {
     transaction.objectStore(LUTS).delete(id);
   });
 };
+
+/** Fonts belong to the person too. */
+export const listOwnFonts = async (): Promise<OwnFont[]> =>
+  orderBy(
+    compact(((await runTransaction<StoredFile[]>([FILES], 'readonly', (transaction) => transaction.objectStore(FILES).getAll(IDBKeyRange.bound(getFontKey(), getFontKey('\uffff'))))) ?? []).map(({ font }) => font)),
+    ({ name }) => name.toLowerCase(),
+  );
+
+export const saveOwnFont = async (font: OwnFont): Promise<void> => {
+  await runTransaction([FILES], 'readwrite', (transaction) => {
+    transaction.objectStore(FILES).put({ id: getFontKey(font.id), font } satisfies StoredFile);
+  });
+};
+
+export const deleteOwnFont = (id: string): Promise<void> => deleteFile(getFontKey(id));
 
 export interface SpaceUsed {
   /** Everything a video keeps in this browser, in bytes. */

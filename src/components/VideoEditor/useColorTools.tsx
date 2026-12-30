@@ -25,6 +25,8 @@ import { useLutPicker } from './useLutPicker';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 interface ColorToolsOptions {
+  /** What was open the last time. */
+  startTray?: string;
   timeline: Timeline;
   byId: Record<string, Media | undefined>;
   /** The selected clip, when it has a picture. */
@@ -45,7 +47,8 @@ interface ColorToolsOptions {
   onObject?: (clip: Clip, stepId?: string) => void;
 }
 
-type ColorTray = 'camera' | 'grain';
+const COLOR_TRAYS = ['camera', 'grain'] as const;
+type ColorTray = (typeof COLOR_TRAYS)[number];
 export type ColorPart = 'graph' | 'copy' | 'grain' | 'steps';
 
 interface ProToolsOptions {
@@ -200,9 +203,9 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
 };
 
 /** Looks, LUTs and everything that puts light and color right with one tap. */
-export const useColorTools = ({ timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject }: ColorToolsOptions) => {
+export const useColorTools = ({ startTray, timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject }: ColorToolsOptions) => {
   const { t } = usePageText();
-  const [tray, setTray] = useState<ColorTray | null>(null);
+  const [tray, setTray] = useState<ColorTray | null>(() => COLOR_TRAYS.find((name) => name === startTray) ?? null);
   const [isListOpen, setIsListOpen] = useState(false);
   const [isEveningOut, setIsEveningOut] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
@@ -522,6 +525,7 @@ export const useColorTools = ({ timeline, byId, target, getShown, getTime, chang
   return {
     getTools: (options: ProToolsOptions) => (isPro ? getProTools(options) : simpleTools),
     tray: getTray(),
+    trayName: tray ?? undefined,
     closeTray: () => setTray(null),
     dialogs,
     isWorking,

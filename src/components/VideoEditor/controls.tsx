@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ComponentProps, type PointerEvent, type ReactNode } from 'react';
 import { clamp } from 'lodash-es';
 import type { LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
@@ -15,6 +15,8 @@ export interface Tool {
   isShown?: boolean;
   /** It can be dragged to the timeline with a mouse. */
   onDrag?: (isDragging: boolean) => void;
+  /** The title it is under, together with the others that have the same one. */
+  section?: string;
 }
 
 export const getDragProps = (name: string, onDrag: Tool['onDrag']): Pick<ComponentProps<'button'>, 'draggable' | 'onDragStart' | 'onDragEnd'> =>
@@ -85,6 +87,86 @@ export const Chips = <T extends string | number | null>({ label, items, value, o
   </div>
 );
 
+/** A finger that goes this far sideways is sliding, and up or down it's scrolling. In pixels. */
+const SLIDE_START = 8;
+/** Its button for fingers, so it keeps up with them. In pixels. */
+const THUMB_WIDTH = 24;
+/** A tap still changes the slider for this long after the finger is gone. In milliseconds. */
+const TAP_LATE = 700;
+
+interface FingerSlide {
+  pointerId: number;
+  startValue: number;
+  /** Where it began, and then where the sliding began. */
+  x: number;
+  y: number;
+  way: 'sliding' | 'scrolling' | null;
+}
+
+/** Browsers move a slider to wherever a finger touches it. With this it only follows a finger that goes sideways, from the value it had. A mouse and keys work as always. */
+export const useFingerSlide = (value: number, onChange?: (event: ChangeEvent<HTMLInputElement>) => void) => {
+  const slideRef = useRef<FingerSlide | null>(null);
+  const liftedAtRef = useRef(-Infinity);
+  const isOursRef = useRef(false);
+
+  const setValue = (input: HTMLInputElement, next: number) => {
+    isOursRef.current = true;
+    // React only notices a change that didn't go through `value`
+    input.valueAsNumber = next;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    isOursRef.current = false;
+  };
+
+  const lift = ({ pointerId, timeStamp }: PointerEvent<HTMLInputElement>) => {
+    if (slideRef.current?.pointerId === pointerId) {
+      slideRef.current = null;
+      liftedAtRef.current = timeStamp;
+    }
+  };
+
+  return {
+    onPointerDown: ({ pointerId, pointerType, clientX, clientY }: PointerEvent<HTMLInputElement>) => {
+      if (pointerType === 'mouse') {
+        slideRef.current = null;
+        liftedAtRef.current = -Infinity;
+      } else if (!slideRef.current) {
+        slideRef.current = { pointerId, startValue: value, x: clientX, y: clientY, way: null };
+      }
+    },
+    onPointerMove: ({ pointerId, clientX, clientY, currentTarget }: PointerEvent<HTMLInputElement>) => {
+      const slide = slideRef.current;
+      if (slide?.pointerId !== pointerId || slide.way === 'scrolling') {
+        return;
+      }
+      if (!slide.way) {
+        const [across, down] = [Math.abs(clientX - slide.x), Math.abs(clientY - slide.y)];
+        if (Math.max(across, down) < SLIDE_START) {
+          return;
+        }
+        slide.way = across > down ? 'sliding' : 'scrolling';
+        slide.x = clientX;
+        return;
+      }
+      const [min, max] = [Number(currentTarget.min), Number(currentTarget.max)];
+      const moved = (clientX - slide.x) / Math.max(1, currentTarget.clientWidth - THUMB_WIDTH);
+      setValue(currentTarget, clamp(slide.startValue + moved * (max - min), min, max));
+    },
+    onPointerUp: lift,
+    onPointerCancel: (event: PointerEvent<HTMLInputElement>) => {
+      const slide = slideRef.current;
+      if (slide?.pointerId === event.pointerId && slide.way === 'sliding') {
+        setValue(event.currentTarget, slide.startValue);
+      }
+      lift(event);
+    },
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      if (isOursRef.current || (!slideRef.current && event.timeStamp - liftedAtRef.current > TAP_LATE)) {
+        onChange?.(event);
+      }
+    },
+  };
+};
+
 /** The bar and the button are drawn here, because every browser draws its own differently. */
 const RANGE_CLASS =
   'cursor-pointer touch-pan-y appearance-none rounded-full bg-transparent [--bar:theme(colors.slate.300)] [--fill:theme(colors.sky.500)] [--thumb:1rem] focus-visible:outline-none dark:[--bar:theme(colors.slate.700)] [@media(pointer:coarse)]:[--thumb:1.5rem] [&::-moz-range-thumb]:box-border [&::-moz-range-thumb]:h-[--thumb] [&::-moz-range-thumb]:w-[--thumb] [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-solid [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-slate-900 dark:[&::-moz-range-thumb]:border-slate-950 dark:[&::-moz-range-thumb]:bg-slate-50 [&::-moz-range-track]:bg-transparent [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:box-border [&::-webkit-slider-thumb]:h-[--thumb] [&::-webkit-slider-thumb]:w-[--thumb] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-solid [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-slate-900 dark:[&::-webkit-slider-thumb]:border-slate-950 dark:[&::-webkit-slider-thumb]:bg-slate-50 focus-visible:[&::-moz-range-thumb]:ring-2 focus-visible:[&::-moz-range-thumb]:ring-sky-500 focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-sky-500';
@@ -92,7 +174,8 @@ const RANGE_CLASS =
 type RangeProps = Omit<ComponentProps<'input'>, 'type' | 'value' | 'min' | 'max'> & { value: number; min: number; max: number };
 
 /** Only the slider itself. Its color begins at zero, which is in the middle when it goes both ways. */
-export const Range = ({ value, min, max, className, style, ...rest }: RangeProps) => {
+export const Range = ({ value, min, max, className, style, onChange, onPointerUp, ...rest }: RangeProps) => {
+  const finger = useFingerSlide(value, onChange);
   // The button never leaves the bar, so its middle can't reach the ends
   const toPlace = (of: number) => `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${(clamp(of, min, max) - min) / (max - min)})`;
   const zero = clamp(0, min, max);
@@ -100,6 +183,11 @@ export const Range = ({ value, min, max, className, style, ...rest }: RangeProps
   return (
     <input
       {...rest}
+      {...finger}
+      onPointerUp={(event) => {
+        finger.onPointerUp(event);
+        onPointerUp?.(event);
+      }}
       type="range"
       min={min}
       max={max}

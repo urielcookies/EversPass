@@ -1,6 +1,6 @@
 import { clamp, countBy, maxBy, mean, minBy, range, sum, sumBy } from 'lodash-es';
 import { getBeatMarks, type BeatMark } from './beatCuts';
-import { addTitle, getLength, getMediaLength, getSpan, getSpeed, getTrack, getVideoClips, setVideos, updateTrack, VIDEO_TRACK_ID, type VideoPart } from './timeline';
+import { addTitle, getLength, getMediaLength, getSpan, getSpeed, getTrack, getVideoClips, removeClips, setVideos, updateTrack, VIDEO_TRACK_ID, type VideoPart } from './timeline';
 import { isSongFile, PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media, type Place, type Shape, type Timeline, type TitleText } from './types';
 
 type MediaById = Record<string, Media | undefined>;
@@ -430,7 +430,7 @@ export const applyStyle = (before: Timeline, given: VideoPart[], byId: MediaById
     return moment === undefined ? part : { ...part, offset: Math.round(clamp(moment, 0, Math.max(0, getMediaLength(byId[part.mediaId]) - part.duration * getSpeed(part)))) };
   });
   const hasSong = timeline.clips.some(({ mediaId }) => isSongFile(byId[mediaId]));
-  const clean: Timeline = { ...timeline, clips: timeline.clips.filter(({ isFromStyle }) => !isFromStyle) };
+  const clean = removeClips(timeline, timeline.clips.filter(({ isFromStyle }) => isFromStyle).map(({ id }) => id));
   let next = setVideos(clean, parts);
   next = {
     ...next,

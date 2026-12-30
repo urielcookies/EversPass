@@ -13,6 +13,7 @@ import type { Player } from '@/lib/videoEditor/player';
 import type { CaptionWord, Media, Timeline } from '@/lib/videoEditor/types';
 import CaptionsDialog from './CaptionsDialog';
 import CaptionWords from './CaptionWords';
+import FontPicker from './FontPicker';
 import { ColorDots, TITLE_COLORS } from './TitleDialog';
 import { Chips, Slider, toPercent, type Tool } from './controls';
 import type { ToolTray } from './ToolTabs';
@@ -93,6 +94,9 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
               )}
               <div className="shrink-0 [[data-tool-panel]_&]:w-full">
                 <Chips<string> isRow label={t('Captions')} items={CAPTION_STYLES.map((style) => ({ value: style.id, name: t(style.name) }))} value={captions.style} onChange={(style) => update({ style }, 'caption-style')} />
+              </div>
+              <div className="max-w-[26rem] shrink-0 [[data-tool-panel]_&]:w-full [[data-tool-panel]_&]:max-w-none">
+                <FontPicker value={captions.font} usual={getCaptionStyle(captions.style).font} canAdd={isPro} onChange={(font) => update({ font }, 'caption-font')} />
               </div>
               <div role="group" aria-label={t('Color')} className="flex shrink-0 gap-1.5 px-1.5">
                 {TITLE_COLORS.map((value) => (
