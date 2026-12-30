@@ -14,7 +14,7 @@ import {
   type RawDecodeResult,
 } from './rawDecoder';
 import { NO_PERSPECTIVE, type Perspective } from './perspective';
-import { createRenderer, DETAIL_REACH, hasDetail, hasEffects } from './renderer';
+import { createRenderer, DETAIL_REACH, hasDetail, hasEffects, type Region } from './renderer';
 import { createSurroundings } from './surroundings';
 import { createHealer } from './spots';
 import { DEFAULT_EDITS, type Adjustments, type CameraSettings, type Edits } from './types';
@@ -121,6 +121,23 @@ const createOutputCanvas = (
   return null;
 };
 
+/** Cuts out a part of a photo. Chrome cuts the wrong part of photos saved on their side, except when it draws them. */
+export const cutPart = async (image: ImageBitmap, { x, y, width, height }: Region): Promise<ImageBitmap> => {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  try {
+    const context = canvas.getContext('2d');
+    if (!context) {
+      throw new Error('This browser could not read the photo.');
+    }
+    context.drawImage(image, x, y, width, height, 0, 0, width, height);
+    return await createImageBitmap(canvas);
+  } finally {
+    releaseCanvas(canvas);
+  }
+};
+
 /** Draws the edited photo, cropped to fill the canvas. */
 const renderTiles = async (
   image: EditorImage,
@@ -162,7 +179,7 @@ const renderTiles = async (
         if (isRawImage(image)) {
           renderer.setImage(image, photoScale, region, image);
         } else {
-          const tile = await createImageBitmap(image, region.x, region.y, region.width, region.height);
+          const tile = await cutPart(image, region);
           renderer.setImage(tile, photoScale, region, image);
           tile.close();
         }

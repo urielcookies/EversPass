@@ -20,7 +20,7 @@ import {
   type CropDraft,
   type Point,
 } from '@/lib/editor/crop';
-import { decodeFull } from '@/lib/editor/exportImage';
+import { cutPart, decodeFull } from '@/lib/editor/exportImage';
 import { getPerspectiveStyle } from '@/lib/editor/perspective';
 import { createSurroundings } from '@/lib/editor/surroundings';
 import { $histogram, measureHistogram } from '@/lib/editor/histogram';
@@ -472,9 +472,7 @@ const EditorCanvas = ({
       };
       const part = isRawImage(full)
         ? null
-        : await createImageBitmap(full, region.x, region.y, region.width, region.height).catch(
-            () => null,
-          );
+        : await cutPart(full, region).catch(() => null);
       if (!isCurrent || !detailRendererRef.current || (!part && !isRawImage(full))) {
         part?.close();
         return;

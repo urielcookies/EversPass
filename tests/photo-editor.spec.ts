@@ -78,6 +78,76 @@ test('a RAW photo opens and downloads as a JPEG', async ({ page }) => {
   expect(picture.width / picture.height).toBeCloseTo(4 / 3, 1);
 });
 
+/** 3000 x 4000 and saved on its side, like most upright photos from phones. Every corner has its own color. */
+const SIDEWAYS_PHOTO = 'sideways-photo.jpg';
+
+test('a large photo saved on its side downloads with every part in its place', async ({ page }) => {
+  await openPhoto(page, SIDEWAYS_PHOTO);
+  const waiting = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  const data = (await readFile(await (await waiting).path())).toString('base64');
+  const picture = await page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))]));
+    const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+    const getColor = (x: number, y: number): string => {
+      context.drawImage(bitmap, x, y, 1, 1, 0, 0, 1, 1);
+      const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+      return [red, green, blue].map((value) => (value > 120 ? 1 : 0)).join('');
+    };
+    // Next to the corners, and on both sides of where the colors meet
+    const colors = [100, 1300, 1500, 2900].map((x) => [100, 1700, 1900, 3900].map((y) => getColor(x, y)));
+    return { width: bitmap.width, height: bitmap.height, colors };
+  }, data);
+  const [red, green, blue, yellow] = ['100', '010', '001', '110'];
+  expect(picture).toEqual({
+    width: 3000,
+    height: 4000,
+    colors: [
+      [red, red, blue, blue],
+      [red, red, blue, blue],
+      [green, green, yellow, yellow],
+      [green, green, yellow, yellow],
+    ],
+  });
+});
+
+test('zooming in on a photo saved on its side shows the right part', async ({ page }, { project }) => {
+  test.skip(project.name === 'phone-sideways', 'There is no room for the photo there');
+  await openPhoto(page, SIDEWAYS_PHOTO);
+  await page.getByRole('button', { name: '100%', exact: true }).click();
+  const preview = page.getByRole('img', { name: 'Photo preview' });
+  const sharpPart = preview.locator('xpath=following-sibling::canvas[1]');
+  await expect(sharpPart).toBeVisible();
+  // Away from the middle, where the wrong part would look the same
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width / 3, height / 2);
+  await page.mouse.down();
+  await page.mouse.move(width / 3 + 90, height / 2 + 120, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(1500);
+  await expect(sharpPart).toBeVisible();
+
+  const box = (await sharpPart.boundingBox())!;
+  const clip = { x: Math.max(0, box.x), y: Math.max(0, box.y), width: 0, height: 0 };
+  clip.width = Math.min(width, box.x + box.width) - clip.x;
+  clip.height = Math.min(height, box.y + box.height) - clip.y;
+  const sharp = (await page.screenshot({ clip })).toString('base64');
+  await sharpPart.evaluate((canvas) => (canvas.style.visibility = 'hidden'));
+  const soft = (await page.screenshot({ clip })).toString('base64');
+  const different = await page.evaluate(async (both) => {
+    const [first, second] = await Promise.all(
+      both.map(async (base64) => {
+        const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))]));
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        context.drawImage(bitmap, 0, 0);
+        return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      }),
+    );
+    return first.filter((value, index) => Math.abs(value - second[index]) > 60).length / first.length;
+  }, [sharp, soft]);
+  expect(different).toBeLessThan(0.01);
+});
+
 test('less light makes the downloaded photo darker', async ({ page }) => {
   await openPhoto(page);
   const before = await download(page);
