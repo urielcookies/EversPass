@@ -63,6 +63,11 @@
   <priority>0.60</priority>
 </url>
 <url>
+  <loc>https://everspass.com/es/albums</loc>
+  <lastmod>2026-12-30T00:00:00+00:00</lastmod>
+  <priority>0.70</priority>
+</url>
+<url>
   <loc>https://everspass.com/editor</loc>
   <lastmod>2026-12-30T00:00:00+00:00</lastmod>
   <priority>0.80</priority>
