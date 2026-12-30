@@ -58,6 +58,32 @@ test('clips and songs go on the timeline, and nothing is outside the screen', as
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
+for (const { device, isApple, accepted } of [
+  { device: 'an iPhone or iPad', isApple: true, accepted: '.mp3,.m4a,.wav,.aac,.flac,.ogg' },
+  { device: 'other devices', isApple: false, accepted: 'audio/*' },
+]) {
+  test(`the song button only asks for songs on ${device}`, async ({ page }) => {
+    await page.addInitScript((isAppleDevice) => {
+      // Not in Safari, and tests can't see the window it opens
+      Reflect.deleteProperty(window, 'showOpenFilePicker');
+      if (isAppleDevice) {
+        Object.defineProperty(navigator, 'vendor', { get: () => 'Apple Computer, Inc.' });
+        Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 });
+      }
+    }, isApple);
+    await start(page);
+    await page.locator('input[type="file"][multiple]').first().setInputFiles(getFile('clip.mp4'));
+    await page.getByRole('button', { name: /^Blank/ }).click();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    const choosing = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: /^Choose a song/ }).click();
+    const chooser = await choosing;
+    expect(await chooser.element().getAttribute('accept')).toBe(accepted);
+    await chooser.setFiles(getFile('song.m4a'));
+    await expect(page.getByRole('button', { name: /^song/ })).toBeVisible();
+  });
+}
+
 test('a clip can be split, and put back with undo', async ({ page }) => {
   await makeVideo(page, 'clip.mp4');
   await splitClip(page);

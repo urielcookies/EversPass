@@ -84,7 +84,10 @@ const CHROMA_422 = 2;
 const AVC_PROFILE_BYTE = 1;
 const AVC_422_PROFILE = 122;
 
-export const MEDIA_ACCEPT = 'video/*,audio/*,image/*,.mp4,.mov,.m4v,.mkv,.webm,.mp3,.m4a,.wav,.aac,.flac,.ogg';
+const SOUND_ENDINGS = ['.mp3', '.m4a', '.wav', '.aac', '.flac', '.ogg'];
+/** iPhones and iPads take "audio/*" for videos, so they gray out songs and offer the camera. */
+export const SOUND_ACCEPT = isAppleTouch ? SOUND_ENDINGS.join() : 'audio/*';
+export const MEDIA_ACCEPT = `video/*,audio/*,image/*,.mp4,.mov,.m4v,.mkv,.webm,${SOUND_ENDINGS.join()}`;
 
 /** Kinds of video that already showed a picture. Clips from one camera are all the same kind. */
 const shownKinds = new Set<string>();
@@ -238,7 +241,7 @@ const canShow = async (track: InputVideoTrack): Promise<boolean> => {
 /** Larger photos would only fill the memory, since no video is that sharp. */
 const LARGEST_PHOTO = 4096;
 
-export const isSound = (file: Blob): boolean => file.type.startsWith('audio/') || (file instanceof File && /\.(mp3|m4a|wav|aac|flac|ogg)$/i.test(file.name));
+export const isSound = (file: Blob): boolean => file.type.startsWith('audio/') || (file instanceof File && SOUND_ENDINGS.some((ending) => file.name.toLowerCase().endsWith(ending)));
 
 export const isPhoto = (file: Blob): boolean => file.type.startsWith('image/') || (file instanceof File && /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(file.name));
 

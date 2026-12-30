@@ -40,7 +40,7 @@ import { findFrameRate } from '@/lib/videoEditor/frameRates';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
 import { $editorMode, changeEditorMode, type EditorMode } from '@/lib/videoEditor/editorMode';
 import { canAddFolders, opensWithoutAsking, pickFolder, pickLinkedFiles, readChosenFolder, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
-import { isSound, MEDIA_ACCEPT } from '@/lib/videoEditor/media';
+import { isSound, MEDIA_ACCEPT, SOUND_ACCEPT } from '@/lib/videoEditor/media';
 import { getLayerSize, isOnLayer } from '@/lib/videoEditor/layerBox';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { savesPower } from '@/lib/videoEditor/powerSaving';
@@ -1054,7 +1054,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       offerProRef.current();
       await receiveFiles(files);
     } else if (fileInputRef.current) {
-      fileInputRef.current.accept = kinds.length > 2 ? MEDIA_ACCEPT : kinds.map((kind) => `${kind}/*`).join();
+      fileInputRef.current.accept = kinds.length > 2 ? MEDIA_ACCEPT : kinds.map((kind) => (kind === 'audio' ? SOUND_ACCEPT : `${kind}/*`)).join();
       fileInputRef.current.click();
     }
   };
