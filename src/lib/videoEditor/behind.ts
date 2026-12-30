@@ -24,7 +24,7 @@ export type BehindRequest =
 export type BehindAnswer = { is: 'loading'; done: number } | { is: 'done'; masks: Uint8Array[] } | { is: 'failed'; reason: string };
 
 /** The model, kept in our own storage like the one for captions. A new version gets a new folder. */
-const FILES = import.meta.env.DEV ? 'http://localhost:8136/follow/v1/' : 'https://pub-b4845214aa02440a99ce1de68ac3c904.r2.dev/follow/v1/';
+const FILES = import.meta.env.DEV ? 'http://localhost:8136/follow/v1/' : 'https://media.everspass.com/follow/v1/';
 /** The longest side of a cutout. Larger ones take more room, and their edges aren't better. */
 const LONGEST_SIDE = 1280;
 /** In seconds. Pictures closer together than this get their outline from the ones around them. */

@@ -1,5 +1,5 @@
 /** The engine and the speech model, kept in our own storage so nobody else sees who downloads them. A new version gets a new folder. */
-export const CAPTION_FILES = import.meta.env.DEV ? 'http://localhost:8136/captions/v1/' : 'https://pub-b4845214aa02440a99ce1de68ac3c904.r2.dev/captions/v1/';
+export const CAPTION_FILES = import.meta.env.DEV ? 'http://localhost:8136/captions/v1/' : 'https://media.everspass.com/captions/v1/';
 
 let checking: Promise<boolean> | null = null;
 
