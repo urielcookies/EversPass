@@ -1,0 +1,185 @@
+import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
+import { expect, getFile, test } from './site';
+
+const choose = (page: Page, ...names: string[]) => page.locator('input[type="file"]').first().setInputFiles(names.map(getFile));
+
+const start = async (page: Page, address = '/editor', title = 'Photo Editor'): Promise<void> => {
+  await page.goto(address);
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+};
+
+const openPhoto = async (page: Page, name = 'photo.jpg'): Promise<void> => {
+  await start(page);
+  await choose(page, name);
+  await expect(page.getByRole('img', { name: 'Photo preview' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+};
+
+const openTool = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name, exact: true }).click();
+
+const getSlider = (page: Page, name: string) => page.getByRole('slider', { name, exact: true });
+
+/** Downloads the photo, and measures what someone would really get. */
+const download = async (page: Page) => {
+  const waiting = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  const file = await waiting;
+  const data = (await readFile(await file.path())).toString('base64');
+  const picture = await page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes]));
+    const canvas = new OffscreenCanvas(1, 1);
+    const context = canvas.getContext('2d')!;
+    context.drawImage(bitmap, 0, 0, 1, 1);
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+    const getRed = (x: number, y: number): number => {
+      context.drawImage(bitmap, x, y, 1, 1, 0, 0, 1, 1);
+      return context.getImageData(0, 0, 1, 1).data[0];
+    };
+    return {
+      width: bitmap.width,
+      height: bitmap.height,
+      red,
+      green,
+      blue,
+      middleRed: getRed(bitmap.width / 2, bitmap.height / 2),
+      cornerRed: getRed(bitmap.width - 4, bitmap.height - 4),
+    };
+  }, data);
+  return { name: file.suggestedFilename(), ...picture };
+};
+
+test('the start screen says what it is and lets someone choose photos', async ({ page }) => {
+  await start(page);
+  await expect(page).toHaveTitle('Free Photo Editor for RAW and JPEG | EversPass');
+  await expect(page.getByRole('button', { name: 'Choose photos' })).toBeInViewport();
+});
+
+test('the start screen is in Spanish', async ({ page }) => {
+  await start(page, '/es/editor', 'Editor de fotos');
+  await expect(page).toHaveTitle('Editor de fotos gratis para RAW y JPEG | EversPass');
+});
+
+test('a photo opens with every tool, and nothing is outside the screen', async ({ page }) => {
+  await openPhoto(page);
+  for (const name of ['Presets', 'Light', 'Color', 'Detail', 'Masks', 'Retouch', 'Crop']) {
+    await expect(page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name, exact: true })).toBeInViewport();
+  }
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a RAW photo opens and downloads as a JPEG', async ({ page }) => {
+  await openPhoto(page, 'raw-photo.dng');
+  const picture = await download(page);
+  expect(picture.name).toBe('raw-photo-edited.jpg');
+  expect(picture.width / picture.height).toBeCloseTo(4 / 3, 1);
+});
+
+test('less light makes the downloaded photo darker', async ({ page }) => {
+  await openPhoto(page);
+  const before = await download(page);
+  expect(before).toMatchObject({ name: 'photo-edited.jpg', width: 960, height: 640 });
+  await openTool(page, 'Light');
+  await getSlider(page, 'Exposure').fill('-1');
+  const after = await download(page);
+  expect(after.red).toBeLessThan(before.red - 20);
+});
+
+test('an edit can be undone and done again', async ({ page }) => {
+  await openPhoto(page);
+  await openTool(page, 'Light');
+  const exposure = getSlider(page, 'Exposure');
+  await exposure.fill('1');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(exposure).toHaveValue('0');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(exposure).toHaveValue('1');
+});
+
+test('the photo and its edits are still there after a reload', async ({ page }) => {
+  await openPhoto(page);
+  await openTool(page, 'Light');
+  await getSlider(page, 'Exposure').fill('1');
+  await page.reload();
+  await expect(getSlider(page, 'Exposure')).toHaveValue('1');
+});
+
+test('the black and white preset takes the color away', async ({ page }) => {
+  await openPhoto(page);
+  await page.getByRole('button', { name: 'B&W', exact: true }).click();
+  const { red, green, blue } = await download(page);
+  expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(6);
+});
+
+test('a square crop downloads as a square', async ({ page }) => {
+  await openPhoto(page);
+  await openTool(page, 'Crop');
+  await page.getByRole('button', { name: 'Square', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  const { width, height } = await download(page);
+  expect(Math.abs(width - height)).toBeLessThanOrEqual(1);
+});
+
+test('a mask can be added, and it only changes part of the photo', async ({ page }) => {
+  await openPhoto(page);
+  const before = await download(page);
+  await openTool(page, 'Masks');
+  await page.getByRole('button', { name: 'Circle', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Move circle/ })).toBeVisible();
+  await getSlider(page, 'Exposure').fill('-2');
+  const after = await download(page);
+  expect(after.middleRed).toBeLessThan(before.middleRed - 20);
+  expect(Math.abs(after.cornerRed - before.cornerRed)).toBeLessThan(6);
+});
+
+test('a tap with Retouch removes a spot', async ({ page }) => {
+  await openPhoto(page);
+  await openTool(page, 'Retouch');
+  const dots = page.getByRole('button', { name: 'Dots', exact: true });
+  await expect(dots).toBeDisabled();
+  // The photo has a layer on top that takes the taps
+  const box = (await page.getByRole('img', { name: 'Photo preview' }).boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(dots).toBeEnabled();
+});
+
+test('the back button of the browser goes from a photo to all photos', async ({ page }) => {
+  await openPhoto(page);
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Edit photo.jpg' })).toBeVisible();
+  await expect(page).toHaveURL(/\/editor$/);
+});
+
+test('many photos can be added, and one removed', async ({ page }) => {
+  await start(page);
+  await choose(page, 'photo.jpg', 'tall-photo.jpg');
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Edit photo.jpg' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit tall-photo.jpg' }).click();
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  expect(await download(page)).toMatchObject({ width: 640, height: 960 });
+  await page.getByRole('button', { name: 'All photos', exact: true }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('button', { name: /tall-photo\.jpg$/ }).click();
+  await page.getByRole('button', { name: /^Remove/ }).click();
+  await page.getByRole('dialog', { name: 'Remove this photo?' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByRole('button', { name: 'Edit tall-photo.jpg' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit photo.jpg' })).toBeVisible();
+});
+
+test('sending to an album asks to sign in, and comes back to the editor', async ({ page }) => {
+  await openPhoto(page);
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  if (await more.isVisible()) {
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Send to album' }).click();
+  } else {
+    await page.getByRole('button', { name: 'Send to album' }).click();
+  }
+  await page.getByRole('dialog').getByRole('button', { name: 'sign in' }).click();
+  const asked = await page.evaluate(() => (window as Window & { askedToSignIn?: object }).askedToSignIn);
+  expect(asked).toMatchObject({ fallbackRedirectUrl: '/editor', signUpFallbackRedirectUrl: '/editor' });
+});
