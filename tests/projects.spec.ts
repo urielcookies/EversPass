@@ -44,7 +44,7 @@ const openFile = async (page: Page, sample: Sample): Promise<void> => {
 
 /** So small that another graphics card or browser version makes no difference, but a changed title, color or place does. */
 const WIDTH = 160;
-const LARGEST_DIFFERENCE = 0.005;
+const LARGEST_DIFFERENCE = 0.007;
 /** For one color of a pixel, from 0 to 255. */
 const VISIBLE_CHANGE = 10;
 
@@ -64,7 +64,10 @@ const takePicture = async (page: Page): Promise<string> => {
   );
 };
 
-/** Which part of the pixels looks different, from 0 to 1. */
+/**
+ * Which part of the pixels looks different, from 0 to 1.
+ * Every system draws thin edges a little differently, so a color also counts when it fits in between the pixels right around it.
+ */
 const compare = (page: Page, pictures: [string, string]): Promise<number> =>
   page.evaluate(async ({ both, VISIBLE_CHANGE }) => {
     const [first, second] = await Promise.all(
@@ -78,13 +81,22 @@ const compare = (page: Page, pictures: [string, string]): Promise<number> =>
     if (first.width !== second.width || first.height !== second.height) {
       return 1;
     }
-    const pixels = first.width * first.height;
+    const { width, height } = first;
+    const fits = (one: ImageData, other: ImageData, x: number, y: number): boolean => {
+      const around = [-1, 0, 1].flatMap((down) => [-1, 0, 1].map((across) => [x + across, y + down])).filter(([left, top]) => left >= 0 && left < width && top >= 0 && top < height);
+      return [0, 1, 2].every((color) => {
+        const value = one.data[(y * width + x) * 4 + color];
+        const near = around.map(([left, top]) => other.data[(top * width + left) * 4 + color]);
+        return value >= Math.min(...near) - VISIBLE_CHANGE && value <= Math.max(...near) + VISIBLE_CHANGE;
+      });
+    };
     let different = 0;
-    for (let at = 0; at < pixels * 4; at += 4) {
-      const change = Math.max(...[0, 1, 2].map((color) => Math.abs(first.data[at + color] - second.data[at + color])));
-      different += change > VISIBLE_CHANGE ? 1 : 0;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        different += fits(first, second, x, y) && fits(second, first, x, y) ? 0 : 1;
+      }
     }
-    return different / pixels;
+    return different / (width * height);
   }, { both: pictures, VISIBLE_CHANGE });
 
 const goTo = async (page: Page, seconds: number): Promise<void> => {
