@@ -128,7 +128,7 @@ const ExportButton = ({ isDisabled, ...photo }: ExportButtonProps) => {
     <div className="flex shrink-0">
       <Button
         variant="primary-cta"
-        className="shrink-0 rounded-r-none px-3 max-[389px]:w-9 max-[389px]:px-0 lg:px-4"
+        className="h-10 shrink-0 rounded-r-none px-3 max-[399px]:w-9 max-[399px]:px-0 lg:h-9 lg:px-4"
         onClick={handleExport}
         loading={isExporting}
         disabled={isDisabled}
@@ -136,13 +136,13 @@ const ExportButton = ({ isDisabled, ...photo }: ExportButtonProps) => {
         title={t('Download')}
       >
         <Download />
-        <span className="max-[389px]:hidden">{t('Download')}</span>
+        <span className="max-[399px]:hidden">{t('Download')}</span>
       </Button>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             variant="primary-cta"
-            className="w-7 shrink-0 rounded-l-none border-l border-white/30 px-0"
+            className="h-10 w-7 shrink-0 rounded-l-none lg:h-9 border-l border-white/30 px-0"
             disabled={isDisabled || isExporting}
             aria-label={t('Size and file type')}
             title={t('Size and file type')}

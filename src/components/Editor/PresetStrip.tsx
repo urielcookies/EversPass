@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { isEqual } from 'lodash-es';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import Dial from '@/components/VideoEditor/Dial';
 import { usePageText } from '@/i18n/usePageText';
 import { renderLooks } from '@/lib/editor/exportImage';
 import { applyStrength, BASIC_PRESETS, FILM_PRESETS, findStrength, type Preset } from '@/lib/editor/presets';
@@ -10,6 +9,9 @@ import type { EditorImage } from '@/lib/editor/rawDecoder';
 import { DEFAULT_ADJUSTMENTS, type Adjustments } from '@/lib/editor/types';
 import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
+import { Bar } from './AdjustmentSlider';
+
+const STRENGTH_SLIDER = { key: 'preset-strength', label: 'Preset strength', min: 0, max: 100, step: 1 };
 
 interface PresetStripProps {
   image: EditorImage;
@@ -102,7 +104,7 @@ const PresetStrip = ({
           }
         }}
       >
-        <Dial label={t('Preset strength')} text={`${strength}%`} value={strength} min={0} max={100} step={1} usual={100} onChange={changeStrength} onDone={onStepEnd} />
+        <Bar config={STRENGTH_SLIDER} text={`${strength}%`} value={strength} usual={100} onChange={changeStrength} />
       </div>
       <span className="w-8 text-right tabular-nums">{strength}%</span>
     </div>

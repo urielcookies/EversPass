@@ -43,15 +43,20 @@ export interface ExportResult {
   wasDownscaled: boolean;
 }
 
-interface DecodedPhoto {
+interface OpenedPhoto {
   /** As it was taken, for switching the camera settings without opening the file again. */
   preview: EditorImage;
   lensFix: LensFix | null;
   /** Size of the full photo, which the preview may be smaller than. */
   width: number;
   height: number;
-  thumbnail: Blob;
   notice: string | null;
+  /** What a RAW file says, which others keep where readTakenAt finds it. */
+  takenAt?: number | null;
+}
+
+interface NewPhoto extends OpenedPhoto {
+  thumbnail: Blob;
   /** Null for photos that don't say. */
   takenAt: number | null;
 }
@@ -259,11 +264,8 @@ export const renderThumbnail = (thumbnail: Blob, edits: Edits): Promise<Blob> =>
   return result;
 };
 
-export const decodePhoto = async (
-  file: Blob,
-  camera: CameraSettings,
-  perspective: Perspective = NO_PERSPECTIVE,
-): Promise<DecodedPhoto> => {
+/** For a photo that is saved already, so its picture for the list is there too. */
+export const openSavedPhoto = async (file: Blob): Promise<OpenedPhoto> => {
   const { image: full, lensFix, notice, takenAt } = await decode(file, true);
   // RAW previews are decoded at half size.
   const sizeFactor = isRawImage(full) ? 2 : 1;
@@ -274,13 +276,20 @@ export const decodePhoto = async (
   if (preview !== full) {
     full.close();
   }
-  const developed = developPhoto(preview, lensFix, camera, perspective);
+  return { preview, lensFix, width, height, notice, takenAt };
+};
+
+/** Also makes what the list needs. */
+export const decodePhoto = async (file: Blob, camera: CameraSettings): Promise<NewPhoto> => {
+  const opened = await openSavedPhoto(file);
+  const { preview, lensFix, takenAt } = opened;
+  const developed = developPhoto(preview, lensFix, camera, NO_PERSPECTIVE);
   const thumbnail = await createThumbnail(developed);
   if (developed !== preview) {
     developed.close();
   }
   const savedDate = await readTakenAt(file).catch(() => null);
-  return { preview, lensFix, width, height, thumbnail, notice, takenAt: savedDate ?? takenAt ?? null };
+  return { ...opened, thumbnail, takenAt: savedDate ?? takenAt ?? null };
 };
 
 /** Renders one small picture per look, as data URLs. */

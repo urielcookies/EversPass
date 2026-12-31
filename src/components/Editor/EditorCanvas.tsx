@@ -137,7 +137,7 @@ const getPhotoStyle = (
     left: frame.width / 2 - point.x * width,
     top: frame.height / 2 - point.y * height,
     transformOrigin: `${point.x * 100}% ${point.y * 100}%`,
-    transform: `rotate(${crop.turns * 90 + crop.angle}deg)`,
+    transform: `${crop.isFlipped ? 'scaleX(-1) ' : ''}rotate(${crop.turns * 90 + crop.angle}deg)`,
   };
 };
 

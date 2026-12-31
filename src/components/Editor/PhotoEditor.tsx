@@ -10,8 +10,9 @@ import {
   type DragEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { compact, isEqual, pick } from 'lodash-es';
-import { X } from 'lucide-react';
+import { LoaderCircle, X } from 'lucide-react';
 import AdjustmentPanel from '@/components/Editor/AdjustmentPanel';
 import CropPanel from '@/components/Editor/CropPanel';
 import CurveEditor from '@/components/Editor/CurveEditor';
@@ -28,14 +29,24 @@ import { noteError, noteStep } from '@/lib/report/lastSteps';
 import type { ProblemKind } from '@/services/reportProblem';
 import PhotoStrip from '@/components/Editor/PhotoStrip';
 import PresetStrip from '@/components/Editor/PresetStrip';
-import RetouchPanel from '@/components/Editor/RetouchPanel';
+import RetouchPanel, { DEFAULT_SPOT_SIZE } from '@/components/Editor/RetouchPanel';
 import VersionsDialog from '@/components/Editor/VersionsDialog';
 import SendToSession from '@/components/Editor/SendToSession';
 import type { RetouchHandlers } from '@/components/Editor/SpotOverlay';
 import StartScreen from '@/components/Editor/StartScreen';
 import { DropIn } from '@/components/Editor/MotionParts';
 import ToolRail, { TOOLS, type Tool } from '@/components/Editor/ToolRail';
-import { closeIntoList, landInEditor, liftFromList, playEntrance, returnToList, slideTools } from '@/components/Editor/editorMotion';
+import {
+  closeIntoList,
+  EDITOR_LAYOUT,
+  getWaitingPlace,
+  landInEditor,
+  liftFromList,
+  playEntrance,
+  returnToList,
+  SIGN_AFTER_MS,
+  slideTools,
+} from '@/components/Editor/editorMotion';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
 import LoadFailed from '@/components/LoadFailed';
@@ -48,7 +59,7 @@ import { markFinished } from '@/lib/installSuggestion';
 import { takeSharedFiles } from '@/lib/sharedFiles';
 import { $downloadSettings, downloadBlob, getEditedName, type DownloadSettings } from '@/lib/editor/download';
 import { getAutoAdjustments } from '@/lib/editor/autoAdjust';
-import { createThumbnail, decodePhoto, exportDownload, exportPhoto, renderThumbnail } from '@/lib/editor/exportImage';
+import { createThumbnail, decodePhoto, exportDownload, exportPhoto, openSavedPhoto, renderThumbnail } from '@/lib/editor/exportImage';
 import { hasPerspective, isSamePerspective, moveWithPerspective, NO_PERSPECTIVE } from '@/lib/editor/perspective';
 import { findWhiteBalance, pickMaskColor } from '@/lib/editor/pickColor';
 import { moveWithLens, type LensFix } from '@/lib/editor/lens';
@@ -63,7 +74,7 @@ import {
 } from '@/lib/editor/library';
 import { findObject } from '@/lib/editor/findObject';
 import { closeLine } from '@/lib/editor/objectCut';
-import { createMask, DEFAULT_SOFTNESS, hasMaskEffect, isPainted } from '@/lib/editor/masks';
+import { createMask, DEFAULT_BRUSH_SIZE, DEFAULT_SOFTNESS, hasMaskEffect, isPainted } from '@/lib/editor/masks';
 import { readTakenAt } from '@/lib/editor/photoInfo';
 import type { Preset } from '@/lib/editor/presets';
 import { canDecodeRaw, developPhoto, isRawFile, isRawImage, PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
@@ -117,7 +128,7 @@ import {
 } from '@/lib/editor/types';
 import { createZip } from '@/lib/editor/zip';
 import { fadeBetween, waitForClosed } from '@/lib/motion';
-import type { Flight } from '@/lib/openMotion';
+import type { Box, Flight } from '@/lib/openMotion';
 import { mustStopOffline } from '@/lib/offline';
 import { cn } from '@/lib/utils';
 
@@ -157,7 +168,6 @@ const FINGER_CLOSE_REACH = 28;
 const MOUSE_CLOSE_REACH = 14;
 const NO_OBJECT = "Couldn't tell it apart from what's around it. Try a closer line, or paint it with the brush.";
 const NO_SPOTS: Spot[] = [];
-const DEFAULT_SPOT_SIZE = 0.012;
 const SIZE_SHOWN_MS = 800;
 /** Closer together than this, as a share of the brush size, points only take up space. */
 const STROKE_SPACING = 0.15;
@@ -309,7 +319,7 @@ const PhotoEditor = () => {
   const [isPhoneCurveOpen, setIsPhoneCurveOpen] = useState(false);
   const [openMaskId, setOpenMaskId] = useState<string | null>(null);
   const [isMaskAreaShown, setIsMaskAreaShown] = useState(false);
-  const [brush, setBrush] = useState<BrushSettings>({ size: 0.04, softness: DEFAULT_SOFTNESS, isErasing: false, isSelecting: false });
+  const [brush, setBrush] = useState<BrushSettings>({ size: DEFAULT_BRUSH_SIZE, softness: DEFAULT_SOFTNESS, isErasing: false, isSelecting: false });
   const [isFindingObject, setIsFindingObject] = useState(false);
   const [isBrushSizeShown, setIsBrushSizeShown] = useState(false);
   /** The stroke being painted. It joins the edits once finished, as one undo step. */
@@ -332,6 +342,8 @@ const PhotoEditor = () => {
   const flightRef = useRef<Flight | null>(null);
   /** That picture is on the screen while the photo loads, so the ghost isn't needed. */
   const [hasFlight, setHasFlight] = useState(false);
+  /** Where the photo waits, once that takes long enough to say so. */
+  const [signPlace, setSignPlace] = useState<Box | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [cropDraft, setCropDraft] = useState<CropDraft | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string> | null>(null);
@@ -592,6 +604,24 @@ const PhotoEditor = () => {
     };
   }, [isEntering]);
 
+  // Quick photos are open before it would show
+  const isPhotoWaiting = isOpening && hasFlight && !isPhotoReady;
+  useEffect(() => {
+    const flight = flightRef.current;
+    if (!isPhotoWaiting || !flight) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setSignPlace(getWaitingPlace(flight)), SIGN_AFTER_MS);
+    // The picture on its way is gone then, so the ghost takes over
+    const stop = () => setHasFlight(false);
+    window.addEventListener('resize', stop);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', stop);
+      setSignPlace(null);
+    };
+  }, [isPhotoWaiting]);
+
   // The editor covers the site, so the page underneath must not scroll.
   useEffect(() => {
     if (isStart) {
@@ -768,11 +798,7 @@ const PhotoEditor = () => {
           throw new Error('That photo is no longer saved in this browser.');
         }
         const savedEdits = getEdits(project);
-        const { preview, lensFix, width, height, notice } = await decodePhoto(
-          file,
-          savedEdits.camera,
-          savedEdits.crop,
-        );
+        const { preview, lensFix, width, height, notice } = await openSavedPhoto(file);
         showPhoto({ id, name: project.name, file, preview, lensFix, size: { width, height } }, savedEdits);
         setMessage(notice);
       } catch (error) {
@@ -2159,7 +2185,7 @@ const PhotoEditor = () => {
           <div
             ref={editorRef}
             className={cn(
-              'editor-layout flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem_4.5rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]',
+              EDITOR_LAYOUT,
               isEntering && 'editor-entering',
             )}
           >
@@ -2432,6 +2458,20 @@ const PhotoEditor = () => {
             {t('Opening photo. RAW files can take a few seconds.')}
           </p>
         )}
+        {/* On top of the photo, which is over the whole page while it waits */}
+        {signPlace &&
+          createPortal(
+            <div
+              aria-hidden
+              data-opening-sign
+              className="pointer-events-none fixed z-[46] flex -translate-x-1/2 -translate-y-[calc(100%+0.75rem)] items-center gap-2 rounded-md bg-black/70 px-3 py-2 text-xs text-white motion-safe:animate-in motion-safe:fade-in"
+              style={{ left: signPlace.left + signPlace.width / 2, top: signPlace.top + signPlace.height }}
+            >
+              <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" />
+              {t('Opening photo')}
+            </div>,
+            document.body,
+          )}
         <LogoLoader
           isShown={isOpening && !isPhotoReady && !progress && !hasFlight}
           label={t('Opening photo. RAW files can take a few seconds.')}

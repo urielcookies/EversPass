@@ -183,7 +183,7 @@ test('an edit can be undone and done again', async ({ page }) => {
   await expect(exposure).toHaveValue('1');
 });
 
-test('a dial changes the photo in one undo step, and a double click takes it back', async ({ page }) => {
+test('a dial or slider changes the photo in one undo step, and a double click takes it back', async ({ page }) => {
   await openPhoto(page);
   await openTool(page, 'Light');
   const contrast = getSlider(page, 'Contrast');
@@ -195,14 +195,16 @@ test('a dial changes the photo in one undo step, and a double click takes it bac
   await page.waitForTimeout(400);
   const { x, y, width, height } = (await contrast.boundingBox())!;
   const [middle, down] = [x + width / 2, y + height / 2];
+  // A dial on small screens, a slider where the whole range fits
+  const isWide = page.viewportSize()!.width >= 1024;
   await page.mouse.move(middle, down);
   await page.mouse.down();
-  await page.mouse.move(middle - 60, down, { steps: 6 });
+  await page.mouse.move(isWide ? middle + width / 4 : middle - 60, down, { steps: 6 });
   await page.waitForTimeout(150);
   await page.mouse.up();
   const value = Number(await contrast.inputValue());
-  expect(value).toBeGreaterThanOrEqual(6);
-  expect(value).toBeLessThanOrEqual(9);
+  expect(value).toBeGreaterThanOrEqual(isWide ? 45 : 6);
+  expect(value).toBeLessThanOrEqual(isWide ? 62 : 9);
   if (process.env.LOOK) {
     await page.screenshot({ path: `${process.env.LOOK}/photo-dial-${page.viewportSize()!.width}.png` });
   }
@@ -237,6 +239,159 @@ test('a square crop downloads as a square', async ({ page }) => {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   const { width, height } = await download(page);
   expect(Math.abs(width - height)).toBeLessThanOrEqual(1);
+});
+
+test('the 9:16 button makes a tall crop, also from a wide photo', async ({ page }) => {
+  await openPhoto(page);
+  await openTool(page, 'Crop');
+  await page.getByRole('button', { name: '9:16', exact: true }).click();
+  await expect(page.getByRole('button', { name: '16:9', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  const { width, height } = await download(page);
+  expect(Math.abs(width / height - 9 / 16)).toBeLessThan(0.01);
+});
+
+/** Which of red, green, blue and yellow is in each quarter: top left, top right, bottom left, bottom right. */
+const getQuarters = (page: Page, base64: string): Promise<string[]> =>
+  page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))]));
+    const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+    const names: Record<string, string> = { '100': 'red', '010': 'green', '001': 'blue', '110': 'yellow' };
+    return [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([x, y]) => {
+      context.drawImage(bitmap, Math.round(x * bitmap.width), Math.round(y * bitmap.height), 1, 1, 0, 0, 1, 1);
+      const code = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((value) => (value > 120 ? 1 : 0)).join('');
+      return names[code] ?? code;
+    });
+  }, base64);
+
+test('a flipped photo is mirrored on the screen, in the list and in the download, and still turns clockwise', async ({ page }) => {
+  await openPhoto(page, SIDEWAYS_PHOTO);
+  const check = async (quarters: string[]) => {
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.waitForTimeout(500);
+    const shown = await page.locator('[data-editor-frame]').screenshot();
+    expect(await getQuarters(page, shown.toString('base64'))).toEqual(quarters);
+    const waiting = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    const file = await readFile(await (await waiting).path());
+    expect(await getQuarters(page, file.toString('base64'))).toEqual(quarters);
+  };
+  // Without the flip it's red, green, blue, yellow
+  await openTool(page, 'Crop');
+  await page.getByRole('button', { name: 'Flip left to right' }).click();
+  await check(['green', 'red', 'yellow', 'blue']);
+
+  await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: /^Crop/ }).click();
+  await page.getByRole('button', { name: 'Rotate', exact: true }).click();
+  const straighten = getSlider(page, 'Straighten');
+  await straighten.fill('3');
+  await expect(straighten).toHaveValue('3');
+  await check(['yellow', 'green', 'blue', 'red']);
+
+  await page.getByRole('button', { name: 'All photos', exact: true }).first().click();
+  const small = page.locator('main img, [data-photo] img, li img').first();
+  await expect(small).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(await getQuarters(page, (await small.screenshot()).toString('base64'))).toEqual(['yellow', 'green', 'blue', 'red']);
+});
+
+test('on a flipped photo, a mask and a removed spot are where someone puts them', async ({ page }) => {
+  await openPhoto(page);
+  await openTool(page, 'Crop');
+  await page.getByRole('button', { name: 'Flip left to right' }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  const measure = async () => {
+    const waiting = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    const data = (await readFile(await (await waiting).path())).toString('base64');
+    return page.evaluate(async (base64) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))]));
+      const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+      return [0.2, 0.8].map((x) => {
+        context.drawImage(bitmap, x * bitmap.width, bitmap.height / 2, 1, 1, 0, 0, 1, 1);
+        return context.getImageData(0, 0, 1, 1).data[0];
+      });
+    }, data);
+  };
+  const before = await measure();
+  await openTool(page, 'Masks');
+  await page.getByRole('button', { name: 'Circle', exact: true }).click();
+  const handle = page.getByRole('button', { name: /^Move circle/ });
+  await expect(handle).toBeVisible();
+  const frame = (await page.locator('[data-editor-frame]').boundingBox())!;
+  const from = (await handle.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + frame.width * 0.2, frame.y + frame.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await getSlider(page, 'Exposure').fill('-3');
+  const after = await measure();
+  expect(after[0]).toBeLessThan(before[0] - 20);
+  expect(Math.abs(after[1] - before[1])).toBeLessThan(6);
+
+  await openTool(page, 'Retouch');
+  const place = { x: frame.x + frame.width * 0.75, y: frame.y + frame.height * 0.3 };
+  await page.mouse.click(place.x, place.y);
+  const dot = page.locator('[data-editor-frame] button').first();
+  await expect(dot).toBeVisible();
+  const at = (await dot.boundingBox())!;
+  expect(Math.abs(at.x + at.width / 2 - place.x)).toBeLessThan(4);
+  expect(Math.abs(at.y + at.height / 2 - place.y)).toBeLessThan(4);
+});
+
+test('a double click takes the brush and Retouch back to their usual size', async ({ page }) => {
+  await openPhoto(page);
+  const check = async (name: string, usual: string) => {
+    const slider = getSlider(page, name);
+    await slider.fill('90');
+    await slider.dblclick();
+    await expect(slider).toHaveValue(usual);
+  };
+  await openTool(page, 'Retouch');
+  await check('Size', '36');
+  await openTool(page, 'Masks');
+  await page.getByRole('button', { name: 'Brush', exact: true }).click();
+  await check('Size', '43');
+  await check('Softness', '60');
+});
+
+test('the size of the grain waits until there is some grain', async ({ page }) => {
+  await openPhoto(page);
+  await openTool(page, 'Detail');
+  const isWide = page.viewportSize()!.width >= 1024;
+  const pick = (name: string) => page.getByRole('button', { name, exact: true });
+  if (isWide) {
+    await expect(getSlider(page, 'Grain size')).toBeDisabled();
+  } else {
+    await expect(pick('Grain size')).toBeDisabled();
+    await pick('Grain').click();
+  }
+  await getSlider(page, 'Grain').fill('30');
+  if (!isWide) {
+    await pick('Grain size').click();
+  }
+  await expect(getSlider(page, 'Grain size')).toBeEnabled();
+});
+
+test('phones show Auto as a button, that more tools follow, and top buttons for thumbs', async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 1024);
+  await openPhoto(page);
+  const sizes = await page.locator('header button:visible').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().height));
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(40);
+  await openTool(page, 'Light');
+  const auto = page.getByRole('button', { name: 'Auto', exact: true });
+  await expect(auto).toBeInViewport({ ratio: 1 });
+  expect((await auto.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await openTool(page, 'Detail');
+  const more = page.getByRole('button', { name: 'Show more tools' });
+  const grainSize = page.getByRole('button', { name: 'Grain size', exact: true });
+  await expect(more).toBeVisible();
+  for (let step = 0; step < 4 && (await more.isVisible()); step += 1) {
+    await more.click();
+    await page.waitForTimeout(600);
+  }
+  await expect(more).toBeHidden();
+  await expect(grainSize).toBeInViewport({ ratio: 1 });
 });
 
 test('a mask can be added, and it only changes part of the photo', async ({ page }) => {

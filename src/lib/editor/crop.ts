@@ -59,14 +59,18 @@ const getDirection = ({ turns, angle }: Crop): { cos: number; sin: number } => {
   return { cos: Math.cos(rotation), sin: Math.sin(rotation) };
 };
 
+/** -1 when the result is mirrored left to right. */
+const getSide = ({ isFlipped }: Crop): number => (isFlipped ? -1 : 1);
+
 const toResult = ({ x, y }: Point, crop: Crop): Point => {
   const { cos, sin } = getDirection(crop);
-  return { x: x * cos - y * sin, y: x * sin + y * cos };
+  return { x: (x * cos - y * sin) * getSide(crop), y: x * sin + y * cos };
 };
 
 const toPhoto = ({ x, y }: Point, crop: Crop): Point => {
   const { cos, sin } = getDirection(crop);
-  return { x: x * cos + y * sin, y: y * cos - x * sin };
+  const across = x * getSide(crop);
+  return { x: across * cos + y * sin, y: y * cos - across * sin };
 };
 
 const getTurnedSize = ({ width, height }: Dimensions, turns: number): Dimensions =>
@@ -266,8 +270,13 @@ export const startCropDraft = (crop: Crop, photo: Dimensions): CropDraft => {
 
 export const updateDraftCrop = settle;
 
-export const setDraftAspect = (draft: CropDraft, photo: Dimensions, aspect: AspectKey): CropDraft => {
-  const next = { ...draft, aspect };
+export const setDraftAspect = (
+  draft: CropDraft,
+  photo: Dimensions,
+  aspect: AspectKey,
+  isTall = draft.isTall,
+): CropDraft => {
+  const next = { ...draft, aspect, isTall };
   const ratio = getRatio(next, photo);
   return ratio === null ? next : settle(next, fillRatio(draft.crop, photo, ratio));
 };
@@ -280,18 +289,27 @@ export const flipDraftAspect = (draft: CropDraft, photo: Dimensions): CropDraft 
 };
 
 export const turnDraft = (draft: CropDraft): CropDraft => {
+  // A mirrored photo turns the other way underneath.
   const turn = (crop: Crop): Crop => ({
     ...crop,
-    turns: ((crop.turns + 1) % 4) as Crop['turns'],
+    turns: ((crop.turns + (crop.isFlipped ? 3 : 1)) % 4) as Crop['turns'],
     width: crop.height,
     height: crop.width,
   });
   return { ...draft, crop: turn(draft.crop), anchor: turn(draft.anchor), isTall: !draft.isTall };
 };
 
-export const setDraftAngle = (draft: CropDraft, photo: Dimensions, angle: number): CropDraft => ({
+export const flipDraft = (draft: CropDraft): CropDraft => {
+  const flip = (crop: Crop): Crop => ({ ...crop, isFlipped: !crop.isFlipped });
+  return { ...draft, crop: flip(draft.crop), anchor: flip(draft.anchor) };
+};
+
+/** The tilt as it looks, clockwise. */
+export const getShownAngle = ({ angle, isFlipped }: Crop): number => (isFlipped && angle !== 0 ? -angle : angle);
+
+export const setDraftAngle = (draft: CropDraft, photo: Dimensions, shownAngle: number): CropDraft => ({
   ...draft,
-  crop: fitCrop({ ...draft.anchor, angle }, photo),
+  crop: fitCrop({ ...draft.anchor, angle: getShownAngle({ ...draft.anchor, angle: shownAngle }) }, photo),
 });
 
 /** The part of the photo a crop touches, from 0 to 1. Offsets are from the crop's middle, 0.5 being its edge. */
@@ -320,8 +338,8 @@ export const getPhotoBounds = (
 /** Where an upright line across the result, 0 being its left edge and 1 its right, falls on the photo. */
 export const getSplitLine = (crop: Crop, photo: Dimensions, share: number): SplitLine => {
   const { cos, sin } = getDirection(crop);
-  const x = cos * photo.width;
-  const y = -sin * photo.height;
+  const x = cos * getSide(crop) * photo.width;
+  const y = -sin * getSide(crop) * photo.height;
   return {
     x,
     y,
@@ -337,6 +355,7 @@ export const applyCropTransform = (
 ): void => {
   const output = getOutputSize(crop, photo);
   const { cos, sin } = getDirection(crop);
+  const side = getSide(crop);
   const x = crop.centerX * photo.width;
   const y = crop.centerY * photo.height;
 
@@ -347,7 +366,7 @@ export const applyCropTransform = (
     const top = clamp(Math.round(y - upright.height / 2), 0, photo.height - upright.height);
     const middle = toResult({ x: left + upright.width / 2, y: top + upright.height / 2 }, crop);
     context.setTransform(
-      cos, sin, -sin, cos,
+      cos * side, sin, -sin * side, cos,
       Math.round(output.width / 2 - middle.x),
       Math.round(output.height / 2 - middle.y),
     );
@@ -359,7 +378,7 @@ export const applyCropTransform = (
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = 'high';
   context.translate(output.width / 2, output.height / 2);
-  context.scale(zoom, zoom);
+  context.scale(zoom * side, zoom);
   context.rotate(getRotation(crop));
   context.translate(-x, -y);
 };

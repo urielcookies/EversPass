@@ -13,6 +13,9 @@ import {
 /** The drawing step has room for this many. */
 export const MAX_MASKS = 8;
 export const DEFAULT_SOFTNESS = 60;
+export const DEFAULT_BRUSH_SIZE = 0.04;
+export const DEFAULT_COLOR_RANGE = 40;
+export const DEFAULT_BRIGHTNESS = { darkest: 70, brightest: 100, softness: 40 };
 
 const RASTER_EDGE = 1280;
 const STAMP_SPACING = 0.12;
@@ -50,10 +53,10 @@ export const createMask = (kind: MaskKind, id: string, crop: Crop, photo: Dimens
     };
   }
   if (kind === 'color') {
-    return { ...base, kind, color: null, range: 40, softness: DEFAULT_SOFTNESS };
+    return { ...base, kind, color: null, range: DEFAULT_COLOR_RANGE, softness: DEFAULT_SOFTNESS };
   }
   if (kind === 'brightness') {
-    return { ...base, kind, darkest: 70, brightest: 100, softness: 40 };
+    return { ...base, kind, ...DEFAULT_BRIGHTNESS };
   }
   const size = getCropSize(crop, photo);
   const radius = (Math.min(size.width, size.height) * 0.28) / Math.max(photo.width, photo.height);

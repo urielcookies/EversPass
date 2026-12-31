@@ -11,6 +11,9 @@ import { useOffline } from '@/hooks/useOffline';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 
+/** Large enough for a thumb on phones and tablets. */
+const iconClass = 'h-10 w-10 shrink-0 lg:h-9 lg:w-9';
+
 interface EditorToolbarProps {
   photoName: string;
   /** The album it came from, which the edited photo goes back to. */
@@ -75,7 +78,7 @@ const EditorToolbar = ({
         <Button
           variant="ghost"
           size="icon"
-          className="shrink-0"
+          className={iconClass}
           onClick={onShowAll}
           disabled={isOpening}
           aria-label={t('All photos')}
@@ -89,7 +92,7 @@ const EditorToolbar = ({
       <Button
         variant="ghost"
         size="icon"
-        className="shrink-0"
+        className={iconClass}
         onClick={onUndo}
         disabled={!canUndo || isCropping}
         aria-label={t('Undo')}
@@ -100,7 +103,7 @@ const EditorToolbar = ({
       <Button
         variant="ghost"
         size="icon"
-        className="shrink-0"
+        className={iconClass}
         onClick={onRedo}
         disabled={!canRedo || isCropping}
         aria-label={t('Redo')}
@@ -111,7 +114,7 @@ const EditorToolbar = ({
       <Button
         variant="ghost"
         size="icon"
-        className="shrink-0"
+        className={cn(iconClass, 'max-sm:hidden')}
         onClick={onReset}
         disabled={!canReset || isCropping}
         aria-label={t('Reset all edits')}
@@ -122,7 +125,7 @@ const EditorToolbar = ({
       <Button
         variant={isComparing ? 'primary-cta' : 'ghost'}
         size="icon"
-        className="shrink-0"
+        className={iconClass}
         aria-label={t('Compare')}
         aria-pressed={isComparing}
         title={t('Compare before and after')}
@@ -134,7 +137,7 @@ const EditorToolbar = ({
       <Button
         variant={isShowingOriginal ? 'primary-cta' : 'ghost'}
         size="icon"
-        className="shrink-0 touch-none select-none"
+        className={cn(iconClass, 'touch-none select-none')}
         aria-label={t('Hold to see original')}
         aria-pressed={isShowingOriginal}
         title={t('Hold to see original')}
@@ -178,14 +181,14 @@ const EditorToolbar = ({
           {sendLabel}
         </Button>
         {albumName !== undefined && (
-          <Button variant="primary-cta" className="shrink-0 px-3 lg:hidden" disabled={!canSend} aria-label={sendLabel} title={sendLabel} onClick={onSend}>
+          <Button variant="primary-cta" className="h-10 shrink-0 px-3 lg:hidden" disabled={!canSend} aria-label={sendLabel} title={sendLabel} onClick={onSend}>
             {t('Save')}
           </Button>
         )}
         {/* Larger screens have these in the photo row and the panel. */}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="shrink-0 lg:hidden" aria-label={t('More')} disabled={isCropping}>
+            <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0 lg:hidden" aria-label={t('More')} disabled={isCropping}>
               <Ellipsis />
             </Button>
           </DropdownMenuTrigger>
@@ -193,6 +196,10 @@ const EditorToolbar = ({
             align="end"
             className="min-w-48 border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 lg:hidden [&_[role=menuitem]]:h-11"
           >
+            <DropdownMenuItem onSelect={onReset} disabled={!canReset} className="sm:hidden">
+              <RotateCcw />
+              {t('Reset all edits')}
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={onOpen} disabled={isOpening}>
               <ImagePlus />
               {t('Open photos')}

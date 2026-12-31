@@ -172,6 +172,91 @@ test('a large photo on a slow device never disappears on its way', async ({ page
   expect(problems).toEqual({ missing: 0, ghosts: 0 });
 });
 
+/** Holds a photo back after someone taps it, like a large RAW file on a phone. */
+const holdPhotos = (page: Page, ms: number) =>
+  page.evaluate((wait) => {
+    const original = window.createImageBitmap.bind(window) as (...all: unknown[]) => Promise<ImageBitmap>;
+    let isFirst = true;
+    window.createImageBitmap = (async (...all: unknown[]) => {
+      if (isFirst) {
+        isFirst = false;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+      return original(...all);
+    }) as typeof window.createImageBitmap;
+  }, ms);
+
+/** Where the picture and the open photo are, in every frame. */
+const watchPlaces = (page: Page) =>
+  page.evaluate(() => {
+    const seen: { time: number; flight: number[] | null; frame: number[] | null; hasSign: boolean }[] = [];
+    const start = performance.now();
+    Object.assign(window, { places: seen });
+    const measure = (element: Element | null) => {
+      const box = element?.getBoundingClientRect();
+      return box && box.width > 0 ? [box.left, box.top, box.width, box.height].map(Math.round) : null;
+    };
+    const look = () => {
+      const frame = document.querySelector('[data-editor-frame]');
+      seen.push({
+        time: performance.now() - start,
+        flight: measure(document.querySelector('[data-flight] canvas')),
+        frame: frame && getComputedStyle(frame).opacity === '1' ? measure(frame) : null,
+        hasSign: document.querySelector('[data-opening-sign]') !== null,
+      });
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+type Place = { time: number; flight: number[] | null; frame: number[] | null; hasSign: boolean };
+const getPlaces = (page: Page) => page.evaluate(() => (window as unknown as { places: Place[] }).places);
+
+test('a slow photo waits at full size in its place with a small sign, and the sharp one takes over without a jump', async ({ page }) => {
+  await showList(page);
+  await holdPhotos(page, 2500);
+  await watchPlaces(page);
+  await openFromList(page);
+  await expect(page.locator('[data-opening-sign]')).toBeVisible();
+  if (process.env.LOOK) {
+    await page.screenshot({ path: `${process.env.LOOK}/opening-${page.viewportSize()!.width}.png` });
+  }
+  await expect(page.locator('[data-editor-frame]')).toHaveCSS('opacity', '1');
+  await expectLanded(page);
+  await expect(page.locator('[data-opening-sign]')).toHaveCount(0);
+  const places = await getPlaces(page);
+  const final = places.at(-1)!.frame!;
+  const isThere = ({ flight }: Place) => flight !== null && flight.every((side, index) => Math.abs(side - final[index]) <= 3);
+  const flying = places.filter(({ flight }) => flight !== null);
+  const arrived = flying.findIndex(isThere);
+  expect(arrived).toBeGreaterThan(-1);
+  // It had to wait for longer than it moved, and never left again
+  expect(flying.slice(arrived).every(isThere)).toBe(true);
+  expect(flying[flying.length - 1].time - flying[arrived].time).toBeGreaterThan(1200);
+  expect(flying[arrived].time - flying[0].time).toBeLessThan(900);
+});
+
+test('a photo that opens quickly never shows the loading sign', async ({ page }) => {
+  await showList(page);
+  await watchPlaces(page);
+  await openFromList(page);
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  await expectLanded(page);
+  expect((await getPlaces(page)).some(({ hasSign }) => hasSign)).toBe(false);
+});
+
+test('a slow photo that fails goes back to the list, and its sign goes away', async ({ page }) => {
+  await showList(page);
+  await page.evaluate(() => {
+    window.createImageBitmap = () => new Promise((_, reject) => setTimeout(() => reject(new Error('broken')), 1800));
+  });
+  await openFromList(page);
+  await expect(page.locator('[data-opening-sign]')).toBeVisible();
+  await expect(page.getByText("This browser can't open that file.", { exact: false })).toBeVisible();
+  await expect(page.locator('[data-opening-sign]')).toHaveCount(0);
+  await expectLanded(page);
+  await expect(page.locator('#main-nav')).toBeInViewport();
+});
+
 test('a photo that cannot be opened goes back to the list', async ({ page }) => {
   await showList(page);
   await page.evaluate(async () => {

@@ -1,7 +1,15 @@
 import { useRef, useState } from 'react';
 import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Lasso, Pipette, SunMedium, Sunset, Trash2, type LucideIcon } from 'lucide-react';
 import { usePageText, type Translate } from '@/i18n/usePageText';
-import { hasMaskEffect, isPainted, MAX_MASKS } from '@/lib/editor/masks';
+import {
+  DEFAULT_BRIGHTNESS,
+  DEFAULT_BRUSH_SIZE,
+  DEFAULT_COLOR_RANGE,
+  DEFAULT_SOFTNESS,
+  hasMaskEffect,
+  isPainted,
+  MAX_MASKS,
+} from '@/lib/editor/masks';
 import {
   MASK_KEYS,
   SLIDER_GROUPS,
@@ -46,6 +54,8 @@ interface ShapeSliderProps {
   label: string;
   className?: string;
   value: number;
+  /** Where a double click goes back to. */
+  usual: number;
   min?: number;
   onChange: (value: number) => void;
 }
@@ -81,11 +91,12 @@ const getName = (masks: Mask[], mask: Mask, t: Translate): string => {
 const toggleClass =
   'flex h-9 items-center justify-center gap-1 rounded-md px-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 aria-pressed:bg-slate-200 aria-pressed:text-slate-950 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white dark:aria-pressed:bg-slate-700 dark:aria-pressed:text-white';
 
-const ShapeSlider = ({ label, className, value, min = 0, onChange }: ShapeSliderProps) => (
+const ShapeSlider = ({ label, className, value, usual, min = 0, onChange }: ShapeSliderProps) => (
   <div className={className}>
     <AdjustmentSlider
       config={{ key: `mask-${label.toLowerCase()}`, label, min, max: 100, step: 1 }}
       value={value}
+      usual={usual}
       onChange={onChange}
     />
   </div>
@@ -226,7 +237,12 @@ const MaskPanel = ({
         {t(selected.color ? 'Pick another spot to change the color.' : 'Pick a color in the photo.')}
       </p>
       {selected.color && (
-        <ShapeSlider label="Range" value={selected.range} onChange={(range) => onChange({ ...selected, range }, 'mask-range')} />
+        <ShapeSlider
+          label="Range"
+          value={selected.range}
+          usual={DEFAULT_COLOR_RANGE}
+          onChange={(range) => onChange({ ...selected, range }, 'mask-range')}
+        />
       )}
     </>
   ) : selected?.kind === 'brightness' ? (
@@ -234,6 +250,7 @@ const MaskPanel = ({
       <ShapeSlider
         label="Darkest"
         value={selected.darkest}
+        usual={DEFAULT_BRIGHTNESS.darkest}
         onChange={(darkest) =>
           onChange({ ...selected, darkest, brightest: Math.max(darkest, selected.brightest) }, 'mask-darkest')
         }
@@ -241,6 +258,7 @@ const MaskPanel = ({
       <ShapeSlider
         label="Brightest"
         value={selected.brightest}
+        usual={DEFAULT_BRIGHTNESS.brightest}
         onChange={(brightest) =>
           onChange({ ...selected, brightest, darkest: Math.min(brightest, selected.darkest) }, 'mask-brightest')
         }
@@ -264,11 +282,13 @@ const MaskPanel = ({
           <ShapeSlider
             label="Size"
             value={toBrushPosition(brush.size)}
+            usual={toBrushPosition(DEFAULT_BRUSH_SIZE)}
             onChange={(position) => onBrushChange({ ...brush, size: toBrushSize(position) })}
           />
           <ShapeSlider
             label="Softness"
             value={brush.softness}
+            usual={DEFAULT_SOFTNESS}
             onChange={(softness) => onBrushChange({ ...brush, softness })}
           />
         </>
@@ -279,6 +299,7 @@ const MaskPanel = ({
           label="Softness"
           className={cn(selected.kind !== 'radial' && 'max-lg:hidden')}
           value={selected.softness}
+          usual={selected.kind === 'brightness' ? DEFAULT_BRIGHTNESS.softness : DEFAULT_SOFTNESS}
           onChange={(softness) => onChange({ ...selected, softness }, 'mask-softness')}
         />
       )}

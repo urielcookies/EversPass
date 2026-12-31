@@ -16,6 +16,7 @@ interface RetouchPanelProps {
   onRemove: (id: string) => void;
 }
 
+export const DEFAULT_SPOT_SIZE = 0.012;
 const MIN_SIZE = 0.002;
 const MAX_SIZE = 0.08;
 const SIZE_SLIDER = { key: 'spot-size', label: 'Size', min: 0, max: 100, step: 1 };
@@ -53,6 +54,7 @@ const RetouchPanel = ({
       <AdjustmentSlider
         config={SIZE_SLIDER}
         value={toPosition(size)}
+        usual={toPosition(DEFAULT_SPOT_SIZE)}
         onChange={(position) => onSizeChange(toSize(position))}
       />
       <div className="-mx-2 flex items-center overflow-x-auto [scrollbar-width:none]">

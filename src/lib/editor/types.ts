@@ -64,6 +64,8 @@ export interface Crop {
   vertical: number;
   /** The same for walls that lead away to one side. */
   horizontal: number;
+  /** Mirrors the finished crop left to right, after everything else, so masks and spots stay where they are. */
+  isFlipped: boolean;
 }
 
 /** What a mask can change on its part of the photo. The renderer sends these to the GPU in this order. */
@@ -252,6 +254,7 @@ export const FULL_CROP: Crop = {
   height: 1,
   vertical: 0,
   horizontal: 0,
+  isFlipped: false,
 };
 
 /** Also what photos saved before these existed keep, so they look the way they were left. */
@@ -296,6 +299,10 @@ export const TOOL_KEYS: Record<AdjustmentTool, (keyof Adjustments)[]> = {
   Detail: [...EFFECT_KEYS, 'vignette', ...DETAIL_KEYS, ...GRAIN_KEYS],
 };
 
+/** Some change nothing until another one is above 0. */
+export const isWithoutEffect = (key: AdjustmentKey, adjustments: Partial<Record<AdjustmentKey, number>>): boolean =>
+  key === 'grainSize' && !adjustments.grain;
+
 export const SLIDER_GROUPS: SliderGroup[] = [
   {
     title: 'Light',
@@ -325,8 +332,8 @@ export const SLIDER_GROUPS: SliderGroup[] = [
       percentSlider('dehaze', 'Dehaze'),
       percentSlider('vignette', 'Vignette', 'linear-gradient(90deg, #1c201b, #8a9086, #eceee6)'),
       { ...percentSlider('sharpness', 'Sharpen'), min: 0 },
-      { ...percentSlider('noiseReduction', 'Noise'), min: 0 },
-      { ...percentSlider('colorNoiseReduction', 'Color noise'), min: 0 },
+      { ...percentSlider('noiseReduction', 'Reduce noise'), min: 0 },
+      { ...percentSlider('colorNoiseReduction', 'Reduce color noise'), min: 0 },
       { ...percentSlider('grain', 'Grain'), min: 0 },
       { ...percentSlider('grainSize', 'Grain size'), min: 0 },
     ],

@@ -181,6 +181,7 @@ const ColorGrade = ({ onSliderChange, ...wheelProps }: ColorGradeProps) => {
           config={config}
           name={getGradeName(zone, config, t)}
           value={adjustments[config.key]}
+          isDisabled={config.label === 'Hue' && adjustments[`${zone}TintStrength`] === 0}
           onChange={(value) => onSliderChange(config.key, value)}
         />
       ))}

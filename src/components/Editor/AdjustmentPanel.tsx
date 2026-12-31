@@ -1,12 +1,13 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { isEqual } from 'lodash-es';
-import { Pipette, WandSparkles, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Pipette, WandSparkles, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { isStraight } from '@/lib/editor/curve';
 import type { LensFix } from '@/lib/editor/lens';
 import {
   DEFAULT_CURVES,
   DETAIL_KEYS,
+  isWithoutEffect,
   MIXER_COLORS,
   SLIDER_GROUPS,
   type AdjustmentKey,
@@ -64,6 +65,8 @@ interface PickerExtra {
   onOpen: () => void;
   /** Shown instead of On and Off, for something that only runs once. */
   icon?: LucideIcon;
+  /** Drawn as a real button, for the one that does the most. */
+  isMain?: boolean;
   isDisabled?: boolean;
 }
 
@@ -78,6 +81,8 @@ interface SettingPickerProps {
   onChange: (key: AdjustmentKey, value: number) => void;
 }
 
+/** Closer to the end than this, in pixels, there's nothing more to show. */
+const END_REACH = 8;
 const DOUBLE_CLICK_MS = 500;
 const FIRST_TINT = 30;
 
@@ -163,6 +168,29 @@ const LensSettings = ({ camera: { settings, isRaw, lensFix, onChange } }: { came
   );
 };
 
+/** Tells whether a row that scrolls sideways has more than what is on the screen. */
+const useHasMore = () => {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const measure = useCallback(() => {
+    const row = rowRef.current;
+    if (row) {
+      setHasMore(row.scrollWidth - row.clientWidth - row.scrollLeft > END_REACH);
+    }
+  }, []);
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    [...row.children].forEach((child) => observer.observe(child));
+    return () => observer.disconnect();
+  }, [measure]);
+  return { rowRef, hasMore, measure };
+};
+
 /** One setting at a time for phones: pick it by name, then move one large slider. */
 export const SettingPicker = ({
   sliders,
@@ -174,64 +202,94 @@ export const SettingPicker = ({
   onChange,
 }: SettingPickerProps) => {
   const { t } = usePageText('editor');
+  const { rowRef, hasMore, measure } = useHasMore();
   return (
   <>
-    <div className="flex gap-1 overflow-x-auto px-2 [scrollbar-width:none]">
-      {extras.map((extra) => (
-        <button
-          key={extra.label}
-          type="button"
-          onClick={extra.onOpen}
-          disabled={extra.isDisabled}
-          className="flex h-14 shrink-0 flex-col items-center justify-center px-2.5 text-sm font-medium text-slate-600 disabled:opacity-40 dark:text-slate-300"
-        >
-          {t(extra.label)}
-          {extra.icon ? (
-            <extra.icon className="my-0.5 h-4 w-4 text-sky-700 dark:text-sky-300" strokeWidth={1.75} aria-hidden />
-          ) : (
-            <span className={cn('text-xs font-normal leading-5', valueClass(extra.isChanged))}>
-              {t(extra.isChanged ? 'On' : 'Off')}
-            </span>
-          )}
-        </button>
-      ))}
-      {sliders.map((slider) => {
-        const value = adjustments[slider.key] ?? 0;
-        const isSelected = slider.key === selected.key;
-        return (
-          <div key={slider.key} className="flex h-14 shrink-0 flex-col items-center justify-center text-sm">
-            <button
-              type="button"
-              aria-pressed={isSelected}
-              onClick={(event) => {
-                onSelect(slider.key);
-                event.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-              }}
-              className={cn(
-                'relative px-2.5 pb-0.5 pt-1.5 font-medium',
-                isSelected ? 'text-slate-950 dark:text-white' : 'text-slate-600 dark:text-slate-300',
-              )}
-            >
-              {t(slider.label)}
-              {isSelected && <span className="absolute inset-x-2.5 bottom-0 h-0.5 bg-sky-600 dark:bg-sky-300" />}
-            </button>
-            {isSelected ? (
-              // 16px text stops iPhones from zooming the page in when this is tapped.
-              <AdjustmentValue
-                config={slider}
-                name={getName?.(slider)}
-                value={value}
-                onChange={(next) => onChange(slider.key, next)}
-                className={cn('h-5 w-16 text-center text-base leading-5', valueClass(value !== 0))}
-              />
+    <div className="relative">
+      <div ref={rowRef} onScroll={measure} className="flex gap-1 overflow-x-auto px-2 [scrollbar-width:none]">
+        {extras.map((extra) => extra.isMain ? (
+          <button
+            key={extra.label}
+            type="button"
+            onClick={extra.onOpen}
+            disabled={extra.isDisabled}
+            className="my-2 ml-2 mr-1.5 flex h-10 shrink-0 items-center gap-1.5 rounded-md bg-slate-900 px-3.5 text-sm font-semibold text-white disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900"
+          >
+            {extra.icon && <extra.icon className="h-4 w-4" strokeWidth={2} aria-hidden />}
+            {t(extra.label)}
+          </button>
+        ) : (
+          <button
+            key={extra.label}
+            type="button"
+            onClick={extra.onOpen}
+            disabled={extra.isDisabled}
+            className="flex h-14 shrink-0 flex-col items-center justify-center px-2.5 text-sm font-medium text-slate-600 disabled:opacity-40 dark:text-slate-300"
+          >
+            {t(extra.label)}
+            {extra.icon ? (
+              <extra.icon className="my-0.5 h-4 w-4 text-sky-700 dark:text-sky-300" strokeWidth={1.75} aria-hidden />
             ) : (
-              <span className={cn('text-xs leading-5 tabular-nums', valueClass(value !== 0))}>
-                {formatValue(value, slider)}
+              <span className={cn('text-xs font-normal leading-5', valueClass(extra.isChanged))}>
+                {t(extra.isChanged ? 'On' : 'Off')}
               </span>
             )}
-          </div>
-        );
-      })}
+          </button>
+        ))}
+        {sliders.map((slider) => {
+          const value = adjustments[slider.key] ?? 0;
+          const isSelected = slider.key === selected.key;
+          const isDisabled = isWithoutEffect(slider.key, adjustments);
+          return (
+            <div key={slider.key} className="flex h-14 shrink-0 flex-col items-center justify-center text-sm">
+              <button
+                type="button"
+                aria-pressed={isSelected}
+                disabled={isDisabled}
+                onClick={(event) => {
+                  onSelect(slider.key);
+                  event.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+                }}
+                className={cn(
+                  'relative px-2.5 pb-0.5 pt-1.5 font-medium disabled:opacity-40',
+                  isSelected ? 'text-slate-950 dark:text-white' : 'text-slate-600 dark:text-slate-300',
+                )}
+              >
+                {t(slider.label)}
+                {isSelected && <span className="absolute inset-x-2.5 bottom-0 h-0.5 bg-sky-600 dark:bg-sky-300" />}
+              </button>
+              {isSelected ? (
+                // 16px text stops iPhones from zooming the page in when this is tapped.
+                <AdjustmentValue
+                  config={slider}
+                  name={getName?.(slider)}
+                  value={value}
+                  isDisabled={isDisabled}
+                  onChange={(next) => onChange(slider.key, next)}
+                  className={cn('h-5 w-16 text-center text-base leading-5', valueClass(value !== 0))}
+                />
+              ) : (
+                <span className={cn('text-xs leading-5 tabular-nums', valueClass(value !== 0), isDisabled && 'opacity-40')}>
+                  {formatValue(value, slider)}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {hasMore && (
+        <div className="pointer-events-none absolute inset-y-0 right-0 flex w-16 items-center justify-end bg-gradient-to-l from-white from-45% to-transparent dark:from-slate-950">
+          <button
+            type="button"
+            aria-label={t('Show more tools')}
+            title={t('Show more tools')}
+            onClick={() => rowRef.current?.scrollBy({ left: rowRef.current.clientWidth * 0.7, behavior: 'smooth' })}
+            className="pointer-events-auto flex h-14 w-9 items-center justify-center text-slate-700 dark:text-slate-200"
+          >
+            <ChevronRight className="h-5 w-5" aria-hidden />
+          </button>
+        </div>
+      )}
     </div>
     <div className="px-5 pb-2">
       <AdjustmentSlider
@@ -239,6 +297,7 @@ export const SettingPicker = ({
         config={selected}
         name={getName?.(selected)}
         value={adjustments[selected.key] ?? 0}
+        isDisabled={isWithoutEffect(selected.key, adjustments)}
         onChange={(value) => onChange(selected.key, value)}
         isBare
       />
@@ -333,7 +392,7 @@ const AdjustmentPanel = ({
   const getPhoneExtras = (): PickerExtra[] => {
     if (isLight) {
       return [
-        { label: 'Auto', isChanged: false, onOpen: onAuto, icon: WandSparkles, isDisabled: isAutoDisabled },
+        { label: 'Auto', isChanged: false, onOpen: onAuto, icon: WandSparkles, isMain: true, isDisabled: isAutoDisabled },
         { label: 'Curve', isChanged: !isStraight(curves), onOpen: () => onPhoneCurveOpenChange(true) },
       ];
     }
@@ -447,6 +506,7 @@ const AdjustmentPanel = ({
         key={config.key}
         config={config}
         value={adjustments[config.key]}
+        isDisabled={isWithoutEffect(config.key, adjustments)}
         onChange={(value) => onChange(config.key, value)}
       />
     ));
