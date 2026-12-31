@@ -11,14 +11,14 @@ import { cleanView, getSmallestView, LARGEST_VIEW, MOST_TURN, setFit, USUAL_VIEW
 import { USUAL_STRENGTH } from '@/lib/videoEditor/effects';
 import { USUAL_TRANSITION } from '@/lib/videoEditor/transitions';
 import { FadeButtons, SlowMoves } from './FadeTools';
-import { LoopChips, MoveChips, MovePoints } from './MoveTools';
+import { MoveChips, MovePoints } from './MoveTools';
 import { EffectChips, PAN_ZOOM, setEveryTransition, TransitionChips } from './MotionChips';
 import MomentPicker from './MomentPicker';
 import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { changeAt, hasMovePoints, removePoint, setPoint, stopMoving } from '@/lib/videoEditor/moves';
 import { changeClip, changesSound, getLength, getSpan, getSpeed, getVideoClips, NO_END, setRamp, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
-import { isSongFile, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Crop, type KeepInPlace, type KeyName, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
+import { isSongFile, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Crop, type KeepInPlace, type KeyName, type Media, type MoveId, type Place, type Timeline } from '@/lib/videoEditor/types';
 import { NO_CROP, withoutKeys } from '@/lib/videoEditor/keyPoints';
 import { makeSlowMove, pointFades, pointZoom, toggleFade, type FadeName } from '@/lib/videoEditor/fades';
 import { getLongestDissolve } from '@/lib/videoEditor/scene';
@@ -65,7 +65,6 @@ interface InspectorProps {
   getTime: () => number;
   onSeek: (time: number) => void;
   onMove: (clip: Clip, move: MoveId | null) => void;
-  onLoop: (clip: Clip, loop: StickerLoop | null) => void;
   /** Zooms from one part of the picture to another. While that is open, nothing else shows with it. */
   zoomFrames: { isOpen: boolean; panel: ReactNode };
   /** Where the video shows, to draw a graph of its light. */
@@ -78,7 +77,7 @@ const MOST_CROP = 0.95;
 /** In seconds. The slider only goes to 20, where it's still easy to aim. */
 const LONGEST_FREEZE = 600;
 /** What shows with the color tools. Everything else belongs to the editing tools. */
-const COLOR_PARTS = ['graph', 'copy', 'grain', 'steps'] as const;
+const COLOR_PARTS = ['graph', 'copy', 'steps'] as const;
 const EDIT_PARTS = ['title', 'speed', 'freeze', 'moment', 'transition', 'position', 'place', 'crop', 'fades', 'blur', 'zoom', 'movement', 'effect', 'steady', 'keep', 'sound', 'video-fades', 'preview'] as const;
 export type ValuePart = (typeof COLOR_PARTS)[number] | (typeof EDIT_PARTS)[number];
 export const VALUE_PAGES: Record<'edit' | 'color', readonly ValuePart[]> = { edit: EDIT_PARTS, color: COLOR_PARTS };
@@ -94,7 +93,6 @@ const PART_TOOLS: Partial<Record<ValuePart, { tool: string; isUsed: (clip: Clip)
   keep: { tool: 'Keep in place', isUsed: ({ keep }) => keep !== undefined },
   graph: { tool: 'Light graph', isUsed: () => false },
   copy: { tool: 'Copy color', isUsed: () => false },
-  grain: { tool: 'Less grain', isUsed: ({ grade }) => Boolean(grade?.clean) },
 };
 
 /** Without the ones of tools that are turned off. What a clip uses still shows, so it can be changed. */
@@ -112,7 +110,7 @@ const LONGER_THAN_CLIP = "It can't be longer than the clip, {count} seconds.";
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, isFollowingAway, color, improve, onSeparate, onPickPart, onAddEffect, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, zoomFrames, getCanvas, parts }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, isFollowingAway, color, improve, onSeparate, onPickPart, onAddEffect, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, zoomFrames, getCanvas, parts }: InspectorProps) => {
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
@@ -192,17 +190,16 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
   return (
     <>
       {shows('title') && text && (
-        <Section part="title" title={t(text.sticker ? 'Stickers' : 'Title')}>
+        <Section part="title" title={t('Title')}>
           <p className="truncate text-sm">{text.title || text.subtitle}</p>
           <Button variant="secondary-cta" className="h-10 w-full" onClick={onEditTitle}>
-            {t(text.sticker ? 'Change the sticker' : 'Edit the title')}
+            {t('Edit the title')}
           </Button>
           {onBehind && (
             <Button variant="secondary-cta" aria-disabled={isFollowingAway || undefined} className={cn('h-10 w-full', isFollowingAway && 'opacity-50')} onClick={onBehind}>
               {t(clip.behind ? 'Change what it is behind' : 'Behind something')}
             </Button>
           )}
-          {text.sticker && <LoopChips clip={clip} onChange={(loop) => onLoop(clip, loop)} />}
         </Section>
       )}
       {shows('speed') && isMoving && !clip.isFrozen && (

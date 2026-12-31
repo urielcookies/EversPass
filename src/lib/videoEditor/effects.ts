@@ -9,7 +9,6 @@ export const EFFECTS: { id: EffectId; name: string }[] = [
   { id: 'shake', name: 'Shake' },
   { id: 'pulse', name: 'Pulse' },
   { id: 'glitch', name: 'Glitch' },
-  { id: 'soft', name: 'Out of focus' },
   { id: 'bars', name: 'Cinema bars' },
 ];
 
@@ -57,8 +56,6 @@ export const getEffect = ({ id, strength }: Effect, seconds: number): ItemMotion
       const isBroken = random(step, 4) > 0.15 && (seconds * 3) % 1 < 0.45;
       return isBroken ? { split: strength, torn: strength, seconds } : { split: 0.12 * strength, seconds };
     }
-    case 'soft':
-      return { soft: 0.035 * strength };
     default:
       return { bars: strength };
   }

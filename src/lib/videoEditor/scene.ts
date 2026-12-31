@@ -13,7 +13,6 @@ import type { OpenMedia } from './media';
 import { getViewAt, holdAt } from './moves';
 import type { Painter, PictureCopy } from './painter';
 import { getSteady } from './steady';
-import { getLoop } from './stickers';
 import { getEffectsAt, getMediaTime, getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
 import { countShown, drawTitle, getApart, getAwayOf, getDesignOf, getMotionOf, getTitleMotion, hasTitleFonts, loadTitleFonts } from './titles';
 import { getTransition } from './transitions';
@@ -218,9 +217,7 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
       const title = art.getTitle(clip, countShown(clip.text, motion, toSeconds(time - start), toSeconds(duration)), getApart(motion, toSeconds(time - start), toSeconds(duration)));
       if (title) {
         const { opacity, zoom, down, across, soft } = getTitleMotion(clip.text, motion, sources.isStill ? 'cut' : getAwayOf(clip.text), toSeconds(time - start), toSeconds(duration));
-        const loop = getLoop(sources.isStill ? undefined : clip.text.loop, toSeconds(time - start));
-        const zoomed = zoom * loop.zoom * place.size;
-        items.push({ ...title.picture, place: { ...place, x: place.x + across, y: place.y + down + loop.down, size: title.width * zoomed, turn: place.turn + loop.turn }, opacity, soft: getSoft(clip, soft) });
+        items.push({ ...title.picture, place: { ...place, x: place.x + across, y: place.y + down, size: title.width * zoom * place.size }, opacity, soft: getSoft(clip, soft) });
         // The same picture again, but only the person or the thing that is in front
         front.forEach(({ mask, item, part }) => items.push({ ...item, mask, hasBackdrop: false, opacity: (item.opacity ?? 1) * part, isLit: mask.cutout.id === DRAFT_ID }));
       }
@@ -273,7 +270,7 @@ export class SceneArt {
       return null;
     }
     const { width, height } = this.painter.getSize();
-    const isReady = text.sticker !== undefined || hasTitleFonts(text);
+    const isReady = hasTitleFonts(text);
     if (!isReady) {
       void loadTitleFonts(text).then(() => hasTitleFonts(text) && this.onReady());
     }

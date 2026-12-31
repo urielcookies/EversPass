@@ -7,7 +7,7 @@ import type { Clip, Timeline, TitleText } from './types';
 /** Everything that makes a title look the way it does, without its words and how it moves. */
 const STYLE_KEYS = ['design', 'font', 'color', 'accent', 'backing', 'background', 'outline', 'shadow', 'isBold', 'isItalic', 'isUnderlined', 'align'] as const satisfies readonly (keyof TitleText)[];
 
-const isWritten = ({ text }: Clip): boolean => text !== undefined && !text.sticker;
+const isWritten = ({ text }: Clip): boolean => text !== undefined;
 
 type Words = Pick<TitleText, 'title' | 'subtitle'>;
 

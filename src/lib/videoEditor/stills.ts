@@ -39,6 +39,7 @@ export class StillReader {
     private readonly decoders: DecoderPool,
     private readonly painter: Pick<Painter, 'copy' | 'release'>,
     private readonly isCopy = false,
+    private readonly lane = 0,
   ) {
     this.packets = new EncodedPacketSink(track);
   }
@@ -51,7 +52,7 @@ export class StillReader {
   }
 
   private async readStill(wanted: number, zoom: number): Promise<PictureCopy | null> {
-    const line = await this.decoders.getLine(this.track, this.isCopy);
+    const line = await this.decoders.getLine(this.track, this.isCopy, this.lane);
     const endTurn = await line?.takeTurn();
     try {
       this.zoom = zoom;

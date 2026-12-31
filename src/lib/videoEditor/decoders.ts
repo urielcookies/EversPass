@@ -219,17 +219,23 @@ export class DecoderPool {
   private lines: DecoderLine[] = [];
   private isDisposed = false;
   private readonly configs = new WeakMap<InputVideoTrack, Promise<VideoDecoderConfig | null>>();
+  private readonly lightConfigs = new WeakMap<InputVideoTrack, Promise<VideoDecoderConfig | null>>();
   private readonly stopLending = onDecoderLent(() => this.makeRoom());
 
-  /** Small copies are read without the device's own decoder, so they don't take one from anything else. */
-  async getLine(track: InputVideoTrack, isCopy = false): Promise<DecoderLine | null> {
-    const loading = this.configs.get(track) ?? (isCopy ? getCopyConfig(track) : track.getDecoderConfig());
-    this.configs.set(track, loading);
+  /**
+   * Small copies are read without the device's own decoder, so they don't take one from anything else.
+   * Clips that show at the same time need a lane each, because clips on the same decoder wait for each other.
+   */
+  async getLine(track: InputVideoTrack, isCopy = false, lane = 0): Promise<DecoderLine | null> {
+    const isLight = isCopy || lane > 0;
+    const configs = isLight ? this.lightConfigs : this.configs;
+    const loading = configs.get(track) ?? (isLight ? getCopyConfig(track) : track.getDecoderConfig());
+    configs.set(track, loading);
     const config = await loading;
     if (!config) {
       return null;
     }
-    const key = describeConfig(config);
+    const key = `${lane}:${describeConfig(config)}`;
     const size = config.hardwareAcceleration === 'prefer-software' ? 0 : getDecoderSize(config);
     while (!this.isDisposed) {
       this.lines = this.lines.filter(({ hasFailed }) => !hasFailed);

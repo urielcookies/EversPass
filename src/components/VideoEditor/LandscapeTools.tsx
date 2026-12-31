@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import { groupBy } from 'lodash-es';
 import { SlidingMarker } from '@/components/Editor/MotionParts';
 import { usePageText } from '@/i18n/usePageText';
@@ -8,16 +8,17 @@ import { ToolButton, type Tool } from './controls';
 import { TabButtons, ToolHeading, ToolList, type ToolPage, type ToolTab, type ToolTray } from './ToolTabs';
 
 interface SideTabsProps {
+  ref?: Ref<HTMLElement>;
   page: ToolPage;
   canExport: boolean;
   onTab: (tab: ToolTab) => void;
 }
 
 /** The tabs along the left side, on computers and on phones that are held sideways. */
-export const SideTabs = ({ page, canExport, onTab }: SideTabsProps) => {
+export const SideTabs = ({ ref, page, canExport, onTab }: SideTabsProps) => {
   const { t } = usePageText();
   return (
-    <nav aria-label={t('Editing tools')} className="relative col-start-1 row-span-2 row-start-2 flex min-h-0 flex-col overflow-y-auto border-r border-slate-200 [scrollbar-width:none] dark:border-slate-800">
+    <nav ref={ref} aria-label={t('Editing tools')} className="relative col-start-1 row-span-2 row-start-2 flex min-h-0 flex-col overflow-y-auto border-r border-slate-200 [scrollbar-width:none] dark:border-slate-800">
       <SlidingMarker className="left-0 h-[calc(var(--marker-height)-1.25rem)] w-0.5 translate-y-[calc(var(--marker-y)+0.625rem)] bg-slate-950 dark:bg-white" />
       <TabButtons page={page} canExport={canExport} onTab={onTab} className="min-h-12 w-full flex-1 lg:h-[4.5rem] lg:flex-none" />
     </nav>

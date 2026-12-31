@@ -305,7 +305,7 @@ const Timeline = ({
     isSimple && getTrackClips(timeline, VIDEO_TRACK_ID).length > 0
       ? {
           song: !timeline.tracks.some(({ id, kind }) => kind === 'music' && getTrackClips(timeline, id).length > 0),
-          title: !timeline.clips.some(({ text }) => text && !text.sticker),
+          title: !timeline.clips.some(({ text }) => text),
         }
       : { song: false, title: false };
   const tracks = offers.song ? timeline.tracks.filter(({ id, kind }) => kind !== 'music' || getTrackClips(timeline, id).length > 0) : timeline.tracks;

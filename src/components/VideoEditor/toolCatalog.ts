@@ -1,5 +1,5 @@
 import {
-  ArrowDownWideNarrow, Blend, Bookmark, Camera, Captions, CaseSensitive, ChartSpline, ClipboardCopy, Copy, Crop, Crosshair, Drum, Droplets, Ear, Equal, Eye, FolderOpen, GalleryHorizontal, Gauge, Images, Layers, LayoutTemplate, ListMusic, ListOrdered, Mic, MicVocal, MonitorPlay, Moon, Move, Music, PaintRoller, Palette, Pencil, RotateCcw, Route, Scissors, ScissorsLineDashed, SendToBack, Snowflake, Sparkle, Sparkles, SquareDashedMousePointer, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, Upload, Vibrate, Volume2, VolumeX, Wand, Wand2, WandSparkles, Zap, ZoomIn, type LucideIcon, AudioLines,
+  ArrowDownWideNarrow, Blend, Bookmark, Camera, Captions, CaseSensitive, ChartSpline, ClipboardCopy, Copy, Crop, Crosshair, Drum, Droplets, Ear, Equal, Eye, FolderOpen, GalleryHorizontal, Gauge, Images, Layers, LayoutTemplate, ListMusic, ListOrdered, Mic, MicVocal, MonitorPlay, Moon, Move, Music, PaintRoller, Palette, Pencil, RotateCcw, Route, Scissors, ScissorsLineDashed, SendToBack, Snowflake, Sparkles, SquareDashedMousePointer, SquareSplitHorizontal, Trash2, Type, Unlink, Upload, Vibrate, Volume2, VolumeX, Wand, Wand2, WandSparkles, Zap, ZoomIn, type LucideIcon, AudioLines,
 } from 'lucide-react';
 import { deburr } from 'lodash-es';
 import type { ToolTab } from './ToolTabs';
@@ -31,8 +31,7 @@ export interface CatalogTool {
 const pro = (...needs: ToolNeed[]) => ({ needs, pro: needs });
 
 export const TOOL_CATALOG: readonly CatalogTool[] = [
-  { name: 'Title', icon: Type, page: 'edit', needs: ['whole'], words: 'text words write letters titulo texto palabras escribir letras' },
-  { name: 'Stickers', icon: Sticker, page: 'edit', needs: ['whole'], isOptional: true, words: 'emoji arrow shape flecha forma pegatina' },
+  { name: 'Title', icon: Type, page: 'edit', needs: ['whole'], words: 'text words write letters titulo texto palabras escribir letras emoji sticker pegatina' },
   { name: 'Song', icon: Music, page: 'edit', needs: ['whole'], words: 'music audio mp3 sound cancion musica sonido' },
   { name: 'Voice', icon: Mic, page: 'edit', needs: ['whole'], isOptional: true, words: 'record microphone talk narration voz grabar microfono hablar narracion' },
   { name: 'Captions', icon: Captions, page: 'edit', needs: ['whole'], isOptional: true, words: 'subtitles lyrics speech transcribe subtitulos letra transcribir' },
@@ -62,14 +61,13 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Reset', icon: RotateCcw, page: 'edit', needs: ['clip'], mustChoose: true, words: 'original undo all restablecer reiniciar' },
   { name: 'Volume', icon: Volume2, page: 'edit', needs: ['clip', 'song', 'sound'], words: 'loud quiet sound audio volumen sonido fuerte bajo' },
   { name: 'Clean voice', icon: MicVocal, page: 'edit', ...pro('clip', 'sound'), isOptional: true, words: 'noise wind hum denoise ruido viento limpiar voz' },
-  { name: 'Hear this clip', icon: Ear, page: 'edit', ...pro('clip', 'sound'), isOptional: true, words: 'duck solo listen oir escuchar' },
-  { name: 'Song under it', icon: ArrowDownWideNarrow, page: 'edit', ...pro('clip', 'song', 'sound'), isOptional: true, words: 'duck ducking quieter music background cancion fondo bajar' },
+  { name: 'Hear this clip', icon: Ear, page: 'edit', ...pro('clip', 'sound'), isOptional: true, words: 'duck ducking song under it quieter music background solo listen oir escuchar cancion fondo bajar' },
   { name: 'Separate sound', icon: Unlink, page: 'edit', ...pro('clip'), isOptional: true, mustChoose: true, words: 'detach unlink audio extract separar sonido quitar' },
   { name: 'Cut silences', icon: ScissorsLineDashed, page: 'edit', ...pro('whole', 'clip'), isOptional: true, words: 'silence quiet pause gap jump cut dead air remove silencio pausa cortar quitar callado' },
   { name: 'Auto align', icon: AudioLines, page: 'edit', ...pro('sound', 'song'), isOptional: true, words: 'sync synchronize microphone recorder two cameras multicam match sincronizar alinear microfono grabadora camaras' },
   { name: 'Choose the part', icon: ListMusic, page: 'edit', needs: ['song'], words: 'song start begin parte cancion empezar inicio' },
   { name: 'Make it shorter', icon: Scissors, page: 'edit', needs: ['song'], words: 'song end length cancion corta acortar final' },
-  { name: 'Edit words', labels: ['Edit words', 'Another sticker'], icon: Pencil, page: 'edit', needs: ['title'], words: 'text change write texto cambiar escribir palabras' },
+  { name: 'Edit words', icon: Pencil, page: 'edit', needs: ['title'], words: 'text change write texto cambiar escribir palabras' },
   { name: 'Font', labels: ['Style'], icon: CaseSensitive, page: 'edit', needs: ['title'], words: 'letters typeface bold italic negrita cursiva letra fuente tipografia' },
   { name: 'Text color', labels: ['Style'], icon: Palette, page: 'edit', needs: ['title'], words: 'title letters color outline shadow background texto letras contorno sombra fondo' },
   { name: 'Design', labels: ['Style'], icon: LayoutTemplate, page: 'edit', needs: ['title'], words: 'title look style template diseno plantilla' },
@@ -83,7 +81,6 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Light graph', icon: ChartSpline, page: 'color', ...pro('clip'), isOptional: true, words: 'scope waveform histogram parade grafica histograma' },
   { name: 'Copy color', icon: ClipboardCopy, page: 'color', ...pro('clip'), isOptional: true, isTab: true, words: 'paste grade copiar pegar' },
   { name: 'Even out clips', icon: Equal, page: 'color', ...pro('whole'), isOptional: true, words: 'match same shot emparejar igualar' },
-  { name: 'Less grain', icon: Sparkle, page: 'color', ...pro('whole'), isOptional: true, words: 'noise denoise iso dark grano ruido' },
   { name: 'Select an object', icon: SquareDashedMousePointer, page: 'color', ...pro('clip'), isOptional: true, words: 'mask person background part only objeto mascara persona fondo' },
   { name: 'Change a color', icon: PaintRoller, page: 'color', ...pro('clip'), isOptional: true, words: 'wall paint replace hue recolor swap pared pintar pintura cambiar reemplazar tono' },
   { name: 'My LUTs', icon: FolderOpen, page: 'color', ...pro('whole'), isOptional: true, words: 'cube import color file importar archivo' },

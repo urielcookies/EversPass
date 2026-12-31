@@ -65,22 +65,6 @@ export const VIDEO_STYLES: VideoStyle[] = [
     openingBeats: 8, lastBeats: 12, dissolve: 0.6, slowZoom: 0.07, punch: 0,
     look: 'soft', strength: 0.75, title: 'handwritten', captions: 'simple', waitsForSong: false, skipsIntro: false, fadeIn: 1, fadeOut: 2.5,
   },
-  {
-    id: 'day',
-    name: 'Day in my life',
-    hint: 'A relaxed vlog with small labels',
-    beats: { calm: 8, middle: 4, loud: 4 },
-    openingBeats: null, lastBeats: 8, dissolve: 0, slowZoom: 0.04, punch: 0,
-    look: 'clean', strength: 0.9, title: 'label', captions: 'boxed', waitsForSong: false, skipsIntro: false, fadeIn: 0.3, fadeOut: 1,
-  },
-  {
-    id: 'celebration',
-    name: 'Celebration',
-    hint: 'Birthdays, weddings and parties',
-    beats: { calm: 8, middle: 4, loud: 2 },
-    openingBeats: 8, lastBeats: 12, dissolve: 0.5, slowZoom: 0.06, punch: 0.05,
-    look: 'clean', strength: 0.8, title: 'elegant', captions: 'simple', waitsForSong: false, skipsIntro: false, fadeIn: 0.8, fadeOut: 2,
-  },
 ];
 
 /** Only cuts, for people who don't want anything else done to their clips. */
@@ -440,7 +424,8 @@ export const applyStyle = (before: Timeline, given: VideoPart[], byId: MediaById
     fadeOut: toTicks(style.fadeOut) || undefined,
   };
   if (hasSong) {
-    next = updateTrack(next, VIDEO_TRACK_ID, { isMuted: !keepsSound });
+    // Not updateTrack, because clips that were chosen to be heard still are
+    next = { ...next, tracks: next.tracks.map((track) => (track.id === VIDEO_TRACK_ID ? { ...track, isMuted: !keepsSound } : track)) };
     if (keepsSound !== undefined) {
       next = { ...next, clips: next.clips.map((clip) => (clip.trackId === VIDEO_TRACK_ID ? { ...clip, isHeard: (keepsSound && byId[clip.mediaId]?.hasSound) || undefined } : clip)) };
     }

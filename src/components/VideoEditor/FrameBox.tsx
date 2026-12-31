@@ -12,8 +12,6 @@ interface FrameBoxProps {
   ratio: number;
   /** How close the clip is right now, by its own zoom. */
   getZoomNow: () => number;
-  /** Someone begins to move it, so it has to show. */
-  onStart: () => void;
   onChange: (view: View | undefined) => void;
   onDone: () => void;
   onTap: (event: MouseEvent<HTMLElement>) => void;
@@ -32,7 +30,7 @@ const STRAIGHT = 4;
 const WHEEL_REST_MS = 350;
 
 /** Over the preview, to move the picture of the selected clip with a finger and to pinch it larger. */
-const FrameBox = ({ clip, media, ratio, getZoomNow, onStart, onChange, onDone, onTap, onStuck, onSpot }: FrameBoxProps) => {
+const FrameBox = ({ clip, media, ratio, getZoomNow, onChange, onDone, onTap, onStuck, onSpot }: FrameBoxProps) => {
   const { t } = usePageText();
   const boxRef = useRef<HTMLDivElement>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
@@ -96,7 +94,6 @@ const FrameBox = ({ clip, media, ratio, getZoomNow, onStart, onChange, onDone, o
       }
       gesture.isMoving = true;
       setIsMoving(true);
-      onStart();
     }
     const count = pointersRef.current.size;
     if (count > 1 && before > 0) {
@@ -147,7 +144,6 @@ const FrameBox = ({ clip, media, ratio, getZoomNow, onStart, onChange, onDone, o
     if (wheelRef.current === undefined) {
       viewRef.current = view ?? USUAL_VIEW;
       setIsMoving(true);
-      onStart();
     }
     window.clearTimeout(wheelRef.current);
     setChanging('shape');

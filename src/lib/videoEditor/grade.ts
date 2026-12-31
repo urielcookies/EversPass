@@ -62,6 +62,7 @@ const isNothing = (value: Grade[keyof Grade]): boolean =>
 
 /** Leaves out what changes nothing, or gives nothing when that's everything. */
 export const cleanGrade = (grade: Grade | undefined): Grade | undefined => {
-  const kept = Object.entries(grade ?? {}).filter(([, value]) => !isNothing(value));
+  // Projects from before 2027 can still have a value that took grain away
+  const kept = Object.entries(grade ?? {}).filter(([name, value]) => name !== 'clean' && !isNothing(value));
   return kept.length > 0 ? Object.fromEntries(kept) : undefined;
 };

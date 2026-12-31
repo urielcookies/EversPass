@@ -1,4 +1,3 @@
-import { getShape } from './stickers';
 
 /** What goes along with the words of a finished title. Lengths are parts of the frame's short side. */
 export type TitleArt =
@@ -56,8 +55,17 @@ const FLAKE = Array.from({ length: 6 }, (_, index) => {
 }).join('');
 const PETALS = Array.from({ length: 6 }, (_, index) => leaf(50, 50, (index * Math.PI) / 3 - Math.PI / 2, 47)).join('');
 
-/** In a square of 100, like the stickers. */
+const point = (angle: number, reach: number): string => `${(50 + reach * Math.sin(angle)).toFixed(2)} ${(50 - reach * Math.cos(angle)).toFixed(2)}`;
+/** A star with this many tips. Inner is how far its corners are from the middle. */
+const star = (tips: number, inner: number): string => `M${Array.from({ length: tips * 2 }, (_, index) => point((index * Math.PI) / tips, index % 2 === 0 ? 48 : inner)).join('L')}Z`;
+
+/** In a square of 100. */
 const DRAWINGS: Record<string, Drawing> = {
+  heart: { path: 'M50 90C20 68 5 50 5 31C5 16 16 7 28 7C38 7 46 13 50 22C54 13 62 7 72 7C84 7 95 16 95 31C95 50 80 68 50 90Z' },
+  star: { path: star(5, 21) },
+  sparkle: { path: 'M50 2C54 34 66 46 98 50C66 54 54 66 50 98C46 66 34 54 2 50C34 46 46 34 50 2Z' },
+  crown: { path: 'M8 82L2 26L28 48L50 12L72 48L98 26L92 82Z' },
+  dot: { path: 'M50 3A47 47 0 1 1 49.9 3Z' },
   diamond: { path: 'M50 6L82 50L50 94L18 50Z' },
   twig: { path: `${TWIG}${leaf(74, 50, 0, 25)}M0 48.4L78 49L78 51L0 51.6Z` },
   flake: { path: FLAKE, line: 6 },
@@ -71,7 +79,7 @@ const DRAWINGS: Record<string, Drawing> = {
 };
 
 const drawShape = (context: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, color: string, turn = 0): void => {
-  const drawing = DRAWINGS[id] ?? getShape(id);
+  const drawing = DRAWINGS[id];
   if (!drawing) {
     return;
   }

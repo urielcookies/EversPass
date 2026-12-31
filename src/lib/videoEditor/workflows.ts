@@ -15,7 +15,6 @@ export interface Workflow {
 const start = (id: string, name: string, kinds: ColorStepKind[]): Workflow => ({ id, name, steps: kinds.map((kind) => ({ id: `${id}-${kind}`, kind })) });
 
 export const READY_WORKFLOWS: Workflow[] = [
-  start('match', 'Match cameras first', ['match', 'camera', 'look']),
   start('light', 'Light first', ['adjust', 'camera', 'look']),
   start('simple', 'Simple start', ['adjust', 'look']),
 ];

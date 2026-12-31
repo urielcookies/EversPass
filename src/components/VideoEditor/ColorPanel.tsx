@@ -74,11 +74,6 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeTimeline, 
           )}
         </Section>
       )}
-      {shows('grain') && (
-        <Section part="grain" title={t('Less grain')}>
-          <Slider label={t('Strength')} value={grade.clean ?? 0} min={0} max={1} step={0.01} usual={0} format={toPercent} onChange={(clean) => setGrade({ clean })} onDone={onDone} />
-        </Section>
-      )}
       {shows('steps') && <ColorSteps timeline={timeline} clip={clip} media={media} tools={tools} onChange={onChangeTimeline} onDone={onDone} getTime={getTime} getKeyButton={getKeyButton} />}
     </>
   );

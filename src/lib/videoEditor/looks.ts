@@ -88,9 +88,8 @@ export const getLookValues = (timeline: Timeline, clip: Clip): LookValues | null
 export const getItemColor = (timeline: Timeline, clip: Clip, filmedLog: LogKind | null | undefined): ItemColor | null => {
   const stages = readStages(timeline, clip, filmedLog);
   const { look: _, ...last } = stages.at(-1) ?? { isLog: getLog(clip, filmedLog) !== undefined };
-  const clean = clip.grade?.clean;
   const before = stages.slice(0, -1);
-  return Object.keys(last).length === 1 && before.length === 0 && !clean ? null : { ...last, clean, ...(before.length > 0 && { before }) };
+  return Object.keys(last).length === 1 && before.length === 0 ? null : { ...last, ...(before.length > 0 && { before }) };
 };
 
 /** The same video as the camera filmed it, to see what the colors do. */

@@ -1,6 +1,6 @@
 import { useStore } from '@nanostores/react';
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, PaintRoller, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, PaintRoller, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -23,12 +23,11 @@ import { changeAt, followPath, holdAt, makeMove } from '@/lib/videoEditor/moves'
 import { $hiddenTools } from '@/lib/videoEditor/toolChoice';
 import { addTitle, changeClip, changesSound, createId, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, isEffectBlock, NO_END, resetClip, setMoment, setRamp, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
-import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type Place, type RampPoint, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
+import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type Place, type RampPoint, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, TRAY_ROW, type Tool } from './controls';
 import Inspector, { getShownParts, VALUE_PAGES, type ValuePart } from './Inspector';
 import ShortenDialog from './ShortenDialog';
 import SongPartDialog from './SongPartDialog';
-import StickerDialog from './StickerDialog';
 import StyleDialog from './StyleDialog';
 import TemplateRow from './TemplateRow';
 import TextStage from './TextStage';
@@ -39,7 +38,7 @@ import { useCaptionTools } from './useCaptionTools';
 import { $colorPick } from './ColorChange';
 import { $chosenStep } from './ColorSteps';
 import { useColorTools, type ColorPart } from './useColorTools';
-import { AtRedLine, LoopChips, MoveChips } from './MoveTools';
+import { AtRedLine, MoveChips } from './MoveTools';
 import { PAN_ZOOM, setEveryTransition, TransitionChips } from './MotionChips';
 import PlaceTray from './PlaceTray';
 import { RampChips } from './SpeedCurve';
@@ -184,7 +183,6 @@ export const useEditTools = (options: EditToolsOptions) => {
   const titleSpotRef = useRef<TitleSpot | null>(null);
   /** Where the red line was when someone began to write. */
   const writtenAtRef = useRef<number | null>(null);
-  const [isSticking, setIsSticking] = useState<'new' | 'edit' | null>(null);
   const [isShortening, setIsShortening] = useState(false);
   /** The rest of the tools, in the simple mode. */
   const [isMoreOpen, setIsMoreOpen] = useState(false);
@@ -356,7 +354,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     isShown: page === 'edit' && (hasValues || tray === 'zoom'),
     onSave: showMove,
   });
-  const editTitle = () => (selected?.text?.sticker ? setIsSticking('edit') : openWriter('edit'));
+  const editTitle = () => openWriter('edit');
   const behindTools: HintedTool[] = options.onBehind
     ? [{ label: 'Behind something', icon: SendToBack, hint: selected?.behind && !isBehindThroughout(timeline, selected) ? 'A part is in front again' : 'Someone stays in front', onClick: options.onBehind, isOn: selected?.behind ? true : undefined, needsInternet: options.isFollowingAway }]
     : [];
@@ -372,13 +370,6 @@ export const useEditTools = (options: EditToolsOptions) => {
     showTray('keep');
     if (!selected.keep) {
       options.onObject?.(selected, 'keep');
-    }
-  };
-  const setLoop = ({ id }: Clip, loop: StickerLoop | null) => {
-    const clip = timeline.clips.find((current) => current.id === id);
-    if (clip?.text) {
-      const { text } = clip;
-      showMove(clip, () => ({ text: { ...text, loop: loop ?? undefined } }));
     }
   };
   const chooseMove = ({ id }: Clip, move: MoveId | null) => {
@@ -466,12 +457,9 @@ export const useEditTools = (options: EditToolsOptions) => {
     writtenAtRef.current = null;
   };
   const writeTitle = async (text: TitleText) => {
-    const isChange = isWriting === 'edit' || isSticking === 'edit';
+    const isChange = isWriting === 'edit';
     setIsWriting(null);
-    setIsSticking(null);
-    if (!text.sticker) {
-      await loadTitleFonts(text);
-    }
+    await loadTitleFonts(text);
     if (isChange && selected) {
       update(selected, { text });
     } else {
@@ -521,7 +509,6 @@ export const useEditTools = (options: EditToolsOptions) => {
           getTime={options.getTime}
           onSeek={(to) => player?.seek(to)}
           onMove={chooseMove}
-          onLoop={setLoop}
           zoomFrames={zoomFrames}
           media={selected && byId[selected.mediaId]}
           isMain={selected?.trackId === VIDEO_TRACK_ID}
@@ -556,20 +543,29 @@ export const useEditTools = (options: EditToolsOptions) => {
     return clip.keys?.volume && isElsewhere ? {} : changeAt(clip, time, { volume: volume === 1 ? undefined : volume });
   };
 
-  const hearClip = () => {
+  const hearClip = (): boolean => {
     const clip = getVoice();
     if (!clip || !byId[clip.mediaId]?.hasSound) {
       onMessage('This clip has no sound.');
-      return;
+      return false;
     }
     if (clip.ramp) {
       onMessage('While its speed changes, a clip has no sound of its own.');
-      return;
+      return false;
     }
     onSelect(clip.id);
     // A clip whose sound was turned all the way down wouldn't be heard
     update(clip, { isHeard: clip.isHeard ? undefined : true, ...(!clip.isHeard && { hasSpeedSound: getSpeed(clip) === 1 ? undefined : true, volume: clip.volume === 0 ? undefined : clip.volume }) });
     onMessage(clip.isHeard ? 'This clip sounds like the others again.' : 'The song gets quieter while this clip plays.');
+    return true;
+  };
+  /** Turns it on, and shows how loud the song stays. The values beside the video have both already. */
+  const openHeard = () => {
+    if (options.hasValues || !song) {
+      hearClip();
+    } else if (voice?.isHeard || hearClip()) {
+      openTray('under');
+    }
   };
 
   const { isPro } = options;
@@ -587,8 +583,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const duplicateTool: Tool = { label: 'Duplicate', icon: Copy, onClick: options.onDuplicate };
   const volumeTool: Tool = { label: 'Volume', icon: Volume2, onClick: () => openTray('volume'), isShown: isPart('sound') };
   const fadesTool: Tool = { label: 'Fades', icon: Moon, onClick: () => openTray('fades'), isDisabled: isEmpty, isShown: isPart('fades') };
-  const hearTool: Tool = { label: 'Hear this clip', icon: Ear, isOn: voice?.isHeard === true, onClick: hearClip };
-  const underTools: Tool[] = song && timeline.clips.some(({ isHeard }) => isHeard) ? pro({ label: 'Song under it', icon: ArrowDownWideNarrow, onClick: () => openTray('under') }) : [];
+  const hearTool: Tool = { label: 'Hear this clip', icon: Ear, isOn: voice?.isHeard === true, onClick: openHeard };
 
   const moreTool: HintedTool = { label: 'More', icon: Ellipsis, onClick: () => setIsMoreOpen(true) };
   const usedStyle = findUsedStyle(timeline, VIDEO_STYLES);
@@ -610,10 +605,9 @@ export const useEditTools = (options: EditToolsOptions) => {
           { label: 'Song', icon: Music, hint: song ? song.name.replace(/\.[^.]+$/, '') : 'Add music', onClick: () => (songClip ? onSelect(songClip.id) : options.onAddSong()) },
           { label: 'Title', icon: Type, hint: 'Add words on the video', onClick: () => openWriter('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
           ...(captions.isShown ? [{ ...captions.tool, hint: 'Write what people say' }] : []),
-          { ...moreTool, hint: 'Stickers, effects, voice, sort clips', isDisabled: isEmpty },
+          { ...moreTool, hint: 'Effects, voice, sort clips', isDisabled: isEmpty },
         ],
         more: [
-          { label: 'Stickers', icon: Sticker, hint: 'Emoji, arrows and shapes', onClick: () => setIsSticking('new') },
           effects.effectTool,
           { label: 'Voice', icon: Mic, hint: 'Talk while your video plays', onClick: options.onRecord },
           { label: 'Sort clips', icon: ArrowDownWideNarrow, hint: 'By date, by name or reversed', onClick: () => setIsSorting(true), isDisabled: getVideoClips(timeline).length < 2 },
@@ -626,8 +620,8 @@ export const useEditTools = (options: EditToolsOptions) => {
     if (selected.text) {
       return {
         main: [
-          { label: selected.text.sticker ? 'Another sticker' : 'Edit words', icon: Pencil, hint: selected.text.sticker ? 'Choose a different one' : 'Write it on the video', onClick: editTitle },
-          ...(selected.text.sticker ? [] : titles.lookTools),
+          { label: 'Edit words', icon: Pencil, hint: 'Write it on the video', onClick: editTitle },
+          ...titles.lookTools,
           { label: 'Movement', icon: Route, hint: 'How it comes in and moves', onClick: () => openTray('move') },
           ...behindTools,
           { ...splitTool, hint: 'Cut it at the red line' },
@@ -691,7 +685,6 @@ export const useEditTools = (options: EditToolsOptions) => {
       return [
         ...inSection('Add', [
           { label: 'Title', icon: Type, onClick: () => openWriter('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
-          { label: 'Stickers', icon: Sticker, onClick: () => setIsSticking('new'), isDisabled: isEmpty },
           effects.effectTool,
           { label: 'Song', icon: Music, onClick: options.onAddSong },
           { label: 'Voice', icon: Mic, onClick: options.onRecord },
@@ -724,7 +717,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     }
     if (selected.text) {
       return [
-        { label: selected.text.sticker ? 'Another sticker' : 'Edit words', icon: Pencil, onClick: editTitle, isShown: isPart('title') },
+        { label: 'Edit words', icon: Pencil, onClick: editTitle, isShown: isPart('title') },
         ...titles.lookTools,
         ...behindTools,
         ...pro({ label: 'Place', icon: SlidersHorizontal, onClick: () => openTray('exact'), isShown: isPart('place') }, { label: 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('blur') }),
@@ -751,7 +744,6 @@ export const useEditTools = (options: EditToolsOptions) => {
         volumeTool,
         ...(isSong ? [] : pro(improve.voiceTool, hearTool)),
         ...pro(alignTool),
-        ...underTools,
         ...pro(fadesTool),
       ];
     }
@@ -788,7 +780,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           ...(isMain && isVideo && (options.onObject || selected.keep) ? [{ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep'), needsInternet: options.isFollowingAway && !selected.keep }] : []),
         ),
       ]),
-      ...(hasSound ? inSection('Sound', [volumeTool, ...(captions.isShown && isMain ? [captions.tool] : []), ...pro(improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate }, silenceTool, alignTool)]) : []),
+      ...(hasSound ? inSection('Sound', [volumeTool, ...(captions.isShown && isMain ? [captions.tool] : []), ...pro(improve.voiceTool, hearTool, { label: 'Separate sound', icon: Unlink, onClick: separate }, silenceTool, alignTool)]) : []),
       { label: 'Reset', icon: RotateCcw, onClick: () => reset(selected), isDisabled: resetClip(timeline, selected.id) === timeline },
     ];
   };
@@ -834,7 +826,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
   const getSelectedName = (clip: Clip): string => {
     if (clip.text) {
-      return clip.text.sticker ? 'This sticker' : 'This title';
+      return 'This title';
     }
     if (isEffectBlock(clip)) {
       return 'This effect';
@@ -859,8 +851,13 @@ export const useEditTools = (options: EditToolsOptions) => {
 
   const rowTrays: Record<RowTray, () => { title: string; content: ReactNode } | null | undefined | false> = {
     under: () => ({
-      title: t('Song under it'),
-      content: <Slider label={t('How loud the song stays')} value={timeline.songUnder ?? UNDER_VOICE} min={0} max={1} step={0.01} usual={UNDER_VOICE} format={toPercent} onChange={(songUnder) => change((current) => ({ ...current, songUnder }), 'song-under')} onDone={endStep} />,
+      title: t('Hear this clip'),
+      content: (
+        <div className="space-y-3">
+          <Chips<string> isRow label={t('Hear this clip')} items={[{ value: 'no', name: t('Like the others') }, { value: 'yes', name: t('Hear this clip') }]} value="yes" onChange={(value) => value === 'no' && hearClip()} />
+          <Slider label={t('How loud the song stays')} value={timeline.songUnder ?? UNDER_VOICE} min={0} max={1} step={0.01} usual={UNDER_VOICE} format={toPercent} onChange={(songUnder) => change((current) => ({ ...current, songUnder }), 'song-under')} onDone={endStep} />
+        </div>
+      ),
     }),
     length: () =>
       target?.isFrozen && {
@@ -881,11 +878,6 @@ export const useEditTools = (options: EditToolsOptions) => {
         title: t('Movement'),
         content: (
           <div className="flex items-center gap-4 overflow-x-auto [scrollbar-width:none]">
-            {selected.text.sticker && (
-              <div className="shrink-0">
-                <LoopChips isRow clip={selected} onChange={(loop) => setLoop(selected, loop)} />
-              </div>
-            )}
             <div className="shrink-0">
               <MoveChips isRow clip={selected} onChange={(move) => chooseMove(selected, move)} />
             </div>
@@ -1017,6 +1009,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     const isVideo = target !== undefined && kindOf(target) === 'video';
     switch (name) {
       case 'under':
+        return voice?.isHeard === true;
       case 'preview':
       case 'fades':
         return true;
@@ -1043,9 +1036,6 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
   const isRowTray = (name: Tray): name is RowTray => name in rowTrays;
   const getParts = (name: ValueTray): ValuePart[] => {
-    if (name === 'move' && selected?.text?.sticker) {
-      return ['title', 'movement'];
-    }
     return name === 'place' ? ['position', 'place'] : [VALUE_TRAYS[name].part];
   };
   const getOpened = () => {
@@ -1091,7 +1081,6 @@ export const useEditTools = (options: EditToolsOptions) => {
       {alignDialog}
       {silenceDialog}
       {effects.effectDialog}
-      {isSticking && <StickerDialog text={isSticking === 'edit' ? (selected?.text ?? null) : null} onChoose={(text) => void writeTitle(text)} onClose={() => setIsSticking(null)} />}
       {titles.dialogs}
       {isWriting &&
         (options.writesOnVideo ? (

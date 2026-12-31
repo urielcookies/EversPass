@@ -1,3 +1,4 @@
+import { range } from 'lodash-es';
 import type { InputVideoTrack } from 'mediabunny';
 import type { DecoderPool } from './decoders';
 import type { OpenMedia } from './media';
@@ -22,6 +23,7 @@ export class LiveLayers {
   private readonly reels = new Map<string, Reel>();
   private readonly readers = new Map<string, StillReader>();
   private readonly stills = new Map<string, { copy: PictureCopy; time: number }>();
+  private readonly lanes = new Map<string, number>();
 
   constructor(
     private readonly painter: Painter,
@@ -34,7 +36,7 @@ export class LiveLayers {
     const wanted = new Map<string, () => Reel | null>();
     getLayersAt(timeline, time, AHEAD).forEach((clip) => {
       if (!clip.text) {
-        wanted.set(clip.id, () => this.open(clip, Math.max(time, clip.start), clip.start + clip.duration));
+        wanted.set(clip.id, () => this.open(clip.id, clip, Math.max(time, clip.start), clip.start + clip.duration));
       }
     });
     const clips = getVideoClips(timeline);
@@ -42,7 +44,7 @@ export class LiveLayers {
     [main, next].forEach((clip) => {
       const dissolve = clip && getDissolve(timeline, clip);
       if (clip && dissolve && time + AHEAD >= clip.start && time < clip.start + dissolve.duration) {
-        wanted.set(getTailId(clip), () => this.open(dissolve.before, clip.start, clip.start + dissolve.duration));
+        wanted.set(getTailId(clip), () => this.open(getTailId(clip), dissolve.before, clip.start, clip.start + dissolve.duration));
       }
     });
 
@@ -73,6 +75,7 @@ export class LiveLayers {
     if (reel) {
       this.reels.delete(oldId);
       this.reels.set(newId, reel);
+      this.lanes.set(newId, this.getLane(oldId));
     }
   }
 
@@ -106,7 +109,7 @@ export class LiveLayers {
       if (!found || this.stills.get(id)?.time === mediaTime) {
         continue;
       }
-      const reader = this.readers.get(id) ?? new StillReader(found.track, this.decoders, this.painter, found.isCopy);
+      const reader = this.readers.get(id) ?? new StillReader(found.track, this.decoders, this.painter, found.isCopy, this.getLane(id));
       this.readers.set(id, reader);
       const copy = await reader.read(Math.max(0, mediaTime)).catch(() => null);
       if (copy) {
@@ -141,9 +144,23 @@ export class LiveLayers {
     this.stills.clear();
   }
 
-  private open(clip: Clip, from: number, to: number): Reel | null {
+  /** The first one that no other clip uses, so there are never more decoders than clips at the same time. */
+  private getLane(id: string): number {
+    [...this.lanes.keys()].filter((key) => key !== id && !this.reels.has(key) && !this.readers.has(key)).forEach((key) => this.lanes.delete(key));
+    const taken = [...this.lanes.values()];
+    const lane = this.lanes.get(id) ?? range(1, taken.length + 2).find((item) => !taken.includes(item)) ?? 1;
+    this.lanes.set(id, lane);
+    return lane;
+  }
+
+  private open(id: string, clip: Clip, from: number, to: number): Reel | null {
     const found = getTrack(this.getMedia(clip.mediaId));
-    return found && new Reel(clip.id, found.track, toSeconds(getMediaTime(clip, from)), toSeconds(getMediaTime(clip, to)), this.decoders, this.painter, { isCopy: found.isCopy, speed: getReelSpeed(clip), isBackward: clip.isReversed });
+    return found && new Reel(clip.id, found.track, toSeconds(getMediaTime(clip, from)), toSeconds(getMediaTime(clip, to)), this.decoders, this.painter, {
+      isCopy: found.isCopy,
+      speed: getReelSpeed(clip),
+      isBackward: clip.isReversed,
+      lane: this.getLane(id),
+    });
   }
 }
 

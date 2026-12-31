@@ -33,7 +33,7 @@ const KINDS: Record<ColorStepKind, { name: string; icon: LucideIcon }> = {
   look: { name: 'LUT or look', icon: Palette },
   swap: { name: 'Change a color', icon: PaintRoller },
 };
-const KIND_ORDER: ColorStepKind[] = ['match', 'camera', 'adjust', 'look', 'swap'];
+const KIND_ORDER: ColorStepKind[] = ['camera', 'adjust', 'look', 'swap'];
 const NONE: Look = { id: '', strength: 0 };
 /** Every row is as high as this, so a finger's way says which place it's over. */
 const ROW = 48;
@@ -191,7 +191,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
     if (!isOwn(step)) {
       updateStep(step.id, change, `${group}-${step.id}`);
     } else if (step.kind === 'adjust') {
-      save((all) => all, { grade: cleanGrade({ ...change.grade, clean: clip.grade?.clean }) }, group);
+      save((all) => all, { grade: cleanGrade(change.grade) }, group);
     } else {
       save((all) => all, { [step.kind]: change.look }, group);
     }
@@ -201,7 +201,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
     const emptied: Change = !isOwn(step)
       ? {}
       : step.kind === 'adjust'
-        ? { grade: cleanGrade({ clean: clip.grade?.clean }), keys: withoutKeys(shown, GRADES) }
+        ? { grade: undefined, keys: withoutKeys(shown, GRADES) }
         : step.kind === 'camera'
           ? { camera: timeline.camera ? NONE : undefined }
           : { [step.kind]: undefined };

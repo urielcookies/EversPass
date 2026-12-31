@@ -47,9 +47,9 @@ test('the search finds a tool by other words and opens it', async ({ page }) => 
 
 test('a tool that is off is gone from the buttons, and the search turns it on again', async ({ page }) => {
   await makeVideo(page);
-  // Upright, only a few tools show, and Stickers is in More
+  // Upright, only a few tools show, and Effects is in More
   const canSee = !isUpright(page);
-  const button = page.locator('[data-tool-panel], [data-video-tools]').getByRole('button', { name: 'Stickers' });
+  const button = page.locator('[data-tool-panel], [data-video-tools]').getByRole('button', { name: 'Effects' });
   if (canSee) {
     await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Edit' }).click();
     const clear = page.getByRole('button', { name: 'Select nothing' });
@@ -60,16 +60,16 @@ test('a tool that is off is gone from the buttons, and the search turns it on ag
   }
   await page.getByRole('button', { name: 'Find a tool' }).click();
   await page.getByRole('button', { name: 'Choose your tools' }).click();
-  await page.getByRole('switch', { name: 'Stickers' }).click();
-  await expect(page.getByRole('switch', { name: 'Stickers' })).not.toBeChecked();
+  await page.getByRole('switch', { name: 'Effects' }).click();
+  await expect(page.getByRole('switch', { name: 'Effects' })).not.toBeChecked();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(button).toBeHidden();
 
   await page.reload();
-  const box = await search(page, 'emoji');
+  const box = await search(page, 'glitch');
   await expect(box.getByText('Turned off. Tap to turn it on.')).toBeVisible();
-  await box.getByRole('button', { name: /^Stickers/ }).click();
-  await expect(page.getByRole('dialog', { name: /sticker/i })).toBeVisible();
+  await box.getByRole('button', { name: /^Effects/ }).click();
+  await expect(page.getByRole('dialog', { name: /effect/i })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Find a tool' }).click();
   await expect(page.getByText('Turned off. Tap to turn it on.')).toBeHidden();

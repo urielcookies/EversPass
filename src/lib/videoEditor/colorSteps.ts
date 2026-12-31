@@ -21,7 +21,7 @@ const hasPoints = ({ keys }: Clip, names: readonly KeyName[]): boolean => names.
 const toOwn = (kind: ColorStepKind): ColorStep => ({ id: kind, kind });
 
 const getLights = (grade: Grade | undefined): Grade | undefined => cleanGrade(pick(grade, LIGHTS));
-const getTones = (grade: Grade | undefined): Grade | undefined => cleanGrade(omit(grade, [...LIGHTS, 'clean']));
+const getTones = (grade: Grade | undefined): Grade | undefined => cleanGrade(omit(grade, LIGHTS));
 
 /** The usual order: the camera's light, its LUT, everything else about light and color, and the look. One grade is on both sides of the LUT then, which takes two steps. */
 const getUsualSteps = (clip: Clip, camera: Look | undefined): ColorStep[] => {
@@ -67,7 +67,7 @@ export const startSteps = (clip: Clip, camera: Look | undefined): Clip & { steps
     return { ...clip, steps };
   }
   const hasTonePoints = hasPoints(clip, TONES);
-  return { ...clip, steps, grade: cleanGrade({ ...(hasTonePoints ? getTones(clip.grade) : getLights(clip.grade)), clean: clip.grade?.clean }), keys: hasTonePoints ? withoutKeys(clip, LIGHTS) : clip.keys };
+  return { ...clip, steps, grade: hasTonePoints ? getTones(clip.grade) : getLights(clip.grade), keys: hasTonePoints ? withoutKeys(clip, LIGHTS) : clip.keys };
 };
 
 export const getWholeSteps = ({ steps, look }: Pick<Timeline, 'steps' | 'look'>): ColorStep[] => {
@@ -223,7 +223,7 @@ export const readStep = (step: ColorStep, clip: Clip | undefined, timeline: Time
   if (!isOwn(step)) {
     return pick(step, ['look', 'grade']);
   }
-  return step.kind === 'adjust' ? { grade: cleanGrade(omit(clip?.grade, 'clean')) } : step.kind === 'camera' ? { look: camera } : { look: clip ? clip.look : timeline.look };
+  return step.kind === 'adjust' ? { grade: cleanGrade(clip?.grade) } : step.kind === 'camera' ? { look: camera } : { look: clip ? clip.look : timeline.look };
 };
 
 /** The first step of a kind is the clip's own, so the rest of the editor knows it too. */
@@ -232,7 +232,7 @@ export const placeSteps = (steps: ColorStep[], clip: Clip): Pick<Clip, 'steps' |
   const find = (kind: ColorStepKind) => own.find((step) => step.kind === kind);
   return {
     steps: steps.map((step) => (own.includes(step) ? { ...omit(step, ['look', 'grade']), id: step.kind } : step)),
-    grade: cleanGrade({ ...find('adjust')?.grade, clean: clip.grade?.clean }),
+    grade: cleanGrade(find('adjust')?.grade),
     camera: find('camera')?.look ?? clip.camera,
     look: find('look')?.look ?? clip.look,
   };

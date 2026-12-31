@@ -16,7 +16,7 @@ interface TitleLengthProps {
   onClose: () => void;
 }
 
-/** How long a title or a sticker stays, from the right click menu. */
+/** How long a title stays, from the right click menu. */
 const TitleLength = ({ length, room, onChange, onClose }: TitleLengthProps) => {
   const { t } = usePageText();
   const longest = Math.min(LONGEST, room);

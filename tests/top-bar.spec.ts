@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, getFile, test } from './site';
 
 const makeVideo = async (page: Page): Promise<void> => {
@@ -30,11 +30,11 @@ test('Settings opens the switches for the tools', async ({ page }) => {
   await makeVideo(page);
   await getBar(page).getByRole('button', { name: 'Settings', exact: true }).click();
   const choice = page.getByRole('dialog', { name: 'Choose your tools' });
-  const stickers = choice.getByRole('switch', { name: 'Stickers' });
-  await expect(stickers).toBeChecked();
+  const voice = choice.getByRole('switch', { name: /^Voice/ });
+  await expect(voice).toBeChecked();
   await look(page, `settings-${page.viewportSize()!.width}`);
-  await stickers.click();
-  await expect(stickers).not.toBeChecked();
+  await voice.click();
+  await expect(voice).not.toBeChecked();
   await expect(choice.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
   await choice.getByRole('button', { name: 'Close' }).click();
   await expect(choice).toHaveCount(0);
@@ -42,7 +42,7 @@ test('Settings opens the switches for the tools', async ({ page }) => {
   // The way through the search is still there
   await getBar(page).getByRole('button', { name: 'Find a tool' }).click();
   await page.getByRole('button', { name: 'Choose your tools' }).click();
-  await expect(page.getByRole('switch', { name: 'Stickers' })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: /^Voice/ })).not.toBeChecked();
   await expect(page.getByRole('button', { name: 'Back', exact: true }).last()).toBeVisible();
 });
 
@@ -90,7 +90,7 @@ for (const [phone, slowness] of [['a phone', 0], ['a slow phone', 1200]] as cons
     await mode('Pro').click();
     await expect(mode('Pro')).toHaveAttribute('aria-pressed', 'true');
     expect(await isFull()).toBe(true);
-    await expect(page.getByRole('button', { name: 'Hide the tools' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hide the tabs' })).toBeVisible();
     await expect(leave).toHaveCount(0);
     await mode('Simple').click();
     await expect(mode('Simple')).toHaveAttribute('aria-pressed', 'true');
@@ -100,31 +100,25 @@ for (const [phone, slowness] of [['a phone', 0], ['a slow phone', 1200]] as cons
   });
 }
 
-test('the tools of a phone held sideways slide away, so the video gets their room', async ({ page }, { project }) => {
-  test.skip(project.name !== 'phone-sideways', 'Computers have this button above the timeline');
+test('the tabs of a phone held sideways slide away, so the video and the tools get their room', async ({ page }, { project }) => {
+  test.skip(project.name !== 'phone-sideways', 'Computers can hide the tools instead');
   await makeVideo(page);
-  const panel = page.locator('[data-tool-panel]:not([data-leaving])');
-  const getWidth = () => page.locator('[data-editor-area]').evaluate(({ clientWidth }) => clientWidth);
-  const tab = page.getByRole('navigation', { name: 'Editing tools' });
-  await expect(panel).toBeVisible();
-  const before = await getWidth();
+  const panel = page.locator('[data-tool-panel]');
+  const getWidth = (item: Locator) => item.evaluate(({ clientWidth }) => clientWidth);
+  const video = page.locator('[data-editor-area]');
+  const tabs = page.getByRole('navigation', { name: 'Editing tools' });
+  await expect(tabs).toBeVisible();
+  const [videoBefore, panelBefore] = [await getWidth(video), await getWidth(panel)];
 
-  await page.getByRole('button', { name: 'Hide the tools' }).click();
-  await expect(panel).toHaveCount(0);
-  expect(await getWidth()).toBeGreaterThan(before + 300);
+  await page.getByRole('button', { name: 'Hide the tabs' }).click();
+  await expect(tabs).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  expect(await getWidth(video)).toBeGreaterThan(videoBefore + 20);
+  expect(await getWidth(panel)).toBeGreaterThan(panelBefore + 20);
   await expect(page.locator('[data-leaving]')).toHaveCount(0);
   await look(page, 'hidden');
-  await page.getByRole('button', { name: 'Show the tools' }).click();
-  await expect(panel).toBeVisible();
-  expect(await getWidth()).toBe(before);
-
-  // A tab always shows its tools, also the one that is already open
-  await tab.getByRole('button', { name: 'Edit' }).click();
-  await expect(panel).toBeVisible();
-  await tab.getByRole('button', { name: 'Edit' }).click();
-  await expect(panel).toBeVisible();
-  await page.getByRole('button', { name: 'Hide the tools' }).click();
-  await expect(panel).toHaveCount(0);
-  await tab.getByRole('button', { name: 'Edit' }).click();
-  await expect(panel).toBeVisible();
+  await page.getByRole('button', { name: 'Show the tabs' }).click();
+  await expect(tabs).toBeVisible();
+  expect(await getWidth(video)).toBe(videoBefore);
+  expect(await getWidth(panel)).toBe(panelBefore);
 });

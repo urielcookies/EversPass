@@ -1,7 +1,6 @@
 import { clamp } from 'lodash-es';
 import { BOLD, findFont, getFont, isFontKnown, isFontLoaded, loadFont, loadOwnFonts, type FontId } from './fonts';
 import { READY_TITLES } from './readyTitles';
-import { drawSticker } from './stickers';
 import { drawArt, SIDE_GAP, type ArtBox, type TitleArt } from './titleArt';
 import type { TextAlign, TextBackground, TextLook, TextOutline, TextShadow, TitleAway, TitleBacking, TitleMotion, TitleText } from './types';
 
@@ -163,7 +162,7 @@ export const TITLE_DESIGNS: TitleDesign[] = [
   },
   {
     id: 'sticker',
-    name: 'Sticker',
+    name: 'Label',
     title: { font: 'archivoBlack', weight: 400, size: 0.085, spacing: -0.01 },
     subtitle: { font: 'montserrat', weight: 700, size: 0.036, spacing: 0.02 },
     gap: 0.018, align: 'middle', y: 0.5, motion: 'pop', backing: 'box', box: '#ffd84a', color: '#111411',
@@ -358,9 +357,6 @@ const FADING = 4;
 
 /** Draws a title for a frame of this size. Shown is how many letters are there already, without the ones to come changing its size. Apart is how far they drifted, from 0 to 1. */
 export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: number, shown = Infinity, apart = 0.5): DrawnTitle | null => {
-  if (text.sticker) {
-    return drawSticker(text, frameWidth, frameHeight);
-  }
   const { title, subtitle, color } = text;
   const design = getDesignOf(text);
   const canvas = document.createElement('canvas');

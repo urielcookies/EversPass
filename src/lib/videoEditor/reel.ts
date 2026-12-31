@@ -56,7 +56,7 @@ export class Reel {
     private readonly decoders: DecoderPool,
     private readonly painter: Pick<Painter, 'copy' | 'release'>,
     /** Reads the small version, and how much faster than filmed it plays, which can be different at every second of the file. */
-    private readonly options: { isCopy?: boolean; speed?: number | ((seconds: number) => number); /** From is later than to then. */ isBackward?: boolean } = {},
+    private readonly options: { isCopy?: boolean; speed?: number | ((seconds: number) => number); /** From is later than to then. */ isBackward?: boolean; /** Its own for each clip that shows together with others. */ lane?: number } = {},
   ) {
     void (options.isBackward ? this.readBackward(track, from, to) : this.read(track, from, to))
       // The rest of this clip can't be read. Its last picture stays until the next clip
@@ -186,7 +186,7 @@ export class Reel {
   /** One part after another, from the last key frame to the first one it needs. */
   private async readBackward(track: InputVideoTrack, from: number, to: number): Promise<void> {
     const packets = new EncodedPacketSink(track);
-    const [line, last] = await Promise.all([this.decoders.getLine(track, this.options.isCopy), packets.getPacket(Math.max(0, to) + ROUNDING, { metadataOnly: true })]);
+    const [line, last] = await Promise.all([this.decoders.getLine(track, this.options.isCopy, this.options.lane), packets.getPacket(Math.max(0, to) + ROUNDING, { metadataOnly: true })]);
     this.rotation = await track.getRotation();
     if (!line) {
       return;
@@ -244,7 +244,7 @@ export class Reel {
   private async read(track: InputVideoTrack, from: number, to: number): Promise<void> {
     const packets = new EncodedPacketSink(track);
     const [line, first, key] = await Promise.all([
-      this.decoders.getLine(track, this.options.isCopy),
+      this.decoders.getLine(track, this.options.isCopy, this.options.lane),
       packets.getPacket(from + ROUNDING, { metadataOnly: true }),
       packets.getKeyPacket(from + ROUNDING, { verifyKeyPackets: true }),
     ]);

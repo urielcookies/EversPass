@@ -116,30 +116,6 @@
           }
         },
         {
-          "id": "s1",
-          "trackId": "text2",
-          "mediaId": "",
-          "start": 240000,
-          "offset": 0,
-          "duration": 480000,
-          "fit": "fit",
-          "place": {
-            "x": 0.82,
-            "y": 0.22,
-            "size": 1.2,
-            "turn": 12,
-            "opacity": 1
-          },
-          "text": {
-            "subtitle": "",
-            "color": "#e0503c",
-            "title": "Heart",
-            "design": "sticker",
-            "sticker": "heart",
-            "loop": "beat"
-          }
-        },
-        {
           "id": "t4",
           "trackId": "text2",
           "mediaId": "",

@@ -493,7 +493,10 @@ export class Player {
     this.layers.play(this.timeline, clip, this.time, now);
     if (needsScene(this.timeline, clip, this.time, this.getMedia(clip.mediaId))) {
       const { current = null } = this.reel ?? {};
-      this.showScene(clip, photo ?? (current && fromCopy(current)), now);
+      // What is on the screen stays until the next picture is ready, instead of black
+      if (photo || current || !this.reel || this.reel.isReady) {
+        this.showScene(clip, photo ?? (current && fromCopy(current)), now);
+      }
     } else if (picture) {
       this.painter.paintCopy(picture, clip.fit);
     } else if (!this.reel) {
@@ -529,7 +532,7 @@ export class Player {
     this.compose(this.timeline, clip, this.time, {
       main,
       tail: (before && this.art.getPhoto(this.getMedia(before.mediaId))) ?? this.layers.getPlayingTail(clip),
-      getLayer: ({ id, mediaId }) => this.art.getPhoto(this.getMedia(mediaId)) ?? this.layers.getPlaying(id),
+      getLayer: ({ id, mediaId }) => this.art.getPhoto(this.getMedia(mediaId)) ?? this.layers.getPlaying(id) ?? this.layers.getStill(id),
     });
   }
 

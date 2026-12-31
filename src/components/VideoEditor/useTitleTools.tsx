@@ -52,7 +52,7 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
   const [moveTab, setMoveTab] = useState<MoveTab>('At the start');
   const step = useOneStep({ timeline, change, endStep, undo });
   const [filmed, setFilmed] = useState<Filmed | null>(null);
-  const text = selected?.text && !selected.text.sticker ? selected.text : undefined;
+  const text = selected?.text;
 
   const isOpen = open !== null && selected?.id === open.id && text !== undefined;
   const group = `title-look-${selected?.id}`;

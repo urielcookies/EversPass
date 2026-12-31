@@ -51,9 +51,9 @@ interface ColorToolsOptions {
   isFollowingAway: boolean;
 }
 
-const COLOR_TRAYS = ['camera', 'grain'] as const;
+const COLOR_TRAYS = ['camera'] as const;
 type ColorTray = (typeof COLOR_TRAYS)[number];
-export type ColorPart = 'graph' | 'copy' | 'grain' | 'steps';
+export type ColorPart = 'graph' | 'copy' | 'steps';
 
 interface ProToolsOptions {
   /** Every value shows next to the video already. */
@@ -343,7 +343,6 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   const cameras = forCamera.map((clip) => getCamera(timeline, clip, getMedia(clip)?.log) ?? NONE);
   const camera = cameras.every((item) => isEqual(item, cameras[0])) ? cameras[0] : MIXED;
   const chooseCamera = (id: string) => saveCamera(id ? { id, strength: 1 } : NONE);
-  const grainOf = target ?? clips[0];
 
   const trays: Record<ColorTray, () => Omit<ToolTray, 'onClose'>> = {
     camera: () => ({
@@ -387,24 +386,6 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
         (next) => saveCamera(next, 'camera-strength'),
       ),
     }),
-    grain: () => ({
-      title: t('Less grain'),
-      content: (
-        <Chips<number>
-          isRow
-          label={t('Less grain')}
-          items={[
-            { value: 0, name: t('None') },
-            { value: 0.4, name: t('A little') },
-            { value: 0.8, name: t('A lot') },
-          ]}
-          value={grainOf?.grade?.clean ?? 0}
-          onChange={(clean) =>
-            change((current) => (target ? [target] : getVideoClips(current)).reduce((result, { id, grade }) => updateClip(result, id, { grade: cleanGrade({ ...grade, clean }) }), current))
-          }
-        />
-      ),
-    }),
   };
 
   const isEmpty = clips.length === 0;
@@ -437,10 +418,13 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
           onChoose={(id) => chooseLook(id || null)}
           cards={[{ value: '', name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...lutItems].map(({ value, name }) => ({ id: value, name, part: pictured, look: value ? startLook(value, undefined) : undefined }))}
         />
-        <div className={cn(!look?.id && 'invisible')}>
-          <Slider label={t('Strength')} value={look?.strength ?? 0} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => look && saveLook({ ...look, strength }, 'look-strength')} onDone={endStep} />
+        {/* One place for both, because the tabs are right below it. */}
+        <div className="grid items-center [&>*]:[grid-area:1/1]">
+          <div className={cn(!look?.id && 'invisible')}>
+            <Slider label={t('Strength')} value={look?.strength ?? 0} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => look && saveLook({ ...look, strength }, 'look-strength')} onDone={endStep} />
+          </div>
+          {!look?.id && !target && !isEmpty && <p className="text-center text-[13px] leading-snug text-slate-600 dark:text-slate-400">{t('For the whole video. Tap a clip to change only that one.')}</p>}
         </div>
-        {!target && !isEmpty && <p className="pb-2 text-center text-[13px] leading-snug text-slate-600 dark:text-slate-400">{t('For the whole video. Tap a clip to change only that one.')}</p>}
       </div>
     ),
   });
@@ -490,7 +474,6 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
       ...(hasValues ? [] : [part('Copy color', ClipboardCopy, 'copy')]),
       fixTool,
       ...(clips.length > 1 ? [{ label: 'Even out clips', icon: Equal, onClick: () => setIsEveningOut(true), isDisabled: isWorking }] : []),
-      part('Less grain', Sparkle, 'grain', 'grain'),
       part('Color steps', ListOrdered, 'steps'),
       ...(onObject
         ? [

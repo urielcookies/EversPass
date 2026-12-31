@@ -50,7 +50,6 @@ uniform vec3 highlights;
 uniform bool hasColor;
 uniform bool isOnTheWay;
 uniform bool isLog;
-uniform float clean;
 uniform vec3 gains;
 uniform vec4 tone;
 uniform float depth;
@@ -112,34 +111,6 @@ vec3 logToLight(vec3 rgb) {
 }
 vec3 lightToLog(vec3 light) {
   return mix(light * 76.2102946929 / 0.01125 + 95.0, 420.0 + log2(max(light + 0.01, 1e-6) / 0.19) * 0.30103 * 261.5, greaterThanEqual(light, vec3(0.01125))) / 1023.0;
-}
-/** Averages what looks alike around a point, so edges stay sharp. Grain is mostly in the color, so color gets more. */
-vec3 takeOutGrain(vec3 rgb) {
-  vec2 pixel = 1.0 / vec2(textureSize(picture, 0));
-  float brightness = dot(rgb, LIGHT);
-  float light = brightness;
-  float lightWeight = 1.0;
-  vec3 tint = rgb - brightness;
-  float tintWeight = 1.0;
-  for (int down = -3; down <= 3; down += 1) {
-    for (int across = -3; across <= 3; across += 1) {
-      if (down == 0 && across == 0) { continue; }
-      vec2 away = vec2(float(across), float(down));
-      vec3 near = texture(picture, place + away * pixel).rgb;
-      float nearLight = dot(near, LIGHT);
-      float apart = nearLight - brightness;
-      float distant = dot(away, away);
-      float alike = exp(-apart * apart / (2.0 * 0.022 * 0.022 * clean * clean) - distant / 5.0);
-      light += nearLight * alike;
-      lightWeight += alike;
-      vec3 nearTint = near - nearLight;
-      vec3 other = nearTint - (rgb - brightness);
-      float same = exp(-apart * apart / (2.0 * 0.05 * 0.05) - dot(other, other) / (2.0 * 0.08 * 0.08) - distant / 12.0);
-      tint += nearTint * same;
-      tintWeight += same;
-    }
-  }
-  return light / lightWeight + mix(rgb - brightness, tint / tintWeight, min(1.0, clean * 1.5));
 }
 vec3 bend(vec3 rgb, float steepness) {
   const float MIDDLE = 0.42;
@@ -305,7 +276,7 @@ void main() {
   float seen = hasMask ? texture(mask, inWhole).r : 1.0;
   if (seen == 0.0) { discard; }
   vec4 texel = readPicture();
-  vec3 rgb = clean > 0.0 && soft.x == 0.0 && blur == vec2(0.0) && split == 0.0 && torn == 0.0 && tape == 0.0 ? takeOutGrain(texel.rgb) : texel.rgb;
+  vec3 rgb = texel.rgb;
   vec3 asBefore = rgb;
   if (hasColor) { rgb = grade(rgb); }
   if (hasLook) { rgb = develop(rgb); }
@@ -351,8 +322,6 @@ export interface ColorStage {
 
 /** What happens to a clip's colors before its look. */
 export interface ItemColor extends ColorStage {
-  /** Takes away grain before anything else, from 0 to 1. */
-  clean?: number;
   /** What didn't fit has to be done first, each on what the one before it made. */
   before?: ColorStage[];
 }
@@ -601,7 +570,6 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
   };
   const useColor = (color: ItemColor | null | undefined) => {
     gl.uniform1i(at('hasColor'), color ? 1 : 0);
-    gl.uniform1f(at('clean'), color?.clean ?? 0);
     if (!color) {
       return;
     }
@@ -696,7 +664,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
       const pass = getPass(index % 2, width, height);
       gl.bindFramebuffer(gl.FRAMEBUFFER, pass.framebuffer);
       useArea(stage, item);
-      drawItem({ texture: from, width, height, isUpsideDown: true, color: { ...stage, clean: index === 0 ? color.clean : undefined }, look: stage.look }, 1, own);
+      drawItem({ texture: from, width, height, isUpsideDown: true, color: stage, look: stage.look }, 1, own);
       return pass.texture;
     }, item.texture);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target);
@@ -706,7 +674,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     gl.uniform1i(at('area'), 0);
     gl.uniform1i(at('isNarrow'), isNarrow ? 1 : 0);
     gl.enable(gl.BLEND);
-    return { ...item, texture, color: { ...color, before: undefined, clean: undefined } };
+    return { ...item, texture, color: { ...color, before: undefined } };
   };
   let small: { texture: WebGLTexture; framebuffer: WebGLFramebuffer; width: number; height: number }[] = [];
   const getSmall = (ratio: number) => {

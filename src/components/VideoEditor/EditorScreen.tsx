@@ -13,8 +13,6 @@ import {
   Maximize2,
   PanelLeftClose,
   PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
   Pause,
   Pencil,
   Play,
@@ -117,6 +115,7 @@ import { isFullForTurning, releaseScreen, turnScreen, type Way } from '@/lib/vid
 import { FIRST_TIME, mustStopOffline } from '@/lib/offline';
 import { getFollowReadiness } from '@/lib/videoEditor/readiness';
 import { useFullScreen } from '@/hooks/useFullScreen';
+import { useWatching } from './useWatching';
 import { useReadiness } from '@/hooks/useReadiness';
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
@@ -133,7 +132,7 @@ import FrameBox from './FrameBox';
 import { getMark, useGuide, type GuideAnswers } from './Guide';
 import { SidePanel, SideTabs } from './LandscapeTools';
 import LayerBox from './LayerBox';
-import { AtRedLine, PathDrawer } from './MoveTools';
+import { AtRedLine, PathDrawer, WhileShown } from './MoveTools';
 import LineSwitch from './LineSwitch';
 import MediaDialog from './MediaDialog';
 import MediaList, { listShown } from './MediaPanel';
@@ -343,15 +342,20 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   /** The folder of the list that is open, or an empty text for the top of it. */
   const [folder, setFolder] = useState('');
   const [wantsMoreRoom, setWantsMoreRoom] = useState(false);
-  /** Where the video was before the tools next to it went away or came back. */
+  /** On a phone that is held sideways, the tools and the video get the room of the tabs. */
+  const [wantsNoTabs, setWantsNoTabs] = useState(false);
+  /** Where the video was before the tabs next to it went away or came back. */
   const frameBeforeRef = useRef<DOMRect | null>(null);
+  const sideTabsRef = useRef<HTMLElement>(null);
   const makeRoom = (wantsRoom: boolean) => {
-    const panel = isSideways && wantsRoom ? stageRef.current?.closest('[data-video-main]')?.querySelector<HTMLElement>('[data-tool-panel]') : null;
-    if (panel) {
-      leaveCopy(panel, { to: { transform: 'translateX(100%)' }, duration: 240 });
+    setWantsMoreRoom(wantsRoom);
+  };
+  const hideTabs = (isHiding: boolean) => {
+    if (isHiding && sideTabsRef.current) {
+      leaveCopy(sideTabsRef.current, { to: { transform: 'translateX(-100%)' }, duration: 240 });
     }
     frameBeforeRef.current = frameRef.current?.getBoundingClientRect() ?? null;
-    setWantsMoreRoom(wantsRoom);
+    setWantsNoTabs(isHiding);
   };
   /** How to hold the phone for what someone chose, when the screen doesn't turn by itself. */
   const [askedWay, setAskedWay] = useState<Way | null>(null);
@@ -383,9 +387,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     saveTimelineHeight(heightKey, height);
   };
   /** Only the video shows, as large as it can be. */
-  const [isWatching, setIsWatching] = useState(false);
+  const { isWatching, watch: watchVideo, watchFull, stopWatching } = useWatching(fullScreen);
   const [isPulledAway, setIsPulledAway] = useState(false);
-  const stopWatching = useCallback(() => setIsWatching(false), []);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   /** The title whose length someone is changing. */
   const [lengthId, setLengthId] = useState<string | null>(null);
@@ -1803,18 +1806,19 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   /** Upright phones have no panel next to the video. */
   const canHidePanel = !isSimple;
   /** Only the tabs stay next to the video. */
-  const isPanelHidden = wantsMoreRoom && canHidePanel;
+  const isPanelHidden = wantsMoreRoom && canHidePanel && !isSideways;
+  const areTabsHidden = wantsNoTabs && canHidePanel && isSideways;
   const isBare = hidesTools || isWatching;
-  const wasPanelHiddenRef = useRef(isPanelHidden);
+  const wereTabsHiddenRef = useRef(areTabsHidden);
   useLayoutEffect(() => {
     const [frame, before] = [frameRef.current, frameBeforeRef.current];
-    if (wasPanelHiddenRef.current === isPanelHidden || !isSideways || !frame || !before) {
-      wasPanelHiddenRef.current = isPanelHidden;
+    if (wereTabsHiddenRef.current === areTabsHidden || !isSideways || !frame || !before) {
+      wereTabsHiddenRef.current = areTabsHidden;
       return;
     }
-    wasPanelHiddenRef.current = isPanelHidden;
-    if (!isPanelHidden) {
-      arrive(stageRef.current?.closest('[data-video-main]')?.querySelector('[data-tool-panel]'), { transform: 'translateX(100%)' });
+    wereTabsHiddenRef.current = areTabsHidden;
+    if (!areTabsHidden) {
+      arrive(sideTabsRef.current, { transform: 'translateX(-100%)' });
     }
     // The video only gets its new size once its place was measured
     const observer = new ResizeObserver(() => {
@@ -1826,7 +1830,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     });
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [isPanelHidden, isSideways]);
+  }, [areTabsHidden, isSideways]);
   /** With room for it, the list takes the place of the video. The timeline stays, to drag files to it. */
   const isWideMedia = !isCompact && !isSimple && !hidesTools && !isPanelHidden && editTools.page === 'media' && media.length > 0;
   const watched = isWideMedia ? media.find(({ id }) => id === pickedId) : undefined;
@@ -2009,7 +2013,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
         { label: 'Duplicate', icon: CopyPlus, onSelect: duplicate, shortcut: { key: 'D', hasCommand: true }, isDisabled: isLocked },
       ],
       [
-        ...(clip.text && !clip.text.sticker ? [{ label: 'Edit words', icon: Pencil, onSelect: editTools.editTitle, isDisabled: isLocked }] : []),
+        ...(clip.text ? [{ label: 'Edit words', icon: Pencil, onSelect: editTools.editTitle, isDisabled: isLocked }] : []),
         ...(clip.text || isEffectBlock(clip) || isVideo || byId[clip.mediaId]?.kind === 'picture' ? [{ label: 'Length', icon: Timer, onSelect: () => setLengthId(clip.id), isDisabled: isLocked }] : []),
         ...(isVideo && !clip.isFrozen ? [{ label: 'Speed', icon: Gauge, onSelect: () => openFromMenu('Speed'), isDisabled: isLocked }] : []),
         ...(hasSound ? [{ label: 'Volume', icon: Volume2, onSelect: () => openFromMenu('Volume'), isDisabled: isLocked }] : []),
@@ -2154,7 +2158,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   };
   const resizeTimeline = (height: number, highest = getHighest()) => setTimelineHeight(Math.round(clamp(height, LOWEST_TIMELINE, Math.max(LOWEST_TIMELINE, highest))));
   const watch = () => {
-    setIsWatching(true);
+    watchVideo();
     setMenu(null);
   };
   const pressLine = (event: ReactKeyboardEvent) => {
@@ -2203,27 +2207,20 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       }}
       onDoubleClick={() => setTimelineHeight(null)}
       onKeyDown={pressLine}
-      className={cn('group/line z-20 cursor-row-resize touch-none focus-visible:outline-none', isUpright ? "relative -mt-1 h-6 shrink-0 before:absolute before:inset-x-0 before:-top-1.5 before:bottom-0 before:content-['']" : 'absolute inset-x-0 -top-1.5 h-3 [@media(pointer:coarse)]:-top-3 [@media(pointer:coarse)]:h-5')}
+      className={cn('group/line z-20 cursor-row-resize touch-none focus-visible:outline-none', isUpright ? "relative -mt-1 h-6 shrink-0 before:absolute before:inset-x-0 before:-top-1.5 before:bottom-0 before:content-['']" : 'absolute -top-1.5 h-3 [@media(pointer:coarse)]:-top-3 [@media(pointer:coarse)]:h-5', isCompact ? 'inset-x-0 mx-auto w-24' : !isUpright && 'inset-x-0')}
     >
       {isPulledAway && (
         <span role="status" className="pointer-events-none absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-950/85 px-3 py-1.5 text-[13px] font-semibold text-white">
           {t('Let go to see only the video')}
         </span>
       )}
-      <span aria-hidden className="absolute inset-x-0 top-1/2 h-0.5 bg-sky-500 opacity-0 transition-opacity group-hover/line:opacity-100 group-focus-visible/line:opacity-100 group-active/line:opacity-100" />
-      <span aria-hidden className="absolute left-1/2 top-1/2 h-1 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-400 dark:bg-slate-600" />
+      <span aria-hidden className={cn('absolute inset-x-0 top-1/2 h-0.5 bg-sky-500 opacity-0 transition-opacity group-hover/line:opacity-100 group-focus-visible/line:opacity-100 group-active/line:opacity-100', isCompact && 'hidden')} />
+      <span aria-hidden className={cn('absolute left-1/2 top-1/2 h-1 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-400 dark:bg-slate-600', isCompact && 'transition-colors group-focus-visible/line:bg-sky-500 group-active/line:bg-sky-500')} />
     </div>
   );
   const placeSelected = (changes: Partial<Clip>, group: string) => selected && change((current) => changeClip(current, selected.id, (clip) => changeAt(clip, getTime(), changes)), `${group}-${selected.id}`);
   /** Only pictures of the main video. What is on top of it has a box of its own. */
   const isMovable = selected?.trackId === VIDEO_TRACK_ID && !getTrack(timeline, VIDEO_TRACK_ID)?.isLocked && (byId[selected.mediaId]?.width ?? 0) > 0;
-  /** The red line goes to the selected clip when it's somewhere else. */
-  const showSelected = () => {
-    const time = player?.getTime() ?? 0;
-    if (selected && (time < selected.start || time >= selected.start + selected.duration)) {
-      player?.seek(selected.start + Math.min(selected.duration / 2, TICKS_PER_SECOND / 2));
-    }
-  };
 
   return (
     <div
@@ -2248,7 +2245,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       className={cn(
         'editor-layout video-layout fixed inset-0 z-40 bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100',
         isGuideWide ? 'grid grid-cols-[minmax(0,1fr)_min(26rem,45%)] grid-rows-[auto_minmax(0,1fr)]' : isBare || isUpright ? 'flex' : 'grid grid-rows-[auto_minmax(0,1fr)_auto]',
-        !isBare && !isUpright && (isSideways ? 'grid-cols-[3.75rem_minmax(0,1fr)]' : 'grid-cols-[4.5rem_minmax(0,1fr)]'),
+        !isBare && !isUpright && (areTabsHidden ? 'grid-cols-[0_minmax(0,1fr)]' : isSideways ? 'grid-cols-[3.75rem_minmax(0,1fr)]' : 'grid-cols-[4.5rem_minmax(0,1fr)]'),
         (!isSideways || isWatching) && 'flex-col',
       )}
     >
@@ -2287,7 +2284,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                 {snapButton}
                 {/* Two fingers do the same, and small phones have no room for more */}
                 <div className="flex max-[699px]:hidden">{zoomButtons}</div>
-                {iconButton(isPanelHidden ? 'Show the tools' : 'Hide the tools', isPanelHidden ? PanelRightOpen : PanelRightClose, () => makeRoom(!isPanelHidden))}
+                {canHidePanel && iconButton(areTabsHidden ? 'Show the tabs' : 'Hide the tabs', areTabsHidden ? PanelLeftOpen : PanelLeftClose, () => hideTabs(!areTabsHidden))}
               </>
             )}
             <div className="ml-1">
@@ -2307,7 +2304,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           tool?.name === 'tap' && 'hidden',
           isGuideWide && 'col-start-1 row-start-2',
           !isBare && !isUpright && 'col-start-2 row-start-2',
-          !isBare && isSideways && !isPanelHidden && 'grid-cols-[minmax(0,1fr)_21rem]',
+          !isBare && isSideways && (areTabsHidden ? 'grid-cols-[minmax(0,1fr)_23rem]' : 'grid-cols-[minmax(0,1fr)_21rem]'),
           !isBare && !isCompact && !isPanelHidden && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
         )}
       >
@@ -2354,37 +2351,40 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                 />
               )}
               {selected && !isPlaying && !isBare && isMovable && (
-                <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
-                  {(held) => (
-                    <FrameBox
-                      key={selected.id}
-                      clip={held}
-                      media={byId[selected.mediaId]!}
-                      ratio={ratio}
-                      getZoomNow={() => getZoom(selected, player?.getTime() ?? 0)}
-                      onStart={showSelected}
-                      onChange={(view) => placeSelected({ view }, 'view')}
-                      onDone={endStep}
-                      onTap={pressPreview}
-                      onStuck={() => setMessage('All of this picture shows already. Make it larger first, then you can move it.')}
-                      onSpot={held.keep && moveSpot}
-                    />
-                  )}
-                </AtRedLine>
+                <WhileShown clip={selected} length={length} getTime={getTime} subscribeTime={subscribeTime}>
+                  <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
+                    {(held) => (
+                      <FrameBox
+                        key={selected.id}
+                        clip={held}
+                        media={byId[selected.mediaId]!}
+                        ratio={ratio}
+                        getZoomNow={() => getZoom(selected, player?.getTime() ?? 0)}
+                        onChange={(view) => placeSelected({ view }, 'view')}
+                        onDone={endStep}
+                        onTap={pressPreview}
+                        onStuck={() => setMessage('All of this picture shows already. Make it larger first, then you can move it.')}
+                        onSpot={held.keep && moveSpot}
+                      />
+                    )}
+                  </AtRedLine>
+                </WhileShown>
               )}
               {selected?.place && !isPlaying && !isBare && !editTools.onPath && (
-                <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
-                  {(held) => (
-                    <LayerBox
-                      clip={held}
-                      media={byId[selected.mediaId]}
-                      ratio={ratio}
-                      onChange={(place) => placeSelected({ place }, 'place')}
-                      onDone={endStep}
-                      onEdit={selected.text ? editTools.editTitle : null}
-                    />
-                  )}
-                </AtRedLine>
+                <WhileShown clip={selected} length={length} getTime={getTime} subscribeTime={subscribeTime}>
+                  <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
+                    {(held) => (
+                      <LayerBox
+                        clip={held}
+                        media={byId[selected.mediaId]}
+                        ratio={ratio}
+                        onChange={(place) => placeSelected({ place }, 'place')}
+                        onDone={endStep}
+                        onEdit={selected.text ? editTools.editTitle : null}
+                      />
+                    )}
+                  </AtRedLine>
+                </WhileShown>
               )}
               {guide.titleClip && !isPlaying && (
                 <LayerBox clip={guide.titleClip} media={undefined} ratio={ratio} onChange={guide.moveTitle} onDone={endStep} onEdit={null} written={guide.written} />
@@ -2424,6 +2424,20 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                 {t('Add a folder')}
               </Button>
             </div>
+          )}
+          {!isBare && !isEmpty && !isWideMedia && (
+            <button
+              type="button"
+              aria-label={t('See only the video')}
+              title={t('See only the video')}
+              onClick={() => {
+                watchFull();
+                setMenu(null);
+              }}
+              className="absolute bottom-1.5 right-1.5 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-slate-950/60 text-white transition-colors hover:bg-slate-950/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+            >
+              <Maximize2 aria-hidden className="size-4" />
+            </button>
           )}
           {(isGuideWide || (isPanelHidden && !isBare)) && <div className="absolute inset-x-0 top-0 z-10 bg-white dark:bg-slate-950">{loadingNotice}</div>}
           <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', isWideMedia ? 'bottom-4' : 'top-4')}>
@@ -2487,7 +2501,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
         )}
         {isSideways && !isBare && !isPanelHidden && sidePanel}
       </div>
-      {!isUpright && !isBare && <SideTabs {...tabs} />}
+      {!isUpright && !isBare && !areTabsHidden && <SideTabs ref={sideTabsRef} {...tabs} />}
 
       {isGuideOpen && guide.panel}
       {tool?.name === 'pick' && (

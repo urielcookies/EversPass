@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react';
 import { throttle } from 'lodash-es';
 import { ChevronLeft, ChevronRight, Diamond } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { getKeyTimes } from '@/lib/videoEditor/keyPoints';
 import { hasMovePoints, isOnMovePoint, holdAt, MOVES } from '@/lib/videoEditor/moves';
-import { STICKER_LOOPS } from '@/lib/videoEditor/stickers';
-import type { Clip, MoveId, StickerLoop } from '@/lib/videoEditor/types';
+import type { Clip, MoveId } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { Chips } from './controls';
 
@@ -44,6 +43,26 @@ export const AtRedLine = <T extends Clip | undefined>({ clip, isPlaying, getTime
   return <>{children((clip && holdAt(clip, time)) as T, time)}</>;
 };
 
+interface WhileShownProps extends Pick<AtRedLineProps<Clip>, 'clip' | 'getTime' | 'subscribeTime'> {
+  /** Of the whole video, in ticks. */
+  length: number;
+  children: ReactNode;
+}
+
+/** Only where the red line is on the clip, because nobody can move what isn't there. */
+export const WhileShown = ({ clip: { start, duration }, length, getTime, subscribeTime, children }: WhileShownProps) => {
+  const isShown = useSyncExternalStore(
+    subscribeTime,
+    () => {
+      // The very end still shows the last picture
+      const time = Math.min(getTime(), length - 1);
+      return time >= start && time < start + duration;
+    },
+    () => false,
+  );
+  return isShown ? <>{children}</> : null;
+};
+
 interface MoveChipsProps {
   clip: Clip;
   onChange: (move: MoveId | null) => void;
@@ -59,20 +78,6 @@ export const MoveChips = ({ clip, onChange, isRow }: MoveChipsProps) => {
       label={t('Movement')}
       items={[{ value: null, name: t('Stands still') }, ...MOVES.map(({ id, name }) => ({ value: id, name: t(name) })), { value: 'path', name: t('Draw a path') }]}
       value={clip.move ?? (hasMovePoints(clip) ? undefined : null)}
-      onChange={onChange}
-    />
-  );
-};
-
-/** What a sticker does as long as it's there. */
-export const LoopChips = ({ clip, onChange, isRow }: { clip: Clip; onChange: (loop: StickerLoop | null) => void; isRow?: boolean }) => {
-  const { t } = usePageText();
-  return (
-    <Chips<StickerLoop | null>
-      isRow={isRow}
-      label={t('Again and again')}
-      items={[{ value: null, name: t('Calm') }, ...STICKER_LOOPS.map(({ id, name }) => ({ value: id, name: t(name) }))]}
-      value={clip.text?.loop ?? null}
       onChange={onChange}
     />
   );

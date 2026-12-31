@@ -97,13 +97,7 @@ export interface TitleText extends TextLook {
   backing?: TitleBacking;
   /** The one it was made from, by its id. */
   template?: string;
-  /** A picture instead of words: one of the shapes, or an emoji. The title is only its name then. */
-  sticker?: string;
-  /** What a sticker does again and again. */
-  loop?: StickerLoop;
 }
-
-export type StickerLoop = 'wiggle' | 'beat' | 'float' | 'spin';
 
 export const TITLE_MOTIONS = ['rise', 'open', 'pop', 'slam', 'soft', 'slow', 'focus', 'slide', 'words', 'type', 'fast', 'letters', 'drift', 'none'] as const;
 export type TitleMotion = (typeof TITLE_MOTIONS)[number];
@@ -113,7 +107,7 @@ export const TITLE_BACKINGS = ['shadow', 'outline', 'glow', 'box', 'none'] as co
 export type TitleBacking = (typeof TITLE_BACKINGS)[number];
 
 export type TransitionId = 'blend' | 'black' | 'flash' | 'whip' | 'zoom' | 'slide' | 'lift' | 'blur' | 'wipe' | 'circle' | 'glitch';
-export type EffectId = 'dream' | 'leak' | 'film' | 'vhs' | 'shake' | 'pulse' | 'glitch' | 'soft' | 'bars';
+export type EffectId = 'dream' | 'leak' | 'film' | 'vhs' | 'shake' | 'pulse' | 'glitch' | 'bars';
 
 export interface Effect {
   id: EffectId;
@@ -160,8 +154,6 @@ export interface Grade {
   middle?: Wheel;
   bright?: Wheel;
   curves?: Curves;
-  /** Takes away grain, from 0 to 1. */
-  clean?: number;
 }
 
 /** Red, green and blue from 0 to 1. */
@@ -297,6 +289,8 @@ export interface Clip {
   volume?: number;
   /** Someone wants to hear this clip, so the song gets quieter while it plays. */
   isHeard?: boolean;
+  /** It was like that until its row was muted, and will be again. */
+  wasHeard?: boolean;
   /** Only the sound of a video, which was taken out of it, or a voice that was recorded here. */
   isSound?: boolean;
   /** It keeps its sound at another speed. */

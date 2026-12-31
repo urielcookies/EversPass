@@ -456,7 +456,7 @@ export const freezeFrame = (timeline: Timeline, id: string, time: number, durati
   const { zoom } = clip;
   const close = zoom && !zoom.over ? zoom.from + ((zoom.to - zoom.from) * (at - clip.start)) / clip.duration : 1;
   const still: Clip = {
-    ...omit(holdAt(clip, at), ['speed', 'ramp', 'isReversed', 'hasSpeedSound', 'isHeard', 'hasCleanVoice', 'dissolve', 'transition', 'fadeIn', 'fadeOut', 'tail', 'points', 'keys', 'move']),
+    ...omit(holdAt(clip, at), ['speed', 'ramp', 'isReversed', 'hasSpeedSound', 'isHeard', 'wasHeard', 'hasCleanVoice', 'dissolve', 'transition', 'fadeIn', 'fadeOut', 'tail', 'points', 'keys', 'move']),
     id: createId(),
     start,
     duration: Math.round(duration),
@@ -672,9 +672,18 @@ export const trimStart = (timeline: Timeline, id: string, start: number, mediaDu
 
 export const setShape = (timeline: Timeline, shape: Shape): Timeline => ({ ...timeline, shape });
 
+/** Someone who mutes a row means all of it, also the clips they wanted to hear. Those come back with the row. */
+const muteHeard = (clip: Clip, isMuted: boolean): Clip => {
+  if (isMuted) {
+    return clip.isHeard ? { ...clip, isHeard: undefined, wasHeard: true } : clip;
+  }
+  return clip.wasHeard ? { ...clip, isHeard: true, wasHeard: undefined } : clip;
+};
+
 export const updateTrack = (timeline: Timeline, id: string, change: Partial<Pick<Track, 'isMuted' | 'isLocked'>>): Timeline => ({
   ...timeline,
   tracks: timeline.tracks.map((track) => (track.id === id ? { ...track, ...change } : track)),
+  clips: change.isMuted === undefined ? timeline.clips : timeline.clips.map((clip) => (clip.trackId === id ? muteHeard(clip, change.isMuted === true) : clip)),
 });
 
 /** Every place a dragged edge can stick to. */

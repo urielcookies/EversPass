@@ -91,16 +91,15 @@ test('two fingers turn a clip and make it larger, and one undo takes it back', a
   await touch('touchEnd');
 });
 
-test('moving a sticker shows its place, but a tap changes nothing', async ({ page }) => {
+test('moving a title shows its place, but a tap changes nothing', async ({ page }) => {
   await makeVideo(page);
   await page.getByRole('button', { name: 'Find a tool' }).click();
-  await page.getByRole('textbox', { name: 'Find a tool' }).fill('sticker');
+  await page.getByRole('textbox', { name: 'Find a tool' }).fill('title');
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: /sticker/i });
-  await dialog.getByRole('button', { name: '😎', exact: true }).click();
+  await page.getByRole('textbox', { name: /^(Title|Write your title)$/ }).fill('Hi 😎');
+  await page.getByRole('button', { name: /^(Add it|Done)$/ }).click();
   const box = page.getByRole('group', { name: 'Drag to move it' });
   await expect(box).toBeVisible();
-  await expect(dialog).toHaveCount(0);
   await page.waitForTimeout(400);
   const { x, y, width, height } = (await box.boundingBox())!;
   const frame = (await box.locator('..').boundingBox())!;
@@ -112,7 +111,7 @@ test('moving a sticker shows its place, but a tap changes nothing', async ({ pag
   await page.mouse.move(frame.x + frame.width * 0.97, y + height / 2, { steps: 6 });
   await expect(stage.getByText('X position')).toBeVisible();
   await expect(stage.getByText(/^4\d$/)).toBeVisible();
-  await look(page, 'move-sticker');
+  await look(page, 'move-title');
   await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2, { steps: 6 });
   await expect(stage.getByText('Center')).toHaveCount(2);
   await page.mouse.up();

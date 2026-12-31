@@ -133,12 +133,30 @@ test.describe('with a finger', () => {
     await expect(page.locator('[data-row="video"] [data-clip]')).toHaveCount(2);
   });
 
+  test('the looks and what is under them stay above the tabs', async ({ page }) => {
+    test.skip(test.info().project.name === 'phone-sideways', 'Its tabs are next to the tools');
+    await makeVideo(page, 'clip.mp4');
+    await openTab(page, 'Color');
+    const hint = page.getByText('For the whole video. Tap a clip to change only that one.');
+    const strength = page.getByRole('slider', { name: 'Strength', exact: true });
+    const getTabs = async () => (await page.getByRole('navigation', { name: 'Editing tools' }).boundingBox())!.y;
+    const getBottom = async (item: Locator) => {
+      const { y, height } = (await item.boundingBox())!;
+      return y + height;
+    };
+    await expect(hint).toBeVisible();
+    await expect.poll(async () => (await getBottom(hint)) <= (await getTabs())).toBe(true);
+    await page.getByRole('button', { name: 'Golden', exact: true }).click();
+    await expect(hint).toHaveCount(0);
+    await expect.poll(async () => (await getBottom(strength)) <= (await getTabs()) + 1).toBe(true);
+  });
+
   test('the timeline gets higher, stays that way, and goes away for only the video', async ({ page }) => {
     await makeVideo(page, 'clip.mp4');
     const fingers = await page.context().newCDPSession(page);
-    const pull = async (down: number) => {
+    const pull = async (down: number, across = 0) => {
       const box = (await page.getByRole('separator', { name: 'Height of the timeline' }).boundingBox())!;
-      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      const [x, y] = [box.x + box.width / 2 + across, box.y + box.height / 2];
       await fingers.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       for (let step = 1; step <= 10; step += 1) {
         await fingers.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (down * step) / 10 }] });
@@ -147,6 +165,11 @@ test.describe('with a finger', () => {
     };
     const getHeight = async () => Math.round((await getSection(page).boundingBox())!.height);
     const before = await getHeight();
+    // Only the handle in the middle moves it
+    await pull(-60, -110);
+    await pull(-60, 110);
+    await page.waitForTimeout(200);
+    expect(await getHeight()).toBe(before);
     await pull(-60);
     await expect.poll(getHeight).toBeGreaterThan(before + 40);
     const higher = await getHeight();

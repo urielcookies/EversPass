@@ -3,7 +3,7 @@ import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import type { Clip, Media } from '@/lib/videoEditor/types';
-import { ClipChoice } from './MatchCamerasDialog';
+import ClipChoice from './ClipChoice';
 
 interface EvenOutDialogProps {
   clips: readonly Clip[];
