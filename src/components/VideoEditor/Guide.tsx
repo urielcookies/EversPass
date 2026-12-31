@@ -798,12 +798,12 @@ export const useGuide = ({ isOpen, saved, onAnswers, timeline, byId, getOpen, pl
   const header = (
     <header className="shrink-0 border-b border-slate-200 px-2 dark:border-slate-800 lg:px-3 [[data-guide-wide]_&]:col-span-2">
       <div className="flex h-14 items-center [[data-sideways]_&]:h-11">
-        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => !goBack() && onClose()} aria-label={t(isDone ? 'Close' : position === 0 && !isRestyling ? 'All videos' : 'Back')}>
+        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => !goBack() && onClose()} aria-label={t(isDone ? 'Close' : position === 0 && !isRestyling ? 'All projects' : 'Back')}>
           {isDone ? <X className="!size-5" /> : <ArrowLeft className="!size-5" />}
         </Button>
         {!isDone && !isRestyling && position > 0 && (
           <Button variant="ghost" className="h-10 px-3" onClick={onClose}>
-            {t('All videos')}
+            {t('All projects')}
           </Button>
         )}
         {isDone || isRestyling ? (

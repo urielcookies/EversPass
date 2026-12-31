@@ -326,11 +326,11 @@ test.describe('projects from before', () => {
     await goTo(page, 1);
     await page.getByRole('button', { name: 'Split', exact: true }).first().click();
     await expect(clip).toHaveCount(2);
-    await expect(page.getByText(/^This video was changed in another tab with a newer version/)).toBeVisible();
+    await expect(page.getByText(/^This project was changed in another tab with a newer version/)).toBeVisible();
     expect(await readAll(page)).toEqual([newer]);
 
     await page.reload();
-    const dialog = page.getByRole('dialog', { name: 'Reload the page to open this video' });
+    const dialog = page.getByRole('dialog', { name: 'Reload the page to open this project' });
     await expect(dialog.getByRole('button', { name: 'Reload the page' })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Open Saved by the new version' }).click();
@@ -359,10 +359,10 @@ test.describe('projects from before', () => {
 
     await goTo(page, 1);
     await page.getByRole('button', { name: 'Split', exact: true }).first().click();
-    await expect(page.getByText(/^This video was changed in another tab with a newer version/)).toBeVisible();
+    await expect(page.getByText(/^This project was changed in another tab with a newer version/)).toBeVisible();
 
     await page.reload();
-    const alert = page.getByRole('alert').filter({ hasText: 'Your videos were saved with a newer version of EversPass' });
+    const alert = page.getByRole('alert').filter({ hasText: 'Your projects were saved with a newer version of EversPass' });
     await expect(alert.getByRole('button', { name: 'Reload the page' })).toBeVisible();
     await page.locator('input[type="file"][multiple]').first().setInputFiles(getFile('clip.mp4'));
     await page.waitForTimeout(1500);

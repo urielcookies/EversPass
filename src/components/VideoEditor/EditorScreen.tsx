@@ -713,7 +713,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     } catch (error) {
       setMessage(
         error instanceof ProjectError && error.problem === 'newer'
-          ? "This video was changed in another tab with a newer version of EversPass. Reload the page, because changes made here aren't saved."
+          ? "This project was changed in another tab with a newer version of EversPass. Reload the page, because changes made here aren't saved."
           : "Your latest changes couldn't be saved in this browser.",
       );
     }
@@ -1259,9 +1259,9 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     setIsOnFile(false);
     setRemoved({ id: file.id, timeline: next, hadClips: next !== timeline });
     if (file.isVoice) {
-      setMessage('Your recording is out of this video.');
+      setMessage('Your recording is out of this project.');
     } else {
-      setMessage(clips.length > 0 ? 'The file and its clips are out of this video. The original stays on your device.' : 'The file is out of this video. The original stays on your device.');
+      setMessage(clips.length > 0 ? 'The file and its clips are out of this project. The original stays on your device.' : 'The file is out of this project. The original stays on your device.');
     }
   };
   const canPutBack = removed !== null && removed.timeline === timeline;
@@ -2092,14 +2092,14 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {isGuideOpen && guide.header}
       {!hidesTools && (
         <header className={cn('flex shrink-0 items-center gap-0.5 px-2', !isUpright && 'relative col-span-2 border-b border-slate-200 dark:border-slate-800', isSideways ? 'h-11' : 'h-14 lg:px-3')}>
-          {iconButton('All videos', ArrowLeft, () => void close())}
+          {iconButton('All projects', ArrowLeft, () => void close())}
           {!isCompact && (
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
               onBlur={() => setName((current) => current.trim() || project.name)}
               onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-              aria-label={t('Name of this video')}
+              aria-label={t('Name of this project')}
               className="min-w-0 max-w-xs flex-1 truncate rounded bg-transparent px-2 py-1.5 text-base font-semibold hover:bg-slate-100 focus:bg-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:hover:bg-slate-800 dark:focus:bg-slate-800 lg:text-sm"
             />
           )}

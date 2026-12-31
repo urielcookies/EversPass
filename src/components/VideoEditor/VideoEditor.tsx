@@ -82,8 +82,8 @@ const setHistoryStep = (method: 'pushState' | 'replaceState', isVideo: boolean, 
   History.prototype[method].call(window.history, { ...window.history.state, isEditorVideo: isVideo }, '', address);
 
 const REASONS: Record<ProjectProblem, { title: string; description: string }> = {
-  newer: { title: 'Reload the page to open this video', description: 'It was last changed with a newer version of EversPass.' },
-  broken: { title: "This video can't be opened right now", description: 'It was made with an older version of EversPass, and something went wrong when opening it. Nothing in it was changed or deleted. Please report this problem.' },
+  newer: { title: 'Reload the page to open this project', description: 'It was last changed with a newer version of EversPass.' },
+  broken: { title: "This project can't be opened right now", description: 'It was made with an older version of EversPass, and something went wrong when opening it. Nothing in it was changed or deleted. Please report this problem.' },
 };
 
 const VideoEditor = () => {
@@ -244,7 +244,7 @@ const VideoEditor = () => {
   const create = async (files: AddedFile[], { shape = 'portrait', isGuided = false }: { shape?: Shape; isGuided?: boolean } = {}) => {
     const project: VideoProject = {
       id: createId(),
-      name: t('My video'),
+      name: t('My project'),
       timeline: createTimeline(shape),
       updatedAt: Date.now(),
     };
@@ -321,12 +321,12 @@ const VideoEditor = () => {
     <>
       {isBlocked && (
         <p role="alert" className="mb-4 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
-          {t("This browser is blocking storage, so videos won't be kept after you leave.")}
+          {t("This browser is blocking storage, so projects won't be kept after you leave.")}
         </p>
       )}
       {isOutdated && (
         <div role="alert" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
-          <p>{t('Your videos were saved with a newer version of EversPass. Connect to the internet and reload the page to see them.')}</p>
+          <p>{t('Your projects were saved with a newer version of EversPass. Connect to the internet and reload the page to see them.')}</p>
           <button type="button" onClick={() => window.location.reload()} className="py-1.5 font-semibold underline underline-offset-4">
             {t('Reload the page')}
           </button>

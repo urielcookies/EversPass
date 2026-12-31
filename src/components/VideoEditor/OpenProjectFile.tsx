@@ -134,7 +134,7 @@ const OpenProjectFile = ({ onOpened }: OpenProjectFileProps) => {
           }
           onClose={close}
         >
-          <p className="text-sm">{t('Delete an old video here or free up space on your device. You can also save only the edit on the other device, which is much smaller.')}</p>
+          <p className="text-sm">{t('Delete an old project here or free up space on your device. You can also save only the edit on the other device, which is much smaller.')}</p>
           <Button variant="primary-cta" className="h-11 w-full" onClick={close}>
             {t('Got it')}
           </Button>

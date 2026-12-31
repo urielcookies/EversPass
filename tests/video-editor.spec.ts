@@ -371,7 +371,7 @@ test('an own font travels in the project file', async ({ page }, { project }) =>
   await page.getByRole('button', { name: 'Remove archivo-latin' }).click();
   await expect(own).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'All videos' }).click();
+  await page.getByRole('button', { name: 'All projects' }).click();
   await page.getByLabel('Open a project file').and(page.locator('input')).setInputFiles({ name: 'video.everspass', mimeType: 'application/octet-stream', buffer });
   await getClips(page, 'Hello').click();
   await page.getByRole('button', { name: 'Edit the title' }).click();
@@ -523,7 +523,7 @@ test('a LUT is only for its project until someone wants it everywhere', async ({
   const closeProject = async () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await page.getByRole('button', { name: 'All videos', exact: true }).click();
+    await page.getByRole('button', { name: 'All projects', exact: true }).click();
   };
   const countSaved = () =>
     page.evaluate(
@@ -697,13 +697,13 @@ test('the back button of the browser goes to all videos, where it can be opened 
   await makeVideo(page, 'clip.mp4');
   await page.goBack();
   await expect(page).toHaveURL(/\/video-editor$/);
-  await page.getByRole('button', { name: 'Open My video' }).click();
+  await page.getByRole('button', { name: 'Open My project' }).click();
   await expect(getClips(page, 'clip.mp4')).toHaveCount(1);
-  await page.getByRole('button', { name: 'All videos', exact: true }).click();
-  await page.getByRole('button', { name: 'More options for My video' }).click();
+  await page.getByRole('button', { name: 'All projects', exact: true }).click();
+  await page.getByRole('button', { name: 'More options for My project' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByRole('button', { name: 'Open My video' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open My project' })).toHaveCount(0);
 });
 
 test('guided mode asks its questions, and gives the clip to the full editor', async ({ page }) => {
@@ -744,8 +744,8 @@ test('the text below is there on the start screen, and gone once there are video
   await expect(text).toBeInViewport();
   await makeVideo(page, 'clip.mp4');
   await expect(text).toBeHidden();
-  await page.getByRole('button', { name: 'All videos', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Open My video' })).toBeVisible();
+  await page.getByRole('button', { name: 'All projects', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open My project' })).toBeVisible();
   await expect(text).toBeHidden();
 });
 

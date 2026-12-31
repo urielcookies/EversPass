@@ -177,7 +177,7 @@ const StartScreen = ({ projects, onCreate, onCreateEmpty, onOpen, onOpenFile, on
 
       {projects.length > 0 && (
         <>
-          <h2 className={cn(HEADING_CLASS, 'mt-10')}>{t('Your videos')}</h2>
+          <h2 className={cn(HEADING_CLASS, 'mt-10')}>{t('Your projects')}</h2>
           <ul className="mt-5 grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
             {projects.map((project) => (
               <li key={project.id} data-glide={project.id} className="min-w-0">
@@ -237,9 +237,9 @@ const StartScreen = ({ projects, onCreate, onCreateEmpty, onOpen, onOpenFile, on
 
       <DeviceNote
         area="video"
-        usage={`${total > 0 ? `${t('Your videos use {size}.', { size: formatBytes(total) })} ` : ''}${
+        usage={`${total > 0 ? `${t('Your projects use {size}.', { size: formatBytes(total) })} ` : ''}${
           freeSpace === null
-            ? t("Videos can use up to about 60% of this device's storage, as long as it's free.")
+            ? t("Projects can use up to about 60% of this device's storage, as long as it's free.")
             : t("There's room for about {size} more.", { size: formatBytes(freeSpace) })
         }`}
         advice={t("If you clear this browser's data or switch devices, they won't be there. Export the ones you want to keep, or save them as a project file.")}
@@ -259,7 +259,7 @@ const StartScreen = ({ projects, onCreate, onCreateEmpty, onOpen, onOpenFile, on
               defaultValue={toRename.name}
               autoFocus
               onFocus={(event) => event.currentTarget.select()}
-              aria-label={t('Name of this video')}
+              aria-label={t('Name of this project')}
               className={NAME_CLASS}
             />
             <Button type="submit" variant="primary-cta" className="h-11 w-full">
@@ -298,7 +298,7 @@ const StartScreen = ({ projects, onCreate, onCreateEmpty, onOpen, onOpenFile, on
       {toDelete && (
         <EditorDialog
           title={t('Delete {name}?', { name: toDelete.name })}
-          description={t('The video and the copies of its clips in this browser will be gone. Your original files stay where they are.')}
+          description={t('The project and the copies of its clips in this browser will be gone. Your original files stay where they are.')}
           onClose={() => setToDelete(null)}
         >
           <div className="flex justify-end gap-2 pt-1">

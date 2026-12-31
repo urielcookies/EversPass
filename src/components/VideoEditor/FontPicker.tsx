@@ -123,7 +123,7 @@ const FontPicker = ({ value, usual, canAdd = false, onChange }: FontPickerProps)
           {t('Remove {name}', { name: chosenOwn.name })}
         </Button>
       )}
-      {group === 'own' && <p className="text-xs text-slate-600 dark:text-slate-400">{t('Your fonts stay in this browser, for all of your videos.')}</p>}
+      {group === 'own' && <p className="text-xs text-slate-600 dark:text-slate-400">{t('Your fonts stay in this browser, for all of your projects.')}</p>}
       <input
         ref={inputRef}
         type="file"

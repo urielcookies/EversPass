@@ -31,7 +31,7 @@ test('a video can be made without internet after one visit', async ({ page, cont
   await page.reload();
   await page.getByRole('button', { name: /^Make a video/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Landscape' }).click();
-  await expect(page.getByRole('button', { name: 'All videos', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'All projects', exact: true })).toBeVisible();
 });
 
 test('saved album photos are gone from the device after 24 hours', async ({ page }) => {
