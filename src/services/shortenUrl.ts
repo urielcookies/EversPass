@@ -44,7 +44,7 @@ const linksInProgress = new Map<string, Promise<ShareLink>>();
 
 const getLinkId = (sessionId: string, access: RoleId): string => `${sessionId} ${access}`;
 
-const drawQrCode = (url: string): Promise<string | null> =>
+export const drawQrCode = (url: string): Promise<string | null> =>
   qrcode.toDataURL(url, { errorCorrectionLevel: 'M', width: 1000, margin: 0, color: { light: '#0000' } }).catch((error) => {
     console.error('Failed to generate QR code:', error);
     return null;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { minBy } from 'lodash-es';
-import { Eye, ImagePlus, X } from 'lucide-react';
+import { Eye, ImagePlus, Maximize, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -21,7 +21,8 @@ interface SharingScreenProps {
   access: ScreenAccess;
   /** Left out for people who can only let others look. */
   onAccessChange?: (access: ScreenAccess) => void;
-  onStop: () => void;
+  /** Left out when it is the whole page, with nothing to go back to. */
+  onStop?: () => void;
 }
 
 interface Slide {
@@ -283,7 +284,7 @@ const SharingScreen = ({
     // The Escape key only leaves the browser's full screen, and people expect it to end the show too
     const handleFullscreenChange = () => {
       if (!document.fullscreenElement) {
-        onStopRef.current();
+        onStopRef.current?.();
       }
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -298,7 +299,7 @@ const SharingScreen = ({
   const canAdd = access === 'EDITOR';
 
   return (
-    <Dialog open onOpenChange={(isOpen) => !isOpen && onStop()}>
+    <Dialog open onOpenChange={(isOpen) => !isOpen && onStop?.()}>
       <DialogContent
         hideClose
         aria-describedby={undefined}
@@ -363,11 +364,11 @@ const SharingScreen = ({
             )}
             <Button
               type="button"
-              onClick={onStop}
+              onClick={onStop ?? (() => void document.documentElement.requestFullscreen?.().catch(() => {}))}
               className="h-12 gap-2 bg-slate-50 px-5 text-sm font-semibold text-slate-950 shadow-none hover:bg-white"
             >
-              <X />
-              {t('Stop showing')}
+              {onStop ? <X /> : <Maximize />}
+              {t(onStop ? 'Stop showing' : 'Full screen')}
             </Button>
           </div>
         </div>

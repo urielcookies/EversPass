@@ -1,0 +1,31 @@
+---
+import '@/styles/global.css';
+import TvScreen from '@/components/PhotoContent/TvScreen';
+import { getAccountLang, LANG_COOKIE, localizePath } from '@/i18n';
+import { SITE_URL } from '@/lib/constants';
+import { readSharedData } from '@/lib/encryptRole';
+import { resolveShortCode } from '@/lib/shortLink';
+
+const { code } = Astro.params;
+const lang = getAccountLang(Astro.cookies.get(LANG_COOKIE)?.value, Astro.request.headers.get('accept-language'));
+const { fullUrl } = await resolveShortCode(code);
+const { sessionId, sessionName, expire_at: expireAt, roleId } = readSharedData(fullUrl && new URL(fullUrl).searchParams.get('data'));
+
+// Anyone in the room can scan the code on the TV, so one that gives more than looking never gets there
+if (roleId !== 'VIEWER' || typeof sessionId !== 'string' || typeof sessionName !== 'string' || typeof expireAt !== 'string') {
+  return Astro.redirect(localizePath('/albums/gone', lang), 302);
+}
+---
+<!DOCTYPE html>
+<html lang={lang} class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{sessionName}</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body class="bg-slate-950 text-white antialiased">
+    <TvScreen client:only="react" sessionId={sessionId} sessionName={sessionName} expireAt={expireAt} url={`${SITE_URL}/s/${code}`} />
+  </body>
+</html>

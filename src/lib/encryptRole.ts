@@ -112,7 +112,8 @@ export function getDataParam(mode: StorageMode): SharedDataURL | SharedDataLocal
   }
 }
 
-const readSharedData = (data: string | null): Record<string, unknown> => {
+/** What is inside a share link, read on the server. Anyone can write one, so nothing in it is certain. */
+export const readSharedData = (data: string | null): Record<string, unknown> => {
   try {
     return JSON.parse(decryptString(decodeURIComponent(data ?? '')) || '{}') ?? {};
   } catch {
@@ -125,8 +126,6 @@ export const getSharedAlbumName = (data: string | null): string | null => {
   const { sessionName } = readSharedData(data);
   return typeof sessionName === 'string' ? sessionName.trim() || null : null;
 };
-
-export const getSharedAlbumId = (data: string | null): unknown => readSharedData(data).sessionId;
 
 export function updateLocalSessionData(update: Partial<SharedDataLocal>) {
   const localStorageData: SharedDataLocal = getDataParam('useLocalStorage') || {};

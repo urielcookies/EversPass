@@ -73,6 +73,8 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
   const loadedLink = link?.access === accessLevel ? link : null;
   const { url: plainUrl, qrImage } = (isOpen && getReadyLink(sessionId, accessLevel)) || loadedLink || { url: '', qrImage: null };
   const url = isPictureShown && plainUrl ? addPictureParam(plainUrl) : plainUrl;
+  // Always the code that only lets people look, whatever is chosen above
+  const viewerUrl = isOpen ? getReadyLink(sessionId, 'VIEWER')?.url : undefined;
   const canSend = typeof navigator.share === 'function';
   const { caption, detail: chosenDetail } = ACCESS_OPTIONS.find(({ access }) => access === accessLevel) ?? ACCESS_OPTIONS[0];
 
@@ -383,6 +385,14 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
           {copyResult === 'failed' && (
             <p role="alert" className="mt-2 text-center text-sm text-red-700 dark:text-red-400">
               {t('Failed to copy URL. Please try manually.')}
+            </p>
+          )}
+          {viewerUrl && (
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
+              {t("To show the photos on a TV, open this in the TV's browser:")}{' '}
+              <span className="select-all break-all font-semibold text-slate-900 dark:text-slate-100">
+                {viewerUrl.replace(/^https?:\/\//, '').replace('/s/', '/tv/')}
+              </span>
             </p>
           )}
           {/* Phones can't be plugged into a TV, and one on its side is wide but not tall */}

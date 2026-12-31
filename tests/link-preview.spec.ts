@@ -81,7 +81,7 @@ const openShare = async (page: Page, sessionName: string, items: object[] = []):
       return route.fulfill({ json: { page: 1, perPage: 50, totalPages: 1, totalItems: items.length, items, sessionSize: 0, totalDeviceSessionsSize: 0 } });
     }
     if (pathname.endsWith('/get-or-create-short-code')) {
-      return route.fulfill({ json: { shortCode: 'abc123' } });
+      return route.fulfill({ json: { shortCode: `${route.request().postDataJSON().role_id.toLowerCase()}1` } });
     }
     return route.fulfill({ status: 404, json: {} });
   });
@@ -102,14 +102,23 @@ test.describe('the Share window', () => {
     await expect(choice).toBeEnabled();
     await expect(choice).not.toBeChecked();
     await expect(picture).toHaveAttribute('src', '/og-logo.png');
-    await expect(link).toHaveValue(/\/s\/abc123$/);
+    await expect(link).toHaveValue(/\/s\/viewer1$/);
     await choice.check();
     await expect(picture).toHaveAttribute('src', '/og-image.png?1200');
-    await expect(link).toHaveValue(/\/s\/abc123\?photo=1$/);
+    await expect(link).toHaveValue(/\/s\/viewer1\?photo=1$/);
     await page.getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: /^Share/ }).first().click();
     await expect(choice).not.toBeChecked();
-    await expect(link).toHaveValue(/\/s\/abc123$/);
+    await expect(link).toHaveValue(/\/s\/viewer1$/);
+  });
+
+  test('has the address for a TV, which only lets people look whatever is chosen', async ({ page }) => {
+    await openShare(page, 'Wedding');
+    const line = page.getByText('open this in the TV');
+    await expect(line).toContainText(/\/tv\/viewer1$/);
+    await page.getByRole('radio', { name: 'Full access' }).click();
+    await expect(page.getByRole('textbox', { name: 'Album link' })).toHaveValue(/\/s\/owner1$/);
+    await expect(line).toContainText(/\/tv\/viewer1$/);
   });
 
   test('has nothing to switch on in an empty album', async ({ page }, { project }) => {
@@ -138,4 +147,9 @@ test.describe('the Share window', () => {
     await expect(page.getByRole('button', { name: /^Copy/ })).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
+});
+
+test('a code that does not exist leads away from the TV page', async ({ page }) => {
+  await page.goto('/tv/nothing');
+  await expect(page).toHaveURL(/\/albums\/gone$/);
 });

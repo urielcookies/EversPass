@@ -2,14 +2,14 @@
 import Layout from '@/layouts/Layout.astro';
 import PhotoSessionContent from '@/components/PhotoContent/PhotoSessionContent';
 import PageLoading from '@/components/PageLoading.astro';
-import { getSharedAlbumId, getSharedAlbumName } from '@/lib/encryptRole';
+import { getSharedAlbumName, readSharedData } from '@/lib/encryptRole';
 import { getAlbumPicture, LOGO_PICTURE, PICTURE_PARAM } from '@/lib/linkPreview';
 
 // Only for chat apps. The title of the page stays the same, because the page is also saved for offline use
 const { searchParams } = Astro.url;
 const data = searchParams.get('data');
 const previewTitle = getSharedAlbumName(data);
-const albumPicture = searchParams.has(PICTURE_PARAM) ? await getAlbumPicture(getSharedAlbumId(data)) : null;
+const albumPicture = searchParams.has(PICTURE_PARAM) ? await getAlbumPicture(readSharedData(data).sessionId) : null;
 ---
 <Layout title="Photo Album" currentPage="/photos" isUnlisted={true} previewTitle={previewTitle} previewPicture={albumPicture ?? LOGO_PICTURE}>
   <Fragment slot="head">
