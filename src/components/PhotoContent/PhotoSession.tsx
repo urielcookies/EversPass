@@ -30,7 +30,7 @@ import StorageMeter from '@/components/SessionContent/StorageMeter';
 import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
 import { usePageText } from '@/i18n/usePageText';
 import { getUploaderTag } from '@/lib/access';
-import { getStorageLimitGB } from '@/lib/constants';
+import { getFreeStorageGB, getStorageLimitGB } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { deletePhotoById } from '@/services/deletePhotoById';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
@@ -83,6 +83,8 @@ interface PhotoSessionProps {
   /** Known before the photos themselves, or missing when nothing is known yet. */
   expectedPhotos?: number;
   allSessionsSize: number;
+  /** What the free albums of this album's owner share, in bytes. Missing until the photos load. */
+  storageLimit?: number;
   roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
   user: User | null;
   /** Already open, but the backend hasn't answered yet, so nothing can be sent to it. */
@@ -170,6 +172,7 @@ const PhotoSession = ({
   totalPhotos: loadedTotal,
   expectedPhotos,
   allSessionsSize,
+  storageLimit,
   roleId,
   user,
   isCreating = false,
@@ -237,7 +240,8 @@ const PhotoSession = ({
   /** Guests who can add photos can only take back their own, once the server says who added each one. */
   const canDelete = (photo: PhotoRecord): boolean =>
     roleId === 'OWNER' || (uploaderTag !== null && (photo.uploader_tag === undefined || photo.uploader_tag === uploaderTag));
-  const limitGB = getStorageLimitGB(session);
+  const freeGB = storageLimit ? storageLimit / 1024 ** 3 : getFreeStorageGB(Boolean(user) || !session.is_mine);
+  const limitGB = getStorageLimitGB(session, freeGB);
   const usedShare = allSessionsSize / (limitGB * 1024 ** 3);
   const isFull = usedShare >= 1;
   const albumName = session.name || t('Album');

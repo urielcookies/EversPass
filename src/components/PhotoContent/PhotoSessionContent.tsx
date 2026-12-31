@@ -120,6 +120,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
     totalPages,
     totalItems,
     totalDeviceSessionsSize,
+    storageLimit,
   } = useStore($activePhotoSession);
 
   const goToAlbums = () => navigate(user ? '/app' : localize('/albums'), { history: 'replace' });
@@ -398,6 +399,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
         totalPhotos={totalItems}
         expectedPhotos={expectedPhotos}
         allSessionsSize={totalDeviceSessionsSize}
+        storageLimit={storageLimit}
         roleId={effectiveRoleId}
         user={user || null}
         isCreating={isCreating}

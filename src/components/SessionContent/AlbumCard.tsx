@@ -103,8 +103,8 @@ const useCover = (sessionId: string, isEmpty: boolean, isNear: boolean, version?
     }
     let isCurrent = true;
     fetchPhotosForSession(sessionId, 1, PHOTOS_TO_CHECK).then(
-      ({ items, totalItems, totalDeviceSessionsSize }) => {
-        rememberPhotos(sessionId, { photos: items, totalItems, totalDeviceSessionsSize });
+      ({ items, totalItems, totalDeviceSessionsSize, storageLimit }) => {
+        rememberPhotos(sessionId, { photos: items, totalItems, totalDeviceSessionsSize, storageLimit });
         if (isCurrent) {
           const loaded = { images: pickCoverImages(items), count: totalItems };
           knownCovers.set(sessionId, loaded);

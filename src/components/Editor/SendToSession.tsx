@@ -7,7 +7,7 @@ import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePageText, type Translate } from '@/i18n/usePageText';
-import { getStorageLimitGB, maxSessions, storageLimitGB } from '@/lib/constants';
+import { getFreeStorageGB, getStorageLimitGB, maxSessions } from '@/lib/constants';
 import { countKnownAlbums } from '@/lib/knownAlbums';
 import {
   getKnownChoices,
@@ -232,7 +232,8 @@ const SendToSession = ({ count, videoBytes, onSend, onClose }: SendToSessionProp
 
     const own = reject(choices, 'isShared');
     const usedBytes = sumBy(own.filter(({ session }) => !session.pass_until), ({ session }) => session.total_photos_bytes);
-    const freeMB = Math.floor(Math.max(0, storageLimitGB * 1024 ** 3 - usedBytes) / MB);
+    const limitGB = getFreeStorageGB(Boolean(user));
+    const freeMB = Math.floor(Math.max(0, limitGB * 1024 ** 3 - usedBytes) / MB);
     const isSingle = Boolean(linked);
     // Albums of other people use their own storage, which only the server knows
     const isTooLarge = isVideo && videoBytes / MB > freeMB;
@@ -240,7 +241,7 @@ const SendToSession = ({ count, videoBytes, onSend, onClose }: SendToSessionProp
       !isVideo ||
       isShared ||
       isSingle ||
-      (session.pass_until ? session.total_photos_bytes + videoBytes <= getStorageLimitGB(session) * 1024 ** 3 : !isTooLarge);
+      (session.pass_until ? session.total_photos_bytes + videoBytes <= getStorageLimitGB(session, limitGB) * 1024 ** 3 : !isTooLarge);
     return (
       <>
         {isTooLarge && !isSingle && (

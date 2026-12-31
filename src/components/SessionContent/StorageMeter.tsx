@@ -1,11 +1,10 @@
 import { clamp } from 'lodash-es';
 import { usePageText } from '@/i18n/usePageText';
-import { storageLimitGB } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 
 interface StorageMeterProps {
   usedBytes: number;
-  limitGB?: number;
+  limitGB: number;
   className?: string;
 }
 
@@ -13,7 +12,7 @@ const MB = 1024 ** 2;
 const NEARLY_FULL = 0.8;
 
 /** Shows how much storage is left, with a bar for how much is used. */
-const StorageMeter = ({ usedBytes, limitGB = storageLimitGB, className }: StorageMeterProps) => {
+const StorageMeter = ({ usedBytes, limitGB, className }: StorageMeterProps) => {
   const { t } = usePageText();
   const limitMB = limitGB * 1024;
   const usedMB = usedBytes / MB;

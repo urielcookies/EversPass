@@ -20,6 +20,7 @@ interface SavedAlbum {
   photos?: PhotoRecord[];
   sessionSize?: number;
   totalDeviceSessionsSize?: number;
+  storageLimit?: number;
 }
 
 interface SavedList {
@@ -113,7 +114,7 @@ export const saveList = (ownerId: string, items: SessionRecord[]): Promise<void>
   });
 
 /** Replaces the part of the album that was just loaded, and keeps what was saved around it. */
-export const savePhotoPage = (id: string, { items, page, totalItems, sessionSize, totalDeviceSessionsSize }: PagedPhotoResponse): Promise<void> =>
+export const savePhotoPage = (id: string, { items, page, totalItems, sessionSize, totalDeviceSessionsSize, storageLimit }: PagedPhotoResponse): Promise<void> =>
   changeAlbum(id, (album) => {
     const newest = items[0]?.created;
     const oldest = items.at(-1)?.created;
@@ -132,7 +133,7 @@ export const savePhotoPage = (id: string, { items, page, totalItems, sessionSize
       const addresses = compact(items.map((photo) => (photo.media_type === 'video' ? photo.video_thumbnail_url : photo.thumbnail_800_url)));
       setTimeout(() => tellWorker({ type: 'keep-pictures', addresses }), PICTURES_WAIT_MS);
     }
-    return { ...album, photos, sessionSize, totalDeviceSessionsSize };
+    return { ...album, photos, sessionSize, totalDeviceSessionsSize, storageLimit };
   });
 
 export const readSavedList = async (ownerId: string): Promise<SessionRecord[] | undefined> => {
@@ -156,7 +157,7 @@ export const readSavedPhotos = async (id: string, page: number, perPage: number)
   if (!album?.photos || (album.record && isExpired(album.record))) {
     return undefined;
   }
-  const { photos, sessionSize = 0, totalDeviceSessionsSize = 0 } = album;
+  const { photos, sessionSize = 0, totalDeviceSessionsSize = 0, storageLimit } = album;
   return {
     items: photos.slice((page - 1) * perPage, page * perPage),
     page,
@@ -165,6 +166,7 @@ export const readSavedPhotos = async (id: string, page: number, perPage: number)
     totalPages: Math.ceil(photos.length / perPage),
     sessionSize,
     totalDeviceSessionsSize,
+    storageLimit,
   };
 };
 

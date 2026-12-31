@@ -24,7 +24,7 @@ import {
 import ReportLink from '@/components/Report/ReportLink';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
-import { maxSessions, sessionsPerRequest } from '@/lib/constants';
+import { getFreeStorageGB, maxSessions, sessionsPerRequest } from '@/lib/constants';
 import { getDataParam } from '@/lib/encryptRole';
 import { moveAlbums } from '@/lib/albumTransition';
 import { mustStopOffline } from '@/lib/offline';
@@ -152,7 +152,10 @@ const LoadSessionContent = ({ deviceId, sessions: loadedSessions, user }: LoadSe
             <h1 className="text-3xl font-bold leading-none text-slate-950 [font-stretch:115%] dark:text-white lg:text-4xl">
               {t('Albums')}
             </h1>
-            <StorageMeter usedBytes={sumBy(reject(sessions, 'pass_until'), 'total_photos_bytes')} />
+            <StorageMeter
+              usedBytes={sumBy(reject(sessions, 'pass_until'), 'total_photos_bytes')}
+              limitGB={getFreeStorageGB(Boolean(user))}
+            />
           </div>
           {isFull && (
             <p className="text-sm leading-snug text-slate-600 dark:text-slate-400 max-sm:mt-1 max-sm:w-full sm:text-right">

@@ -17,6 +17,7 @@ interface Album {
   daysLeft?: number;
   passDays?: number;
   usedBytes?: number;
+  storageLimit?: number;
   canBuy?: boolean;
   /** Before the server knows about the Event Pass, or who added each photo. */
   isOldServer?: boolean;
@@ -27,7 +28,7 @@ const toDay = (iso: string): string => new Date(iso).toLocaleDateString('en-CA')
 
 /** Stands in for the server, and keeps what the page asked it to change. */
 const openAlbum = async (page: Page, album: Album = {}, language = '') => {
-  const { isMine = true, daysLeft = 1, passDays, usedBytes = 2000, canBuy = true, isOldServer = false } = album;
+  const { isMine = true, daysLeft = 1, passDays, usedBytes = 2000, storageLimit, canBuy = true, isOldServer = false } = album;
   const asked: { end?: string; deleted: string[] } = { deleted: [] };
   const access = isMine ? 'OWNER' : 'EDITOR';
   const record = {
@@ -51,7 +52,7 @@ const openAlbum = async (page: Page, album: Album = {}, language = '') => {
     [/\/photos$/, (route) => {
       const left = items.filter(({ id }) => !asked.deleted.includes(id));
       return route.fulfill({
-        json: { page: 1, perPage: 50, totalPages: 1, totalItems: left.length, items: left, sessionSize: 2000, totalDeviceSessionsSize: usedBytes },
+        json: { page: 1, perPage: 50, totalPages: 1, totalItems: left.length, items: left, sessionSize: 2000, totalDeviceSessionsSize: usedBytes, storageLimit },
       });
     }],
     [/\/delete-photo\//, (route, path) => {
@@ -122,9 +123,15 @@ test('the last day never goes past what was paid for', async ({ page }) => {
   expect(new Date(asked.end ?? '').getTime()).toBeLessThanOrEqual(Date.now() + 90 * DAY);
 });
 
-test('storage is measured against 5 GB when free and 50 GB with an Event Pass', async ({ page, context }) => {
-  await openAlbum(page, { usedBytes: 4.9 * GB });
-  await expect(page.getByText(/of 5 ?GB/i).first()).toBeVisible();
+test('storage is measured against what the server gives when free, and 50 GB with an Event Pass', async ({ page, context }) => {
+  await openAlbum(page, { usedBytes: 4.9 * GB, storageLimit: 5 * GB });
+  await expect(page.getByText('of 5 GB').first()).toBeVisible();
+  const old = await context.newPage();
+  await openAlbum(old, { usedBytes: 2.9 * GB });
+  await expect(old.getByText('of 3 GB').first()).toBeVisible();
+  const shared = await context.newPage();
+  await openAlbum(shared, { usedBytes: 4 * GB, storageLimit: 5 * GB, isMine: false });
+  await expect(shared.getByText('of 5 GB').first()).toBeVisible();
   const paid = await context.newPage();
   await openAlbum(paid, { usedBytes: 4.9 * GB, daysLeft: 90, passDays: 90 });
   await expect(paid.getByText('Gone in 90 days').filter({ visible: true }).first()).toBeVisible();

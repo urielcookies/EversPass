@@ -20,6 +20,7 @@ interface ActivePhotoSessionStore {
   totalItems: number;
   sessionSize: number;
   totalDeviceSessionsSize: number;
+  storageLimit?: number;
 }
 
 const $activePhotoSession = atom<ActivePhotoSessionStore>({
@@ -71,6 +72,7 @@ interface KnownPhotos {
   photos: PhotoRecord[];
   totalItems: number;
   totalDeviceSessionsSize: number;
+  storageLimit?: number;
 }
 
 /** What was last seen of each album, to show it right away while it loads again. */
@@ -208,6 +210,7 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1, opt
       totalItems: response.totalItems,
       sessionSize: response.sessionSize,
       totalDeviceSessionsSize: response.totalDeviceSessionsSize,
+      storageLimit: response.storageLimit,
     });
 
   } catch (e: any) {
@@ -301,11 +304,11 @@ const removePhoto = (photoId: string) => {
  */
 const clearPhotos = () => {
   queued = null;
-  const { sessionId, photos: loaded, page, totalItems: loadedTotal, totalDeviceSessionsSize } = $activePhotoSession.get();
+  const { sessionId, photos: loaded, page, totalItems: loadedTotal, totalDeviceSessionsSize, storageLimit } = $activePhotoSession.get();
   if (sessionId && page > 0) {
     const photos = withoutDeleted(loaded);
     const totalItems = loadedTotal - (loaded.length - photos.length);
-    rememberPhotos(sessionId, { photos, totalItems, totalDeviceSessionsSize });
+    rememberPhotos(sessionId, { photos, totalItems, totalDeviceSessionsSize, storageLimit });
     setPhotoCount(sessionId, totalItems);
   }
   $activePhotoSession.set({
@@ -317,6 +320,7 @@ const clearPhotos = () => {
     totalItems: 0,
     sessionSize: 0,
     totalDeviceSessionsSize: 0,
+    storageLimit: undefined,
     sessionId: null, // Optionally clear the sessionId if clearing photos implies no active session
     isLoading: false, // Ensure loading states are reset
     isLoadingMore: false,
