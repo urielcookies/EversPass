@@ -455,9 +455,9 @@ test('a title becomes a template that fills in the date and time', async ({ page
   await openTab(page, 'Edit');
   await writeTitle(page, 'Hello');
   await page.getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('button', { name: 'Save as template' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Save as template' });
-  await dialog.getByRole('textbox', { name: 'Name of the template' }).fill('When');
+  await page.getByRole('button', { name: 'Save as text template' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Save as text template' });
+  await dialog.getByRole('textbox', { name: 'Name of the text template' }).fill('When');
   await dialog.getByRole('textbox', { name: 'Title' }).fill('');
   await dialog.getByRole('button', { name: '+ Time', exact: true }).click();
   await dialog.getByRole('button', { name: '+ Date' }).click();
@@ -472,7 +472,7 @@ test('a title becomes a template that fills in the date and time', async ({ page
   // The clip has no date of its own, so nobody should trust this one blindly
   await expect(page.getByText('This is the date of its file')).toBeVisible();
   await page.getByRole('button', { name: 'Same look for all' }).click();
-  await expect(page.getByText('The other title from this template looks the same now.')).toBeVisible();
+  await expect(page.getByText('The other title from this text template looks the same now.')).toBeVisible();
   // It is there for the next video too, until someone removes it
   await waitForSave(page);
   await page.reload();
@@ -484,14 +484,44 @@ test('a title becomes a template that fills in the date and time', async ({ page
   await expect(page.getByRole('button', { name: 'Add When' })).toHaveCount(0);
 });
 
+test('one button saves the title under the red line, and offers the saved ones where there is none', async ({ page }, { project }) => {
+  test.skip(project.name === 'phone' || project.name === 'tablet', 'Only Pro has it');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Edit');
+  await page.keyboard.press('Escape');
+  const save = page.getByRole('button', { name: 'Save as text template', exact: true });
+  const saved = page.getByRole('button', { name: 'My text templates', exact: true });
+  await saved.click();
+  await expect(page.getByText('You have no text templates yet.')).toBeVisible();
+  await expect(save).toHaveCount(0);
+
+  await writeTitle(page, 'Hello');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Home');
+  await expect(saved).toHaveCount(0);
+  await save.click();
+  const dialog = page.getByRole('dialog', { name: 'Save as text template' });
+  await dialog.getByRole('textbox', { name: 'Name of the text template' }).fill('Mine');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('End');
+  await expect(save).toHaveCount(0);
+  await saved.click();
+  await page.getByRole('button', { name: 'Add Mine' }).click();
+  await expect(getClips(page, 'Hello')).toHaveCount(2);
+});
+
 test('a change made while the fonts of a title load stays', async ({ page }, { project }) => {
   test.skip(project.name !== 'desktop');
   await makeVideo(page, 'clip.mp4');
   await openTab(page, 'Edit');
   await writeTitle(page, 'Hello');
   await page.getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('button', { name: 'Save as template' }).click();
-  await page.getByRole('dialog').getByRole('textbox', { name: 'Name of the template' }).fill('Again');
+  await page.getByRole('button', { name: 'Save as text template' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Name of the text template' }).fill('Again');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   // Like a slow connection, until the test lets them go
   const waiting: (() => void)[] = [];

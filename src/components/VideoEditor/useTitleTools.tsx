@@ -36,10 +36,12 @@ interface TitleToolsOptions {
   undo: () => void;
   onSelect: (id: string | null) => void;
   onMessage: (message: string) => void;
+  /** Opens the window for a new title, where the saved ones are. */
+  onWrite: () => void;
 }
 
 /** The look of a title, under or next to the video, and the templates. */
-export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro, isPlaying, subscribeTime, change, endStep, undo, onSelect, onMessage }: TitleToolsOptions) => {
+export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro, isPlaying, subscribeTime, change, endStep, undo, onSelect, onMessage, onWrite }: TitleToolsOptions) => {
   const { t, lang } = usePageText();
   const templates = useStore($titleTemplates);
   /** Reading the clip and its fonts takes a moment, and the video can change until then. */
@@ -129,11 +131,39 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
     }
   };
 
+  /** The title under the red line. The one on top wins. */
+  const [underLineId, setUnderLineId] = useState<string | null>(null);
+  useEffect(() => {
+    const check = (time: number) =>
+      setUnderLineId(timeline.clips.findLast(({ text: words, start, duration }) => words !== undefined && time >= start && time < start + duration)?.id ?? null);
+    check(player?.getTime() ?? 0);
+    return subscribeTime(check);
+  }, [timeline, player, subscribeTime]);
+
+  const startSaving = (clip: Clip) => {
+    player?.pause();
+    onSelect(clip.id);
+    void readFilmed(clip.start).then((found) => setFilmed(found.filmed));
+  };
+  /** With nothing selected: it saves the title under the red line, or offers the saved ones where there is none. */
+  const underLine = timeline.clips.find(({ id }) => id === underLineId);
+  const lineTool: Tool | null = !isPro
+    ? null
+    : underLine
+      ? { label: 'Save as text template', icon: Bookmark, onClick: () => startSaving(underLine) }
+      : {
+          label: 'My text templates',
+          name: 'Save as text template',
+          icon: Bookmark,
+          onClick: () => (templates.length > 0 ? onWrite() : onMessage('You have no text templates yet. Put the red line on a title to save it as one.')),
+          isDisabled: timeline.clips.length === 0,
+        };
+
   const same = selected ? getSameTemplate(timeline, selected) : [];
   const templateTools: Tool[] =
     isPro && text && selected
       ? [
-          { label: 'Save as template', icon: Bookmark, onClick: () => void readFilmed(selected.start).then((found) => setFilmed(found.filmed)) },
+          { label: 'Save as text template', icon: Bookmark, onClick: () => startSaving(selected) },
           ...(same.length > 0
             ? [
                 {
@@ -141,7 +171,7 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
                   icon: Equal,
                   onClick: () => {
                     change((current) => matchTitles(current, selected));
-                    onMessage(t(same.length === 1 ? 'The other title from this template looks the same now.' : 'The {count} other titles from this template look the same now.', { count: same.length }));
+                    onMessage(t(same.length === 1 ? 'The other title from this text template looks the same now.' : 'The {count} other titles from this text template look the same now.', { count: same.length }));
                   },
                 },
               ]
@@ -206,12 +236,12 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
         setFilmed(null);
         if (saved) {
           change((current) => updateClip(current, selected.id, { text: { ...text, template: saved.id } }));
-          onMessage(saved.isKept ? 'Your template is under Title now.' : "This browser couldn't keep your template. It works until you close the page.");
+          onMessage(saved.isKept ? 'Your text template is under Title now.' : "This browser couldn't keep your text template. It works until you close the page.");
         }
       }}
       onClose={() => setFilmed(null)}
     />
   );
 
-  return { lookTools, templateTools, useTemplate, isOpen, close: finish, dialogs: <>{sheet}{dialogs}</> };
+  return { lookTools, templateTools, lineTool, useTemplate, isOpen, close: finish, dialogs: <>{sheet}{dialogs}</> };
 };

@@ -259,7 +259,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     }
   }, [behindId, onBehind, selected?.id]);
 
-  const titles = useTitleTools({ timeline, selected, byId, getOpen, player, isPro: options.isPro, isPlaying: options.isPlaying, subscribeTime: options.subscribeTime, change, endStep, undo, onSelect, onMessage });
+  const titles = useTitleTools({ timeline, selected, byId, getOpen, player, isPro: options.isPro, isPlaying: options.isPlaying, subscribeTime: options.subscribeTime, change, endStep, undo, onSelect, onMessage, onWrite: () => openWriter('new') });
 
   const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
 
@@ -703,6 +703,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       name: 'Add',
       tools: [
         { label: 'Title', icon: Type, onClick: () => openWriter('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
+        ...(titles.lineTool ? [titles.lineTool] : []),
         { label: 'Song', icon: Music, onClick: options.onAddSong },
         { label: 'Voice', icon: Mic, onClick: options.onRecord },
         ...(captions.isShown ? [captions.tool] : []),

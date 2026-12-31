@@ -15,8 +15,8 @@ const TemplateRow = ({ onUse }: { onUse: (template: TitleTemplate) => void }) =>
   }
   return (
     <div className="space-y-1.5">
-      <p className="text-sm">{t('My templates')}</p>
-      <ul aria-label={t('My templates')} className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+      <p className="text-sm">{t('My text templates')}</p>
+      <ul aria-label={t('My text templates')} className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
         {templates.map((template) => {
           const { id, name, text } = template;
           const isLeaving = leavingId === id;

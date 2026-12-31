@@ -3,7 +3,7 @@ import { atom } from 'nanostores';
 const HIDDEN_KEY = 'everspass-video-editor-hidden-tools';
 
 /** Tools that have another name now than when someone turned them off. */
-const NEW_NAMES: Record<string, string> = { 'Shaky video': 'Stabilize' };
+const NEW_NAMES: Record<string, string> = { 'Shaky video': 'Stabilize', 'Save as template': 'Save as text template' };
 
 const readHidden = (): string[] => {
   try {

@@ -53,7 +53,7 @@ const TemplateDialog = ({ text, from, filmed, onSave, onClose }: TemplateDialogP
   };
 
   return (
-    <EditorDialog title={t('Save as template')} description={t('It keeps the design, size, place and length. One tap adds it at the red line.')} onClose={onClose}>
+    <EditorDialog title={t('Save as text template')} description={t('It keeps the design, size, place and length. One tap adds it at the red line.')} onClose={onClose}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -63,7 +63,7 @@ const TemplateDialog = ({ text, from, filmed, onSave, onClose }: TemplateDialogP
           }
         }}
       >
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('Name of the template')} aria-label={t('Name of the template')} className={FIELD_CLASS} />
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('Name of the text template')} aria-label={t('Name of the text template')} className={FIELD_CLASS} />
         <div className="space-y-2">
           <p className="text-sm">{t('Words')}</p>
           {(['title', 'subtitle'] as const).map((line) => {
