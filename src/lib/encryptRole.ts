@@ -112,15 +112,21 @@ export function getDataParam(mode: StorageMode): SharedDataURL | SharedDataLocal
   }
 }
 
-/** The album name inside a share link, read on the server for link previews. Null when the link is broken. */
-export const getSharedAlbumName = (data: string | null): string | null => {
+const readSharedData = (data: string | null): Record<string, unknown> => {
   try {
-    const { sessionName } = JSON.parse(decryptString(decodeURIComponent(data ?? '')) || '{}');
-    return typeof sessionName === 'string' ? sessionName.trim() || null : null;
+    return JSON.parse(decryptString(decodeURIComponent(data ?? '')) || '{}') ?? {};
   } catch {
-    return null;
+    return {};
   }
 };
+
+/** The album name inside a share link, read on the server for link previews. Null when the link is broken. */
+export const getSharedAlbumName = (data: string | null): string | null => {
+  const { sessionName } = readSharedData(data);
+  return typeof sessionName === 'string' ? sessionName.trim() || null : null;
+};
+
+export const getSharedAlbumId = (data: string | null): unknown => readSharedData(data).sessionId;
 
 export function updateLocalSessionData(update: Partial<SharedDataLocal>) {
   const localStorageData: SharedDataLocal = getDataParam('useLocalStorage') || {};

@@ -2102,4 +2102,6 @@ export const es: Record<string, string> = {
   'Frame: {name}': 'Cuadro: {name}',
   'Swap': 'Intercambiar',
   'This replaces the zoom and movement this clip has now.': 'Esto reemplaza el zoom y el movimiento que tiene este clip ahora.',
+  'Show a photo from the album': 'Mostrar una foto del álbum',
+  'Chat apps can keep a copy after the album is gone.': 'Las apps de chat pueden guardar una copia cuando el álbum ya no exista.',
 };

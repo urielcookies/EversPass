@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Eye, ImagePlus, KeyRound, Maximize, Share, Tv, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { usePageText } from '@/i18n/usePageText';
 import { SITE_URL } from '@/lib/constants';
+import { addPictureParam, getAlbumPicture, LOGO_PICTURE } from '@/lib/linkPreview';
 import { getReadyLink, loadShareLink, type ShareLink } from '@/services/shortenUrl';
 import SharingScreen from './SharingScreen';
 
@@ -65,9 +67,12 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [isOnTv, setIsOnTv] = useState(false);
   const [copyResult, setCopyResult] = useState<'copied' | 'failed' | null>(null);
+  const [picture, setPicture] = useState<string | null>(null);
+  const [isPictureShown, setIsPictureShown] = useState(false);
 
   const loadedLink = link?.access === accessLevel ? link : null;
-  const { url, qrImage } = (isOpen && getReadyLink(sessionId, accessLevel)) || loadedLink || { url: '', qrImage: null };
+  const { url: plainUrl, qrImage } = (isOpen && getReadyLink(sessionId, accessLevel)) || loadedLink || { url: '', qrImage: null };
+  const url = isPictureShown && plainUrl ? addPictureParam(plainUrl) : plainUrl;
   const canSend = typeof navigator.share === 'function';
   const { caption, detail: chosenDetail } = ACCESS_OPTIONS.find(({ access }) => access === accessLevel) ?? ACCESS_OPTIONS[0];
 
@@ -88,8 +93,21 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
   }, [isOpen, sessionId, sessionName, expireAt, accessLevel]);
 
   useEffect(() => {
+    if (!isOpen || !sessionId) {
+      return;
+    }
+    let isCurrent = true;
+    void getAlbumPicture(sessionId).then((loaded) => isCurrent && setPicture(loaded));
+    return () => {
+      isCurrent = false;
+    };
+  }, [isOpen, sessionId]);
+
+  useEffect(() => {
     if (!isOpen) {
       setAccessLevel('VIEWER');
+      setPicture(null);
+      setIsPictureShown(false);
       setLink(null);
       setIsFullScreen(false);
       setIsOnTv(false);
@@ -337,12 +355,30 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
           <figure className="mt-3 [@media(max-height:479px)]:hidden">
             <figcaption className="text-xs text-slate-600 dark:text-slate-400">{t('How the link looks in a chat')}</figcaption>
             <div className="mt-1.5 flex items-center gap-3 overflow-hidden rounded-lg border border-slate-300 dark:border-slate-700">
-              <img src="/og-image.png" alt="" width={1200} height={630} className="h-14 w-auto shrink-0" />
+              <img src={(isPictureShown && picture) || LOGO_PICTURE} alt="" width={1200} height={630} className="aspect-[1200/630] h-14 w-auto shrink-0 object-cover" />
               <span className="min-w-0 pr-3">
                 <span className="block truncate text-sm font-bold leading-tight">{sessionName}</span>
                 <span className="mt-0.5 block truncate text-xs text-slate-600 dark:text-slate-400">{new URL(SITE_URL).host}</span>
               </span>
             </div>
+            <label className={cn('mt-3 flex items-center justify-between gap-4', picture && 'cursor-pointer')}>
+              <span className="min-w-0 text-sm">
+                <span className="block font-semibold">{t('Show a photo from the album')}</span>
+                <span id="picture-note" className="block text-xs text-slate-600 dark:text-slate-400">
+                  {t('Chat apps can keep a copy after the album is gone.')}
+                </span>
+              </span>
+              <Switch
+                aria-label={t('Show a photo from the album')}
+                aria-describedby="picture-note"
+                disabled={!picture}
+                checked={isPictureShown}
+                onChange={({ target }) => {
+                  setIsPictureShown(target.checked);
+                  setCopyResult(null);
+                }}
+              />
+            </label>
           </figure>
           {copyResult === 'failed' && (
             <p role="alert" className="mt-2 text-center text-sm text-red-700 dark:text-red-400">

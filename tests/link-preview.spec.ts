@@ -27,10 +27,10 @@ test.describe('what chat apps show for a shared link', () => {
     { address: '/albums/photos', title: 'Photo Album' },
     { address: '/es/albums/photos', title: 'Álbum de fotos' },
   ]) {
-    test(`${address} has the name of the album and the EversPass picture`, async ({ request }) => {
+    test(`${address} has the name of the album and the EversPass logo`, async ({ request }) => {
       const page = await readPage(request, `${address}?data=${makeData(makeLink('Ana & Luis, José’s 50 🎉'))}`);
       expect(page).toContain('<meta property="og:title" content="Ana &#38; Luis, José’s 50 🎉">');
-      expect(page).toMatch(/<meta property="og:image" content="[^"]+\/og-image\.png">/);
+      expect(page).toMatch(/<meta property="og:image" content="[^"]+\/og-logo\.png">/);
       expect(page.match(/og:image"/g)).toHaveLength(1);
       expect(page).toContain(`<title>${title}</title>`);
       expect(page).toContain('<meta name="robots" content="noindex, nofollow">');
@@ -67,10 +67,10 @@ test.describe('what chat apps show for a shared link', () => {
   });
 });
 
-const openShare = async (page: Page, sessionName: string): Promise<void> => {
+const openShare = async (page: Page, sessionName: string, items: object[] = []): Promise<void> => {
   const record = {
     id: 'testalbum000001', created: new Date().toISOString(), updated: new Date().toISOString(), name: sessionName, expires_at: new Date(Date.now() + 86_400_000).toISOString(),
-    total_photos: 0, total_photos_bytes: 0, access: 'OWNER', is_mine: true, editor_key: 'editor', owner_key: 'owner', pass_until: null, device_id: null,
+    total_photos: items.length, total_photos_bytes: 0, access: 'OWNER', is_mine: true, editor_key: 'editor', owner_key: 'owner', pass_until: null, device_id: null,
   };
   await page.context().route(({ pathname }) => pathname.startsWith('/test-api/'), (route) => {
     const { pathname } = new URL(route.request().url());
@@ -78,7 +78,7 @@ const openShare = async (page: Page, sessionName: string): Promise<void> => {
       return route.fulfill({ json: { exists: true, record } });
     }
     if (pathname.endsWith('/photos')) {
-      return route.fulfill({ json: { page: 1, perPage: 50, totalPages: 1, totalItems: 0, items: [], sessionSize: 0, totalDeviceSessionsSize: 0 } });
+      return route.fulfill({ json: { page: 1, perPage: 50, totalPages: 1, totalItems: items.length, items, sessionSize: 0, totalDeviceSessionsSize: 0 } });
     }
     if (pathname.endsWith('/get-or-create-short-code')) {
       return route.fulfill({ json: { shortCode: 'abc123' } });
@@ -92,6 +92,31 @@ const openShare = async (page: Page, sessionName: string): Promise<void> => {
 
 test.describe('the Share window', () => {
   test.use({ serviceWorkers: 'block' });
+
+  test('can show a photo of the album instead of the logo, only when someone chooses it', async ({ page }, { project }) => {
+    test.skip(project.name === 'phone-sideways', 'There is no room for the preview');
+    await openShare(page, 'Wedding', [{ id: 'p1', media_type: 'photo', originalFilename: 'a.jpg', likes: 0, created: new Date().toISOString(), session_id: 'testalbum000001', size: 1, image_url: '/og-image.png', thumbnail_420_url: '/og-image.png', thumbnail_800_url: '/og-image.png', thumbnail_1200_url: '/og-image.png?1200' }]);
+    const picture = page.getByRole('figure', { name: 'How the link looks in a chat' }).locator('img');
+    const choice = page.getByRole('switch', { name: 'Show a photo from the album' });
+    const link = page.getByRole('textbox', { name: 'Album link' });
+    await expect(choice).toBeEnabled();
+    await expect(choice).not.toBeChecked();
+    await expect(picture).toHaveAttribute('src', '/og-logo.png');
+    await expect(link).toHaveValue(/\/s\/abc123$/);
+    await choice.check();
+    await expect(picture).toHaveAttribute('src', '/og-image.png?1200');
+    await expect(link).toHaveValue(/\/s\/abc123\?photo=1$/);
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: /^Share/ }).first().click();
+    await expect(choice).not.toBeChecked();
+    await expect(link).toHaveValue(/\/s\/abc123$/);
+  });
+
+  test('has nothing to switch on in an empty album', async ({ page }, { project }) => {
+    test.skip(project.name === 'phone-sideways', 'There is no room for the preview');
+    await openShare(page, 'Wedding');
+    await expect(page.getByRole('switch', { name: 'Show a photo from the album' })).toBeDisabled();
+  });
 
   test('shows how the link will look, below the QR code and the buttons', async ({ page }, { project }) => {
     await openShare(page, 'Wedding');

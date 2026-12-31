@@ -1,5 +1,6 @@
 ---
 import { getAccountLang, LANG_COOKIE, localizePath } from '@/i18n';
+import { addPictureParam, PICTURE_PARAM } from '@/lib/linkPreview';
 
 const { code } = Astro.params;
 
@@ -30,5 +31,5 @@ if (!fullUrl) {
   return Astro.redirect(isGone ? page : `${page}?retry=${encodeURIComponent(code ?? '')}`, 302);
 }
 
-return Astro.redirect(fullUrl, 302);
+return Astro.redirect(Astro.url.searchParams.has(PICTURE_PARAM) ? addPictureParam(fullUrl) : fullUrl, 302);
 ---
