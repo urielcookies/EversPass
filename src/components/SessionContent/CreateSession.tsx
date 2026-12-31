@@ -19,7 +19,7 @@ const CreateSession = ({ deviceId, user = null, setHasCreatedSessionTrueHandler,
     <div className="-mt-14 flex items-center gap-16 pb-10 lg:-mt-4">
       <div className="w-full max-w-xl">
         <h1 className="text-4xl font-bold leading-[1.05] text-slate-950 [font-stretch:115%] dark:text-white sm:text-5xl">
-          {t('What are you celebrating?')}
+          {t("What's this album for?")}
         </h1>
         <p className="mb-7 mt-4 leading-relaxed text-slate-600 dark:text-slate-400">
           {t("Name an album, share the QR code, and everyone's photos land in one place. It deletes itself after 24 hours.")}

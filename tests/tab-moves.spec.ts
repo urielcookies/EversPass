@@ -37,7 +37,7 @@ test('changing tabs keeps the page open, and both editors work after it', async 
   await expect(page.locator('[data-make-video]')).toBeVisible();
   await goTo(page, 'Settings', '/settings');
   await goTo(page, 'Albums', '/albums');
-  await expect(page.getByRole('heading', { name: 'What are you celebrating?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "What's this album for?" })).toBeVisible();
   expect(await isSamePage(page)).toBe(true);
 });
 
