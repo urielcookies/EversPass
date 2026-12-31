@@ -123,7 +123,21 @@ export interface Grade {
   clean?: number;
 }
 
-export type ColorStepKind = 'match' | 'camera' | 'adjust' | 'look';
+/** Red, green and blue from 0 to 1. */
+export type Rgb = readonly [number, number, number];
+
+/** One color that turns into another, like a wall with new paint. */
+export interface ColorSwap {
+  from: Rgb;
+  /** Nothing changes until someone chose it. */
+  to?: Rgb;
+  /** How different a color can be and still change too, from 0 to 1. */
+  reach: number;
+  /** How softly that ends, from 0 to 1. */
+  softness: number;
+}
+
+export type ColorStepKind = 'match' | 'camera' | 'adjust' | 'look' | 'swap';
 
 /** One step of color work. They happen in their order, and each one gets what the one before it made. */
 export interface ColorStep {
@@ -136,7 +150,8 @@ export interface ColorStep {
   /** Only for steps that don't use what the clip has. */
   look?: Look;
   grade?: Grade;
-  /** How much of an adjust step is there. LUTs and looks know that themselves. */
+  swap?: ColorSwap;
+  /** How much of an adjust or swap step is there. LUTs and looks know that themselves. */
   strength?: number;
   /** It waits for the steps of its camera, where the LUT for all of its clips is. */
   isAfter?: boolean;

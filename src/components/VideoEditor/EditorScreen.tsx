@@ -145,6 +145,7 @@ import TitleLength from './TitleLength';
 import ToolTabs, { type ToolTab } from './ToolTabs';
 import { useToolSearch } from './useToolSearch';
 import TurnNote from './TurnNote';
+import { ColorPicker } from './ColorChange';
 import { $chosenStep, USUAL_EDGE } from './ColorSteps';
 import type { ValuePart } from './Inspector';
 import { useEditTools, type ObjectPurpose } from './useEditTools';
@@ -2261,6 +2262,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
               )}
               {guide.cover}
               {!isPlaying && !hidesTools && editTools.zoomFrames}
+              {!hidesTools && <ColorPicker player={player} timeline={shown} getCanvas={getCanvas} />}
               {editTools.onPath && !hidesTools && <PathDrawer onDone={editTools.onPath} onCancel={editTools.cancelPath} />}
             </div>
           </div>

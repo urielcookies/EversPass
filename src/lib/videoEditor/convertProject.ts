@@ -1,4 +1,4 @@
-import type { ProjectProblem, Timeline, VideoProject } from './types';
+import type { ColorStep, ProjectProblem, Timeline, VideoProject } from './types';
 
 type ConvertStep = (timeline: Timeline) => Timeline;
 
@@ -12,11 +12,16 @@ type ConvertStep = (timeline: Timeline) => Timeline;
 export const STEPS: ConvertStep[] = [
   // Effects got rows of their own. Nothing in older videos changes
   (timeline) => timeline,
+  // One color can turn into another. Nothing in older videos changes
+  (timeline) => timeline,
 ];
+
+const hasSwap = ({ steps }: { steps?: ColorStep[] }): boolean => steps?.some(({ kind }) => kind === 'swap') === true;
 
 /** For versions that only added something: whether a video has it. One without it is saved the way it was before, so an older EversPass still opens it. */
 const ADDED: Partial<Record<number, (timeline: Timeline) => boolean>> = {
   2: ({ tracks }) => tracks.some(({ kind }) => kind === 'effect'),
+  3: (timeline) => [timeline, ...timeline.clips, ...(timeline.cameraSteps ?? []), ...(timeline.styledFrom ?? [])].some(hasSwap),
 };
 
 /** Goes up when an older EversPass couldn't open the video or file anymore. */

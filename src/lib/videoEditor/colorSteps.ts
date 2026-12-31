@@ -2,10 +2,12 @@ import { compact, isEmpty, mapValues, omit, pick } from 'lodash-es';
 import type { ColorStage } from './compositor';
 import type { Lut, LutTable } from './cube';
 import { getMatchTable } from './cameraMatch';
+import { getSwapTable, USUAL_SWAP } from './colorSwap';
 import { cleanGrade } from './grade';
 import { withoutKeys } from './keyPoints';
 import type { LookValues } from './looks';
-import type { Clip, ColorStep, ColorStepKind, Curves, Grade, KeyName, LogKind, Look, StepArea, Timeline, Wheel } from './types';
+import { VIDEO_TRACK_ID } from './timeline';
+import type { Clip, ColorStep, ColorStepKind, Curves, Grade, KeyName, LogKind, Look, Rgb, StepArea, Timeline, Wheel } from './types';
 
 /** What a camera does with light, so it comes before the LUT of the camera. */
 const LIGHTS = ['exposure', 'warmth', 'tint'] as const;
@@ -162,6 +164,10 @@ export const getStages = (timeline: Timeline, source: Clip, { log: filmed, camer
       log = clip.match.log;
       return [{ kind: 'lut', lut: getMatchTable(clip.match), strength: 1 }];
     }
+    if (step.kind === 'swap') {
+      const strength = step.strength ?? 1;
+      return step.swap?.to && strength > 0 ? [{ kind: 'lut', lut: getSwapTable(step.swap), strength }] : [];
+    }
     const look = !isOwn(step) ? step.look : step.kind === 'camera' ? camera : isWhole ? timeline.look : clip.look;
     if (!look?.id || look.strength === 0) {
       return [];
@@ -177,6 +183,38 @@ export const getStages = (timeline: Timeline, source: Clip, { log: filmed, camer
   const works = [...before, ...getCameraSteps(timeline, clip.mediaId), ...after].flatMap((step) => readStep(step, false).map((work) => (step.only ? { ...work, only: step.only } : work))).concat(whole.flatMap((step) => readStep(step, true)));
   return toStages(works, log !== undefined);
 };
+
+/** The video as the step finds it, or as a new one would, so a color in the picture is the one that will change. Titles and effects are out of the way. */
+export const showBefore = (timeline: Timeline, id: string, stepId: string | null, camera: Look | undefined): Timeline => {
+  const clip = timeline.clips.find((item) => item.id === id);
+  if (!clip) {
+    return timeline;
+  }
+  const started = startSteps(clip, camera);
+  const [own, ofCamera, whole] = [started.steps, getCameraSteps(timeline, clip.mediaId), getWholeSteps(timeline)];
+  const order = [...own.filter(({ isAfter }) => !isAfter), ...ofCamera, ...own.filter(({ isAfter }) => isAfter), ...whole];
+  const late = new Set(stepId === null ? whole : order.slice(order.findIndex((step) => step.id === stepId)));
+  const cut = (steps: ColorStep[]) => steps.map((step) => (late.has(step) ? { ...step, isOff: true } : step));
+  return {
+    ...timeline,
+    steps: cut(whole),
+    cameraSteps: timeline.cameraSteps?.map((item) => (item.mediaIds.includes(clip.mediaId) ? { ...item, steps: cut(ofCamera) } : item)),
+    clips: timeline.clips.filter(({ trackId }) => trackId === VIDEO_TRACK_ID || trackId === clip.trackId).map((item) => (item.id === id ? { ...started, steps: cut(own), effect: undefined } : item)),
+  };
+};
+
+/** Gives a clip one more step, for a color that was chosen in the picture. It comes last, when the picture has its real colors. */
+export const addSwap = (timeline: Timeline, id: string, stepId: string, from: Rgb, camera: Look | undefined): Timeline => ({
+  ...timeline,
+  clips: timeline.clips.map((clip) => {
+    if (clip.id !== id) {
+      return clip;
+    }
+    const started = startSteps(clip, camera);
+    const isAfter = getCameraSteps(timeline, clip.mediaId).length > 0 || undefined;
+    return { ...started, steps: [...started.steps, { id: stepId, kind: 'swap', isAfter, swap: { from, ...USUAL_SWAP } }] };
+  }),
+});
 
 export const mapStepLooks = (steps: ColorStep[], change: (look: Look) => Look): ColorStep[] => steps.map((step) => (step.look ? { ...step, look: change(step.look) } : step));
 

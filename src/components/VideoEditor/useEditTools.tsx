@@ -1,10 +1,12 @@
 import { useStore } from '@nanostores/react';
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, PaintRoller, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { noteStep } from '@/lib/report/lastSteps';
+import { addSwap, showBefore } from '@/lib/videoEditor/colorSteps';
+import { getCamera } from '@/lib/videoEditor/looks';
 import { isBehindThroughout } from '@/lib/videoEditor/behind';
 import type { LastView } from '@/lib/videoEditor/lastView';
 import type { Player } from '@/lib/videoEditor/player';
@@ -18,7 +20,7 @@ import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { findUsedStyle, VIDEO_STYLES, type StyledVideo } from '@/lib/videoEditor/styles';
 import { changeAt, followPath, holdAt, makeMove } from '@/lib/videoEditor/moves';
 import { $hiddenTools } from '@/lib/videoEditor/toolChoice';
-import { addTitle, changeClip, changesSound, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, isEffectBlock, NO_END, resetClip, setMoment, setRamp, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder } from '@/lib/videoEditor/timeline';
+import { addTitle, changeClip, changesSound, createId, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, isEffectBlock, NO_END, resetClip, setMoment, setRamp, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
 import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type RampPoint, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, TRAY_ROW, type Tool } from './controls';
@@ -32,6 +34,8 @@ import TitleDialog from './TitleDialog';
 import TitleWriter from './TitleWriter';
 import { ToolList, type HintedTool, type ToolPage, type ToolTray } from './ToolTabs';
 import { useCaptionTools } from './useCaptionTools';
+import { $colorPick } from './ColorChange';
+import { $chosenStep } from './ColorSteps';
 import { useColorTools, type ColorPart } from './useColorTools';
 import { AtRedLine, LoopChips, MoveChips } from './MoveTools';
 import { PAN_ZOOM, setEveryTransition, TransitionChips } from './MotionChips';
@@ -755,10 +759,36 @@ export const useEditTools = (options: EditToolsOptions) => {
       openTray(part);
     }
   };
+  /** Someone taps the color first, and nothing is added without one. */
+  const changeColor = () => {
+    const clip = target ?? getVideoClipAt(timeline, player?.getTime() ?? 0);
+    if (!clip) {
+      return;
+    }
+    const camera = getCamera(timeline, clip, byId[clip.mediaId]?.log);
+    onSelect(clip.id);
+    $colorPick.set({
+      timeline: showBefore(timeline, clip.id, null, camera),
+      clip,
+      onPick: (from) => {
+        const stepId = createId();
+        change((current) => addSwap(current, clip.id, stepId, from, camera));
+        noteStep('changed the colors');
+        $chosenStep.set(stepId);
+        showColor('steps');
+      },
+    });
+  };
+  const swapTool: Tool = { label: 'Change a color', icon: PaintRoller, onClick: changeColor, isDisabled: isEmpty };
+  const getColorTools = (): Tool[] => {
+    const all = color.getTools({ hasValues, isShown: isPart, onShow: showColor });
+    const at = all.findIndex(({ label }) => label === 'My LUTs');
+    return at < 0 ? all : [...all.slice(0, at), swapTool, ...all.slice(at)];
+  };
   const tools: Record<ToolPage, Tool[]> = {
     media: [],
     edit: page !== 'edit' ? [] : isPro ? getEditTools() : simpleTools,
-    color: color.getTools({ hasValues, isShown: isPart, onShow: showColor }),
+    color: getColorTools(),
   };
   const getSelectedName = (clip: Clip): string => {
     if (clip.text) {

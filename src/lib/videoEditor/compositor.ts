@@ -421,6 +421,7 @@ const [CAMERA_UNIT, TABLE_UNIT, CURVES_UNIT] = [1, 2, 3];
 /** After the three that the painter uses for our own decoder. */
 const MATCH_UNIT = 7;
 const MASK_UNIT = 8;
+const PASSING_TABLES = 8;
 /** How far a very soft edge goes, as a part of the picture's height. */
 const SOFTEST_AREA = 0.12;
 
@@ -530,6 +531,15 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     const { lut } = used;
     const { size, values, from, to } = lut;
     const known = tables.get(lut);
+    if (lut.isPassing) {
+      // The one that wasn't used for the longest time is the first one
+      tables.delete(lut);
+      const passing = [...tables.keys()].filter(({ isPassing }) => isPassing);
+      passing.slice(0, Math.max(0, passing.length - PASSING_TABLES)).forEach((old) => {
+        gl.deleteTexture(tables.get(old) ?? null);
+        tables.delete(old);
+      });
+    }
     const texture = known ?? gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_3D, texture);
@@ -540,8 +550,8 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
       }
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, size, size, size, 0, gl.RGBA, gl.FLOAT, colors);
       setUp(gl.TEXTURE_3D);
-      tables.set(lut, texture);
     }
+    tables.set(lut, texture);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(at(`${name}Steps`), size);
     gl.uniform3f(at(`${name}From`), ...from);

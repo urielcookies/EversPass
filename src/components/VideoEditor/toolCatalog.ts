@@ -1,5 +1,5 @@
 import {
-  ArrowDownWideNarrow, Blend, Bookmark, Camera, Captions, CaseSensitive, ChartSpline, ClipboardCopy, Copy, Crop, Crosshair, Drum, Droplets, Ear, Equal, Eye, FolderOpen, GalleryHorizontal, Gauge, Images, Layers, LayoutTemplate, ListMusic, ListOrdered, Mic, MicVocal, MonitorPlay, Moon, Move, Music, Palette, Pencil, RotateCcw, Route, Scissors, ScissorsLineDashed, SendToBack, Snowflake, Sparkle, Sparkles, SquareDashedMousePointer, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, Upload, Vibrate, Volume2, VolumeX, Wand, Wand2, WandSparkles, Zap, ZoomIn, type LucideIcon, AudioLines,
+  ArrowDownWideNarrow, Blend, Bookmark, Camera, Captions, CaseSensitive, ChartSpline, ClipboardCopy, Copy, Crop, Crosshair, Drum, Droplets, Ear, Equal, Eye, FolderOpen, GalleryHorizontal, Gauge, Images, Layers, LayoutTemplate, ListMusic, ListOrdered, Mic, MicVocal, MonitorPlay, Moon, Move, Music, PaintRoller, Palette, Pencil, RotateCcw, Route, Scissors, ScissorsLineDashed, SendToBack, Snowflake, Sparkle, Sparkles, SquareDashedMousePointer, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, Upload, Vibrate, Volume2, VolumeX, Wand, Wand2, WandSparkles, Zap, ZoomIn, type LucideIcon, AudioLines,
 } from 'lucide-react';
 import { deburr } from 'lodash-es';
 import type { ToolTab } from './ToolTabs';
@@ -85,6 +85,7 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Even out clips', icon: Equal, page: 'color', ...pro('whole'), isOptional: true, words: 'match same shot emparejar igualar' },
   { name: 'Less grain', icon: Sparkle, page: 'color', ...pro('whole'), isOptional: true, words: 'noise denoise iso dark grano ruido' },
   { name: 'Select an object', icon: SquareDashedMousePointer, page: 'color', ...pro('clip'), isOptional: true, words: 'mask person background part only objeto mascara persona fondo' },
+  { name: 'Change a color', icon: PaintRoller, page: 'color', ...pro('clip'), isOptional: true, words: 'wall paint replace hue recolor swap pared pintar pintura cambiar reemplazar tono' },
   { name: 'My LUTs', icon: FolderOpen, page: 'color', ...pro('whole'), isOptional: true, words: 'cube import color file importar archivo' },
   { name: 'Before', icon: Eye, page: 'color', needs: ['whole'], words: 'compare after original comparar antes despues' },
   { name: 'Reset color', labels: ['Reset'], icon: RotateCcw, page: 'color', needs: ['clip'], mustChoose: true, words: 'remove lut look grade undo original quitar lut borrar color restablecer' },

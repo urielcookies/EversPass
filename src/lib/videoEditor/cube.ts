@@ -13,7 +13,10 @@ export interface Lut {
   projectIds?: string[];
 }
 
-export type LutTable = Omit<Lut, 'id' | 'name' | 'projectIds'>;
+export type LutTable = Omit<Lut, 'id' | 'name' | 'projectIds'> & {
+  /** Made anew while someone moves a slider, so the graphics chip only keeps the last few. */
+  isPassing?: boolean;
+};
 
 /** Larger ones don't fit on every graphics chip. */
 const LARGEST = 129;

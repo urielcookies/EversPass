@@ -2,12 +2,13 @@ import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useStore } from '@nanostores/react';
 import { atom } from 'nanostores';
 import { clamp, isEqual, omit, pick } from 'lodash-es';
-import { ArrowDown, ArrowUp, Bookmark, Camera, Cctv, Copy, Ellipsis, Eye, EyeOff, FileUp, GripVertical, Palette, Pencil, Plus, SlidersHorizontal, SquareDashedMousePointer, Trash2, X, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, Camera, Cctv, Copy, Ellipsis, Eye, EyeOff, FileUp, GripVertical, PaintRoller, Palette, Pencil, Plus, SlidersHorizontal, SquareDashedMousePointer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { isFollowedThroughout } from '@/lib/videoEditor/behind';
 import type { CameraKind } from '@/lib/videoEditor/cameraName';
-import { getCameraSteps, getWholeSteps, isOwn, placeSteps, readStep, startSteps } from '@/lib/videoEditor/colorSteps';
+import { getCameraSteps, getWholeSteps, isOwn, placeSteps, readStep, showBefore, startSteps } from '@/lib/videoEditor/colorSteps';
+import { USUAL_SWAP } from '@/lib/videoEditor/colorSwap';
 import { cleanGrade } from '@/lib/videoEditor/grade';
 import { GRADES, withoutKeys } from '@/lib/videoEditor/keyPoints';
 import { getCamera, LOOKS } from '@/lib/videoEditor/looks';
@@ -17,6 +18,7 @@ import type { Clip, ColorStep, ColorStepKind, Grade, KeyName, Look, Media, Timel
 import { $workflows, READY_WORKFLOWS, removeWorkflow, saveWorkflows, shareWorkflow, type Workflow } from '@/lib/videoEditor/workflows';
 import { cn } from '@/lib/utils';
 import ClipMenu from './ClipMenu';
+import ColorChange, { $colorPick } from './ColorChange';
 import ColorWheel from './ColorWheel';
 import { Chips, Section, Slider, toPercent } from './controls';
 import CurveEditor from './CurveEditor';
@@ -29,8 +31,9 @@ const KINDS: Record<ColorStepKind, { name: string; icon: LucideIcon }> = {
   camera: { name: 'Camera LUT', icon: Camera },
   adjust: { name: 'Adjust', icon: SlidersHorizontal },
   look: { name: 'LUT or look', icon: Palette },
+  swap: { name: 'Change a color', icon: PaintRoller },
 };
-const KIND_ORDER: ColorStepKind[] = ['match', 'camera', 'adjust', 'look'];
+const KIND_ORDER: ColorStepKind[] = ['match', 'camera', 'adjust', 'look', 'swap'];
 const NONE: Look = { id: '', strength: 0 };
 /** Every row is as high as this, so a finger's way says which place it's over. */
 const ROW = 48;
@@ -206,8 +209,10 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
   };
   const add = (stepKind: ColorStepKind) => {
     // The first one of a clip is its own, so Fix light and the simple mode use it too
-    const id = isClip && stepKind !== 'match' && !steps.some((step) => step.id === stepKind) ? stepKind : createId();
-    save((all) => [...all, { id, kind: stepKind }]);
+    const id = isClip && stepKind !== 'match' && stepKind !== 'swap' && !steps.some((step) => step.id === stepKind) ? stepKind : createId();
+    // Paint comes last, when the picture has its real colors
+    const isAfter = (stepKind === 'swap' && isClip && getCameraSteps(timeline, clip.mediaId).length > 0) || undefined;
+    save((all) => [...all, { id, kind: stepKind, ...(isAfter && { isAfter }) }]);
     setChosenId(id);
   };
   const move = (id: string, to: number) =>
@@ -249,6 +254,9 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
   const getHint = (step: ColorStep): string | null => {
     if (step.only) {
       return t(step.only.isAround ? 'Everything else' : 'Only the object');
+    }
+    if (step.kind === 'swap') {
+      return step.swap?.to ? null : t('Nothing chosen yet');
     }
     const { look } = valuesOf(step);
     if (step.kind === 'match' && isOwn(step)) {
@@ -319,10 +327,16 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       </>
     );
   };
+  const pickColor = (step: ColorStep) =>
+    $colorPick.set({
+      timeline: showBefore(timeline, clip.id, step.id, camera),
+      clip,
+      onPick: (from) => updateStep(step.id, { swap: { ...USUAL_SWAP, ...step.swap, from } }),
+    });
   const { pickObject, isFollowingAway } = tools;
   const areaChoice = (step: ColorStep) => {
     const { only } = step;
-    if (!isClip || clip.trackId !== VIDEO_TRACK_ID || (step.kind !== 'adjust' && step.kind !== 'look') || (!only && !pickObject)) {
+    if (!isClip || clip.trackId !== VIDEO_TRACK_ID || (step.kind !== 'adjust' && step.kind !== 'look' && step.kind !== 'swap') || (!only && !pickObject)) {
       return null;
     }
     if (!only) {
@@ -360,16 +374,25 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
     <div key={`${scope}-${chosen.id}`} className={cn('space-y-3 pt-1', chosen.isOff && 'opacity-50')}>
       <p className="text-sm font-bold">{chosen.name ?? t(KINDS[chosen.kind].name)}</p>
       {areaChoice(chosen)}
-      {chosen.kind === 'adjust' ? (
+      {(chosen.kind === 'adjust' || chosen.kind === 'swap') && isClip && getCameraSteps(timeline, clip.mediaId).length > 0 && (
+        <Chips<string>
+          label={t('When it happens')}
+          items={[{ value: 'before', name: t('Before the camera LUT') }, { value: 'after', name: t('After the LUT') }]}
+          value={chosen.isAfter ? 'after' : 'before'}
+          onChange={(value) => updateStep(chosen.id, { isAfter: value === 'after' || undefined })}
+        />
+      )}
+      {chosen.kind === 'swap' ? (
+        <ColorChange
+          swap={chosen.swap}
+          strength={chosen.strength ?? 1}
+          onPick={() => pickColor(chosen)}
+          onChange={(swap, group) => updateStep(chosen.id, { swap }, `swap-${group}`)}
+          onStrength={(strength) => updateStep(chosen.id, { strength: strength === 1 ? undefined : strength }, 'strength')}
+          onDone={onDone}
+        />
+      ) : chosen.kind === 'adjust' ? (
         <>
-          {isClip && getCameraSteps(timeline, clip.mediaId).length > 0 && (
-            <Chips<string>
-              label={t('When it happens')}
-              items={[{ value: 'before', name: t('Before the camera LUT') }, { value: 'after', name: t('After the LUT') }]}
-              value={chosen.isAfter ? 'after' : 'before'}
-              onChange={(value) => updateStep(chosen.id, { isAfter: value === 'after' || undefined })}
-            />
-          )}
           <Slider label={t('Strength')} value={chosen.strength ?? 1} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => updateStep(chosen.id, { strength: strength === 1 ? undefined : strength }, 'strength')} onDone={onDone} />
           <AdjustValues grade={valuesOf(chosen).grade ?? {}} onChange={(grade) => setValues(chosen, { grade }, 'grade')} onDone={onDone} getKeyButton={isClip && isOwn(chosen) ? getKeyButton : undefined} />
         </>
@@ -489,7 +512,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       )}
       <div className="grid grid-cols-2 gap-1.5">
         {KIND_ORDER.map((stepKind) => (
-          <Button key={stepKind} variant="secondary-cta" className="h-10 min-w-0 justify-start gap-1.5 px-2 text-[13px]" onClick={() => add(stepKind)}>
+          <Button key={stepKind} variant="secondary-cta" className="h-10 min-w-0 justify-start gap-1.5 px-2 text-[13px] last:odd:col-span-2" onClick={() => add(stepKind)}>
             <Plus />
             <span className="truncate">{t(KINDS[stepKind].name)}</span>
           </Button>

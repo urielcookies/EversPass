@@ -24,8 +24,8 @@ const KIND_TOOLS: Record<ToolKind, readonly string[]> = {
   words: ['Title', 'Stickers', 'Captions', 'Edit words', 'Another sticker', 'Font', 'Text color', 'Design', 'Behind something', 'Save as template'],
   sound: ['Song', 'Change song', 'Voice', 'Beat', 'Volume', 'Mute clips', 'Turn clips on', 'Clean voice', 'Hear this clip', 'Song under it', 'Separate sound', 'Auto align', 'Choose the part', 'Make it shorter'],
   clip: [
-    'On top', 'Split', 'Quick Pick', 'Sort clips', 'Duplicate', 'Speed', 'Length', 'Freeze', 'Other moment', 'Position', 'Place', 'Crop', 'Shaky video', 'Keep in place',
-    'Look', 'Same look for all', 'Fix light', 'Camera', 'Color steps', 'Light graph', 'Copy color', 'Even out clips', 'Less grain', 'Select an object', 'My LUTs',
+    'On top', 'Split', 'Cut silences', 'Quick Pick', 'Sort clips', 'Duplicate', 'Speed', 'Length', 'Freeze', 'Other moment', 'Position', 'Place', 'Crop', 'Shaky video', 'Keep in place',
+    'Look', 'Same look for all', 'Fix light', 'Camera', 'Color steps', 'Change a color', 'Light graph', 'Copy color', 'Even out clips', 'Less grain', 'Select an object', 'My LUTs',
   ],
   effect: ['Style', 'Styles', 'Transition', 'Effect', 'Effects', 'Blur', 'Zoom', 'Movement', 'In and out', 'Fades', 'Opacity and fades'],
 };
