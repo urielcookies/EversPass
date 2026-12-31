@@ -71,6 +71,21 @@ test('a photo opens with every tool, and nothing is outside the screen', async (
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
+test('a phone held sideways has room for the photo next to the tools', async ({ page }, { project }) => {
+  test.skip(project.name !== 'phone-sideways');
+  // What is left between the bars of Safari
+  await page.setViewportSize({ width: 750, height: 290 });
+  await openPhoto(page);
+  for (const tool of ['Light', 'Presets', 'Photos']) {
+    await openTool(page, tool);
+    const photo = (await page.locator('[data-editor-area]').boundingBox())!;
+    expect(photo.height).toBeGreaterThan(150);
+    expect(photo.width).toBeGreaterThan(400);
+    const tools = (await page.locator(tool === 'Photos' ? '[data-editor-strip]' : '[data-editor-panel]').boundingBox())!;
+    expect(tools.x).toBeGreaterThanOrEqual(photo.x + photo.width);
+  }
+});
+
 test('a RAW photo opens and downloads as a JPEG', async ({ page }) => {
   await openPhoto(page, 'raw-photo.dng');
   const picture = await download(page);
@@ -111,8 +126,7 @@ test('a large photo saved on its side downloads with every part in its place', a
   });
 });
 
-test('zooming in on a photo saved on its side shows the right part', async ({ page }, { project }) => {
-  test.skip(project.name === 'phone-sideways', 'There is no room for the photo there');
+test('zooming in on a photo saved on its side shows the right part', async ({ page }) => {
   await openPhoto(page, SIDEWAYS_PHOTO);
   await page.getByRole('button', { name: '100%', exact: true }).click();
   const preview = page.getByRole('img', { name: 'Photo preview' });
