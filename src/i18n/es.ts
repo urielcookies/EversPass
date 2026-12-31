@@ -2087,4 +2087,6 @@ export const es: Record<string, string> = {
   "It can't be longer than the clip, {count} seconds.": 'No puede durar más que el clip, {count} segundos.',
   'Photo|tab': 'Foto',
   'Main menu': 'Menú principal',
+  'Full screen': 'Pantalla completa',
+  'Leave full screen': 'Salir de pantalla completa',
 };

@@ -17,6 +17,8 @@ import {
   Pencil,
   Play,
   Plus,
+  Maximize,
+  Minimize,
   Redo2,
   Search,
   SquareSplitHorizontal,
@@ -109,6 +111,7 @@ import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, toTicks, type Cl
 import { releaseScreen, turnScreen, type Way } from '@/lib/videoEditor/turnScreen';
 import { FIRST_TIME, mustStopOffline } from '@/lib/offline';
 import { getFollowReadiness } from '@/lib/videoEditor/readiness';
+import { useFullScreen } from '@/hooks/useFullScreen';
 import { useReadiness } from '@/hooks/useReadiness';
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
@@ -287,6 +290,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const isNarrow = useMediaQuery('(max-width: 899px)');
   const isCompact = isNarrow || isSideways;
   const canTurn = useMediaQuery('(pointer: coarse)');
+  const fullScreen = useFullScreen();
   const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
   const { media: allMedia, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, getShown, stillCount, improve, setIsRemoved, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
   const isUpright = isCompact && !isSideways;
@@ -2127,6 +2131,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {!hidesTools && (
         <header className={cn('flex shrink-0 items-center gap-0.5 px-2', !isUpright && 'relative col-span-2 border-b border-slate-200 dark:border-slate-800', isSideways ? 'h-11' : 'h-14 lg:px-3')}>
           {iconButton('All projects', ArrowLeft, () => void close())}
+          {fullScreen.canBeFull && (!isSimple || fullScreen.isFull) && iconButton(fullScreen.isFull ? 'Leave full screen' : 'Full screen', fullScreen.isFull ? Minimize : Maximize, fullScreen.toggle)}
           {!isCompact && (
             <input
               value={name}

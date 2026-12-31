@@ -887,3 +887,27 @@ test('a transition starts at 1 second, keeps its time and can be typed', async (
   await black.getByRole('textbox').press('Enter');
   await expect(black.getByText(/longer than the video/)).toBeVisible();
 });
+
+test('the full screen button hides the browser in the pro mode and brings it back', async ({ page }) => {
+  await makeVideo(page, 'clip.mp4');
+  const enter = page.getByRole('button', { name: 'Full screen', exact: true });
+  const isPro = (await page.getByRole('button', { name: 'Pro', exact: true }).getAttribute('aria-pressed')) === 'true';
+  await expect(enter).toBeVisible({ visible: isPro });
+  if (!isPro) {
+    return;
+  }
+  const isFull = () => page.evaluate(() => document.fullscreenElement !== null);
+  await enter.click();
+  const leave = page.getByRole('button', { name: 'Leave full screen' });
+  await expect(leave).toBeVisible();
+  expect(await isFull()).toBe(true);
+  await leave.click();
+  await expect(enter).toBeVisible();
+  expect(await isFull()).toBe(false);
+
+  // It ends when someone leaves the project
+  await enter.click();
+  await expect(leave).toBeVisible();
+  await page.getByRole('button', { name: 'All projects', exact: true }).click();
+  await expect.poll(isFull).toBe(false);
+});
