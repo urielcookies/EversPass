@@ -208,7 +208,8 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
           }
         }}
         onDoubleClick={() => onEdit?.()}
-        className="pointer-events-auto absolute cursor-move touch-none border-2 border-amber-400"
+        // A mouse would also select text, and the next drag would move that instead. Not while writing, or Safari can't type in it
+        className={`pointer-events-auto absolute cursor-move touch-none border-2 border-amber-400 ${written ? '' : 'select-none'}`}
         style={{
           left: `${place.x * 100}%`,
           top: `${place.y * 100}%`,

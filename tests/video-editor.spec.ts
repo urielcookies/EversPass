@@ -7,7 +7,8 @@ const start = async (page: Page, address = '/video-editor', title = 'Video Edito
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 };
 
-const getClips = (page: Page, name: string) => page.getByRole('region', { name: 'Timeline' }).locator(`[aria-label^="${name},"]`);
+/** A clip that was moved or removed leaves a fading copy behind for a moment, which doesn't count. */
+const getClips = (page: Page, name: string) => page.getByRole('region', { name: 'Timeline' }).locator(`[aria-label^="${name},"]:not([data-leaving])`);
 
 const openTab = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name, exact: true }).click();
@@ -161,6 +162,8 @@ test('a dragged title sticks to the same margin in every corner, and to the midd
     const down = (room[end] - margin - 1) * (end === 'top' ? -1 : 1);
     await page.mouse.move(x, y);
     await page.mouse.down();
+    // Long enough for a Mac to drag selected text instead, which other computers do right away
+    await page.waitForTimeout(300);
     await page.mouse.move(x + across / 2, y + down / 2, { steps: 3 });
     await page.mouse.move(x + across, y + down, { steps: 3 });
     await expect(lines).toHaveCount(2);
