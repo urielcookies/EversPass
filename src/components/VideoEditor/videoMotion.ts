@@ -1,5 +1,6 @@
 import { range } from 'lodash-es';
 import { arrive, ARRIVE } from '@/lib/motion';
+import { OPEN_MS } from '@/lib/openMotion';
 import { prefersLessMotion } from '@/lib/preferences';
 import type { Painter } from '@/lib/videoEditor/painter';
 
@@ -42,7 +43,7 @@ export const growFrom = (frame: HTMLElement, place: DOMRect | null): (() => void
   // Lets it fly over everything else
   root.setAttribute(OPENING, '');
   const land = () => root.removeAttribute(OPENING);
-  const flight = frame.animate([{ transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transform: 'none' }], { duration: 520, easing: ARRIVE });
+  const flight = frame.animate([{ transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transform: 'none' }], { duration: OPEN_MS, easing: ARRIVE });
   flight.finished.then(land, land);
   return () => {
     flight.cancel();

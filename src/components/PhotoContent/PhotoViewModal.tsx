@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, Download, Heart, Play, X } from 'lucide-react';
 import { findIndex } from 'lodash-es';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import { isSlowConnection } from '@/lib/connection';
+import { fitInside, type Flight } from '@/lib/openMotion';
 import { usePageText } from '@/i18n/usePageText';
 import { getPhotoName } from './PhotoGrid';
 import { cn } from '@/lib/utils';
@@ -16,7 +17,10 @@ interface PhotoViewModalProps {
   likedIds: Set<string>;
   canDelete: (photo: PhotoRecord) => boolean;
   onChange: (photoId: string) => void;
-  onClose: () => void;
+  /** Its picture from the grid, on its way here. */
+  flight: Flight | null;
+  /** Told which picture was open, unless there is nothing left to show. */
+  onClose: (picture: Element | null) => void;
   onToggleLike: (photoId: string) => void;
   onDownload: (photo: PhotoRecord) => void;
   onDelete: (photoId: string) => void;
@@ -24,8 +28,22 @@ interface PhotoViewModalProps {
 }
 
 const LOAD_MORE_BEFORE_END = 8;
+export const VIEWER_COLOR = 'bg-[#0c0e0c]';
+/** Then an empty place is better than a blurry picture that never gets sharp. */
+const LONGEST_LOAD_MS = 3000;
 /** In the order they're likely to be opened. */
 const NEARBY_STEPS = [1, -1, 2];
+
+/** The smaller copy is enough, because it shows behind the original. */
+const waitForPicture = async (picture: Element, smallUrl: string): Promise<void> => {
+  if (!(picture instanceof HTMLImageElement)) {
+    return;
+  }
+  const small = new Image();
+  small.src = smallUrl;
+  const loads = [picture, small].map((image) => image.decode());
+  await Promise.race([Promise.any(loads).catch(() => undefined), new Promise((resolve) => setTimeout(resolve, LONGEST_LOAD_MS))]);
+};
 
 /** One photo on the whole screen, for computers. */
 const PhotoViewModal = ({
@@ -34,6 +52,7 @@ const PhotoViewModal = ({
   activePhotoId,
   likedIds,
   canDelete,
+  flight,
   onChange,
   onClose,
   onToggleLike,
@@ -43,6 +62,8 @@ const PhotoViewModal = ({
 }: PhotoViewModalProps) => {
   const { t } = usePageText();
   const activeThumbRef = useRef<HTMLButtonElement>(null);
+  const pictureRef = useRef<Element | null>(null);
+  const comingRef = useRef(flight);
   const foundIndex = findIndex(photos, { id: activePhotoId });
   const lastIndexRef = useRef(0);
   if (foundIndex >= 0) {
@@ -55,7 +76,7 @@ const PhotoViewModal = ({
 
   useEffect(() => {
     if (!photoId) {
-      onClose();
+      onClose(null);
     } else if (photoId !== activePhotoId) {
       onChange(photoId);
     }
@@ -100,6 +121,25 @@ const PhotoViewModal = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [photos, index, onChange]);
 
+  const showPicture = useCallback((picture: HTMLImageElement | HTMLVideoElement | null) => {
+    pictureRef.current = picture;
+    const coming = comingRef.current;
+    comingRef.current = null;
+    if (!picture || !coming) {
+      // Another photo, or closed before it arrived
+      flight?.remove();
+      return;
+    }
+    picture.style.opacity = '0';
+    const arrival = coming.fly(fitInside(picture.getBoundingClientRect(), coming.ratio));
+    void Promise.all([arrival, waitForPicture(picture, picture.dataset.small ?? '')]).then(() => {
+      picture.style.opacity = '';
+      coming.handOver();
+    });
+    // It only flies in once, when the first photo shows
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (!photo) {
     return null;
   }
@@ -112,7 +152,7 @@ const PhotoViewModal = ({
     'absolute top-1/2 z-10 flex h-14 w-12 -translate-y-1/2 items-center justify-center rounded-md bg-slate-900/80 text-white transition-colors hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-white';
 
   return (
-    <DialogPrimitive.Root open onOpenChange={(isOpen) => !isOpen && onClose()}>
+    <DialogPrimitive.Root open onOpenChange={(isOpen) => !isOpen && onClose(pictureRef.current)}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
           // Only messages on top of the photo are outside of it
@@ -122,7 +162,7 @@ const PhotoViewModal = ({
             event.preventDefault();
             (event.currentTarget as HTMLElement).focus();
           }}
-          className="fixed inset-0 z-50 flex flex-col bg-[#0c0e0c] text-white duration-200 animate-in fade-in focus:outline-none"
+          className={cn('fixed inset-0 z-50 flex flex-col text-white duration-200 animate-in fade-in focus:outline-none', VIEWER_COLOR)}
         >
           <DialogPrimitive.Title className="sr-only">{name}</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">{t('Large view of the selected photo.')}</DialogPrimitive.Description>
@@ -158,6 +198,7 @@ const PhotoViewModal = ({
             {photo.media_type === 'video' ? (
               <video
                 key={photo.id}
+                ref={showPicture}
                 src={photo.image_url}
                 poster={photo.video_thumbnail_url ?? undefined}
                 controls
@@ -167,6 +208,8 @@ const PhotoViewModal = ({
             ) : (
               <img
                 key={photo.id}
+                ref={showPicture}
+                data-small={photo.thumbnail_1200_url}
                 src={photo.image_url}
                 alt={name}
                 // Only the smaller copies are kept for offline use

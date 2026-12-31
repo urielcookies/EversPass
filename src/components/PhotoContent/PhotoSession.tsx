@@ -48,7 +48,9 @@ import {
 } from '@/stores/photoSessionStore';
 import type { SessionRecord } from '@/stores/sessionsStore';
 import { $uploads, addUploads, isActive, markInAlbum, resumeUploads } from '@/stores/uploadsStore';
+import { flushSync } from 'react-dom';
 import { movePhoto, movePhotos } from '@/lib/albumTransition';
+import { fitInside, hasPicture, startFlight, type Flight } from '@/lib/openMotion';
 import { mustStopOffline } from '@/lib/offline';
 import { takeSharedFiles } from '@/lib/sharedFiles';
 import type { User } from '@/types/user';
@@ -61,7 +63,7 @@ import type { ProblemKind } from '@/services/reportProblem';
 import GhostCountdown from './GhostCountdown';
 import PhotoFeed, { TOP_BARS_HEIGHT } from './PhotoFeed';
 import PhotoGrid from './PhotoGrid';
-import PhotoViewModal from './PhotoViewModal';
+import PhotoViewModal, { VIEWER_COLOR } from './PhotoViewModal';
 import PhotoViewTabs from './PhotoViewTabs';
 import SelectionBar, { SaveMessage, savePhotos, type ReadyPhotos, type SaveProgress } from './SelectionBar';
 import SharePageModal from './SharePageModal';
@@ -192,6 +194,7 @@ const PhotoSession = ({
   const [oneView, setOneView] = useState(() => isFeedStep(window.history.state));
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
+  const flightRef = useRef<Flight | null>(null);
   const [sort, setSort] = useState<SortOption>('newest');
   const { likedIds, handleToggleLike } = useLikes(session, () => showError(t("Your like couldn't be saved. Check your connection.")));
   const [isSelecting, setIsSelecting] = useState(false);
@@ -491,6 +494,7 @@ const PhotoSession = ({
         setOneView(true);
       },
       () => findPhoto(photoId),
+      true,
     );
   }, []);
 
@@ -507,6 +511,7 @@ const PhotoSession = ({
         setOneView(false);
       },
       () => findPhoto(viewedPhotoIdRef.current),
+      false,
     );
   };
 
@@ -528,6 +533,8 @@ const PhotoSession = ({
       if (isPhone) {
         openFeed(photo.id);
       } else {
+        const picture = findPhoto(photo.id)?.querySelector('img');
+        flightRef.current = hasPicture(picture) ? startFlight(picture, { from: picture.getBoundingClientRect(), layer: 'top' }) : null;
         setActivePhotoId(photo.id);
       }
     },
@@ -549,6 +556,32 @@ const PhotoSession = ({
   };
 
   useTapAway(isSelecting, stopSelecting);
+
+  /** The large picture shrinks into its place in the grid, which can be another one than it came from. */
+  const closePhoto = (picture: Element | null) => {
+    const tile = findPhoto(activePhotoId)?.querySelector('img');
+    const shown = [picture, tile].find(hasPicture);
+    if (!picture || !shown || !tile) {
+      setActivePhotoId(null);
+      return;
+    }
+    const { naturalWidth, naturalHeight } = tile;
+    const from = fitInside(picture.getBoundingClientRect(), naturalWidth / naturalHeight || 1);
+    const flight = startFlight(shown, { from, layer: 'top', backdrop: { className: VIEWER_COLOR, isLeaving: true } });
+    flushSync(() => setActivePhotoId(null));
+    if (!flight) {
+      return;
+    }
+    const { top, bottom } = tile.getBoundingClientRect();
+    if (top < TOP_BARS_HEIGHT || bottom > window.innerHeight) {
+      tile.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+    tile.style.opacity = '0';
+    void flight.fly(tile.getBoundingClientRect(), { isClosing: true }).then(() => {
+      tile.style.opacity = '';
+      flight.remove();
+    });
+  };
 
   const startSelecting = () => {
     closeFeed();
@@ -994,7 +1027,8 @@ const PhotoSession = ({
           likedIds={likedIds}
           canDelete={canDelete}
           onChange={setActivePhotoId}
-          onClose={() => setActivePhotoId(null)}
+          flight={flightRef.current}
+          onClose={closePhoto}
           onToggleLike={handleToggleLike}
           onDownload={(photo) => void handleSave([photo])}
           onDelete={(photoId) => askToDelete([photoId])}

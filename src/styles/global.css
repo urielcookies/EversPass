@@ -366,7 +366,7 @@ html:not([data-signed-in]) [data-when='signed-in'] {
 
 @media (prefers-reduced-motion: no-preference) {
   .editor-entering { --editor-side: editor-from-bottom; --editor-ease: cubic-bezier(0.16, 1, 0.3, 1); }
-  .editor-entering [data-editor-frame] { animation: editor-photo-in 560ms var(--editor-ease) backwards; }
+  .editor-entering:not([data-flight-state]) [data-editor-frame] { animation: editor-photo-in 560ms var(--editor-ease) backwards; }
   .editor-entering > header { animation: editor-from-top 420ms 120ms var(--editor-ease) backwards; }
   .editor-entering > [data-editor-panel] { animation: var(--editor-side) 440ms 140ms var(--editor-ease) backwards; }
   .editor-entering > [data-editor-strip] { animation: editor-from-bottom 440ms 180ms var(--editor-ease) backwards; }
@@ -386,6 +386,9 @@ html:not([data-signed-in]) [data-when='signed-in'] {
 @media (min-width: 1024px) {
   .editor-entering { --editor-side: editor-from-right; }
 }
+
+/* A copy of its picture in the list is still on its way */
+[data-flight-state='flying'] [data-editor-frame] { opacity: 0; }
 
 /* Closing a photo: the tools slide away while it shrinks into its place in the list */
 @keyframes editor-to-top { to { opacity: 0; transform: translateY(-100%); } }
@@ -439,11 +442,11 @@ html:not([data-signed-in]) [data-when='signed-in'] {
   .clip-handle { animation: clip-handle-in 180ms cubic-bezier(0.16, 1, 0.3, 1); }
   .sliding-marker[data-ready] { transition: transform 320ms cubic-bezier(0.3, 0, 0.1, 1), width 320ms cubic-bezier(0.3, 0, 0.1, 1), height 320ms cubic-bezier(0.3, 0, 0.1, 1); }
 }
-/* The menu makes room for an open video, and comes back over the list */
-[data-video-open] #main-nav[data-slides] { opacity: 0; transform: translateY(-100%); visibility: hidden; }
+/* The menu makes room for an open photo or video, and comes back over the list */
+[data-photo-open] #main-nav[data-slides] { opacity: 0; transform: translateY(-100%); visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   #main-nav[data-slides] { transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1), opacity 260ms ease-out; }
-  [data-video-open] #main-nav[data-slides] { transition: transform 420ms cubic-bezier(0.3, 0, 0.1, 1), opacity 320ms ease-in, visibility 0s 420ms; }
+  [data-photo-open] #main-nav[data-slides] { transition: transform 420ms cubic-bezier(0.3, 0, 0.1, 1), opacity 320ms ease-in, visibility 0s 420ms; }
 }
 [data-video-opening] [data-video-main] { position: relative; z-index: 10; }
 [data-video-opening] [data-editor-area] { overflow: visible; }
@@ -505,6 +508,10 @@ html:not([data-signed-in]) [data-when='signed-in'] {
 [data-album-moving]::view-transition-new(*) { animation: album-fade-in 240ms ease-out both; mix-blend-mode: normal; }
 [data-album-moving]::view-transition-old(album-picture),
 [data-album-moving]::view-transition-new(album-picture) { width: 100%; height: 100%; object-fit: cover; overflow: clip; }
+
+/* As fast as photos open and close everywhere else, see openMotion.ts */
+[data-album-moving='photo']::view-transition-group(*) { animation-duration: 340ms; }
+[data-album-moving='photo opens']::view-transition-group(*) { animation-duration: 520ms; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
 
 /* An album leaving the list drops away first, and then the rest closes the gap */
 @keyframes album-drop { to { opacity: 0; transform: translateY(40px); } }

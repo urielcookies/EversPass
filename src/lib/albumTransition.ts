@@ -86,7 +86,12 @@ const finishWith = (transition: ViewTransition, elements: () => (Element | null 
 };
 
 /** Changes between the grid and one photo at a time. */
-export const movePhoto = (findOld: () => Element | null | undefined, change: () => void, findNew: () => Element | null | undefined): void => {
+export const movePhoto = (
+  findOld: () => Element | null | undefined,
+  change: () => void,
+  findNew: () => Element | null | undefined,
+  isOpening: boolean,
+): void => {
   if (!canAnimate() || isGoingBack || document.documentElement.hasAttribute(MOVING)) {
     change();
     return;
@@ -97,7 +102,7 @@ export const movePhoto = (findOld: () => Element | null | undefined, change: () 
   if (isMoving) {
     setName(before, PICTURE_NAME);
   }
-  document.documentElement.setAttribute(MOVING, 'photo');
+  document.documentElement.setAttribute(MOVING, isOpening ? 'photo opens' : 'photo');
   const transition = document.startViewTransition(async () => {
     flushSync(change);
     setName(before, '');

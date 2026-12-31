@@ -35,7 +35,7 @@ import type { RetouchHandlers } from '@/components/Editor/SpotOverlay';
 import StartScreen from '@/components/Editor/StartScreen';
 import { DropIn } from '@/components/Editor/MotionParts';
 import ToolRail, { TOOLS, type Tool } from '@/components/Editor/ToolRail';
-import { closeIntoList, playEntrance, slideTools } from '@/components/Editor/editorMotion';
+import { closeIntoList, landInEditor, liftFromList, playEntrance, returnToList, slideTools } from '@/components/Editor/editorMotion';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
 import type { Size } from '@/components/Editor/useZoom';
 import LoadFailed from '@/components/LoadFailed';
@@ -116,6 +116,7 @@ import {
 } from '@/lib/editor/types';
 import { createZip } from '@/lib/editor/zip';
 import { fadeBetween, waitForClosed } from '@/lib/motion';
+import type { Flight } from '@/lib/openMotion';
 import { cn } from '@/lib/utils';
 
 type WindowWithPicker = Window & {
@@ -325,6 +326,10 @@ const PhotoEditor = () => {
   const [isPhotoReady, setIsPhotoReady] = useState(false);
   /** While the photo and the tools move into place. */
   const [isEntering, setIsEntering] = useState(false);
+  /** The picture from the list, on its way into the editor. */
+  const flightRef = useRef<Flight | null>(null);
+  /** That picture is on the screen while the photo loads, so the ghost isn't needed. */
+  const [hasFlight, setHasFlight] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [cropDraft, setCropDraft] = useState<CropDraft | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string> | null>(null);
@@ -553,23 +558,33 @@ const PhotoEditor = () => {
   const openPhotoId = photo?.id;
   const isPhotoOpen = photo !== null;
   useEffect(() => {
-    const root = document.documentElement;
-    root.toggleAttribute('data-photo-open', isPhotoOpen);
-    return () => root.removeAttribute('data-photo-open');
+    document.documentElement.toggleAttribute('data-photo-open', isPhotoOpen);
   }, [isPhotoOpen]);
+  // Only when leaving, or the menu would come back for a moment each time a photo opens
+  useEffect(() => () => document.documentElement.removeAttribute('data-photo-open'), []);
 
   useLayoutEffect(() => {
     if (!isEntering || !editorRef.current) {
       return;
     }
     let isCurrent = true;
-    void playEntrance(editorRef.current).then(() => {
+    const flight = flightRef.current;
+    flightRef.current = null;
+    let hasLanded = false;
+    const landing = flight && landInEditor(flight, editorRef.current).then(() => {
+      hasLanded = true;
+    });
+    void Promise.all([playEntrance(editorRef.current), landing]).then(() => {
       if (isCurrent) {
         setIsEntering(false);
       }
     });
     return () => {
       isCurrent = false;
+      // Closed before it arrived
+      if (!hasLanded) {
+        flight?.remove();
+      }
     };
   }, [isEntering]);
 
@@ -611,6 +626,7 @@ const PhotoEditor = () => {
 
   const openWith = async (open: () => Promise<void>) => {
     setIsOpening(true);
+    setHasFlight(flightRef.current !== null);
     setIsPhotoReady(false);
     setMessage(null);
     try {
@@ -724,22 +740,33 @@ const PhotoEditor = () => {
     });
   };
 
-  const openProject = (id: string) =>
-    openWith(async () => {
-      noteStep('opened a photo');
-      const [file, project] = await Promise.all([loadPhoto(id), loadProject(id)]);
-      if (!file || !project) {
-        throw new Error('That photo is no longer saved in this browser.');
+  const openProject = (id: string) => {
+    flightRef.current = photo ? null : liftFromList(id);
+    return openWith(async () => {
+      try {
+        noteStep('opened a photo');
+        const [file, project] = await Promise.all([loadPhoto(id), loadProject(id)]);
+        if (!file || !project) {
+          throw new Error('That photo is no longer saved in this browser.');
+        }
+        const savedEdits = getEdits(project);
+        const { preview, lensFix, width, height, notice } = await decodePhoto(
+          file,
+          savedEdits.camera,
+          savedEdits.crop,
+        );
+        showPhoto({ id, name: project.name, file, preview, lensFix, size: { width, height } }, savedEdits);
+        setMessage(notice);
+      } catch (error) {
+        const flight = flightRef.current;
+        flightRef.current = null;
+        if (flight) {
+          void returnToList(flight, id);
+        }
+        throw error;
       }
-      const savedEdits = getEdits(project);
-      const { preview, lensFix, width, height, notice } = await decodePhoto(
-        file,
-        savedEdits.camera,
-        savedEdits.crop,
-      );
-      showPhoto({ id, name: project.name, file, preview, lensFix, size: { width, height } }, savedEdits);
-      setMessage(notice);
     });
+  };
 
   // Runs once the saved photos are known
   const returnToPhoto = async ({ id, tool: lastTool, edits: unsaved }: LastOpen) => {
@@ -2029,8 +2056,8 @@ const PhotoEditor = () => {
       className={cn(
         'flex flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100',
         !isStart && 'fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)]',
-        // The nav bar stays visible above, and is shorter while a photo is open.
-        !isStart && (photo ? 'top-12' : 'top-16'),
+        // The nav bar stays visible above, and makes room while a photo is open.
+        !isStart && (photo ? 'top-0' : 'top-16'),
       )}
     >
       <input
@@ -2311,8 +2338,13 @@ const PhotoEditor = () => {
           ))
         )}
 
+        {isOpening && hasFlight && (
+          <p role="status" className="sr-only">
+            {t('Opening photo. RAW files can take a few seconds.')}
+          </p>
+        )}
         <LogoLoader
-          isShown={isOpening && !isPhotoReady && !progress}
+          isShown={isOpening && !isPhotoReady && !progress && !hasFlight}
           label={t('Opening photo. RAW files can take a few seconds.')}
           className={cn(
             'pointer-events-none inset-0 z-10 justify-center bg-white/80 dark:bg-slate-950/80',

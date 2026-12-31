@@ -1,5 +1,6 @@
 import { flushSync } from 'react-dom';
 import { arrive } from '@/lib/motion';
+import { fitInside, hasPicture, OPEN_MS, startFlight, type Flight } from '@/lib/openMotion';
 import { prefersLessMotion } from '@/lib/preferences';
 
 const CLOSING = 'data-editor-closing';
@@ -20,6 +21,65 @@ export const playEntrance = async (editor: HTMLElement): Promise<void> => {
     .getAnimations({ subtree: true })
     .filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity);
   await Promise.allSettled(animations.map(({ finished }) => finished));
+};
+
+const OPEN = 'data-photo-open';
+const FLIGHT = 'data-flight-state';
+/** What's left of the way still has to look like moving. */
+const SHORTEST_LANDING_MS = 260;
+/** Slow phones need seconds for a large photo. After this, something went wrong. */
+const LONGEST_LAYOUT_MS = 15_000;
+/** Until the editor is there, the photo only gets this much of the screen. */
+const WAITING_SIZE = 0.72;
+
+/** A photo leaves its place in the list right away, while the large one is still loading. */
+export const liftFromList = (photoId: string): Flight | null => {
+  const picture = document.querySelector(`[data-photo-tile="${CSS.escape(photoId)}"] img`);
+  if (!hasPicture(picture)) {
+    return null;
+  }
+  const flight = startFlight(picture, {
+    from: picture.getBoundingClientRect(),
+    layer: 'under-menu',
+    backdrop: { className: 'bg-white dark:bg-slate-950' },
+  });
+  if (flight) {
+    const { innerWidth, innerHeight } = window;
+    const [width, height] = [innerWidth * WAITING_SIZE, innerHeight * WAITING_SIZE];
+    // The menu makes room at the same time
+    document.documentElement.setAttribute(OPEN, '');
+    void flight.fly(fitInside({ left: (innerWidth - width) / 2, top: (innerHeight - height) / 2, width, height }, flight.ratio));
+  }
+  return flight;
+};
+
+/** The photo couldn't be opened, so it goes back. */
+export const returnToList = async (flight: Flight, photoId: string): Promise<void> => {
+  document.documentElement.removeAttribute(OPEN);
+  flight.dropBackdrop();
+  const tile = document.querySelector(`[data-photo-tile="${CSS.escape(photoId)}"]`);
+  if (tile) {
+    await flight.fly(tile.getBoundingClientRect(), { isClosing: true });
+  }
+  flight.remove();
+};
+
+/** The photo from the list lands exactly on the large one, which then takes its place. */
+export const landInEditor = async (flight: Flight, editor: HTMLElement): Promise<void> => {
+  editor.setAttribute(FLIGHT, 'flying');
+  flight.dropBackdrop();
+  const end = performance.now() + LONGEST_LAYOUT_MS;
+  let place = editor.querySelector('[data-editor-frame]')?.getBoundingClientRect();
+  // It only knows its size a moment after it shows up
+  while (!place?.width && performance.now() < end) {
+    await new Promise(requestAnimationFrame);
+    place = editor.querySelector('[data-editor-frame]')?.getBoundingClientRect();
+  }
+  if (place?.width) {
+    await flight.fly(place, { duration: Math.max(SHORTEST_LANDING_MS, OPEN_MS - (performance.now() - flight.startedAt)) });
+  }
+  editor.setAttribute(FLIGHT, 'landed');
+  flight.handOver();
 };
 
 /** Zoomed photos reach past the screen, so what is visible of them is used instead. */

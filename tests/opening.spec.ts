@@ -1,0 +1,192 @@
+import { readFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import CryptoJS from 'crypto-js';
+import { expect, getFile, LINK_KEY, test } from './site';
+
+const ALBUM = 'testalbum000001';
+const PHOTOS = ['first', 'second', 'third'];
+
+test.use({ serviceWorkers: 'block' });
+
+/** Remembers every picture that flew over the page, because it's gone again so quickly. */
+const watchFlights = (page: Page) =>
+  page.addInitScript(() => {
+    const seen = { count: 0 };
+    Object.assign(window, { flights: seen });
+    new MutationObserver((changes) =>
+      changes.forEach(({ addedNodes }) => addedNodes.forEach((node) => (seen.count += node instanceof HTMLElement && node.matches('[data-flight]') ? 1 : 0))),
+    ).observe(document, { childList: true, subtree: true });
+  });
+const countFlights = (page: Page) => page.evaluate(() => (window as unknown as { flights: { count: number } }).flights.count);
+
+const expectLanded = (page: Page) => expect(page.locator('[data-flight]')).toHaveCount(0);
+
+const openAlbum = async (page: Page): Promise<void> => {
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const now = new Date().toISOString();
+  const record = {
+    id: ALBUM, created: now, updated: now, device_id: null, name: 'Wedding', expires_at: tomorrow, total_photos: PHOTOS.length, total_photos_bytes: 2000,
+    access: 'EDITOR', is_mine: false, editor_key: 'editor', owner_key: null, pass_until: null,
+  };
+  const url = '/test-api/photo.jpg';
+  const items = PHOTOS.map((id) => ({
+    id, media_type: 'photo', session_id: ALBUM, originalFilename: `${id}.jpg`, size: 1000, width: 1200, height: 800, likes: 0, created: now,
+    image_url: url, thumbnail_420_url: url, thumbnail_800_url: url, thumbnail_1200_url: url, video_thumbnail_url: null,
+  }));
+  await page.context().route(({ pathname }) => pathname.startsWith('/test-api/'), (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === url) {
+      return route.fulfill({ contentType: 'image/jpeg', body: readFileSync(getFile('photo.jpg')) });
+    }
+    if (path.includes('/find-session/')) {
+      return route.fulfill({ json: { exists: true, record } });
+    }
+    return path.endsWith('/photos')
+      ? route.fulfill({ json: { page: 1, perPage: 50, totalPages: 1, totalItems: items.length, items, sessionSize: 2000, totalDeviceSessionsSize: 2000 } })
+      : route.fulfill({ status: 404, json: {} });
+  });
+  const link = { sessionId: ALBUM, sessionName: 'Wedding', roleId: 'EDITOR', albumKey: 'editor', expire_at: tomorrow };
+  const data = encodeURIComponent(CryptoJS.AES.encrypt(JSON.stringify(link), LINK_KEY).toString());
+  await page.goto(`/albums/photos?data=${encodeURIComponent(data)}`);
+  await expect(page.locator('[data-photo-id="first"] img')).toBeVisible();
+};
+
+/** One saved photo, in the list of the photo editor. */
+const showList = async (page: Page, name = 'photo.jpg'): Promise<void> => {
+  await page.goto('/editor');
+  await page.locator('input[type="file"]').first().setInputFiles(getFile(name));
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'All photos' }).first().click();
+  await expect(page.locator('[data-photo-tile] img')).toHaveJSProperty('complete', true);
+  await expect(page.locator('[data-photo-tile] img')).toHaveAttribute('src', /^blob:/);
+  await expect(page.locator('html')).not.toHaveAttribute('data-editor-closing');
+};
+const openFromList = (page: Page) => page.locator('button[data-photo-tile]').click();
+
+test('a photo grows out of the list into the photo editor, and the menu makes room', async ({ page }) => {
+  await watchFlights(page);
+  await showList(page);
+  await expect(page.locator('#main-nav')).toBeInViewport();
+  expect(await countFlights(page)).toBe(0);
+  await openFromList(page);
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  await expectLanded(page);
+  expect(await countFlights(page)).toBe(1);
+  await expect(page.locator('[data-editor-frame]')).toHaveCSS('opacity', '1');
+  await expect(page.locator('#main-nav')).toBeHidden();
+  await page.getByRole('button', { name: 'All photos' }).first().click();
+  await expect(page.locator('#main-nav')).toBeInViewport();
+  await expect(page.locator('[data-photo-tile] img')).toBeVisible();
+});
+
+test('a large photo on a slow device never disappears on its way', async ({ page }) => {
+  // The editor learns its size late, like on a phone that is still busy
+  await page.addInitScript((lateMs) => {
+    const Original = window.ResizeObserver;
+    window.ResizeObserver = class extends Original {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          const isSlow = document.querySelector('[data-flight]') !== null;
+          setTimeout(() => callback(entries, observer), isSlow ? lateMs : 0);
+        });
+      }
+    };
+  }, 1800);
+  await showList(page, 'sideways-photo.jpg');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.evaluate(() => {
+    const seen = { missing: 0, ghosts: 0, frames: 0 };
+    Object.assign(window, { seen });
+    const look = () => {
+      const flight = document.querySelector('[data-flight]');
+      const frame = document.querySelector<HTMLElement>('[data-editor-frame]');
+      const isPhotoThere = frame !== null && frame.offsetWidth > 0 && getComputedStyle(frame).opacity === '1';
+      const ghosts = [...document.querySelectorAll('.logo-loader')].filter((ghost) => ghost.checkVisibility() && Number(getComputedStyle(ghost).opacity) > 0.02);
+      if (seen.frames > 0 || flight) {
+        seen.frames += 1;
+        seen.missing += flight || isPhotoThere ? 0 : 1;
+        seen.ghosts += ghosts.length;
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await openFromList(page);
+  await expect(page.locator('[data-editor-frame]')).toHaveCSS('opacity', '1', { timeout: 15_000 });
+  await expectLanded(page);
+  const { frames, ...problems } = await page.evaluate(() => (window as unknown as { seen: { missing: number; ghosts: number; frames: number } }).seen);
+  expect(frames).toBeGreaterThan(20);
+  expect(problems).toEqual({ missing: 0, ghosts: 0 });
+});
+
+test('a photo that cannot be opened goes back to the list', async ({ page }) => {
+  await showList(page);
+  await page.evaluate(async () => {
+    const names = (await indexedDB.databases()).map(({ name }) => name ?? '');
+    await Promise.all(names.map((name) => new Promise<void>((resolve) => {
+      const request = indexedDB.open(name);
+      request.onsuccess = () => {
+        const stores = [...request.result.objectStoreNames].filter((store) => /photo|file/i.test(store));
+        if (stores.length === 0) {
+          resolve();
+          return;
+        }
+        const change = request.result.transaction(stores, 'readwrite');
+        stores.forEach((store) => change.objectStore(store).clear());
+        change.oncomplete = () => { request.result.close(); resolve(); };
+      };
+    })));
+  });
+  await openFromList(page);
+  await expect(page.getByText('That photo is no longer saved in this browser.')).toBeVisible();
+  await expectLanded(page);
+  await expect(page.locator('#main-nav')).toBeInViewport();
+});
+
+test('an album photo grows out of the grid and shrinks back into the place of the one that is open', async ({ page }, { project }) => {
+  test.skip(project.name === 'phone', 'Phones show the photos below each other instead');
+  await watchFlights(page);
+  await openAlbum(page);
+  await page.locator('[data-photo-id="first"] button').first().click();
+  const viewer = page.getByRole('dialog');
+  await expect(viewer.getByText('1 of 3', { exact: true })).toBeVisible();
+  await expectLanded(page);
+  expect(await countFlights(page)).toBe(1);
+  const large = viewer.locator('img[data-small]');
+  await expect(large).toHaveCSS('opacity', '1');
+  await page.keyboard.press('ArrowRight');
+  await expect(viewer.getByText('2 of 3', { exact: true })).toBeVisible();
+  await expect(large).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expectLanded(page);
+  expect(await countFlights(page)).toBe(2);
+  for (const id of PHOTOS) {
+    await expect(page.locator(`[data-photo-id="${id}"] img`)).toHaveCSS('opacity', '1');
+  }
+});
+
+test('a photo that is closed while it still grows leaves nothing behind', async ({ page }, { project }) => {
+  test.skip(project.name === 'phone', 'Phones show the photos below each other instead');
+  await openAlbum(page);
+  await page.locator('[data-photo-id="first"] button').first().click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectLanded(page);
+  await expect(page.locator('[data-photo-id="first"] img')).toHaveCSS('opacity', '1');
+});
+
+test.describe('with less motion', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+  test('photos open without flying', async ({ page }) => {
+    await watchFlights(page);
+    await showList(page);
+    await openFromList(page);
+    await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+    await expect(page.locator('[data-editor-frame]')).toHaveCSS('opacity', '1');
+    await expect(page.locator('#main-nav')).toBeHidden();
+    expect(await countFlights(page)).toBe(0);
+  });
+});
