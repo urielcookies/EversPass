@@ -591,13 +591,16 @@ const PhotoEditor = () => {
 
   // The editor covers the site, so the page underneath must not scroll.
   useEffect(() => {
+    if (isStart) {
+      return;
+    }
     const { style } = document.documentElement;
     const previous = style.overflow;
     style.overflow = 'hidden';
     return () => {
       style.overflow = previous;
     };
-  }, []);
+  }, [isStart]);
 
   useEffect(() => {
     if (!photo || edits === lastQueuedRef.current) {

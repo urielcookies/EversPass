@@ -504,7 +504,9 @@ html:not([data-signed-in]) [data-when='signed-in'] {
 }
 
 @keyframes cover-behind {
-  to { transform: translateY(120px); }
+  from { clip-path: inset(0); }
+  /* Safari can stop cutting it off at the cover's edge, so it also cuts itself */
+  to { transform: translateY(120px); clip-path: inset(0 0 120px); }
 }
 
 /* An album's cover grows out of its card and back, and so does a photo in the grid. The next view fades in over the

@@ -104,9 +104,15 @@ export const movePhoto = (
   }
   document.documentElement.setAttribute(MOVING, isOpening ? 'photo opens' : 'photo');
   const transition = document.startViewTransition(async () => {
+    const top = window.scrollY;
     flushSync(change);
     setName(before, '');
-    await waitForImages();
+    const images = waitForImages();
+    const nextTop = window.scrollY;
+    // Safari already scrolls what it still shows of the last view, so the page only moves once the pictures are ready
+    window.scrollTo({ top, behavior: 'instant' });
+    await images;
+    window.scrollTo({ top: nextTop, behavior: 'instant' });
     after = findNew();
     if (isMoving && after && isOnScreen(after)) {
       setName(after, PICTURE_NAME);

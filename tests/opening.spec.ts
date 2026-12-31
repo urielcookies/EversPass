@@ -79,6 +79,35 @@ test('a photo grows out of the list into the photo editor, and the menu makes ro
   await expect(page.locator('[data-photo-tile] img')).toBeVisible();
 });
 
+test('the list still has its pictures the moment a photo closes', async ({ page }) => {
+  await showList(page);
+  await openFromList(page);
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  await expectLanded(page);
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      const picture = document.querySelector('[data-photo-tile] img');
+      if (picture) {
+        observer.disconnect();
+        Object.assign(window, { firstPicture: picture.getAttribute('src') ?? 'empty' });
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.getByRole('button', { name: 'All photos' }).first().click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { firstPicture?: string }).firstPicture)).toMatch(/^blob:/);
+});
+
+test('the empty start page of the photo editor scrolls', async ({ page, isMobile }) => {
+  await page.goto('/editor');
+  await expect(page.getByRole('heading', { name: 'Your photos' })).toBeVisible();
+  await expect(page.locator('html')).not.toHaveCSS('overflow-y', 'hidden');
+  if (!isMobile) {
+    await page.mouse.move(400, 400);
+    await page.mouse.wheel(0, 500);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  }
+});
+
 test('a large photo on a slow device never disappears on its way', async ({ page }) => {
   // The editor learns its size late, like on a phone that is still busy
   await page.addInitScript((lateMs) => {

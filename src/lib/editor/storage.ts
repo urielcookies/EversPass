@@ -115,12 +115,30 @@ const runTransaction = async <T>(
   }
 };
 
+/** Safari can stop reading a saved picture once its photo is saved again, until the page is reloaded. So each one is kept. */
+const keptThumbnails = new Map<string, Blob>();
+
+const keepThumbnail = async (project: EditorProject): Promise<EditorProject> => {
+  const { id, thumbnail } = project;
+  try {
+    let kept = keptThumbnails.get(id);
+    // Another tab can have saved a new one
+    if (kept?.size !== thumbnail.size) {
+      kept = new Blob([await thumbnail.arrayBuffer()], { type: thumbnail.type });
+      keptThumbnails.set(id, kept);
+    }
+    return { ...project, thumbnail: kept };
+  } catch {
+    return project;
+  }
+};
+
 export const listProjects = async (): Promise<EditorProject[]> => {
   const projects = await runTransaction<EditorProject[]>('readonly', (transaction) =>
     transaction.objectStore(PROJECTS).getAll(),
   );
   // Ids start with the time a photo was added, so photos keep their place while being edited.
-  return (projects ?? []).sort((a, b) => (a.id < b.id ? 1 : -1));
+  return (await Promise.all((projects ?? []).map(keepThumbnail))).sort((a, b) => (a.id < b.id ? 1 : -1));
 };
 
 export const getEdits = (project: EditorProject): Edits => ({
@@ -211,6 +229,7 @@ export const saveLargeThumbnail = async (id: string, thumbnail: Blob): Promise<v
       }
     };
   });
+  keptThumbnails.set(id, thumbnail);
 };
 
 /** Changes light and color on many photos at once, leaving their crops alone. */
@@ -233,6 +252,7 @@ export const deleteProject = async (id: string): Promise<void> => {
     transaction.objectStore(PROJECTS).delete(id);
     transaction.objectStore(PHOTOS).delete(id);
   });
+  keptThumbnails.delete(id);
 };
 
 export const listPresets = async (): Promise<SavedPreset[]> => {
