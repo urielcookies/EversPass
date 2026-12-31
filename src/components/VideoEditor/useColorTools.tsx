@@ -24,6 +24,7 @@ import LutsDialog from './LutsDialog';
 import type { ToolTray } from './ToolTabs';
 import { useLutPicker } from './useLutPicker';
 import type { ChangeTimeline } from './useTimelineHistory';
+import { getToolColors } from './toolColors';
 
 interface ColorToolsOptions {
   projectId: string;
@@ -434,7 +435,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
         title={t(label)}
         className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 disabled:opacity-35 aria-pressed:text-sky-700 dark:hover:bg-slate-800 dark:aria-pressed:text-sky-300"
       >
-        <Icon className="h-4 w-4" aria-hidden />
+        <Icon className={cn('h-4 w-4', getToolColors(label)?.icon)} aria-hidden />
         <span className={cn(label === 'Reset' && (hasCamera || lang === 'es') && 'sr-only [[data-tool-panel]_&]:not-sr-only')}>{t(label)}</span>
       </button>
     )),

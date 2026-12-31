@@ -6,6 +6,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { arriveInTurn } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { getDragProps, ToolButton, type Tool } from './controls';
+import { getToolColors } from './toolColors';
 
 export const TABS = ['media', 'edit', 'color', 'export'] as const;
 export type ToolTab = (typeof TABS)[number];
@@ -54,7 +55,7 @@ export const ToolList = ({ tools }: { tools: HintedTool[] }) => {
               isRed && 'text-red-600 dark:text-red-400',
             )}
           >
-            <Icon className="h-[21px] w-[21px] shrink-0" strokeWidth={1.75} aria-hidden />
+            <Icon className={cn('h-[21px] w-[21px] shrink-0', !isRed && getToolColors(label)?.icon)} strokeWidth={1.75} aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold leading-tight">{t(label)}</span>
               {hint && <span className="mt-0.5 block truncate text-[13px] leading-tight text-slate-600 dark:text-slate-400">{t(hint)}</span>}

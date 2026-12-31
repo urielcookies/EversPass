@@ -9,6 +9,7 @@ import { useSoftly } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { $hiddenTools, showTool } from '@/lib/videoEditor/toolChoice';
 import { findTools, type CatalogTool, type ToolNeed } from './toolCatalog';
+import { getToolColors } from './toolColors';
 import { useFreeScreen } from './TitleWriter';
 import { SwitchRow } from './useCaptionTools';
 
@@ -76,7 +77,7 @@ const SearchWindow = ({ tools, isSimple, isCompact, onOpen }: ToolSearchProps) =
           isFirst && 'bg-slate-100 dark:bg-slate-800',
         )}
       >
-        <Icon className={cn('h-5 w-5 shrink-0', isOff && 'opacity-50')} strokeWidth={1.75} aria-hidden />
+        <Icon className={cn('h-5 w-5 shrink-0', name === 'Delete' ? 'text-red-600 dark:text-red-400' : getToolColors(name)?.icon, isOff && 'opacity-50')} strokeWidth={1.75} aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold leading-tight">{t(name)}</span>
           {about && <span className="mt-0.5 block text-[13px] leading-tight text-slate-600 dark:text-slate-400">{t(about)}</span>}
@@ -138,7 +139,7 @@ const SearchWindow = ({ tools, isSimple, isCompact, onOpen }: ToolSearchProps) =
             <Groups tools={tools.filter(({ isOptional }) => isOptional)}>
               {({ name, icon }) => (
                 <div className="px-2 py-2">
-                  <SwitchRow name={t(name)} icon={icon} isChecked={!hidden.includes(name)} onChange={() => showTool(name, hidden.includes(name))} />
+                  <SwitchRow name={t(name)} icon={icon} iconColor={getToolColors(name)?.icon} isChecked={!hidden.includes(name)} onChange={() => showTool(name, hidden.includes(name))} />
                 </div>
               )}
             </Groups>

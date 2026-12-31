@@ -231,6 +231,7 @@ interface SwitchRowProps {
   name: string;
   hint?: string;
   icon: LucideIcon;
+  iconColor?: string;
   isChecked: boolean;
   isDisabled?: boolean;
   /** Dimmed, but a tap says that it needs internet. */
@@ -238,7 +239,7 @@ interface SwitchRowProps {
   onChange: () => void;
 }
 
-export const SwitchRow = ({ name, hint, icon: Icon, isChecked, isDisabled, needsInternet, onChange }: SwitchRowProps) => (
+export const SwitchRow = ({ name, hint, icon: Icon, iconColor, isChecked, isDisabled, needsInternet, onChange }: SwitchRowProps) => (
   <button
     type="button"
     role="switch"
@@ -248,7 +249,7 @@ export const SwitchRow = ({ name, hint, icon: Icon, isChecked, isDisabled, needs
     onClick={onChange}
     className={cn('group flex w-full items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-50', needsInternet && 'opacity-50')}
   >
-    <Icon className="h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden />
+    <Icon className={cn('h-5 w-5 shrink-0', iconColor)} strokeWidth={1.75} aria-hidden />
     <span className="min-w-0 flex-1">
       <span className="block font-semibold leading-tight">{name}</span>
       {hint && <span className="block text-sm text-slate-600 dark:text-slate-400">{hint}</span>}

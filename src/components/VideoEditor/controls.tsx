@@ -3,6 +3,7 @@ import { clamp } from 'lodash-es';
 import type { LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
+import { getToolColors } from './toolColors';
 
 export interface Tool {
   label: string;
@@ -37,6 +38,7 @@ export const getDragProps = (name: string, onDrag: Tool['onDrag']): Pick<Compone
 /** A button with its name under it. */
 export const ToolButton = ({ label, icon: Icon, onClick, isDisabled, needsInternet, isRed, isOn, isShown, onDrag, className }: Tool & { className?: string }) => {
   const { t } = usePageText();
+  const colors = isRed ? undefined : getToolColors(label);
   return (
     <button
       type="button"
@@ -51,11 +53,11 @@ export const ToolButton = ({ label, icon: Icon, onClick, isDisabled, needsIntern
         needsInternet && 'opacity-50',
         isRed && !isDisabled && 'text-red-600 dark:text-red-400',
         isShown && 'rounded-md bg-slate-200 text-slate-950 dark:bg-slate-800 dark:text-white',
-        isOn && 'text-sky-700 dark:text-sky-300',
+        isOn && cn('rounded-md font-semibold', colors ? [colors.icon, colors.on] : 'bg-sky-700/15 text-sky-700 dark:bg-sky-300/20 dark:text-sky-300'),
         className,
       )}
     >
-      <Icon className="h-[21px] w-[21px]" strokeWidth={1.75} aria-hidden />
+      <Icon className={cn('h-[21px] w-[21px]', colors?.icon)} strokeWidth={1.75} aria-hidden />
       {t(label)}
     </button>
   );

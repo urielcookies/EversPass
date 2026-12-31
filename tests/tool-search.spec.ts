@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, getFile, test } from './site';
 
 const makeVideo = async (page: Page, address = '/video-editor', make = /^Make a video/, shape = 'Landscape'): Promise<void> => {
@@ -107,4 +107,23 @@ test('the search is in Spanish on the Spanish page', async ({ page }) => {
   await page.getByRole('button', { name: 'Buscar una herramienta' }).click();
   await page.getByRole('textbox', { name: 'Buscar una herramienta' }).fill('titulo');
   await expect(page.getByRole('listitem').filter({ hasText: 'Título' }).first()).toBeVisible();
+});
+
+test('tools have the color of their kind, also in the search', async ({ page }) => {
+  await makeVideo(page);
+  const getColor = (icon: Locator) => icon.evaluate((element) => getComputedStyle(element).color);
+  const getTool = (name: string) => page.locator('[data-video-tools], [data-tool-panel]').getByRole('button', { name, exact: true }).first();
+  if (!(await getTool('Song').isVisible())) {
+    await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Edit', exact: true }).click();
+  }
+  const clear = page.getByRole('button', { name: 'Select nothing' });
+  if (await clear.isVisible()) {
+    await clear.click();
+  }
+  const [song, title] = [await getColor(getTool('Song').locator('svg')), await getColor(getTool('Title').locator('svg'))];
+  expect(song).not.toBe(title);
+  await page.getByRole('button', { name: 'Find a tool' }).click();
+  const list = page.getByRole('dialog', { name: 'Find a tool' });
+  expect(await getColor(list.getByRole('button', { name: /^Song/ }).first().locator('svg'))).toBe(song);
+  expect(await getColor(list.getByRole('button', { name: /^Title/ }).first().locator('svg'))).toBe(title);
 });
