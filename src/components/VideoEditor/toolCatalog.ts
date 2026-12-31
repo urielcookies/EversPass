@@ -86,6 +86,7 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Select an object', icon: SquareDashedMousePointer, page: 'color', ...pro('clip'), isOptional: true, words: 'mask person background part only objeto mascara persona fondo' },
   { name: 'My LUTs', icon: FolderOpen, page: 'color', ...pro('whole'), isOptional: true, words: 'cube import color file importar archivo' },
   { name: 'Before', icon: Eye, page: 'color', needs: ['whole'], words: 'compare after original comparar antes despues' },
+  { name: 'Reset color', labels: ['Reset'], icon: RotateCcw, page: 'color', needs: ['clip'], mustChoose: true, words: 'remove lut look grade undo original quitar lut borrar color restablecer' },
   { name: 'Export', icon: Upload, page: 'export', needs: ['whole'], words: 'save download mp4 share finish exportar guardar descargar compartir terminar' },
 ];
 

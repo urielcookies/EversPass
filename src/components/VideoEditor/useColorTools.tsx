@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isEqual, partition } from 'lodash-es';
-import { Camera, ChartSpline, Check, ChevronDown, ClipboardCopy, Eye, FolderOpen, ListOrdered, Sparkle, SquareDashedMousePointer, Equal, Wand2, type LucideIcon } from 'lucide-react';
+import { RotateCcw, Camera, ChartSpline, Check, ChevronDown, ClipboardCopy, Eye, FolderOpen, ListOrdered, Sparkle, SquareDashedMousePointer, Equal, Wand2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -11,6 +11,7 @@ import type { Lut } from '@/lib/videoEditor/cube';
 import { cleanGrade } from '@/lib/videoEditor/grade';
 import { getCamera, getItemColor, getLog, getLookValues, LOOKS } from '@/lib/videoEditor/looks';
 import { getLooks, joinLuts, loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
+import { hasCameraLut, resetColor } from '@/lib/videoEditor/resetColor';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { getStripCell, loadStrip } from '@/lib/videoEditor/strips';
 import { changeAt } from '@/lib/videoEditor/moves';
@@ -206,7 +207,7 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
 
 /** Looks, LUTs and everything that puts light and color right with one tap. */
 export const useColorTools = ({ projectId, startTray, timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject, isFollowingAway }: ColorToolsOptions) => {
-  const { t } = usePageText();
+  const { t, lang } = usePageText();
   const [tray, setTray] = useState<ColorTray | null>(() => COLOR_TRAYS.find((name) => name === startTray) ?? null);
   const [isListOpen, setIsListOpen] = useState(false);
   const [isEveningOut, setIsEveningOut] = useState(false);
@@ -430,10 +431,11 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
         aria-pressed={isOn}
         disabled={isDisabled}
         onClick={onClick}
+        title={t(label)}
         className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 disabled:opacity-35 aria-pressed:text-sky-700 dark:hover:bg-slate-800 dark:aria-pressed:text-sky-300"
       >
         <Icon className="h-4 w-4" aria-hidden />
-        {t(label)}
+        <span className={cn(label === 'Reset' && (hasCamera || lang === 'es') && 'sr-only [[data-tool-panel]_&]:not-sr-only')}>{t(label)}</span>
       </button>
     )),
     content: (
@@ -467,8 +469,30 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   const cameraTool: Tool = { label: 'Camera', icon: Camera, onClick: () => setTray('camera'), isDisabled: isEmpty };
   const fixTool: Tool = { label: 'Fix light', icon: Wand2, onClick: () => void fix(target ? [target] : clips), isDisabled: isEmpty || isWorking };
   const beforeTool: Tool = { label: 'Before', icon: Eye, onClick: () => onCompare(!isComparing), isOn: isComparing, isDisabled: isEmpty };
+  const withoutColor = target && resetColor(timeline, target.id, getMedia(target)?.log);
+  const resetTool: Tool = {
+    label: 'Reset',
+    icon: RotateCcw,
+    isDisabled: !withoutColor || withoutColor === timeline,
+    onClick: () => {
+      if (!target) {
+        return;
+      }
+      const log = getMedia(target)?.log;
+      noteStep('changed the colors');
+      onMessage(
+        timeline.steps?.length || timeline.cameraSteps?.length
+          ? 'The colors of this clip are reset. The color steps of the whole video stayed. Undo brings your changes back.'
+          : hasCameraLut(timeline, target, log)
+            ? 'The colors of this clip are reset, and its camera LUT is gone too. Undo brings them back.'
+            : 'The colors of this clip are reset. Undo brings them back.',
+      );
+      change((current) => resetColor(current, target.id, log));
+    },
+  };
+  const hasCamera = filmed.some(isLog);
   // Clips that were filmed in log would stay gray without their camera
-  const simpleTools = [...(filmed.some(isLog) ? [cameraTool] : []), fixTool, beforeTool];
+  const simpleTools = [...(hasCamera ? [cameraTool] : []), fixTool, ...(target ? [resetTool] : []), beforeTool];
   /** In the order of a colorist: look at the light, repair it, and the creative look comes last. Next to the values, a tool only shows where they are. */
   const getProTools = ({ hasValues, isShown, onShow }: ProToolsOptions): Tool[] => {
     const part = (label: string, icon: LucideIcon, name: ColorPart, ownTray?: ColorTray): Tool => ({
@@ -511,6 +535,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
         : []),
       { label: 'My LUTs', icon: FolderOpen, onClick: () => setIsListOpen(true) },
       beforeTool,
+      resetTool,
     ];
   };
 

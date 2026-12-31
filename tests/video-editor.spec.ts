@@ -827,3 +827,28 @@ test('nothing jumps when the editor takes the place of the loading ghost', async
   // Google calls anything up to this good
   expect(await page.evaluate(() => (window as Window & { jumped?: number }).jumped)).toBeLessThan(0.1);
 });
+
+test('Reset in Color takes the look, the LUT and every color off one clip', async ({ page }) => {
+  await makeVideo(page, 'clip.mp4');
+  await getClips(page, 'clip.mp4').click();
+  await openTab(page, 'Color');
+  const reset = page.getByRole('button', { name: 'Reset', exact: true });
+  await expect(reset).toBeDisabled();
+  const isPro = (await page.getByRole('button', { name: 'Pro', exact: true }).getAttribute('aria-pressed')) === 'true';
+  if (isPro) {
+    const steps = page.getByRole('button', { name: 'Color steps', exact: true });
+    await steps.first().click();
+    await page.getByRole('button', { name: 'LUT or look', exact: true }).click();
+  }
+  const look = page.getByRole('button', { name: 'Golden', exact: true }).first();
+  await look.click();
+  await expect(look).toHaveAttribute('aria-pressed', 'true');
+  if (isPro && (await reset.isHidden())) {
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+  }
+  await reset.click();
+  await expect(page.getByText('The colors of this clip are reset. Undo brings them back.')).toBeVisible();
+  await expect(reset).toBeDisabled();
+  await page.getByRole('button', { name: 'Undo' }).first().click();
+  await expect(reset).toBeEnabled();
+});
