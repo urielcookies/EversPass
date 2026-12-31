@@ -1,8 +1,12 @@
+import { omit } from 'lodash-es';
 import { hasNewLook } from './captions';
+import { replaceMatches } from './oldSteps';
 import { isReadyTitle } from './readyTitles';
 import type { ColorStep, ProjectProblem, TextLook, Timeline, VideoProject } from './types';
 
 type ConvertStep = (timeline: Timeline) => Timeline;
+
+const withoutMatches = <T extends { steps?: ColorStep[] }>(item: T): T => (item.steps ? { ...item, steps: replaceMatches(item.steps) } : item);
 
 /**
  * One for each change of the format, from version 1 to 2, from 2 to 3, and so on. Saved videos and project files both go through them.
@@ -26,6 +30,13 @@ export const STEPS: ConvertStep[] = [
   (timeline) => timeline,
   // Captions can have a background, an outline, a shadow and movement of their own, and there are more styles. Nothing in older videos changes
   (timeline) => timeline,
+  // Cameras can't be matched anymore
+  (timeline) => ({
+    ...withoutMatches(timeline),
+    clips: timeline.clips.map((clip) => withoutMatches(omit(clip, 'match') as typeof clip)),
+    ...(timeline.styledFrom && { styledFrom: timeline.styledFrom.map((clip) => withoutMatches(omit(clip, 'match') as typeof clip)) }),
+    ...(timeline.cameraSteps && { cameraSteps: timeline.cameraSteps.map(withoutMatches) }),
+  }),
 ];
 
 const hasSwap = ({ steps }: { steps?: ColorStep[] }): boolean => steps?.some(({ kind }) => kind === 'swap') === true;
@@ -43,6 +54,8 @@ const ADDED: Partial<Record<number, (timeline: Timeline) => boolean>> = {
   7: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(({ text }) => text !== undefined && (text.accent !== undefined || isReadyTitle(text.design))),
   // Captions need fonts, which need this file, so it can't be read before it's used
   8: (timeline) => hasNewLook(timeline),
+  // It only took something away, so an older EversPass opens every video without it
+  9: () => false,
 };
 
 /** Goes up when an older EversPass couldn't open the video or file anymore. */

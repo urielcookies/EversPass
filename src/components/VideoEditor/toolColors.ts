@@ -21,11 +21,11 @@ export const KIND_COLORS = {
 };
 
 const KIND_TOOLS: Record<ToolKind, readonly string[]> = {
-  words: ['Title', 'Captions', 'Edit words', 'Highlight', 'Font', 'Text color', 'Design', 'Behind something', 'Save as template'],
-  sound: ['Song', 'Change song', 'Voice', 'Beat', 'Volume', 'Mute clips', 'Turn clips on', 'Clean voice', 'Hear this clip', 'Separate sound', 'Auto align', 'Choose the part', 'Make it shorter'],
+  words: ['Title', 'Captions', 'Edit words', 'Highlight', 'Font', 'Text color', 'Design', 'Behind something', 'Text behind', 'Save as template'],
+  sound: ['Song', 'Change song', 'Voice', 'Beat', 'Volume', 'Song volume', 'Mute clips', 'Turn clips on', 'Clean voice', 'Hear this clip', 'Separate sound', 'Auto align', 'Choose the part', 'Make it shorter'],
   clip: [
-    'On top', 'Split', 'Cut silences', 'Quick Pick', 'Sort clips', 'Duplicate', 'Speed', 'Length', 'Freeze', 'Other moment', 'Position', 'Place', 'Crop', 'Shaky video', 'Keep in place',
-    'Look', 'Same look for all', 'Fix light', 'Camera', 'Color steps', 'Change a color', 'Light graph', 'Copy color', 'Even out clips', 'Select an object', 'My LUTs',
+    'On top', 'Split', 'Cut silences', 'Quick Pick', 'Sort clips', 'Duplicate', 'Speed', 'Length', 'Freeze', 'Other moment', 'Position', 'Place', 'Crop', 'Stabilize', 'Keep in place',
+    'Look', 'Same look for all', 'Camera', 'Adjust', 'Wheels', 'Curves', 'Color steps', 'Change a color', 'Change color', 'This color', 'This thing', 'Light graph', 'Copy color', 'Even out clips', 'Select an object', 'My LUTs',
   ],
   effect: ['Style', 'Styles', 'Transition', 'Effect', 'Effects', 'Blur', 'Zoom', 'Movement', 'In and out', 'Fades', 'Opacity and fades'],
 };

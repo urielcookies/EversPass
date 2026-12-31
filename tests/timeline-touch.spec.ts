@@ -37,7 +37,7 @@ const addTitles = async (page: Page, ...titles: string[]) => {
     await page.getByRole('textbox', { name: /^(Title|Write your title)$/ }).fill(words);
     await page.getByRole('button', { name: /^(Add it|Done)$/ }).click();
     await expect(getClips(page, words)).toHaveCount(1);
-    await page.getByRole('button', { name: 'Select nothing' }).click();
+    await page.getByRole('button', { name: /^(Select nothing|Whole video)$/ }).first().click();
   }
   await settle(page);
 };

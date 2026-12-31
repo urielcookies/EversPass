@@ -38,7 +38,7 @@ test('the search finds a tool by other words and opens it', async ({ page }) => 
   if (await page.getByRole('button', { name: 'Back', exact: true }).isVisible()) {
     await page.getByRole('button', { name: 'Back', exact: true }).click();
   }
-  await page.getByRole('button', { name: 'Select nothing' }).click();
+  await page.getByRole('button', { name: /^(Select nothing|Whole video)$/ }).first().click();
   await search(page, 'delete');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Tap what you want to change first.')).toBeVisible();
@@ -49,13 +49,14 @@ test('a tool that is off is gone from the buttons, and the search turns it on ag
   await makeVideo(page);
   // Upright, only a few tools show, and Effects is in More
   const canSee = !isUpright(page);
-  const button = page.locator('[data-tool-panel], [data-video-tools]').getByRole('button', { name: 'Effects' });
+  const button = page.locator('[data-tool-panel], [data-video-tools]').getByRole('button', { name: 'Effect', exact: true });
   if (canSee) {
     await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Edit' }).click();
-    const clear = page.getByRole('button', { name: 'Select nothing' });
+    const clear = page.getByRole('button', { name: /^(Select nothing|Whole video)$/ }).first();
     if (await clear.isVisible()) {
       await clear.click();
     }
+    await page.locator('[data-tool-panel]').getByRole('button', { name: 'Effects', exact: true }).click();
     await expect(button).toBeVisible();
   }
   await page.getByRole('button', { name: 'Find a tool' }).click();
@@ -116,7 +117,7 @@ test('tools have the color of their kind, also in the search', async ({ page }) 
   if (!(await getTool('Song').isVisible())) {
     await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Edit', exact: true }).click();
   }
-  const clear = page.getByRole('button', { name: 'Select nothing' });
+  const clear = page.getByRole('button', { name: /^(Select nothing|Whole video)$/ }).first();
   if (await clear.isVisible()) {
     await clear.click();
   }

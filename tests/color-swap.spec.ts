@@ -100,8 +100,9 @@ test('someone taps a color in the picture, chooses the new one, and can undo it'
   await page.locator('.video-layout input[type="file"]').first().setInputFiles(getFile('clip.mp4'));
   await expect(page.getByRole('region', { name: 'Timeline' }).locator('[aria-label^="clip.mp4,"]')).toHaveCount(1);
   await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Color', exact: true }).click();
-  await page.getByRole('button', { name: 'Change a color', exact: true }).first().click();
-  const picker = page.locator('[data-color-picker]');
+  const panel = page.locator('[data-tool-panel]');
+  await panel.getByRole('button', { name: 'A part', exact: true }).click();
+  const picker = page.locator('[data-part-picker]');
   await expect(picker).toBeVisible();
   // The green bar, below the line that goes across
   const [green, red] = [[0.2, 0.6], [0.06, 0.6]] as const;
@@ -109,7 +110,9 @@ test('someone taps a color in the picture, chooses the new one, and can undo it'
   expect(greenBefore[1]).toBeGreaterThan(greenBefore[2] + 80);
   const box = (await picker.boundingBox())!;
   await page.mouse.click(box.x + box.width * green[0], box.y + box.height * green[1]);
-  await expect(picker).toHaveCount(0);
+  // One tap is enough, so nobody is asked for the color again
+  await panel.getByRole('button', { name: /^This color/ }).click();
+  await expect(page.locator('[data-color-picker]')).toHaveCount(0);
   const purple = page.getByRole('button', { name: 'Purple', exact: true });
   await expect(purple).toBeInViewport();
   await purple.click();

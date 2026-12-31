@@ -2145,7 +2145,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const loadingNotice = copyProgress && <ClipsLoading progress={copyProgress} onStop={stopCopies} onContinue={() => void startCopies()} />;
   const sidePanel = (
     <SidePanel side={isSideways ? 'right' : 'left'} page={editTools.page} heading={editTools.heading} tools={editTools.tools} tray={editTools.tray} onClear={editTools.onClear} isList={isSimple} notice={loadingNotice}>
-      {editTools.page === 'media' && <MediaList {...mediaList} {...(!isCompact && besideTimeline)} className={isSideways ? 'flex-none overflow-visible' : undefined} />}
+      {editTools.page === 'media' ? <MediaList {...mediaList} {...(!isCompact && besideTimeline)} className={isSideways ? 'flex-none overflow-visible' : undefined} /> : editTools.menu}
     </SidePanel>
   );
   /** The line above the timeline. A higher timeline leaves less for the video. */

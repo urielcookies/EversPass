@@ -51,9 +51,10 @@ export const getEffect = ({ id, strength }: Effect, seconds: number): ItemMotion
       return { zoom: 1 + 0.09 * strength * (1 - part) ** 3 };
     }
     case 'glitch': {
-      // Short attacks with calm between them, because a picture that always breaks is only hard to watch
-      const step = Math.floor(seconds * 3);
-      const isBroken = random(step, 4) > 0.15 && (seconds * 3) % 1 < 0.45;
+      // Short attacks with calm between them, because a picture that always breaks is only hard to watch. They come at uneven times, but never stay away
+      const at = (seconds * 5) / 3;
+      const from = 0.25 * (1 + random(Math.floor(at), 4));
+      const isBroken = at % 1 >= from && at % 1 < from + 0.5;
       return isBroken ? { split: strength, torn: strength, seconds } : { split: 0.12 * strength, seconds };
     }
     default:

@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isEqual, partition } from 'lodash-es';
-import { RotateCcw, Camera, ChartSpline, Check, ChevronDown, ClipboardCopy, Eye, FolderOpen, ListOrdered, Sparkle, SquareDashedMousePointer, Equal, Wand2, type LucideIcon } from 'lucide-react';
+import { RotateCcw, Camera, Check, ChevronDown, ClipboardCopy, Eye, Equal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
-import { applyGrades, fixAll, matchAll } from '@/lib/videoEditor/autoColor';
+import { applyGrades, matchAll } from '@/lib/videoEditor/autoColor';
 import { noteStep } from '@/lib/report/lastSteps';
 import { getCameraKinds, type CameraKind } from '@/lib/videoEditor/cameraName';
+import { getCameraSteps } from '@/lib/videoEditor/colorSteps';
 import type { Lut } from '@/lib/videoEditor/cube';
 import { cleanGrade } from '@/lib/videoEditor/grade';
-import { getCamera, getItemColor, getLog, getLookValues, LOOKS } from '@/lib/videoEditor/looks';
+import { getCamera, getItemColor, getLookValues, LOOKS } from '@/lib/videoEditor/looks';
 import { getLooks, joinLuts, loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
+import { resetWholeColor } from '@/lib/videoEditor/quickGrade';
 import { hasCameraLut, resetColor } from '@/lib/videoEditor/resetColor';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { getStripCell, loadStrip } from '@/lib/videoEditor/strips';
@@ -18,6 +20,7 @@ import { changeAt } from '@/lib/videoEditor/moves';
 import { changeClip, getSpan, getVideoClips, updateClip, VIDEO_TRACK_ID, type VideoPart } from '@/lib/videoEditor/timeline';
 import { toSeconds, type Clip, type Look, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
+import { DialRow } from './AdjustPanel';
 import { Chips, Slider, toPercent, type Tool, TRAY_ROW } from './controls';
 import EvenOutDialog from './EvenOutDialog';
 import LutsDialog from './LutsDialog';
@@ -49,18 +52,13 @@ interface ColorToolsOptions {
   /** Someone taps a person or a thing, and only that changes. Missing where this device can't do it. */
   onObject?: (clip: Clip, stepId?: string) => void;
   isFollowingAway: boolean;
+  /** Opens what copies the color of a clip. */
+  onCopy: () => void;
 }
 
 const COLOR_TRAYS = ['camera'] as const;
 type ColorTray = (typeof COLOR_TRAYS)[number];
 export type ColorPart = 'graph' | 'copy' | 'steps';
-
-interface ProToolsOptions {
-  /** Every value shows next to the video already. */
-  hasValues: boolean;
-  isShown: (part: ColorPart) => boolean;
-  onShow: (part: ColorPart) => void;
-}
 
 const NONE: Look = { id: '', strength: 0 };
 const ADD = 'add';
@@ -170,7 +168,7 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
       ref={rowRef}
       role="group"
       aria-label={label}
-      className={cn('-mx-3 flex snap-x scroll-px-3 gap-2.5 overflow-x-auto px-3 pb-1 pt-1 [scrollbar-width:none] [[data-tool-panel]_&]:mx-0 [[data-tool-panel]_&]:grid [[data-tool-panel]_&]:grid-cols-3 [[data-tool-panel]_&]:px-1', isLarge && '-mx-4 scroll-px-4 px-4 [[data-guide-wide]_&]:mx-0 [[data-guide-wide]_&]:grid [[data-guide-wide]_&]:grid-cols-2 [[data-guide-wide]_&]:px-1')}
+      className={cn('-mx-3 flex snap-x scroll-px-3 gap-2.5 overflow-x-auto px-3 pb-1 pt-1 [scrollbar-width:none] [[data-tool-panel]_&]:mx-0 [[data-tool-panel]_&]:grid [[data-tool-panel]_&]:grid-cols-3 [[data-tool-panel]_&]:px-1 [[data-sideways]_[data-tool-panel]_&]:flex', isLarge && '-mx-4 scroll-px-4 px-4 [[data-guide-wide]_&]:mx-0 [[data-guide-wide]_&]:grid [[data-guide-wide]_&]:grid-cols-2 [[data-guide-wide]_&]:px-1')}
     >
       {cards.map(({ id, name, hint }) => (
         <button
@@ -178,7 +176,7 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
           type="button"
           aria-pressed={id === value}
           onClick={() => onChoose(id)}
-          className={cn('group/card flex shrink-0 snap-start flex-col text-left focus-visible:outline-none [[data-guide-wide]_&]:w-auto [[data-tool-panel]_&]:w-auto', isLarge ? 'w-32' : 'w-[4.25rem]')}
+          className={cn('group/card flex shrink-0 snap-start flex-col text-left focus-visible:outline-none [[data-guide-wide]_&]:w-auto [[data-tool-panel]_&]:w-auto', isLarge ? 'w-32' : 'w-[4.25rem] [[data-sideways]_[data-tool-panel]_&]:w-[4.25rem]')}
         >
           <span className="relative block w-full rounded-md ring-slate-950 ring-offset-2 ring-offset-white group-focus-visible/card:ring-2 group-aria-pressed/card:ring-2 dark:ring-white dark:ring-offset-slate-950">
             <canvas
@@ -190,7 +188,7 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
                 }
               }}
               aria-hidden
-              className={cn('block w-full rounded-md bg-slate-200 object-cover dark:bg-slate-800', isLarge ? 'h-[6.5rem] [@media(max-height:700px)]:h-16' : 'h-[3.75rem] [[data-tool-panel]_&]:h-[4.5rem]')}
+              className={cn('block w-full rounded-md bg-slate-200 object-cover dark:bg-slate-800', isLarge ? 'h-[6.5rem] [@media(max-height:700px)]:h-16' : 'h-[3.75rem] [[data-tool-panel]_&]:h-[4.5rem] [[data-sideways]_[data-tool-panel]_&]:h-[2.9rem]')}
             />
             {isLarge && id === value && (
               <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-sky-600 text-white">
@@ -207,7 +205,7 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
 };
 
 /** Looks, LUTs and everything that puts light and color right with one tap. */
-export const useColorTools = ({ projectId, startTray, timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject, isFollowingAway }: ColorToolsOptions) => {
+export const useColorTools = ({ projectId, startTray, timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject, isFollowingAway, onCopy }: ColorToolsOptions) => {
   const { t, lang } = usePageText();
   const [tray, setTray] = useState<ColorTray | null>(() => COLOR_TRAYS.find((name) => name === startTray) ?? null);
   const [isListOpen, setIsListOpen] = useState(false);
@@ -222,7 +220,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
 
   const getMedia = (clip: Clip) => byId[clip.mediaId];
   const clips = getVideoClips(timeline);
-  const isLog = (clip: Clip) => Boolean(getLog(clip, getMedia(clip)?.log));
+  const isLog = (clip: Clip) => Boolean(getMedia(clip)?.log);
   const isGray = (clip: Clip) => isLog(clip) && !getCamera(timeline, clip, getMedia(clip)?.log)?.id;
   const filmed = timeline.clips.filter((clip) => getMedia(clip)?.kind === 'video' && !clip.isSound);
   const kinds = getCameraKinds(filmed, getMedia);
@@ -235,7 +233,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   /** The files that were here before, or null until the video is open. */
   const knownRef = useRef<Set<string> | null>(null);
   const knownClipsRef = useRef<Set<string>>(new Set());
-  // In the simple mode, new gray clips get their colors back without a question
+  // New gray clips get their colors back without a question
   useEffect(() => {
     if (isBusy) {
       return;
@@ -261,6 +259,8 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
       return mediaIds.every((id) => item.mediaIds.includes(id)) ? item : { ...item, mediaIds: [...new Set([...item.mediaIds, ...mediaIds])] };
     });
     if (joined?.some((item, index) => item !== timeline.cameraSteps?.[index])) {
+      // They are still new the next time, when their camera has its steps
+      [knownRef.current, knownClipsRef.current] = [known, knownClips];
       change((current) => ({ ...current, cameraSteps: joined }));
       return;
     }
@@ -268,7 +268,11 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
       change((current) => [...alike].reduce((result, [id, used]) => updateClip(result, id, { camera: used }), current));
       return;
     }
-    const gray = known && !isPro ? timeline.clips.filter((clip) => !known.has(clip.mediaId) && !clip.camera && isGray(clip)) : [];
+    // In the pro mode, a camera whose clips someone left gray stays gray
+    const staysGray = (clip: Clip) => isPro && getKind(clip)?.clips.some((other) => known?.has(other.mediaId) && isGray(other)) === true;
+    // A LUT for the whole camera is in its steps
+    const hasSharedLut = (clip: Clip) => getCameraSteps(timeline, clip.mediaId).some(({ kind: stepKind, look: used }) => stepKind === 'camera' && used?.id);
+    const gray = known ? timeline.clips.filter((clip) => !known.has(clip.mediaId) && !clip.camera && isGray(clip) && !hasSharedLut(clip) && !staysGray(clip)) : [];
     if (gray.length > 0) {
       const chosen = filmed.find((clip) => isLog(clip) && clip.camera?.id)?.camera ?? { id: STANDARD, strength: 1 };
       change((current) => gray.reduce((result, { id }) => updateClip(result, id, { camera: chosen }), current));
@@ -298,7 +302,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   };
 
   /** Looks at the clips first, which takes a moment with many. */
-  const work = async (run: (current: Timeline) => ReturnType<typeof fixAll>, done: string) => {
+  const work = async (run: (current: Timeline) => ReturnType<typeof matchAll>, done: string) => {
     const before = timelineRef.current;
     setIsWorking(true);
     try {
@@ -315,14 +319,13 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
       setIsWorking(false);
     }
   };
-  const fix = (which: Clip[]) => work((current) => fixAll(current, which, getMedia), which.length > 1 ? 'The light and color of your clips are fixed.' : 'The light and color of this clip are fixed.');
   const evenOut = (model: Clip) => {
     void work((current) => matchAll(current, model, clips, getMedia), 'Your clips look like this one now.');
   };
 
   const lutItems = luts.map((lut) => ({ value: toLookId(lut), name: lut.name }));
-  /** What the simple mode does by itself only shows while a clip uses it. */
-  const getCameraItems = (used: Look | undefined) => [{ value: '', name: t('No change') }, ...(used?.id === STANDARD ? [{ value: STANDARD, name: t('Automatic') }] : []), ...lutItems];
+  /** Our own colors for log are only for clips that say how they were filmed. */
+  const getCameraItems = (isForLog: boolean) => [{ value: '', name: t('No change') }, ...(isForLog ? [{ value: STANDARD, name: t('Automatic') }] : []), ...lutItems];
   const addItem = { value: ADD, name: t('Add a LUT') };
   const pickLut = (onAdded: (id: string) => void) => pick((lut) => onAdded(toLookId(lut)));
 
@@ -376,7 +379,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
             <Chips<string>
               isRow
               label={t('Camera')}
-              items={[...getCameraItems(camera), addItem]}
+              items={[...getCameraItems(camera?.id === STANDARD || forCamera.some(isLog)), addItem]}
               value={camera?.id ?? ''}
               onChange={(id) => (id === ADD ? pickLut(chooseCamera) : chooseCamera(id))}
             />
@@ -391,6 +394,26 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   const isEmpty = clips.length === 0;
   const shownId = getShown()?.id;
   const pictured = target ?? clips.find(({ id }) => id === shownId) ?? clips[0];
+  const lookCards = (
+    <PictureCards
+      label={target ? t('Look of this clip') : t('Look of the whole video')}
+      timeline={timeline}
+      byId={byId}
+      value={look?.id ?? ''}
+      onChoose={(id) => chooseLook(id || null)}
+      cards={[{ value: '', name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...lutItems].map(({ value, name }) => ({ id: value, name, part: pictured, look: value ? startLook(value, undefined) : undefined }))}
+    />
+  );
+  const strengthOf = look?.id && (
+    <DialRow label={t('Strength')} value={look.strength} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => saveLook({ ...look, strength }, 'look-strength')} onDone={endStep} />
+  );
+  /** The looks for the menus of the pro mode. */
+  const lookChoice = (
+    <div className="space-y-1 pt-1.5">
+      {lookCards}
+      {strengthOf}
+    </div>
+  );
   /** The simple mode shows the looks right away, with everything else about color above them. */
   const getSimpleTray = (): ToolTray => ({
     title: target ? t('This clip') : t('Whole video'),
@@ -410,14 +433,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
     )),
     content: (
       <div className="space-y-2">
-        <PictureCards
-          label={target ? t('Look of this clip') : t('Look of the whole video')}
-          timeline={timeline}
-          byId={byId}
-          value={look?.id ?? ''}
-          onChoose={(id) => chooseLook(id || null)}
-          cards={[{ value: '', name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...lutItems].map(({ value, name }) => ({ id: value, name, part: pictured, look: value ? startLook(value, undefined) : undefined }))}
-        />
+        {lookCards}
         {/* One place for both, because the tabs are right below it. */}
         <div className="grid items-center [&>*]:[grid-area:1/1]">
           <div className={cn(!look?.id && 'invisible')}>
@@ -429,15 +445,17 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
     ),
   });
   const cameraTool: Tool = { label: 'Camera', icon: Camera, onClick: () => setTray('camera'), isDisabled: isEmpty };
-  const fixTool: Tool = { label: 'Fix light', icon: Wand2, onClick: () => void fix(target ? [target] : clips), isDisabled: isEmpty || isWorking };
   const beforeTool: Tool = { label: 'Before', icon: Eye, onClick: () => onCompare(!isComparing), isOn: isComparing, isDisabled: isEmpty };
-  const withoutColor = target && resetColor(timeline, target.id, getMedia(target)?.log);
+  const withoutColor = target ? resetColor(timeline, target.id, getMedia(target)?.log) : resetWholeColor(timeline);
   const resetTool: Tool = {
     label: 'Reset',
     icon: RotateCcw,
-    isDisabled: !withoutColor || withoutColor === timeline,
+    isDisabled: withoutColor === timeline,
     onClick: () => {
       if (!target) {
+        noteStep('changed the colors');
+        change(resetWholeColor);
+        onMessage('The colors of the whole video are reset. What single clips have stayed. Undo brings them back.');
         return;
       }
       const log = getMedia(target)?.log;
@@ -454,50 +472,14 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   };
   const hasCamera = filmed.some(isLog);
   // Clips that were filmed in log would stay gray without their camera
-  const simpleTools = [...(hasCamera ? [cameraTool] : []), fixTool, ...(target ? [resetTool] : []), beforeTool];
-  /** In the order of a colorist: look at the light, repair it, and the creative look comes last. Next to the values, a tool only shows where they are. */
-  const getProTools = ({ hasValues, isShown, onShow }: ProToolsOptions): Tool[] => {
-    const part = (label: string, icon: LucideIcon, name: ColorPart, ownTray?: ColorTray): Tool => ({
-      label,
-      icon,
-      isDisabled: isEmpty,
-      isShown: hasValues && isShown(name),
-      onClick: () => {
-        setTray(hasValues || !ownTray ? null : ownTray);
-        if (hasValues || !ownTray) {
-          onShow(name);
-        }
-      },
-    });
-    return [
-      part('Light graph', ChartSpline, 'graph'),
-      ...(hasValues ? [] : [part('Copy color', ClipboardCopy, 'copy')]),
-      fixTool,
-      ...(clips.length > 1 ? [{ label: 'Even out clips', icon: Equal, onClick: () => setIsEveningOut(true), isDisabled: isWorking }] : []),
-      part('Color steps', ListOrdered, 'steps'),
-      ...(onObject
-        ? [
-            {
-              label: 'Select an object',
-              icon: SquareDashedMousePointer,
-              isDisabled: isEmpty || (target !== undefined && target.trackId !== VIDEO_TRACK_ID),
-              needsInternet: isFollowingAway,
-              onClick: () => {
-                const clip = target ?? getShown();
-                if (clip) {
-                  if (!isFollowingAway) {
-                    onShow('steps');
-                  }
-                  onObject(clip);
-                }
-              },
-            },
-          ]
-        : []),
-      { label: 'My LUTs', icon: FolderOpen, onClick: () => setIsListOpen(true) },
-      beforeTool,
-      resetTool,
-    ];
+  const simpleTools = [...(hasCamera ? [cameraTool] : []), ...(target ? [resetTool] : []), beforeTool];
+  /** For the menus of the pro mode. */
+  const proTools = {
+    cameraTool,
+    evenOutTool: clips.length > 1 ? { label: 'Even out clips', icon: Equal, onClick: () => setIsEveningOut(true), isDisabled: isWorking } : undefined,
+    copyTool: { label: 'Copy color', icon: ClipboardCopy, onClick: onCopy, isDisabled: isEmpty },
+    beforeTool,
+    resetTool,
   };
 
   const dialogs = (
@@ -516,7 +498,10 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   };
 
   return {
-    getTools: (options: ProToolsOptions) => (isPro ? getProTools(options) : simpleTools),
+    simpleTools,
+    proTools,
+    lookChoice,
+    pictured,
     tray: getTray(),
     trayName: tray ?? undefined,
     closeTray: () => setTray(null),
@@ -535,7 +520,6 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
     pickLut,
     addLutFiles: (files: File[]): Promise<Lut[]> => add(files),
     openLuts: () => setIsListOpen(true),
-    fix,
     openEvenOut: clips.length > 1 ? () => setIsEveningOut(true) : undefined,
   };
 };

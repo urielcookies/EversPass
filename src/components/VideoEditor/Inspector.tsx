@@ -89,7 +89,7 @@ const PART_TOOLS: Partial<Record<ValuePart, { tool: string; isUsed: (clip: Clip)
   blur: { tool: 'Blur', isUsed: ({ blur, keys }) => Boolean(blur) || keys?.blur !== undefined },
   zoom: { tool: 'Zoom', isUsed: ({ zoom }) => zoom !== undefined },
   effect: { tool: 'Effects', isUsed: ({ effect }) => effect !== undefined },
-  steady: { tool: 'Shaky video', isUsed: ({ steady }) => steady !== undefined },
+  steady: { tool: 'Stabilize', isUsed: ({ steady }) => steady !== undefined },
   keep: { tool: 'Keep in place', isUsed: ({ keep }) => keep !== undefined },
   graph: { tool: 'Light graph', isUsed: () => false },
   copy: { tool: 'Copy color', isUsed: () => false },
@@ -371,7 +371,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
         </Section>
       )}
       {shows('steady') && isMoving && (
-        <Section part="steady" title={t('Shaky video')}>
+        <Section part="steady" title={t('Stabilize')}>
           {media?.motion ? (
             slide('Steady', clip.steady ?? 0, [0, 1, 0.01], 0, toPercent, (steady) => update({ steady: steady || undefined }, 'steady'))
           ) : (

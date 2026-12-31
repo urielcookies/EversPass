@@ -2,7 +2,7 @@ import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useStore } from '@nanostores/react';
 import { atom } from 'nanostores';
 import { clamp, isEqual, omit, pick } from 'lodash-es';
-import { ArrowDown, ArrowUp, Bookmark, Camera, Cctv, Copy, Ellipsis, Eye, EyeOff, FileUp, GripVertical, PaintRoller, Palette, Pencil, Plus, SlidersHorizontal, SquareDashedMousePointer, Trash2, X, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, Camera, Copy, Ellipsis, Eye, EyeOff, FileUp, GripVertical, PaintRoller, Palette, Pencil, Plus, SlidersHorizontal, SquareDashedMousePointer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { isFollowedThroughout } from '@/lib/videoEditor/behind';
@@ -12,6 +12,7 @@ import { USUAL_SWAP } from '@/lib/videoEditor/colorSwap';
 import { cleanGrade } from '@/lib/videoEditor/grade';
 import { GRADES, withoutKeys } from '@/lib/videoEditor/keyPoints';
 import { getCamera, LOOKS } from '@/lib/videoEditor/looks';
+import { STANDARD } from '@/lib/videoEditor/luts';
 import { changeAt } from '@/lib/videoEditor/moves';
 import { changeClip, createId, updateClip, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
 import type { Clip, ColorStep, ColorStepKind, Grade, KeyName, Look, Media, Timeline, Wheel } from '@/lib/videoEditor/types';
@@ -27,7 +28,6 @@ import { startLook, type ColorTools } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 const KINDS: Record<ColorStepKind, { name: string; icon: LucideIcon }> = {
-  match: { name: 'Match cameras', icon: Cctv },
   camera: { name: 'Camera LUT', icon: Camera },
   adjust: { name: 'Adjust', icon: SlidersHorizontal },
   look: { name: 'LUT or look', icon: Palette },
@@ -137,14 +137,16 @@ interface ColorStepsProps {
   onDone: () => void;
   getTime: () => number;
   getKeyButton: (label: string, name: KeyName) => ReactNode;
+  /** No clip is selected, so its own steps don't show. */
+  isForWhole?: boolean;
 }
 
 /** All color work as a list, from what happens first to what happens last. */
-const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, getKeyButton }: ColorStepsProps) => {
+const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, getKeyButton, isForWhole }: ColorStepsProps) => {
   const { t } = usePageText();
   const workflows = useStore($workflows);
   const saved = workflows.filter(({ projectId }) => !projectId || projectId === tools.projectId);
-  const [scope, setScope] = useState(CLIP);
+  const [scope, setScope] = useState(isForWhole ? WHOLE : CLIP);
   const chosenId = useStore($chosenStep);
   const setChosenId = (id: string) => $chosenStep.set(id);
   const [namedId, setNamedId] = useState<string | null>(null);
@@ -162,7 +164,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
   const chosen = steps.find(({ id }) => id === chosenId) ?? steps[0];
   const valuesOf = (step: ColorStep) => readStep(step, isClip ? shown : undefined, timeline, camera);
 
-  type Change = Partial<Pick<Clip, 'grade' | 'camera' | 'look' | 'match' | 'keys'>>;
+  type Change = Partial<Pick<Clip, 'grade' | 'camera' | 'look' | 'keys'>>;
   /** Changes the steps, and with them what a clip has in its own fields. */
   const save = (getSteps: (steps: ColorStep[]) => ColorStep[], change: Change = {}, group: string | null = null) =>
     onChange((current) => {
@@ -208,8 +210,8 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
     save((all) => all.filter(({ id }) => id !== step.id), emptied);
   };
   const add = (stepKind: ColorStepKind) => {
-    // The first one of a clip is its own, so Fix light and the simple mode use it too
-    const id = isClip && stepKind !== 'match' && stepKind !== 'swap' && !steps.some((step) => step.id === stepKind) ? stepKind : createId();
+    // The first one of a clip is its own, so the simple mode uses it too
+    const id = isClip && stepKind !== 'swap' && !steps.some((step) => step.id === stepKind) ? stepKind : createId();
     // Paint comes last, when the picture has its real colors
     const isAfter = (stepKind === 'swap' && isClip && getCameraSteps(timeline, clip.mediaId).length > 0) || undefined;
     save((all) => [...all, { id, kind: stepKind, ...(isAfter && { isAfter }) }]);
@@ -245,8 +247,8 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
   };
   const saveColor = (name: string) => {
     setIsSaving(false);
-    // What was learned from two clips only fits those, and an object is only in its own clip
-    saveWorkflows([...workflows, { id: createId(), name, projectId: tools.projectId, steps: steps.filter(({ only }) => !only).map((step) => ({ ...omit(step, ['look', 'grade']), ...(step.kind === 'match' && isOwn(step) ? {} : valuesOf(step)), id: createId() })) }]);
+    // An object is only in its own clip
+    saveWorkflows([...workflows, { id: createId(), name, projectId: tools.projectId, steps: steps.filter(({ only }) => !only).map((step) => ({ ...omit(step, ['look', 'grade']), ...valuesOf(step), id: createId() })) }]);
   };
 
   const describe = (workflow: Workflow) => workflow.steps.map((step) => step.name ?? t(KINDS[step.kind].name)).join(', ');
@@ -259,10 +261,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       return step.swap?.to ? null : t('Nothing chosen yet');
     }
     const { look } = valuesOf(step);
-    if (step.kind === 'match' && isOwn(step)) {
-      return clip.match?.to ?? null;
-    }
-    const name = look?.id && ([...LOOKS.map(({ id, name: label }) => ({ value: id, name: t(label) })), ...tools.getCameraItems(look)].find(({ value }) => value === look.id)?.name ?? null);
+    const name = look?.id && ([...LOOKS.map(({ id, name: label }) => ({ value: id, name: t(label) })), ...tools.getCameraItems(true)].find(({ value }) => value === look.id)?.name ?? null);
     return step.kind === 'adjust' ? null : name || t('Nothing chosen yet');
   };
 
@@ -301,7 +300,8 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
         tools.remindCamera([clip]);
       }
     };
-    const items = step.kind === 'camera' ? tools.getCameraItems(look) : [{ value: '', name: t('None') }, ...(step.kind === 'look' ? LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })) : []), ...tools.lutItems];
+    // Only the clip's own step, because log that is developed twice has far too much color
+    const items = step.kind === 'camera' ? tools.getCameraItems(look?.id === STANDARD || (isClip && isOwn(step) && Boolean(media.log))) : [{ value: '', name: t('None') }, ...(step.kind === 'look' ? LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })) : []), ...tools.lutItems];
     return (
       <>
         <Chips<string> label={t(KINDS[step.kind].name)} items={items} value={look?.id ?? ''} onChange={choose} />
@@ -323,7 +323,6 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
             extra={isClip && isOwn(step) && step.kind === 'look' ? getKeyButton('Strength', 'look') : undefined}
           />
         )}
-        {step.kind === 'match' && <p className="text-xs text-slate-600 dark:text-slate-400">{t('Choose a LUT that makes this camera look like your other one. It has to be made for log.')}</p>}
       </>
     );
   };
@@ -396,7 +395,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
           <Slider label={t('Strength')} value={chosen.strength ?? 1} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => updateStep(chosen.id, { strength: strength === 1 ? undefined : strength }, 'strength')} onDone={onDone} />
           <AdjustValues grade={valuesOf(chosen).grade ?? {}} onChange={(grade) => setValues(chosen, { grade }, 'grade')} onDone={onDone} getKeyButton={isClip && isOwn(chosen) ? getKeyButton : undefined} />
         </>
-      ) : chosen.kind === 'match' && isOwn(chosen) ? null : (
+      ) : (
         lutChoice(chosen)
       )}
     </div>
@@ -410,7 +409,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
     <Section part="steps" title={t('Color steps')}>
       <Chips<string>
         label={t('What it is for')}
-        items={[{ value: CLIP, name: t('This clip') }, ...(kind ? [{ value: 'camera', name: t('This camera') }] : []), { value: WHOLE, name: t('Whole video') }]}
+        items={[...(isForWhole ? [] : [{ value: CLIP, name: t('This clip') }]), ...(kind ? [{ value: 'camera', name: t('This camera') }] : []), { value: WHOLE, name: t('Whole video') }]}
         value={isWhole ? WHOLE : isClip ? CLIP : 'camera'}
         onChange={setScope}
       />
@@ -549,7 +548,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
           groups={[
             [
               { label: 'Rename', icon: Pencil, onSelect: () => setNamedId(menuStep.id) },
-              ...(menuStep.kind === 'match' && isOwn(menuStep) ? [] : [{ label: 'Duplicate', icon: Copy, onSelect: () => duplicate(menuStep) }]),
+              { label: 'Duplicate', icon: Copy, onSelect: () => duplicate(menuStep) },
               { label: 'Move up', icon: ArrowUp, onSelect: () => move(menuStep.id, menuIndex - 1), isDisabled: menuIndex === 0 },
               { label: 'Move down', icon: ArrowDown, onSelect: () => move(menuStep.id, menuIndex + 1), isDisabled: menuIndex === steps.length - 1 },
             ],

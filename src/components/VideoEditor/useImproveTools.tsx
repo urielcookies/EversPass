@@ -138,7 +138,7 @@ export const useImproveTools = ({ timeline, byId, getOpen, target, voice, getVoi
   const isEmpty = getVideoClips(timeline).length === 0;
   const tray: ToolTray | null = isTrayOpen
     ? {
-        title: t('Shaky video'),
+        title: t('Stabilize'),
         onClose: () => setIsTrayOpen(false),
         content: (
           <Chips<number>
@@ -152,7 +152,7 @@ export const useImproveTools = ({ timeline, byId, getOpen, target, voice, getVoi
       }
     : null;
 
-  const steadyTool: Tool = { label: 'Shaky video', icon: Vibrate, onClick: () => setIsTrayOpen(true), isDisabled: isEmpty, isOn: target?.steady ? true : undefined };
+  const steadyTool: Tool = { label: 'Stabilize', icon: Vibrate, onClick: () => setIsTrayOpen(true), isDisabled: isEmpty, isOn: target?.steady ? true : undefined };
   const voiceTool: Tool = {
     label: 'Clean voice',
     icon: AudioWaveform,

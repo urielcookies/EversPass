@@ -58,11 +58,6 @@ uniform vec3 middle;
 uniform vec3 bright;
 uniform bool hasCurves;
 uniform sampler2D curves;
-uniform float matchSteps;
-uniform float matchStrength;
-uniform vec3 matchFrom;
-uniform vec3 matchTo;
-uniform sampler3D match;
 uniform float cameraSteps;
 uniform float cameraStrength;
 uniform vec3 cameraFrom;
@@ -119,7 +114,6 @@ vec3 bend(vec3 rgb, float steepness) {
   return mix(low, high, greaterThan(rgb, vec3(MIDDLE)));
 }
 vec3 grade(vec3 rgb) {
-  if (matchStrength > 0.0) { rgb = mix(rgb, lookUp(match, rgb, matchSteps, matchFrom, matchTo), matchStrength); }
   if (gains != vec3(1.0)) {
     if (isLog) {
       rgb = clamp(lightToLog(logToLight(rgb) * gains), 0.0, 1.0);
@@ -308,8 +302,6 @@ void main() {
 export interface ColorStage {
   /** The numbers are log, so light is changed the way a camera would. */
   isLog: boolean;
-  /** Makes it look like another camera filmed it. */
-  match?: { lut: LutTable; strength: number };
   camera?: { lut: LutTable; strength: number };
   grade?: Grade;
   table?: { lut: LutTable; strength: number };
@@ -388,7 +380,6 @@ const AS_IT_IS = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 /** Every kind of table needs a place of its own on the graphics chip. */
 const [CAMERA_UNIT, TABLE_UNIT, CURVES_UNIT] = [1, 2, 3];
 /** After the three that the painter uses for our own decoder. */
-const MATCH_UNIT = 7;
 const MASK_UNIT = 8;
 const PASSING_TABLES = 8;
 /** How far a very soft edge goes, as a part of the picture's height. */
@@ -492,7 +483,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R].forEach((key) => gl.texParameteri(kind, key, gl.CLAMP_TO_EDGE));
     [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((key) => gl.texParameteri(kind, key, gl.LINEAR));
   };
-  const useLut = (unit: number, name: 'match' | 'camera' | 'table', used: ItemColor['match']) => {
+  const useLut = (unit: number, name: 'camera' | 'table', used: ItemColor['camera']) => {
     gl.uniform1f(at(`${name}Strength`), used?.strength ?? 0);
     if (!used) {
       return;
@@ -573,7 +564,7 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     if (!color) {
       return;
     }
-    const { grade = {}, match, camera, table, isLog } = color;
+    const { grade = {}, camera, table, isLog } = color;
     gl.uniform1i(at('isLog'), isLog ? 1 : 0);
     const [red, green, blue] = grade.exposure || grade.warmth || grade.tint ? getGains(grade) : [1, 1, 1];
     gl.uniform3f(at('gains'), red, green, blue);
@@ -582,7 +573,6 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
     gl.uniform3f(at('dark'), ...(grade.dark ?? NOTHING));
     gl.uniform3f(at('middle'), ...(grade.middle ?? NOTHING));
     gl.uniform3f(at('bright'), ...(grade.bright ?? NOTHING));
-    useLut(MATCH_UNIT, 'match', match);
     useLut(CAMERA_UNIT, 'camera', camera);
     useLut(TABLE_UNIT, 'table', table);
     useCurves(grade.curves);
@@ -737,7 +727,6 @@ export const createCompositor = (gl: WebGL2RenderingContext, isNarrow: boolean):
       gl.uniform1i(at('isNarrow'), isNarrow ? 1 : 0);
       gl.uniform1f(at('ratio'), ratio);
       gl.uniform1f(at('seed'), seed % 97);
-      gl.uniform1i(at('match'), MATCH_UNIT);
       gl.uniform1i(at('camera'), CAMERA_UNIT);
       gl.uniform1i(at('table'), TABLE_UNIT);
       gl.uniform1i(at('curves'), CURVES_UNIT);

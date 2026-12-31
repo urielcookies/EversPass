@@ -2,10 +2,13 @@ import { atom } from 'nanostores';
 
 const HIDDEN_KEY = 'everspass-video-editor-hidden-tools';
 
+/** Tools that have another name now than when someone turned them off. */
+const NEW_NAMES: Record<string, string> = { 'Shaky video': 'Stabilize' };
+
 const readHidden = (): string[] => {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]');
-    return Array.isArray(saved) ? saved.filter((name): name is string => typeof name === 'string') : [];
+    return Array.isArray(saved) ? saved.filter((name): name is string => typeof name === 'string').map((name) => NEW_NAMES[name] ?? name) : [];
   } catch {
     // Missing on the server, and blocked in some private windows
     return [];

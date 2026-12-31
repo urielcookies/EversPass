@@ -71,7 +71,7 @@ test('a clip can turn all the way around and get much larger, and the export loo
   await type(page, 'Straighten', '160');
   await expect(await type(page, 'Size', '2000')).toHaveValue('10');
   await type(page, 'Size', '130');
-  await page.getByRole('button', { name: 'Select nothing' }).click();
+  await page.getByRole('button', { name: /^(Select nothing|Whole video)$/ }).first().click();
   await page.waitForTimeout(800);
   const preview = await readColors(page, (await page.getByLabel('Video preview').first().screenshot()).toString('base64'), 'image');
 

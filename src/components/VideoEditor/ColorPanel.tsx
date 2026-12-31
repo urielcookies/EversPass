@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { atom } from 'nanostores';
 import { useStore } from '@nanostores/react';
-import { ClipboardPaste, Copy, Equal, Wand2 } from 'lucide-react';
+import { ClipboardPaste, Copy, Equal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { cleanGrade } from '@/lib/videoEditor/grade';
@@ -54,10 +54,6 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeTimeline, 
                 </Button>
               )}
               <div className="grid grid-cols-2 gap-2">
-                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={tools.isWorking} onClick={() => void tools.fix([clip])}>
-                  <Wand2 />
-                  {t('Fix light')}
-                </Button>
                 <Button variant="secondary-cta" className="h-10 min-w-0 px-2" onClick={() => $copied.set({ camera: clip.camera, look: clip.look, grade: clip.grade, steps: clip.steps?.filter(({ only }) => !only) })}>
                   <Copy />
                   {t('Copy color')}
@@ -66,7 +62,7 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeTimeline, 
                   <ClipboardPaste />
                   {t('Paste color')}
                 </Button>
-                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChangeAll(copied)}>
+                <Button variant="secondary-cta" className="col-span-2 h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChangeAll(copied)}>
                   {t('Paste on all')}
                 </Button>
               </div>

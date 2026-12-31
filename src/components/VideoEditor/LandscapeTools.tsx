@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
-import { groupBy } from 'lodash-es';
 import { SlidingMarker } from '@/components/Editor/MotionParts';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive, arriveInTurn } from '@/lib/motion';
@@ -23,21 +22,6 @@ export const SideTabs = ({ ref, page, canExport, onTab }: SideTabsProps) => {
       <TabButtons page={page} canExport={canExport} onTab={onTab} className="min-h-12 w-full flex-1 lg:h-[4.5rem] lg:flex-none" />
     </nav>
   );
-};
-
-/** Tools next to each other, under their titles where they have some. */
-const ToolSections = ({ tools }: { tools: Tool[] }) => {
-  const { t } = usePageText();
-  return Object.entries(groupBy(tools, ({ section }) => section ?? '')).map(([section, items]) => (
-    <div key={section} role={section ? 'group' : undefined} aria-label={section ? t(section) : undefined} className="[&+&]:mt-2 [&+&]:border-t [&+&]:border-slate-200 [&+&]:pt-2 dark:[&+&]:border-slate-800">
-      {section && <h3 className="pb-0.5 text-xs font-semibold text-slate-600 dark:text-slate-400">{t(section)}</h3>}
-      <div className="-mx-1.5 grid grid-cols-[repeat(auto-fill,minmax(4.4rem,1fr))]">
-        {items.map((tool) => (
-          <ToolButton key={tool.label} {...tool} className="h-14 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 lg:h-16" />
-        ))}
-      </div>
-    </div>
-  ));
 };
 
 interface SidePanelProps {
@@ -95,8 +79,10 @@ export const SidePanel = ({ side, page, heading, tools, tray, onClear, isList, n
             <ToolList tools={tools} />
           </div>
         ) : (
-          <div ref={toolsRef}>
-            <ToolSections tools={tools} />
+          <div ref={toolsRef} className="-mx-1.5 grid grid-cols-[repeat(auto-fill,minmax(4.4rem,1fr))]">
+            {tools.map((tool) => (
+              <ToolButton key={tool.label} {...tool} className="h-14 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 lg:h-16" />
+            ))}
           </div>
         )}
       </div>

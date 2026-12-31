@@ -70,11 +70,8 @@ const toValues = ({ id, strength }: Look): LookValues | null => {
   return values;
 };
 
-/** How a clip looks before any color work, which is like the camera it was matched to. */
-export const getLog = ({ match }: Clip, log: LogKind | null | undefined): LogKind | undefined => (match ? match.log : (log ?? undefined));
-
 /** What develops a clip: its own choice, or the one for every log clip. */
-export const getCamera = (timeline: Timeline, clip: Clip, log: LogKind | null | undefined): Look | undefined => clip.camera ?? (getLog(clip, log) ? timeline.camera : undefined);
+export const getCamera = (timeline: Timeline, clip: Clip, log: LogKind | null | undefined): Look | undefined => clip.camera ?? (log ? timeline.camera : undefined);
 
 export const getCameraLut = ({ id }: Look, log: LogKind | undefined): Lut | null => (id === STANDARD ? getStandardLut(log ?? 'slog3-cine') : findLut(id));
 
@@ -87,7 +84,7 @@ export const getLookValues = (timeline: Timeline, clip: Clip): LookValues | null
 /** Everything that happens to a clip's colors before its look, or null when that's nothing. */
 export const getItemColor = (timeline: Timeline, clip: Clip, filmedLog: LogKind | null | undefined): ItemColor | null => {
   const stages = readStages(timeline, clip, filmedLog);
-  const { look: _, ...last } = stages.at(-1) ?? { isLog: getLog(clip, filmedLog) !== undefined };
+  const { look: _, ...last } = stages.at(-1) ?? { isLog: Boolean(filmedLog) };
   const before = stages.slice(0, -1);
   return Object.keys(last).length === 1 && before.length === 0 ? null : { ...last, ...(before.length > 0 && { before }) };
 };
@@ -99,5 +96,5 @@ export const withoutColors = (timeline: Timeline): Timeline => ({
   camera: undefined,
   steps: undefined,
   cameraSteps: undefined,
-  clips: timeline.clips.map((clip) => (clip.look || clip.camera || clip.grade || clip.match || clip.steps ? { ...clip, look: undefined, camera: undefined, grade: undefined, match: undefined, steps: undefined } : clip)),
+  clips: timeline.clips.map((clip) => (clip.look || clip.camera || clip.grade || clip.steps ? { ...clip, look: undefined, camera: undefined, grade: undefined, steps: undefined } : clip)),
 });

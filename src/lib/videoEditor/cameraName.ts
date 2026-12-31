@@ -1,5 +1,3 @@
-import type { OpenMedia } from './media';
-import { isSameKind } from './lightPreview';
 import type { Clip, Media } from './types';
 
 /** Where cameras write about themselves, which is never more than this. */
@@ -82,35 +80,6 @@ export const findCameraName = async (file: Blob): Promise<string | null> => {
   }
   return null;
 };
-
-/** Everything one camera filmed. */
-export interface CameraGroup {
-  key: string;
-  /** Null when its files don't say it. */
-  name: string | null;
-  clips: Clip[];
-}
-
-/** Clips that don't say what filmed them go together when they were recorded the same way. */
-export const groupByCamera = (clips: readonly Clip[], getMedia: (clip: Clip) => Media | undefined, getOpen: (id: string) => OpenMedia | undefined): CameraGroup[] =>
-  clips.reduce<CameraGroup[]>((groups, clip) => {
-    const media = getMedia(clip);
-    if (!media) {
-      return groups;
-    }
-    const name = media.camera ?? null;
-    const open = getOpen(clip.mediaId);
-    const group = groups.find((other) => {
-      const [first] = other.clips;
-      const firstOpen = getOpen(first.mediaId);
-      return name ? other.name === name : other.name === null && (first.mediaId === clip.mediaId || (open !== undefined && firstOpen !== undefined && isSameKind(open, firstOpen)));
-    });
-    if (group) {
-      group.clips.push(clip);
-      return groups;
-    }
-    return [...groups, { key: name ?? clip.mediaId, name, clips: [clip] }];
-  }, []);
 
 /** Clips that need the same LUT: from one camera, filmed the same way. */
 export interface CameraKind {

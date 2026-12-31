@@ -1,6 +1,6 @@
 import { useStore } from '@nanostores/react';
-import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, PaintRoller, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -37,7 +37,11 @@ import type { CaptionLine } from '@/lib/videoEditor/captions';
 import { useCaptionTools } from './useCaptionTools';
 import { $colorPick } from './ColorChange';
 import { $chosenStep } from './ColorSteps';
+import { $firstTap } from './BehindTool';
+import type { PartTap } from './PartTool';
 import { useColorTools, type ColorPart } from './useColorTools';
+import { useWorkMenu } from './useWorkMenu';
+import type { WorkGroup } from './WorkPanel';
 import { AtRedLine, MoveChips } from './MoveTools';
 import { PAN_ZOOM, setEveryTransition, TransitionChips } from './MotionChips';
 import PlaceTray from './PlaceTray';
@@ -235,9 +239,25 @@ export const useEditTools = (options: EditToolsOptions) => {
     isBusy: options.isBusy,
     isComparing: options.isComparing,
     onCompare: options.onCompare,
-    onObject: options.onObject && ((clip, stepId) => options.onObject?.(clip, 'color', stepId)),
+    onObject: options.onObject && ((clip, stepId) => chooseObject(clip, 'color', undefined, stepId)),
     isFollowingAway: options.isFollowingAway,
+    onCopy: () => showColor('copy'),
   });
+
+  /** With where someone tapped already, or they are asked to tap. */
+  const chooseObject = (clip: Clip, purpose: ObjectPurpose, tap?: PartTap, stepId?: string) => {
+    $firstTap.set(tap ?? null);
+    options.onObject?.(clip, purpose, stepId);
+  };
+  /** The title has to be selected before it can go behind something. */
+  const [behindId, setBehindId] = useState<string | null>(null);
+  const { onBehind } = options;
+  useEffect(() => {
+    if (behindId && selected?.id === behindId) {
+      setBehindId(null);
+      onBehind?.();
+    }
+  }, [behindId, onBehind, selected?.id]);
 
   const titles = useTitleTools({ timeline, selected, byId, getOpen, player, isPro: options.isPro, isPlaying: options.isPlaying, subscribeTime: options.subscribeTime, change, endStep, undo, onSelect, onMessage });
 
@@ -355,21 +375,24 @@ export const useEditTools = (options: EditToolsOptions) => {
     onSave: showMove,
   });
   const editTitle = () => openWriter('edit');
+  const startBehind = () => {
+    $firstTap.set(null);
+    options.onBehind?.();
+  };
   const behindTools: HintedTool[] = options.onBehind
-    ? [{ label: 'Behind something', icon: SendToBack, hint: selected?.behind && !isBehindThroughout(timeline, selected) ? 'A part is in front again' : 'Someone stays in front', onClick: options.onBehind, isOn: selected?.behind ? true : undefined, needsInternet: options.isFollowingAway }]
+    ? [{ label: 'Behind something', icon: SendToBack, hint: selected?.behind && !isBehindThroughout(timeline, selected) ? 'A part is in front again' : 'Someone stays in front', onClick: startBehind, isOn: selected?.behind ? true : undefined, needsInternet: options.isFollowingAway }]
     : [];
   /** Its values only make sense once someone was chosen. */
-  const openKeep = () => {
-    if (!selected) {
+  const openKeep = (tap?: PartTap) => {
+    if (!target) {
       return;
     }
-    if (!selected.keep && options.isFollowingAway) {
-      options.onObject?.(selected, 'keep');
-      return;
+    const mustChoose = !target.keep || tap !== undefined;
+    if (!mustChoose || !options.isFollowingAway) {
+      showTray('keep');
     }
-    showTray('keep');
-    if (!selected.keep) {
-      options.onObject?.(selected, 'keep');
+    if (mustChoose) {
+      chooseObject(target, 'keep', tap);
     }
   };
   const chooseMove = ({ id }: Clip, move: MoveId | null) => {
@@ -486,6 +509,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     captions.closeTray();
     titles.close();
     improve.closeTray();
+    menu.closeTray();
     options.onCompare(false);
   };
 
@@ -515,9 +539,9 @@ export const useEditTools = (options: EditToolsOptions) => {
           onChange={change}
           onDone={endStep}
           onEditTitle={editTitle}
-          onBehind={options.onBehind}
+          onBehind={options.onBehind && startBehind}
           isFollowingAway={options.isFollowingAway}
-          onKeep={options.onObject && ((clip) => options.onObject?.(clip, 'keep'))}
+          onKeep={options.onObject && ((clip) => chooseObject(clip, 'keep'))}
           color={color}
           improve={improve}
           onSeparate={separate}
@@ -576,8 +600,6 @@ export const useEditTools = (options: EditToolsOptions) => {
     change((current) => resetClip(current, clip.id));
     onMessage(clip.camera?.id ? 'This clip is back to normal. Its cuts and its camera LUT stayed. Undo brings your changes back.' : 'This clip is back to normal. Its cuts stayed. Undo brings your changes back.');
   };
-  /** Only in the pro mode. */
-  const pro = (...items: Tool[]): Tool[] => (isPro ? items : []);
   const splitTool: Tool = { label: 'Split', icon: SquareSplitHorizontal, onClick: options.onSplit, isDisabled: isEmpty };
   const deleteTool: Tool = { label: 'Delete', icon: Trash2, onClick: options.onDelete, isRed: true };
   const duplicateTool: Tool = { label: 'Duplicate', icon: Copy, onClick: options.onDuplicate };
@@ -671,9 +693,102 @@ export const useEditTools = (options: EditToolsOptions) => {
   /** Next to the video there's room for all of a clip's tools. */
   const simpleTools = options.hasList && selected ? [...simple.main.filter((tool) => tool !== moreTool && tool !== deleteTool), ...simple.more, ...(simple.main.includes(deleteTool) ? [deleteTool] : [])] : simple.main;
 
-  const inSection = (section: string, items: Tool[]): Tool[] => items.map((item) => ({ ...item, section }));
+  const isVideo = kindOf(selected) === 'video';
+  const hasSound = selected !== undefined && byId[selected.mediaId]?.hasSound === true && !selected.isFrozen;
+  const isMain = selected?.trackId === VIDEO_TRACK_ID;
+  const steadyTool: Tool = { ...improve.steadyTool, label: 'Stabilize' };
+  const sortTool: HintedTool = { label: 'Sort clips', icon: ArrowDownWideNarrow, hint: 'By date, by name or reversed', onClick: () => setIsSorting(true), isDisabled: getVideoClips(timeline).length < 2 };
+  const wholeGroups: WorkGroup[] = [
+    {
+      name: 'Add',
+      tools: [
+        { label: 'Title', icon: Type, onClick: () => openWriter('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
+        { label: 'Song', icon: Music, onClick: options.onAddSong },
+        { label: 'Voice', icon: Mic, onClick: options.onRecord },
+        ...(captions.isShown ? [captions.tool] : []),
+        { label: 'On top', icon: Layers, onClick: options.onAddLayer, isDisabled: isEmpty },
+      ],
+    },
+    {
+      name: 'Cut',
+      tools: [
+        { label: 'Quick Pick', icon: Zap, onClick: options.onQuickPick, isDisabled: !options.hasVideos },
+        { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
+        silenceTool,
+        sortTool,
+        { label: 'Preview plays', icon: MonitorPlay, onClick: () => openTray('preview') },
+      ],
+    },
+    { name: 'Effects', tools: [{ label: 'Styles', icon: Sparkles, onClick: openStyles }, { ...effects.effectTool, label: 'Effect', name: 'Effects' }, fadesTool, steadyTool] },
+    {
+      name: 'Sound',
+      tools: [
+        ...(songClip
+          ? [
+              {
+                label: 'Song volume',
+                icon: Volume2,
+                onClick: () => {
+                  onSelect(songClip.id);
+                  showTray('volume');
+                },
+              },
+            ]
+          : []),
+        {
+          label: videoTrack?.isMuted ? 'Turn clips on' : 'Mute clips',
+          name: 'Mute clips',
+          icon: VolumeX,
+          isOn: videoTrack?.isMuted === true,
+          isDisabled: isEmpty,
+          onClick: () => change((current) => updateTrack(current, VIDEO_TRACK_ID, { isMuted: !videoTrack?.isMuted })),
+        },
+      ],
+    },
+  ];
+  /** In the order people work: the cut, the picture and then the sound. The values on the right have the same order. */
+  const clipGroups: WorkGroup[] = !target
+    ? []
+    : [
+        {
+          name: 'Cut',
+          tools: [
+            duplicateTool,
+            ...(isVideo
+              ? [
+                  { label: target.isFrozen ? 'Length' : 'Speed', name: 'Speed', icon: Gauge, onClick: () => openTray('speed'), isShown: isPart(target.isFrozen ? 'freeze' : 'speed') },
+                  { label: 'Freeze', icon: Snowflake, onClick: options.onFreeze },
+                ]
+              : []),
+            ...(isMain ? [{ label: 'Transition', icon: Blend, onClick: () => openTray('blend'), isDisabled: getVideoClips(timeline).length < 2, isShown: isPart('transition') }] : []),
+            ...(isVideo ? [{ label: 'Other moment', icon: GalleryHorizontal, onClick: () => openTray('moment'), isShown: isPart('moment') }] : []),
+            { label: 'Reset', icon: RotateCcw, onClick: () => reset(target), isDisabled: resetClip(timeline, target.id) === timeline },
+          ],
+        },
+        {
+          name: 'Move',
+          tools: [
+            { label: 'Position', icon: Move, onClick: () => openTray('place'), isShown: isPart('position') || isPart('place') },
+            { label: 'Crop', icon: Crop, onClick: () => openTray('crop'), isShown: isPart('crop') },
+            { label: 'Zoom', icon: ZoomIn, onClick: () => openTray('zoom'), isShown: isPart('zoom') },
+            { label: 'Movement', icon: Route, onClick: () => openTray('move'), isShown: isPart('movement') },
+            ...(isVideo ? [{ ...steadyTool, ...(options.hasValues && { onClick: () => shownPart.show(['steady']) }), isShown: isPart('steady') }] : []),
+          ],
+        },
+        {
+          name: 'Effects',
+          tools: [
+            { ...fadesTool, label: 'Opacity and fades' },
+            { label: 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('blur') },
+            ...(isMain ? [{ label: 'Effect', name: 'Effects', icon: WandSparkles, onClick: () => openTray('effect'), isShown: isPart('effect') }] : []),
+          ],
+        },
+        ...(hasSound
+          ? [{ name: 'Sound', tools: [volumeTool, ...(captions.isShown && isMain ? [captions.tool] : []), improve.voiceTool, hearTool, silenceTool, { label: 'Separate sound', icon: Unlink, onClick: separate }, alignTool] }]
+          : []),
+      ];
 
-  /** What can be done with the selected thing, or what can be added when nothing is selected. */
+  /** What can be done with titles, songs, sounds and effects. Clips and the whole video have groups. */
   const getEditTools = (): Tool[] => {
     if (options.selectedCount > 1) {
       return [duplicateTool, alignTool, deleteTool];
@@ -681,46 +796,16 @@ export const useEditTools = (options: EditToolsOptions) => {
     if (captions.line) {
       return captions.lineTools;
     }
-    if (!selected) {
-      return [
-        ...inSection('Add', [
-          { label: 'Title', icon: Type, onClick: () => openWriter('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
-          effects.effectTool,
-          { label: 'Song', icon: Music, onClick: options.onAddSong },
-          { label: 'Voice', icon: Mic, onClick: options.onRecord },
-          ...(captions.isShown ? [captions.tool] : []),
-          ...pro({ label: 'On top', icon: Layers, onClick: options.onAddLayer, isDisabled: isEmpty }),
-        ]),
-        ...inSection('Whole video', [
-          splitTool,
-          { label: 'Styles', icon: Sparkles, onClick: openStyles },
-          ...pro(
-            { label: 'Quick Pick', icon: Zap, onClick: options.onQuickPick, isDisabled: !options.hasVideos },
-            { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
-            silenceTool,
-            fadesTool,
-            improve.steadyTool,
-            {
-              label: videoTrack?.isMuted ? 'Turn clips on' : 'Mute clips',
-              icon: VolumeX,
-              isOn: videoTrack?.isMuted === true,
-              isDisabled: isEmpty,
-              onClick: () => change((current) => updateTrack(current, VIDEO_TRACK_ID, { isMuted: !videoTrack?.isMuted })),
-            },
-            { label: 'Preview plays', icon: MonitorPlay, onClick: () => openTray('preview') },
-          ),
-        ]),
-      ];
-    }
     if (effects.block) {
       return [blockTool, duplicateTool, deleteTool];
     }
-    if (selected.text) {
+    if (selected?.text) {
       return [
         { label: 'Edit words', icon: Pencil, onClick: editTitle, isShown: isPart('title') },
         ...titles.lookTools,
         ...behindTools,
-        ...pro({ label: 'Place', icon: SlidersHorizontal, onClick: () => openTray('exact'), isShown: isPart('place') }, { label: 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('blur') }),
+        { label: 'Place', icon: SlidersHorizontal, onClick: () => openTray('exact'), isShown: isPart('place') },
+        { label: 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('blur') },
         { label: 'Movement', icon: Route, onClick: () => openTray('move'), isShown: isPart('movement') },
         ...titles.templateTools,
         splitTool,
@@ -728,73 +813,38 @@ export const useEditTools = (options: EditToolsOptions) => {
         deleteTool,
       ];
     }
-    if (isHeardOnly(selected)) {
+    if (selected && isHeardOnly(selected)) {
       const isSong = kindOf(selected) === 'music';
       return [
-        ...pro(splitTool),
+        splitTool,
         deleteTool,
-        ...pro(duplicateTool),
+        duplicateTool,
         ...(isSong
           ? [
               { label: 'Choose the part', icon: ListMusic, onClick: openPart },
               { label: 'Make it shorter', icon: Scissors, onClick: () => setIsShortening(true) },
-              ...pro({ label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty }),
+              { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
             ]
           : []),
         volumeTool,
-        ...(isSong ? [] : pro(improve.voiceTool, hearTool)),
-        ...pro(alignTool),
-        ...pro(fadesTool),
+        ...(isSong ? [] : [improve.voiceTool, hearTool]),
+        alignTool,
+        fadesTool,
       ];
     }
-    const isMain = selected.trackId === VIDEO_TRACK_ID;
-    const isVideo = kindOf(selected) === 'video';
-    const hasSound = byId[selected.mediaId]?.hasSound === true && !selected.isFrozen;
-    // The cut first, then the picture, then the sound. The values on the right have the same order
-    return [
-      ...inSection('Cut', [
-        splitTool,
-        deleteTool,
-        ...pro(duplicateTool),
-        ...(isVideo ? [{ label: selected.isFrozen ? 'Length' : 'Speed', icon: Gauge, onClick: () => openTray('speed'), isShown: isPart(selected.isFrozen ? 'freeze' : 'speed') }] : []),
-        ...pro(
-          ...(isVideo
-            ? [
-                { label: 'Freeze', icon: Snowflake, onClick: options.onFreeze },
-                { label: 'Other moment', icon: GalleryHorizontal, onClick: () => openTray('moment'), isShown: isPart('moment') },
-              ]
-            : []),
-        ),
-        ...(isMain ? [{ label: 'Transition', icon: Blend, onClick: () => openTray('blend'), isDisabled: getVideoClips(timeline).length < 2, isShown: isPart('transition') }] : []),
-      ]),
-      ...inSection('Picture', [
-        { label: 'Position', icon: Move, onClick: () => openTray('place'), isShown: isPart('position') || isPart('place') },
-        ...pro(
-          { label: 'Crop', icon: Crop, onClick: () => openTray('crop'), isShown: isPart('crop') },
-          { ...fadesTool, label: 'Opacity and fades' },
-          { label: 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('blur') },
-          { label: 'Zoom', icon: ZoomIn, onClick: () => openTray('zoom'), isShown: isPart('zoom') },
-          { label: 'Movement', icon: Route, onClick: () => openTray('move'), isShown: isPart('movement') },
-          ...(isMain ? [{ label: 'Effects', icon: WandSparkles, onClick: () => openTray('effect'), isShown: isPart('effect') }] : []),
-          ...(isVideo ? [{ ...improve.steadyTool, ...(options.hasValues && { onClick: () => shownPart.show(['steady']) }), isShown: isPart('steady') }] : []),
-          ...(isMain && isVideo && (options.onObject || selected.keep) ? [{ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep'), needsInternet: options.isFollowingAway && !selected.keep }] : []),
-        ),
-      ]),
-      ...(hasSound ? inSection('Sound', [volumeTool, ...(captions.isShown && isMain ? [captions.tool] : []), ...pro(improve.voiceTool, hearTool, { label: 'Separate sound', icon: Unlink, onClick: separate }, silenceTool, alignTool)]) : []),
-      { label: 'Reset', icon: RotateCcw, onClick: () => reset(selected), isDisabled: resetClip(timeline, selected.id) === timeline },
-    ];
+    return [];
   };
 
   /** These are for where the values don't show next to the video. */
   const showColor = (part: ColorPart) => {
     if (hasValues) {
-      shownPart.show([part]);
-    } else if (part === 'steps' || part === 'graph' || part === 'copy') {
+      shownPart.show([part === 'copy' ? 'graph' : part]);
+    } else {
       openTray(part);
     }
   };
   /** Someone taps the color first, and nothing is added without one. */
-  const changeColor = () => {
+  const changeColor = (tap?: PartTap) => {
     const clip = target ?? getVideoClipAt(timeline, player?.getTime() ?? 0);
     if (!clip) {
       return;
@@ -804,6 +854,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     $colorPick.set({
       timeline: showBefore(timeline, clip.id, null, camera),
       clip,
+      at: tap,
       onPick: (from) => {
         const stepId = createId();
         change((current) => addSwap(current, clip.id, stepId, from, camera));
@@ -813,16 +864,66 @@ export const useEditTools = (options: EditToolsOptions) => {
       },
     });
   };
-  const swapTool: Tool = { label: 'Change a color', icon: PaintRoller, onClick: changeColor, isDisabled: isEmpty };
-  const getColorTools = (): Tool[] => {
-    const all = color.getTools({ hasValues, isShown: isPart, onShow: showColor });
-    const at = all.findIndex(({ label }) => label === 'My LUTs');
-    return at < 0 ? all : [...all.slice(0, at), swapTool, ...all.slice(at)];
+  const changeThing = (tap?: PartTap) => {
+    const clip = target ?? getVideoClipAt(timeline, player?.getTime() ?? 0);
+    if (clip) {
+      if (!options.isFollowingAway) {
+        showColor('steps');
+      }
+      chooseObject(clip, 'color', tap);
+    }
   };
+  const selectClip = (): Clip | undefined => {
+    const clip = getTarget() ?? getVideoClips(timeline)[0];
+    if (!clip) {
+      onMessage('Add a clip first.');
+      return undefined;
+    }
+    onSelect(clip.id);
+    const time = player?.getTime() ?? 0;
+    if (time < clip.start || time >= clip.start + clip.duration) {
+      player?.seek(clip.start + Math.min(clip.duration / 2, toTicks(0.5)));
+    }
+    return clip;
+  };
+  const menu = useWorkMenu({
+    isPro,
+    page,
+    timeline,
+    byId,
+    target,
+    isOther: options.selectedCount > 1 || captions.line !== undefined || (selected !== undefined && !target),
+    hasBar: options.hasValues,
+    splitTool,
+    deleteTool,
+    editGroups: { whole: wholeGroups, clip: clipGroups },
+    color,
+    getCanvas: options.getCanvas,
+    getTime: options.getTime,
+    subscribeTime: options.subscribeTime,
+    isPlaying: options.isPlaying,
+    change,
+    endStep,
+    onClip: selectClip,
+    onSelect,
+    onSeek: (time) => player?.seek(time),
+    onTab: setTab,
+    closeTrays,
+    onColorPart: showColor,
+    onThing: options.onObject && changeThing,
+    onKeep: options.onObject || target?.keep ? openKeep : undefined,
+    onColor: changeColor,
+    onBehind: options.onBehind && ((title, tap) => {
+      $firstTap.set(tap);
+      setBehindId(title.id);
+      onSelect(title.id);
+    }),
+    isFollowingAway: options.isFollowingAway,
+  });
   const tools: Record<ToolPage, Tool[]> = {
     media: [],
     edit: page !== 'edit' ? [] : isPro ? getEditTools() : simpleTools,
-    color: getColorTools(),
+    color: isPro ? [] : color.simpleTools,
   };
   const getSelectedName = (clip: Clip): string => {
     if (clip.text) {
@@ -1061,7 +1162,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     };
   };
   const opened = getOpened();
-  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : page === 'color' ? color.tray : page === 'edit' ? (captions.tray ?? improve.tray) : null;
+  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : page === 'color' ? (color.tray ?? menu.tray) : page === 'edit' ? (captions.tray ?? (improve.tray && { ...improve.tray, title: t('Stabilize') })) : null;
 
   const written = isWriting === 'edit' ? (selected?.text ?? null) : null;
   const templateRow = isWriting === 'new' && (
@@ -1205,8 +1306,10 @@ export const useEditTools = (options: EditToolsOptions) => {
       : null,
     tools: withoutHidden(tools[page]),
     /** Also the ones that are turned off or in More. */
-    allTools: page === 'edit' && !isPro ? [...allSimple.main, ...allSimple.more] : tools[page],
+    allTools: menu.allTools ?? (page === 'edit' && !isPro ? [...allSimple.main, ...allSimple.more] : tools[page]),
     tray: activeTray,
+    /** The groups of tools in the pro mode, instead of the row of tools. */
+    menu: activeTray ? null : menu.panel,
     /** What is open, to open it again the next time. */
     trayName: hasValues ? (shownPart.part ?? undefined) : opened ? (tray ?? undefined) : page === 'color' ? color.trayName : undefined,
     dialogs,
@@ -1215,7 +1318,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     showPart: (part: ValuePart) => shownPart.show([part]),
     chooseMoment,
     finishMoment,
-    values: hasValues ? showValues(getShownParts(VALUE_PAGES[page === 'color' ? 'color' : 'edit'], selected, hiddenTools)) : null,
+    values: hasValues ? showValues(getShownParts(VALUE_PAGES[page === 'color' ? 'color' : 'edit'], selected, hiddenTools).filter((part) => part !== 'keep' || selected?.keep || menu.isPart)) : null,
     openLength: () => {
       setTab('edit');
       showTray('length');
@@ -1227,8 +1330,8 @@ export const useEditTools = (options: EditToolsOptions) => {
       titleSpotRef.current = spot;
       openWriter('new');
     },
-    /** Lies over the preview while someone chooses the frames of a zoom. */
-    zoomFrames: zoomFrames.onVideo,
+    /** Lies over the preview while someone chooses the frames of a zoom, or a part of the picture. */
+    zoomFrames: zoomFrames.onVideo ?? (activeTray ? null : menu.overlay),
     /** What to do with a path, while someone should draw one. */
     onPath: pathId ? drawPath : null,
     cancelPath: () => setPathId(null),

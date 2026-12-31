@@ -19,8 +19,8 @@ export interface Tool {
   isShown?: boolean;
   /** It can be dragged to the timeline with a mouse. */
   onDrag?: (isDragging: boolean) => void;
-  /** The title it is under, together with the others that have the same one. */
-  section?: string;
+  /** In the list of tools, where that isn't what its button says. */
+  name?: string;
 }
 
 export const getDragProps = (name: string, onDrag: Tool['onDrag']): Pick<ComponentProps<'button'>, 'draggable' | 'onDragStart' | 'onDragEnd'> =>
@@ -268,7 +268,7 @@ const toTypedValue = (typed: string, { min, max, format }: Pick<SliderProps, 'mi
 };
 
 /** The number of a slider. A tap lets people type another one. */
-const TypedNumber = ({ label, value, min, max, format, onChange, onDone, onTooMuch }: Pick<SliderProps, 'label' | 'value' | 'min' | 'max' | 'format' | 'onChange' | 'onDone'> & { onTooMuch: (isTooMuch: boolean) => void }) => {
+export const TypedNumber = ({ label, value, min, max, format, onChange, onDone, onTooMuch }: Pick<SliderProps, 'label' | 'value' | 'min' | 'max' | 'format' | 'onChange' | 'onDone'> & { onTooMuch: (isTooMuch: boolean) => void }) => {
   const { t } = usePageText();
   const [typed, setTyped] = useState<string | null>(null);
   const isCanceledRef = useRef(false);

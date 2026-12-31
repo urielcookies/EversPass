@@ -4,6 +4,7 @@ import { atom } from 'nanostores';
 import { Pipette, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
+import type { Point } from '@/lib/videoEditor/behind';
 import { fromHex, getRisk, toHex, USUAL_SWAP } from '@/lib/videoEditor/colorSwap';
 import type { Player } from '@/lib/videoEditor/player';
 import { getEnd } from '@/lib/videoEditor/timeline';
@@ -16,6 +17,8 @@ interface ColorPick {
   timeline: Timeline;
   clip: Clip;
   onPick: (color: Rgb) => void;
+  /** Where someone tapped already. Without it, they are asked to. */
+  at?: Point;
 }
 
 /** Someone is about to tap a color in the picture. */
@@ -56,6 +59,7 @@ const Picker = ({ pick, player, timeline, getCanvas }: ColorPickerProps & { pick
   const { t } = usePageText();
   const latestRef = useRef(timeline);
   latestRef.current = timeline;
+  const readRef = useRef<(at: Point) => void>(() => undefined);
   useEffect(() => {
     player?.pause();
     player?.setTimeline(pick.timeline);
@@ -63,7 +67,16 @@ const Picker = ({ pick, player, timeline, getCanvas }: ColorPickerProps & { pick
     if (time < pick.clip.start || time >= getEnd(pick.clip)) {
       player?.seek(pick.clip.start);
     }
-    return () => player?.setTimeline(latestRef.current);
+    let isCurrent = true;
+    const { at } = pick;
+    if (at) {
+      // The color as it is without this step, which has to be drawn first
+      void player?.whenDrawn().then(() => isCurrent && readRef.current(at));
+    }
+    return () => {
+      isCurrent = false;
+      player?.setTimeline(latestRef.current);
+    };
   }, [pick, player]);
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -77,14 +90,18 @@ const Picker = ({ pick, player, timeline, getCanvas }: ColorPickerProps & { pick
     window.addEventListener('keydown', press, true);
     return () => window.removeEventListener('keydown', press, true);
   }, []);
-  const tap = (event: MouseEvent<HTMLElement>) => {
+  const read = ({ x, y }: Point) => {
     const canvas = getCanvas();
-    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
-    const color = canvas && readColor(canvas, (event.clientX - left) / width, (event.clientY - top) / height);
+    const color = canvas && readColor(canvas, x, y);
     if (color) {
       $colorPick.set(null);
       pick.onPick(color);
     }
+  };
+  readRef.current = read;
+  const tap = (event: MouseEvent<HTMLElement>) => {
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    read({ x: (event.clientX - left) / width, y: (event.clientY - top) / height });
   };
   return (
     <div className="absolute inset-0 z-20">

@@ -143,6 +143,14 @@ test.describe('projects from before', () => {
     const real = [...STEPS];
     test.afterEach(() => void STEPS.splice(0, STEPS.length, ...real));
 
+    test('steps that matched two cameras become looks when they have a LUT, and go away when they do not', () => {
+      const look = { id: 'lut:one', strength: 0.5 };
+      const steps = [{ id: 'match', kind: 'match' }, { id: 'a', kind: 'match', look }, { id: 'adjust', kind: 'adjust' }];
+      const old = { ...TIMELINE, clips: [{ id: 'one', match: { to: null, factors: [] }, steps }] } as unknown as Timeline;
+      const { clips } = convertProject({ version: 8, timeline: old }).timeline;
+      expect(clips).toEqual([{ id: 'one', steps: [{ id: 'a', kind: 'look', look }, { id: 'adjust', kind: 'adjust' }] }]);
+    });
+
     test('a video without a version is the first one, and goes through every step in order', () => {
       STEPS.splice(
         0,

@@ -1,6 +1,5 @@
-import { clamp, clone, compact, sortBy } from 'lodash-es';
+import { clamp, clone, sortBy } from 'lodash-es';
 import { cleanGrade } from './grade';
-import { findPairs, matchCameras, type LearnedMatch, type Still } from './cameraMatch';
 import { getItemColor } from './looks';
 import { getZoom } from './scene';
 import { loadLuts } from './luts';
@@ -16,30 +15,14 @@ const SIZES: Record<Shape, readonly [number, number]> = { landscape: [96, 54], p
 const MOMENTS = 5;
 const ROUNDS = 5;
 
-/** The usual brightness of clips that were filmed at night, and in good light. */
-const NIGHT = 0.08;
-const DAY = 0.28;
-/** Where nights should be: easy to see, and still a night. */
-const CLEAR_NIGHT = 0.17;
-/** From here on, bright parts like windows and skies lose their detail. Large ones need to stay further away from it. */
-const NEARLY_WHITE = 0.9;
-const MOST_UPPER = 0.84;
-
 interface Colors {
   /** How bright the darkest, the usual and the brightest parts are, from 0 to 1. */
   low: number;
   middle: number;
   high: number;
-  /** How bright windows and skies are, which take a good part of a picture. */
-  upper: number;
   /** How much more red than blue there is, and more green than both. Zero is neutral. */
   warmth: number;
   green: number;
-  /** The same for parts that are nearly gray, which should be neutral. */
-  grayWarmth: number;
-  grayGreen: number;
-  /** How much of the picture is nearly gray. */
-  grays: number;
   depth: number;
 }
 
@@ -63,10 +46,7 @@ const toLight = (value: number): number => (value / 255) ** 2.2 + 1e-4;
 
 const describe = (pixels: Uint8Array): Colors => {
   const bright: number[] = [];
-  const [all, gray] = [
-    { red: 0, green: 0, blue: 0, count: 0 },
-    { red: 0, green: 0, blue: 0, count: 0 },
-  ];
+  const all = { red: 0, green: 0, blue: 0, count: 0 };
   let depth = 0;
   for (let index = 0; index < pixels.length; index += 4) {
     const [red, green, blue] = [pixels[index], pixels[index + 1], pixels[index + 2]];
@@ -76,20 +56,17 @@ const describe = (pixels: Uint8Array): Colors => {
     depth += spread;
     // Black and white say nothing about color
     if (brightness > 0.08 && brightness < 0.92) {
-      [all, ...(spread < 0.16 ? [gray] : [])].forEach((sum) => {
-        sum.red += toLight(red);
-        sum.green += toLight(green);
-        sum.blue += toLight(blue);
-        sum.count += 1;
-      });
+      all.red += toLight(red);
+      all.green += toLight(green);
+      all.blue += toLight(blue);
+      all.count += 1;
     }
   }
   const sorted = sortBy(bright);
   const at = (part: number) => sorted[Math.floor(part * (sorted.length - 1))];
-  const lean = ({ red, green, blue, count }: typeof all) => (count === 0 ? [0, 0] : [Math.log2(red / blue), Math.log2(green / Math.sqrt(red * blue))]);
-  const [warmth, green] = lean(all);
-  const [grayWarmth, grayGreen] = lean(gray);
-  return { low: at(0.05), middle: at(0.5), high: at(0.97), upper: at(0.85), warmth, green, grayWarmth, grayGreen, grays: gray.count / bright.length, depth: depth / bright.length };
+  const { red, green, blue, count } = all;
+  const [warmth, lean] = count === 0 ? [0, 0] : [Math.log2(red / blue), Math.log2(green / Math.sqrt(red * blue))];
+  return { low: at(0.05), middle: at(0.5), high: at(0.97), warmth, green: lean, depth: depth / bright.length };
 };
 
 /** How a clip looks with some color work, before its look. */
@@ -121,45 +98,8 @@ const measure = async (timeline: Timeline, clip: Clip, media: Media, grade: Grad
   return describe(pixels);
 };
 
-/** What one tap changes. The rest of someone's color work stays. */
+/** What the clip that looks right decides. The rest of someone's color work stays. */
 const FIXED = { exposure: undefined, contrast: undefined, highlights: undefined, shadows: undefined, warmth: undefined, tint: undefined } satisfies Grade;
-
-/** Makes a clip as bright as people expect, and takes away a blue, yellow or green cast. */
-export const fixLight = async (timeline: Timeline, clip: Clip, media: Media): Promise<Grade | null> => {
-  await loadLuts();
-  const start = { ...clip.grade, ...FIXED };
-  const first = await measure(timeline, clip, media, start);
-  if (!first) {
-    return null;
-  }
-  // Nights stay nights, only a little easier to see
-  const isDay = clamp((first.middle - NIGHT) / (DAY - NIGHT), 0, 1);
-  const [night, day] = [Math.max(first.middle, CLEAR_NIGHT), first.middle + (0.42 - first.middle) * 0.7];
-  const wanted = night + (day - night) * isDay;
-  const most = 1.1 + 0.3 * isDay;
-  const isSure = clamp(first.grays / 0.15, 0, 1);
-  const [wantedWarmth, wantedGreen] = [first.grayWarmth * (1 - 0.6 * isSure), first.grayGreen * (1 - 0.7 * isSure)];
-  let grade: Grade = start;
-  let now = first;
-  for (let round = 0; round < ROUNDS; round += 1) {
-    const { exposure = 0, warmth = 0, tint = 0, highlights = 0, shadows = 0, contrast = 0 } = grade;
-    const range = now.high - now.low;
-    const step = 1.4 * Math.log2(wanted / Math.max(0.02, now.middle));
-    // Inside a car or a room, only the dark parts may get brighter, or the windows turn white
-    const room = Math.min(clamp((1 - now.high) / (1 - NEARLY_WHITE), 0, 1), clamp((MOST_UPPER - now.upper) / 0.2, 0, 1));
-    grade = {
-      ...grade,
-      exposure: clamp(exposure + (step > 0 ? step * room : step), -1.5, most),
-      warmth: clamp(warmth - (now.grayWarmth - wantedWarmth) * 0.6 * isSure, -0.4, 0.4),
-      tint: clamp(tint + (now.grayGreen - wantedGreen) * 0.8 * isSure, -0.4, 0.4),
-      highlights: clamp(highlights - Math.max(0, now.high - 0.93) * 3, -0.6, 0),
-      shadows: clamp(shadows + (now.low < 0.05 ? 0.05 : 0) + (step > 0.15 ? 0.15 * (1 - room) : 0), 0, 0.1 + 0.1 * isDay + 0.35 * (1 - room)),
-      contrast: clamp(contrast + (0.62 - range) * 0.4, 0, 0.1 + 0.15 * isDay),
-    };
-    now = (await measure(timeline, clip, media, grade)) ?? now;
-  }
-  return round(grade);
-};
 
 const round = (grade: Grade): Grade =>
   Object.fromEntries(Object.entries(grade).map(([name, value]) => [name, typeof value === 'number' ? Math.round(value * 100) / 100 : clone(value)]));
@@ -193,84 +133,10 @@ const matchTo = async (timeline: Timeline, clip: Clip, media: Media, wanted: Col
   return round(grade);
 };
 
-/** Large enough to see shapes, to lay the pictures of two cameras over each other. */
-const STILL_SIDE = 192;
-const STILLS = 4;
-const MOST_COLORS = 5000;
-
-/** Moments of a clip as it was filmed, still gray when it's log. A match stays, because that's what others see. */
-const readStills = async (timeline: Timeline, clip: Clip, media: Media): Promise<Still[]> => {
-  if (!media.strip) {
-    return [];
-  }
-  const canvas = document.createElement('canvas');
-  Object.assign(canvas, { width: STILL_SIDE, height: Math.round((STILL_SIDE * media.height) / media.width) });
-  const painter = createPainter(canvas, true);
-  try {
-    const gl = canvas.getContext('webgl2');
-    const strip = await loadStrip(media.strip);
-    const whole = painter.load(strip, strip.width, strip.height);
-    const color = getItemColor({ ...timeline, look: undefined, camera: undefined, steps: undefined, cameraSteps: undefined }, { ...clip, look: undefined, grade: undefined, camera: undefined, steps: undefined }, media.log);
-    return Array.from({ length: STILLS }, (_, moment) => {
-      const seconds = toSeconds(clip.offset + getSpan(clip) * ((moment + 0.5) / STILLS));
-      const { x, y, width, height } = getStripCell(strip, media.stripCount ?? 1, seconds, toSeconds(media.duration));
-      painter.compose([{ ...whole, part: [x / strip.width, y / strip.height, width / strip.width, height / strip.height], fit: 'fill', color }], 1, 0);
-      const pixels = new Uint8Array(canvas.width * canvas.height * 4);
-      gl?.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      return { pixels, width: canvas.width, height: canvas.height };
-    });
-  } finally {
-    painter.dispose();
-  }
-};
-
-const join = (parts: Float32Array[]): Float32Array => {
-  const all = new Float32Array(parts.reduce((sum, { length }) => sum + length, 0));
-  parts.reduce((place, part) => {
-    all.set(part, place);
-    return place + part.length;
-  }, 0);
-  return all;
-};
-
-const pickColors = (stills: Still[]): Float32Array =>
-  join(
-    stills.map(({ pixels }) => {
-      const count = Math.floor(MOST_COLORS / stills.length);
-      const step = pixels.length / 4 / count;
-      return Float32Array.from({ length: count * 3 }, (_, index) => pixels[Math.floor(Math.floor(index / 3) * step) * 4 + (index % 3)] / 255);
-    }),
-  );
-
-/** Learns from two clips of the same scene how to make one camera look like the other. */
-export const learnCameraMatch = async (timeline: Timeline, model: Clip, other: Clip, getMedia: (clip: Clip) => Media | undefined): Promise<LearnedMatch | null> => {
-  const [modelMedia, otherMedia] = [getMedia(model), getMedia(other)];
-  const wanted = modelMedia ? await readStills(timeline, model, modelMedia) : [];
-  const from = otherMedia ? await readStills(timeline, { ...other, match: undefined }, otherMedia) : [];
-  if (wanted.length === 0 || from.length === 0) {
-    return null;
-  }
-  const pairs = compact(from.map((still, index) => findPairs(still, wanted[index])));
-  return pairs.length > 0 ? matchCameras(join(pairs.map((pair) => pair.from)), join(pairs.map((pair) => pair.to)), true) : matchCameras(pickColors(from), pickColors(wanted));
-};
-
 type Changes = ReadonlyMap<string, Grade>;
 
 export const applyGrades = (timeline: Timeline, grades: Changes): Timeline =>
   [...grades].reduce((current, [id, grade]) => changeClip(current, id, (clip) => ({ grade: cleanGrade(grade), keys: withoutKeys(clip, GRADES) })), timeline);
-
-/** One tap for one clip or for many. */
-export const fixAll = async (timeline: Timeline, clips: readonly Clip[], getMedia: (clip: Clip) => Media | undefined): Promise<Changes> => {
-  const grades = new Map<string, Grade>();
-  for (const clip of clips) {
-    const media = getMedia(clip);
-    const grade = media && (await fixLight(timeline, clip, media));
-    if (grade) {
-      grades.set(clip.id, grade);
-    }
-  }
-  return grades;
-};
 
 /** Makes the other clips look like they belong to the same film as this one. */
 export const matchAll = async (timeline: Timeline, model: Clip, clips: readonly Clip[], getMedia: (clip: Clip) => Media | undefined): Promise<Changes> => {

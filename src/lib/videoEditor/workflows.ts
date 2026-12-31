@@ -1,6 +1,7 @@
 import { omit } from 'lodash-es';
 import { atom } from 'nanostores';
 import { $luts, shareLut, toLookId } from './luts';
+import { replaceMatches } from './oldSteps';
 import type { ColorStep, ColorStepKind } from './types';
 
 /** Color steps to start from, with or without their LUTs and values. */
@@ -24,7 +25,7 @@ const KEY = 'everspass-color-workflows';
 const readSaved = (): Workflow[] => {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(saved) ? saved : [];
+    return Array.isArray(saved) ? (saved as Workflow[]).map((workflow) => ({ ...workflow, steps: replaceMatches(workflow.steps) })) : [];
   } catch {
     return [];
   }

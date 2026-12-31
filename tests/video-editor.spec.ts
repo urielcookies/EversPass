@@ -10,6 +10,9 @@ const start = async (page: Page, address = '/video-editor', title = 'Video Edito
 /** A clip that was moved or removed leaves a fading copy behind for a moment, which doesn't count. */
 const getClips = (page: Page, name: string) => page.getByRole('region', { name: 'Timeline' }).locator(`[aria-label^="${name},"]:not([data-leaving])`);
 
+/** The tools of the pro mode are in groups, and only one shows. */
+const openGroup = (page: Page, name: string) => page.locator('[data-tool-panel]').getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name, exact: true }).click();
+
 const openTab = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name, exact: true }).click();
 
@@ -230,6 +233,7 @@ test('a slider only follows a finger that goes sideways', async ({ page }, { pro
   const clip = (await getClips(page, 'clip.mp4').boundingBox())!;
   await page.touchscreen.tap(clip.x + 60, clip.y + clip.height / 2);
   await openTab(page, 'Edit');
+  await page.locator('[data-tool-panel], [data-video-tools]').getByText('Sound', { exact: true }).first().click();
   await page.getByRole('button', { name: 'Volume', exact: true }).click();
   const slider = page.getByRole('slider').first();
   await expect(slider).toHaveValue('1');
@@ -551,6 +555,7 @@ test('a LUT is only for its project until someone wants it everywhere', async ({
   const dialog = page.getByRole('dialog', { name: 'My LUTs' });
   const openLuts = async () => {
     await openTab(page, 'Color');
+    await openGroup(page, 'Look');
     await page.getByRole('button', { name: 'My LUTs', exact: true }).click();
     await expect(dialog).toBeVisible();
   };
@@ -604,8 +609,9 @@ test('the color of a clip can be saved and used again', async ({ page }, { proje
   await openTab(page, 'Color');
   await getClips(page, 'clip.mp4').click();
   const steps = page.locator('[data-step]');
-  const light = page.getByRole('slider', { name: /^Exposure/ });
-  await page.getByRole('button', { name: 'Adjust', exact: true }).click();
+  const values = page.locator('[data-part="steps"]');
+  const light = values.getByRole('slider', { name: /^Exposure/ });
+  await values.getByRole('button', { name: 'Adjust', exact: true }).click();
   await light.fill('1.5');
   await page.getByRole('button', { name: 'Save color' }).click();
   await page.getByRole('textbox', { name: 'Name of this color' }).fill('Sunny');
@@ -637,6 +643,7 @@ test('a style without a title leaves no empty row behind', async ({ page }, { pr
   await openTab(page, 'Edit');
   const rows = page.locator('[data-row="text"]');
   for (const { words, count } of [{ words: 'Our day', count: 1 }, { words: '', count: 0 }]) {
+    await openGroup(page, 'Effects');
     await page.getByRole('button', { name: 'Styles', exact: true }).click();
     await page.getByRole('dialog').getByRole('textbox', { name: /^(Title|Write your title)$/ }).fill(words);
     await page.getByRole('dialog').getByRole('button', { name: 'Make my video' }).click();
@@ -654,6 +661,7 @@ test('a point shows its time while it is dragged', async ({ page }, { project })
   await page.mouse.click(clip.x + clip.width / 2, clip.y + clip.height / 2);
   await openTab(page, 'Edit');
   if (!(await page.getByRole('button', { name: 'Fade in' }).first().isVisible())) {
+    await openGroup(page, 'Effects');
     await page.getByRole('button', { name: 'Opacity and fades', exact: true }).click();
   }
   await page.getByRole('button', { name: 'Fade in' }).first().click();
@@ -674,20 +682,24 @@ test('a point shows its time while it is dragged', async ({ page }, { project })
   await expect(time).toHaveCount(0);
 });
 
-test('the tools of Pro have titles, and opacity and fades are one tool', async ({ page }, { project }) => {
-  test.skip(['phone', 'tablet'].includes(project.name), 'Only Pro has titles above its tools');
+test('the tools of Pro are in groups, and opacity and fades are one tool', async ({ page }, { project }) => {
+  test.skip(['phone', 'tablet'].includes(project.name), 'Only Pro has groups');
   await makeVideo(page, 'clip.mp4');
   await openTab(page, 'Edit');
-  const getTool = (section: string, name: string) => page.locator('[data-tool-panel]').getByRole('group', { name: section, exact: true }).getByRole('button', { name, exact: true });
-  await expect(getTool('Add', 'Title')).toBeVisible();
-  await expect(getTool('Whole video', 'Fades')).toBeAttached();
+  const getTool = async (group: string, name: string) => {
+    await openGroup(page, group);
+    return page.locator('[data-work-tools]').getByRole('button', { name, exact: true });
+  };
+  await expect(await getTool('Add', 'Title')).toBeVisible();
+  await expect(await getTool('Effects', 'Fades')).toBeAttached();
 
   const clip = (await getClips(page, 'clip.mp4').boundingBox())!;
   await page.mouse.click(clip.x + clip.width / 2, clip.y + clip.height / 2);
-  await expect(getTool('Cut', 'Split')).toBeVisible();
-  await expect(getTool('Sound', 'Volume')).toBeAttached();
-  await expect(getTool('Picture', 'Opacity')).toHaveCount(0);
-  await getTool('Picture', 'Opacity and fades').click();
+  await expect(page.getByRole('button', { name: 'This clip', exact: true }).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Split', exact: true }).first()).toBeVisible();
+  await expect(await getTool('Sound', 'Volume')).toBeAttached();
+  await expect(await getTool('Effects', 'Opacity')).toHaveCount(0);
+  await (await getTool('Effects', 'Opacity and fades')).click();
   const opacity = page.getByRole('slider', { name: /^Opacity/ });
   await expect(opacity).toBeInViewport();
   const picture = page.getByRole('group', { name: 'Picture', exact: true }).getByRole('button', { name: 'Fade in' });
@@ -854,9 +866,7 @@ test('Reset in Color takes the look, the LUT and every color off one clip', asyn
   await expect(reset).toBeDisabled();
   const isPro = (await page.getByRole('button', { name: 'Pro', exact: true }).getAttribute('aria-pressed')) === 'true';
   if (isPro) {
-    const steps = page.getByRole('button', { name: 'Color steps', exact: true });
-    await steps.first().click();
-    await page.getByRole('button', { name: 'LUT or look', exact: true }).click();
+    await openGroup(page, 'Look');
   }
   const look = page.getByRole('button', { name: 'Golden', exact: true }).first();
   await look.click();
@@ -896,9 +906,10 @@ test('a transition starts at 1 second, keeps its time and can be typed', async (
   await expect(takes.getByText(/half of the shorter clip/)).toBeVisible();
   await expect(time).toHaveText('1.5s');
 
-  await page.getByRole('button', { name: 'Select nothing' }).click();
+  await page.getByRole('button', { name: 'Whole video', exact: true }).first().click();
   const black = page.getByRole('group', { name: 'Goes to black' });
   if (await black.isHidden()) {
+    await openGroup(page, 'Effects');
     await page.getByRole('button', { name: 'Fades', exact: true }).click();
   }
   await type(black, '3,5');

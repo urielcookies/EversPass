@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { atom } from 'nanostores';
 import { Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAwake } from '@/hooks/useAwake';
@@ -33,6 +34,9 @@ interface BehindToolProps {
   /** Missing when the title isn't behind anything yet. */
   onRemove?: () => void;
 }
+
+/** Where someone tapped before this opened, so they don't have to do it again. */
+export const $firstTap = atom<Point | null>(null);
 
 interface Tap {
   /** Where it was in the preview, and in the clip's own picture. */
@@ -153,19 +157,31 @@ const BehindTool = ({ heading, timeline, title, start, byId, getOpen, player, fr
   };
 
   const canTap = step === 'tapping' && !isChoosing && mediaId !== undefined && problem === null;
-  const tap = (event: PointerEvent<HTMLElement>) => {
+  const tapAt = (shown: Point) => {
     const media = clip && byId[clip.mediaId];
     if (!canTap || !media) {
       return;
     }
-    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
-    const shown = { x: (event.clientX - left) / width, y: (event.clientY - top) / height };
     const inPicture = findTapped(timeline, clip, media, getOpen(clip.mediaId), settled, shown);
     // Black bars beside a picture aren't part of it
     if (Math.min(inPicture.x, inPicture.y) >= 0 && Math.max(inPicture.x, inPicture.y) <= 1) {
       void choose([...taps, { shown, inPicture }]);
     }
   };
+  const tap = (event: PointerEvent<HTMLElement>) => {
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    tapAt({ x: (event.clientX - left) / width, y: (event.clientY - top) / height });
+  };
+  const firstTapRef = useRef($firstTap.get());
+  useEffect(() => $firstTap.set(null), []);
+  useEffect(() => {
+    if (canTap && firstTapRef.current) {
+      tapAt(firstTapRef.current);
+      firstTapRef.current = null;
+    }
+    // Once, as soon as the picture was looked at
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canTap]);
 
   const finish = async () => {
     const follower = followerRef.current;

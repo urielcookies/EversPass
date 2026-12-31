@@ -69,7 +69,7 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setT
 
 /** Plays a timeline. The sound keeps the time, and pictures follow it. */
 /** What only changes how a video looks, so it can go on playing. */
-const LOOKS_ONLY = ['look', 'match', 'camera', 'grade', 'steps', 'view', 'fit', 'zoom', 'steady', 'keep', 'place', 'opacity', 'blur', 'crop', 'text'] as const;
+const LOOKS_ONLY = ['look', 'camera', 'grade', 'steps', 'view', 'fit', 'zoom', 'steady', 'keep', 'place', 'opacity', 'blur', 'crop', 'text'] as const;
 
 const playsTheSame = (before: Timeline, after: Timeline): boolean =>
   before.shape === after.shape &&
@@ -811,6 +811,13 @@ export class Player {
         return this.art.getPhoto(this.getMedia(layer.mediaId)) ?? (cell && this.getCell(cell));
       },
     });
+  }
+
+  /** Waits until the picture that stands still is up to date. */
+  async whenDrawn(): Promise<void> {
+    while (this.isDrawing) {
+      await new Promise(requestAnimationFrame);
+    }
   }
 
   private async drawStill(): Promise<void> {

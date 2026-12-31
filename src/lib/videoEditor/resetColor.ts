@@ -1,6 +1,6 @@
 import { isEmpty, isEqual, isUndefined, omit, omitBy } from 'lodash-es';
 import { GRADES } from './keyPoints';
-import { getCamera, getLog } from './looks';
+import { getCamera } from './looks';
 import type { Clip, LogKind, Look, Timeline } from './types';
 
 /** Keeps the color of the whole video away from one clip. */
@@ -16,8 +16,7 @@ export const resetColor = (timeline: Timeline, id: string, log: LogKind | null |
   const next: Clip = {
     ...clip,
     look: timeline.look?.id ? NONE : undefined,
-    camera: timeline.camera?.id && getLog({ ...clip, match: undefined }, log) ? NONE : undefined,
-    match: undefined,
+    camera: timeline.camera?.id && log ? NONE : undefined,
     grade: undefined,
     steps: undefined,
     keys: isEmpty(keys) ? undefined : keys,

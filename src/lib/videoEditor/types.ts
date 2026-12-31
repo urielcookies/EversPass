@@ -122,16 +122,6 @@ export interface Look {
   strength: number;
 }
 
-/** Makes what one camera filmed look like it came from another one. It comes before everything else. */
-export interface CameraMatch {
-  /** The other camera's name, or null when its files don't say it. */
-  to: string | null;
-  /** How strong each part of the change is, for red, green and blue. */
-  factors: readonly (readonly number[])[];
-  /** How the other camera films, because that's how these clips look now. */
-  log?: LogKind;
-}
-
 /** How much of a color is added to the dark, middle or bright parts, as red, green and blue from -1 to 1. */
 export type Wheel = readonly [number, number, number];
 
@@ -170,11 +160,11 @@ export interface ColorSwap {
   softness: number;
 }
 
-export type ColorStepKind = 'match' | 'camera' | 'adjust' | 'look' | 'swap';
+export type ColorStepKind = 'camera' | 'adjust' | 'look' | 'swap';
 
 /** One step of color work. They happen in their order, and each one gets what the one before it made. */
 export interface ColorStep {
-  /** The kind itself for the step that uses the clip's own match, camera, grade or look, or the look of the whole video. */
+  /** The kind itself for the step that uses the clip's own camera, grade or look, or the look of the whole video. */
   id: string;
   kind: ColorStepKind;
   /** What someone called it. */
@@ -326,7 +316,6 @@ export interface Clip {
   /** What a title is behind, as the ids of cutouts. A title over several clips can have one for each. */
   behind?: string[];
   look?: Look;
-  match?: CameraMatch;
   /** Turns what the camera filmed into normal colors. It comes before all other color work. */
   camera?: Look;
   grade?: Grade;

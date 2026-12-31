@@ -1,7 +1,6 @@
 import { compact, isEmpty, mapValues, omit, pick } from 'lodash-es';
 import type { ColorStage } from './compositor';
 import type { Lut, LutTable } from './cube';
-import { getMatchTable } from './cameraMatch';
 import { getSwapTable, USUAL_SWAP } from './colorSwap';
 import { cleanGrade } from './grade';
 import { withoutKeys } from './keyPoints';
@@ -36,7 +35,7 @@ const getUsualSteps = (clip: Clip, camera: Look | undefined): ColorStep[] => {
     : hasPoints(clip, TONES)
       ? [lights && { id: OTHER, kind: 'adjust' as const, grade: lights }, own]
       : [hasLights && own, { id: OTHER, kind: 'adjust' as const, grade: tones }];
-  return compact([clip.match && toOwn('match'), before, camera?.id && toOwn('camera'), after, clip.look?.id && toOwn('look')]);
+  return compact([before, camera?.id && toOwn('camera'), after, clip.look?.id && toOwn('look')]);
 };
 
 /** The steps of a clip, with a place for what other tools gave it since. */
@@ -45,13 +44,9 @@ export const getClipSteps = (clip: Clip, camera: Look | undefined): ColorStep[] 
     return getUsualSteps(clip, camera);
   }
   const missing = (kind: ColorStepKind, has: unknown) => (has && !clip.steps?.some(({ id }) => id === kind) ? [toOwn(kind)] : []);
-  const afterMatch = clip.steps.findLastIndex(({ kind }) => kind === 'match') + 1;
-  const [first, rest] = [clip.steps.slice(0, afterMatch), clip.steps.slice(afterMatch)];
-  const beforeLook = rest.findIndex(({ kind }) => kind === 'look');
-  const [middle, last] = beforeLook < 0 ? [rest, []] : [rest.slice(0, beforeLook), rest.slice(beforeLook)];
+  const beforeLook = clip.steps.findIndex(({ kind }) => kind === 'look');
+  const [middle, last] = beforeLook < 0 ? [clip.steps, []] : [clip.steps.slice(0, beforeLook), clip.steps.slice(beforeLook)];
   return [
-    ...missing('match', clip.match),
-    ...first,
     ...missing('adjust', getLights(clip.grade) ?? getTones(clip.grade)),
     ...middle,
     ...missing('camera', camera?.id),
@@ -93,11 +88,10 @@ type Work = { only?: StepArea } & ({ kind: 'lut'; lut: LutTable; strength: numbe
 
 /** The painter does these in one go, in this order. */
 const LUT_PLACES = [
-  { place: 0, name: 'match' },
-  { place: 2, name: 'camera' },
-  { place: 4, name: 'table' },
+  { place: 1, name: 'camera' },
+  { place: 3, name: 'table' },
 ] as const;
-const [LIGHT_PLACE, TONE_PLACE, LOOK_PLACE] = [1, 3, 5];
+const [LIGHT_PLACE, TONE_PLACE, LOOK_PLACE] = [0, 2, 4];
 
 /** Fits the work into as few goes as possible. Most videos need only one. */
 export const toStages = (works: Work[], isLog: boolean): ColorStage[] => {
@@ -107,7 +101,7 @@ export const toStages = (works: Work[], isLog: boolean): ColorStage[] => {
     const isElsewhere = work.only !== stages[stages.length - 1]?.only;
     last = isElsewhere ? LOOK_PLACE : last;
     const next = work.kind === 'lut' ? LUT_PLACES.find(({ place }) => place > last) : undefined;
-    const place = work.kind === 'light' ? LIGHT_PLACE : work.kind === 'tone' ? TONE_PLACE : work.kind === 'look' ? LOOK_PLACE : (next?.place ?? 0);
+    const place = work.kind === 'light' ? LIGHT_PLACE : work.kind === 'tone' ? TONE_PLACE : work.kind === 'look' ? LOOK_PLACE : (next ?? LUT_PLACES[0]).place;
     if (place <= last || (work.kind === 'lut' && !next)) {
       stages.push({ isLog, ...(work.only && { only: work.only }) });
     }
@@ -115,7 +109,7 @@ export const toStages = (works: Work[], isLog: boolean): ColorStage[] => {
     last = place;
     switch (work.kind) {
       case 'lut':
-        stage[next?.name ?? 'match'] = { lut: work.lut, strength: work.strength };
+        stage[(next ?? LUT_PLACES[0]).name] = { lut: work.lut, strength: work.strength };
         break;
       case 'light':
         stage.isLog = work.isLog;
@@ -156,13 +150,6 @@ export const getStages = (timeline: Timeline, source: Clip, { log: filmed, camer
       const grade = scaleGrade((isOwn(step) ? clip.grade : step.grade) ?? {}, step.strength ?? 1);
       const [lights, tones] = [getLights(grade), getTones(grade)];
       return [...(lights ? [{ kind: 'light' as const, grade: lights, isLog: log !== undefined }] : []), ...(tones ? [{ kind: 'tone' as const, grade: tones }] : [])];
-    }
-    if (step.kind === 'match' && isOwn(step)) {
-      if (!clip.match) {
-        return [];
-      }
-      log = clip.match.log;
-      return [{ kind: 'lut', lut: getMatchTable(clip.match), strength: 1 }];
     }
     if (step.kind === 'swap') {
       const strength = step.strength ?? 1;
