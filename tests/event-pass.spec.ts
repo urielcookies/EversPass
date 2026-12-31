@@ -301,6 +301,23 @@ for (const [who, album] of CANNOT_KEEP) {
   });
 }
 
+for (const [language, albums] of [['en', '/albums'], ['es', '/es/albums']]) {
+  test(`a link to an album asks to log in first, and then opens that album (${language})`, async ({ page }) => {
+    await page.context().addCookies([{ name: 'everspass-lang', value: language, url: 'http://localhost' }]);
+    await page.goto(`/app/albums/photos/${ALBUM}`);
+    // The real login code answers that nobody is logged in, and its stand-in doesn't know yet
+    await page.waitForFunction(() => (window as unknown as { Clerk?: { loaded: boolean } }).Clerk?.loaded);
+    await page.evaluate(() => {
+      const site = window as unknown as { Clerk: object };
+      site.Clerk = new Proxy(site.Clerk, { get: (all, name) => (name === 'user' ? null : Reflect.get(all, name)) });
+    });
+    await expect.poll(() => page.evaluate(() => (window as unknown as { askedToSignIn?: object }).askedToSignIn))
+      .toMatchObject({ fallbackRedirectUrl: `/app/albums/photos/${ALBUM}`, signUpFallbackRedirectUrl: `/app/albums/photos/${ALBUM}` });
+    const { pathname, search } = new URL(page.url());
+    expect([pathname, search]).toEqual([albums, '']);
+  });
+}
+
 test('the offer is in Spanish on the Spanish site', async ({ page }) => {
   await openAlbum(page, {}, '/es');
   await expect(page.getByText('Conserva este álbum hasta 90 días')).toBeVisible();

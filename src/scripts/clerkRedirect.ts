@@ -1,4 +1,5 @@
 import { getBasePath } from '@/i18n';
+import { signInAppearance } from '@/lib/signInAppearance';
 
 declare global {
   interface Window {
@@ -59,10 +60,30 @@ async function checkUserAndRedirect(): Promise<void> {
       handleAuthenticatedUser();
     } else {
       console.log('User not authenticated, staying on current page');
+      askToLogIn();
     }
   } catch (e) {
     console.error('Error loading Clerk user:', e);
   }
+}
+
+/** The album that someone opened a link to without being logged in, for example from an email. */
+let askedAlbum: string | null = null;
+
+/** Read right away, because the albums page clears its address. */
+function takeAskedAlbum(): void {
+  const { pathname, search } = window.location;
+  const albumId = new URLSearchParams(search).get('album');
+  askedAlbum = getBasePath(pathname) === '/albums' && albumId && /^[\w-]+$/.test(albumId) ? albumId : null;
+}
+
+function askToLogIn(): void {
+  if (!askedAlbum) {
+    return;
+  }
+  const albumPath = `/app/albums/photos/${askedAlbum}`;
+  askedAlbum = null;
+  window.Clerk?.openSignIn({ fallbackRedirectUrl: albumPath, signUpFallbackRedirectUrl: albumPath, appearance: signInAppearance });
 }
 
 function handleAuthenticatedUser(): void {
@@ -100,6 +121,7 @@ function handleAuthenticatedUser(): void {
 }
 
 export function initClerkRedirect(): void {
+  takeAskedAlbum();
   // Wait for Clerk to be truly ready (including the dev warning you see)
   waitForClerkFullyLoaded(checkUserAndRedirect);
   // Moving between pages doesn't run this script again

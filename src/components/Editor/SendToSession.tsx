@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { getFreeStorageGB, getStorageLimitGB, maxSessions } from '@/lib/constants';
 import { countKnownAlbums } from '@/lib/knownAlbums';
+import { signInAppearance } from '@/lib/signInAppearance';
 import {
   getKnownChoices,
   getLocalDeviceId,
@@ -34,17 +35,6 @@ const MB = 1024 ** 2;
 const MAX_PLACEHOLDERS = 4;
 const noteClass = 'text-sm text-slate-600 dark:text-slate-400';
 const linkButtonClass = 'font-medium underline underline-offset-2';
-
-const signInAppearance = {
-  variables: {
-    colorPrimary: '#2f6a48',
-    colorBackground: 'var(--clerk-bg)',
-    colorInputBackground: 'var(--clerk-input-bg)',
-    colorInputText: 'var(--clerk-text)',
-    colorText: 'var(--clerk-text)',
-    borderRadius: '0.5rem',
-  },
-};
 
 /** Kept until the page is reloaded, so a link is only pasted once. */
 let rememberedLink: SessionLink | null = null;
