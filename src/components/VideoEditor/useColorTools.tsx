@@ -297,7 +297,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   /** Creative looks are made for clips that already have their real colors. */
   const remindCamera = (which: Clip[]) => {
     if (which.some(isGray)) {
-      onMessage('Some clips are still gray. Choose their LUT in Camera first.');
+      onMessage('Some clips are still gray. Choose their base LUT first.');
     }
   };
 
@@ -349,7 +349,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
 
   const trays: Record<ColorTray, () => Omit<ToolTray, 'onClose'>> = {
     camera: () => ({
-      title: t('Camera'),
+      title: t('Base LUT'),
       content: withStrength(
         <div className={TRAY_ROW}>
           {kind && (
@@ -378,7 +378,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
           <div className="min-w-0 flex-1">
             <Chips<string>
               isRow
-              label={t('Camera')}
+              label={t('Base LUT')}
               items={[...getCameraItems(camera?.id === STANDARD || forCamera.some(isLog)), addItem]}
               value={camera?.id ?? ''}
               onChange={(id) => (id === ADD ? pickLut(chooseCamera, true) : chooseCamera(id))}
@@ -444,7 +444,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
       </div>
     ),
   });
-  const cameraTool: Tool = { label: 'Camera', icon: Camera, onClick: () => setTray('camera'), isDisabled: isEmpty };
+  const cameraTool: Tool = { label: 'Base LUT', icon: Camera, onClick: () => setTray('camera'), isDisabled: isEmpty };
   const beforeTool: Tool = { label: 'Before', icon: Eye, onClick: () => onCompare(!isComparing), isOn: isComparing, isDisabled: isEmpty };
   const withoutColor = target ? resetColor(timeline, target.id, getMedia(target)?.log) : resetWholeColor(timeline);
   const resetTool: Tool = {
@@ -464,7 +464,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
         timeline.steps?.length || timeline.cameraSteps?.length
           ? 'The colors of this clip are reset. The color steps of the whole video stayed. Undo brings your changes back.'
           : hasCameraLut(timeline, target, log)
-            ? 'The colors of this clip are reset, and its camera LUT is gone too. Undo brings them back.'
+            ? 'The colors of this clip are reset, and its base LUT is gone too. Undo brings them back.'
             : 'The colors of this clip are reset. Undo brings them back.',
       );
       change((current) => resetColor(current, target.id, log));

@@ -602,7 +602,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const withoutHidden = <T extends Tool>(items: T[]): T[] => items.filter(({ label }) => !hiddenTools.includes(label));
   const reset = (clip: Clip) => {
     change((current) => resetClip(current, clip.id));
-    onMessage(clip.camera?.id ? 'This clip is back to normal. Its cuts and its camera LUT stayed. Undo brings your changes back.' : 'This clip is back to normal. Its cuts stayed. Undo brings your changes back.');
+    onMessage(clip.camera?.id ? 'This clip is back to normal. Its cuts and its base LUT stayed. Undo brings your changes back.' : 'This clip is back to normal. Its cuts stayed. Undo brings your changes back.');
   };
   const splitTool: Tool = { label: 'Split', icon: SquareSplitHorizontal, onClick: options.onSplit, isDisabled: isEmpty };
   const deleteTool: Tool = { label: 'Delete', icon: Trash2, onClick: options.onDelete, isRed: true };

@@ -78,7 +78,7 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Save as text template', icon: Bookmark, page: 'edit', ...pro('title'), isOptional: true, words: 'title keep reuse plantilla guardar titulo' },
   { name: 'My text templates', labels: ['My text templates', 'Title'], icon: Bookmark, page: 'edit', ...pro('whole'), words: 'title saved reuse load plantillas guardadas titulo' },
   { name: 'Look', icon: Images, page: 'color', needs: ['clip', 'whole'], isTab: true, words: 'filter film lut creative aspecto filtro pelicula' },
-  { name: 'Camera', icon: Camera, page: 'color', needs: ['clip', 'whole'], isTab: true, words: 'log slog s-log lut sony camara' },
+  { name: 'Base LUT', icon: Camera, page: 'color', needs: ['clip', 'whole'], isTab: true, words: 'camera log slog s-log lut sony camara' },
   { name: 'Adjust', icon: SlidersHorizontal, page: 'color', ...pro('clip', 'whole'), words: 'exposure contrast warmth saturation color highlights shadows tint grade ajustar exposicion contraste calidez temperatura saturacion luces sombras' },
   { name: 'Wheels', icon: Palette, page: 'color', ...pro('clip', 'whole'), words: 'color wheels shadows midtones highlights lift gamma gain ruedas de color sombras medios luces' },
   { name: 'Curves', icon: Spline, page: 'color', ...pro('clip', 'whole'), words: 'curve rgb red green blue contrast curvas rojo verde azul contraste' },

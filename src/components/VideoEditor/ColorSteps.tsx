@@ -28,9 +28,9 @@ import { startLook, type ColorTools } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 const KINDS: Record<ColorStepKind, { name: string; icon: LucideIcon }> = {
-  camera: { name: 'Camera LUT', icon: Camera },
+  camera: { name: 'Base LUT', icon: Camera },
   adjust: { name: 'Adjust', icon: SlidersHorizontal },
-  look: { name: 'LUT or look', icon: Palette },
+  look: { name: 'Creative LUT', icon: Palette },
   swap: { name: 'Change a color', icon: PaintRoller },
 };
 const KIND_ORDER: ColorStepKind[] = ['camera', 'adjust', 'look', 'swap'];
@@ -376,7 +376,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       {(chosen.kind === 'adjust' || chosen.kind === 'swap') && isClip && getCameraSteps(timeline, clip.mediaId).length > 0 && (
         <Chips<string>
           label={t('When it happens')}
-          items={[{ value: 'before', name: t('Before the camera LUT') }, { value: 'after', name: t('After the LUT') }]}
+          items={[{ value: 'before', name: t('Before the base LUT') }, { value: 'after', name: t('After the base LUT') }]}
           value={chosen.isAfter ? 'after' : 'before'}
           onChange={(value) => updateStep(chosen.id, { isAfter: value === 'after' || undefined })}
         />
@@ -416,7 +416,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       {!isClip && <p className="text-xs text-slate-600 dark:text-slate-400">{isWhole ? t('For every clip, after everything else.') : t('For all {count} clips of {name}, after the steps of each clip.', { count: kind?.clips.length ?? 0, name: kind ? tools.nameKind(kind) : '' })}</p>}
       {doubled.length > 0 && (
         <div className="space-y-2 rounded-md bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
-          <p>{t('{count} of these clips have a camera LUT of their own, so they get two.', { count: doubled.length })}</p>
+          <p>{t('{count} of these clips have a base LUT of their own, so they get two.', { count: doubled.length })}</p>
           <Button
             variant="secondary-cta"
             className="h-9 w-full"

@@ -39,11 +39,11 @@ test('what someone saves is only for its project, unless Settings say something 
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('region', { name: 'Where to save' });
-  for (const name of ['New text templates', 'New camera LUTs', 'New creative LUTs']) {
+  for (const name of ['New text templates', 'New base LUTs', 'New creative LUTs']) {
     await expect(settings.getByRole('group', { name }).getByRole('button', { name: 'Only this project' })).toHaveAttribute('aria-pressed', 'true');
   }
   await settings.getByRole('group', { name: 'New text templates' }).getByRole('button', { name: 'All projects' }).click();
-  await settings.getByRole('group', { name: 'New camera LUTs' }).getByRole('button', { name: 'All projects' }).click();
+  await settings.getByRole('group', { name: 'New base LUTs' }).getByRole('button', { name: 'All projects' }).click();
   await page.keyboard.press('Escape');
   await page.keyboard.press('End');
   await saveTemplate(page, 'Everywhere');
@@ -51,7 +51,7 @@ test('what someone saves is only for its project, unless Settings say something 
   await openTab(page, 'Color');
   await page.locator('[data-clip][aria-label^="clip.mp4,"]').click();
   const steps = page.locator('[data-part="steps"]');
-  await steps.getByRole('button', { name: /^Camera/ }).last().click();
+  await steps.getByRole('button', { name: /^Base LUT/ }).last().click();
   await addCube(page, 'MyCamera', '0.2');
   await expect(steps.getByRole('button', { name: 'MyCamera' }).first()).toBeVisible();
   await page.keyboard.press('Escape');

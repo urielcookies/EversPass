@@ -22,7 +22,7 @@ test.describe('what undo says', () => {
     expect(change({ effect: { id: 'glitch', strength: 0.6 } })).toBe('Effect');
     expect(change({ grade: { exposure: 1 } })).toBe('Exposure');
     expect(change({ grade: { exposure: 1, contrast: 0.2 } })).toBe('Adjust');
-    expect(change({ steps: [{ id: 'a', kind: 'look', look: { id: 'golden', strength: 1 } }] })).toBe('LUT or look');
+    expect(change({ steps: [{ id: 'a', kind: 'look', look: { id: 'golden', strength: 1 } }] })).toBe('Creative LUT');
     expect(change({ steps: [{ id: 'a', kind: 'swap' }] })).toBe('Change a color');
     expect(change({ speed: 2, duration: toTicks(3) })).toBe('Speed');
   });

@@ -15,7 +15,7 @@ const GRADE_NAMES: Partial<Record<keyof Grade, string>> = {
   bright: 'Color wheels',
   curves: 'Curves',
 };
-const STEP_NAMES: Record<ColorStep['kind'], string> = { camera: 'Camera LUT', adjust: 'Adjust', look: 'LUT or look', swap: 'Change a color' };
+const STEP_NAMES: Record<ColorStep['kind'], string> = { camera: 'Base LUT', adjust: 'Adjust', look: 'Creative LUT', swap: 'Change a color' };
 
 /** What a change of a clip is called. The first one that fits counts, because many tools also move the clip or change its length. */
 const CLIP_NAMES: [name: string, keys: (keyof Clip)[]][] = [
@@ -28,8 +28,8 @@ const CLIP_NAMES: [name: string, keys: (keyof Clip)[]][] = [
   ['Stabilize', ['steady']],
   ['Keep in place', ['keep']],
   ['Behind something', ['behind']],
-  ['Camera LUT', ['camera']],
-  ['LUT or look', ['look']],
+  ['Base LUT', ['camera']],
+  ['Creative LUT', ['look']],
   ['Hear this clip', ['isHeard']],
   ['Clean voice', ['hasCleanVoice']],
   ['Volume', ['volume']],
@@ -124,8 +124,8 @@ export const describeChange = (before: Timeline, after: Timeline): string => {
   }
   const whole: [name: string, isChanged: boolean][] = [
     ['Color steps', !isEqual(before.cameraSteps, after.cameraSteps)],
-    ['Camera LUT', !isEqual(before.camera, after.camera)],
-    ['LUT or look', !isEqual(before.look, after.look)],
+    ['Base LUT', !isEqual(before.camera, after.camera)],
+    ['Creative LUT', !isEqual(before.look, after.look)],
     ['Song volume', before.songUnder !== after.songUnder],
     ['Fades', before.fadeIn !== after.fadeIn || before.fadeOut !== after.fadeOut],
     ['Shape', before.shape !== after.shape],

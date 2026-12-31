@@ -53,7 +53,7 @@ const SavePlaceRows = () => {
     <section aria-label={t('Where to save')} className="mb-3 px-2">
       <h3 className="pb-1 text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Where to save')}</h3>
       <div className="space-y-3 py-1">
-        {([['templates', 'New text templates'], ['cameraLuts', 'New camera LUTs'], ['lookLuts', 'New creative LUTs']] as const).map(([what, label]) => (
+        {([['templates', 'New text templates'], ['cameraLuts', 'New base LUTs'], ['lookLuts', 'New creative LUTs']] as const).map(([what, label]) => (
           <div key={what} className="space-y-1.5">
             <p className="text-sm">{t(label)}</p>
             <Chips<SavePlace> label={t(label)} items={items} value={places[what]} onChange={(place) => setSavePlace(what, place)} />
