@@ -147,6 +147,7 @@ import { useToolSearch } from './useToolSearch';
 import TurnNote from './TurnNote';
 import { ColorPicker } from './ColorChange';
 import { $chosenStep, USUAL_EDGE } from './ColorSteps';
+import WatchBar from './WatchBar';
 import type { ValuePart } from './Inspector';
 import { useEditTools, type ObjectPurpose } from './useEditTools';
 import { useMediaQuery } from './useMediaQuery';
@@ -221,20 +222,24 @@ const saveFixedLine = (isFixed: boolean): void => {
 const LINE_STEP = 24;
 const LOWEST_TIMELINE = 72;
 const HEIGHT_KEY = 'everspass-video-editor-timeline-height';
+/** On phones, this much of the video always stays. In pixels. */
+const LOWEST_VIDEO = { upright: 128, sideways: 96 };
+/** How far past its lowest height the timeline is pulled until only the video is left. In pixels. */
+const PULL_AWAY = 36;
 
-const readTimelineHeight = (): number | null => {
+const readTimelineHeight = (key: string): number | null => {
   try {
-    return Number(localStorage.getItem(HEIGHT_KEY)) || null;
+    return Number(localStorage.getItem(key)) || null;
   } catch {
     return null;
   }
 };
-const saveTimelineHeight = (height: number | null): void => {
+const saveTimelineHeight = (key: string, height: number | null): void => {
   try {
     if (height === null) {
-      localStorage.removeItem(HEIGHT_KEY);
+      localStorage.removeItem(key);
     } else {
-      localStorage.setItem(HEIGHT_KEY, String(height));
+      localStorage.setItem(key, String(height));
     }
   } catch {
     // Still used until the page closes
@@ -350,7 +355,18 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   /** Pictures a second of the video, for the clock. */
   const [videoRate, setVideoRate] = useState(30);
   /** How high someone made the timeline, so the video gets the rest. */
-  const [timelineHeight, setTimelineHeight] = useState(readTimelineHeight);
+  // A phone has room for another height than a computer, and another one again when it's turned
+  const heightKey = isSideways ? `${HEIGHT_KEY}-sideways` : isUpright ? `${HEIGHT_KEY}-phone` : HEIGHT_KEY;
+  const [heights, setHeights] = useState<Record<string, number | null>>({});
+  const timelineHeight = heightKey in heights ? heights[heightKey] : readTimelineHeight(heightKey);
+  const setTimelineHeight = (height: number | null) => {
+    setHeights((current) => ({ ...current, [heightKey]: height }));
+    saveTimelineHeight(heightKey, height);
+  };
+  /** Only the video shows, as large as it can be. */
+  const [isWatching, setIsWatching] = useState(false);
+  const [isPulledAway, setIsPulledAway] = useState(false);
+  const stopWatching = useCallback(() => setIsWatching(false), []);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   /** The title whose length someone is changing. */
   const [lengthId, setLengthId] = useState<string | null>(null);
@@ -1758,6 +1774,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const canHidePanel = !isSimple && !isCompact;
   /** Only the tabs stay next to the video. */
   const isPanelHidden = wantsMoreRoom && canHidePanel;
+  const isBare = hidesTools || isWatching;
   /** With room for it, the list takes the place of the video. The timeline stays, to drag files to it. */
   const isWideMedia = !isCompact && !isSimple && !hidesTools && !isPanelHidden && editTools.page === 'media' && media.length > 0;
   const watched = isWideMedia ? media.find(({ id }) => id === pickedId) : undefined;
@@ -2045,45 +2062,71 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     </SidePanel>
   );
   /** The line above the timeline. A higher timeline leaves less for the video. */
-  const lineRef = useRef<{ y: number; height: number } | null>(null);
+  const lineRef = useRef<{ y: number; height: number; highest: number; before: number | null } | null>(null);
   const getTimelineHeight = (): number => barRef.current?.querySelector('section')?.clientHeight ?? 0;
-  const resizeTimeline = (height: number) => {
-    const next = Math.round(clamp(height, LOWEST_TIMELINE, window.innerHeight * 0.7));
-    setTimelineHeight(next);
-    saveTimelineHeight(next);
+  /** On phones it can take all of the video's place, except for a small rest. */
+  const getHighest = (): number => {
+    const room = barRef.current?.parentElement?.querySelector('[data-video-main]')?.clientHeight ?? 0;
+    return isCompact ? getTimelineHeight() + room - (isUpright ? LOWEST_VIDEO.upright : LOWEST_VIDEO.sideways) : window.innerHeight * 0.7;
+  };
+  const resizeTimeline = (height: number, highest = getHighest()) => setTimelineHeight(Math.round(clamp(height, LOWEST_TIMELINE, Math.max(LOWEST_TIMELINE, highest))));
+  const watch = () => {
+    setIsWatching(true);
+    setMenu(null);
   };
   const pressLine = (event: ReactKeyboardEvent) => {
     const way = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0;
     if (way !== 0) {
       event.preventDefault();
-      resizeTimeline(getTimelineHeight() + way * LINE_STEP);
+      if (way < 0 && isCompact && !isEmpty && getTimelineHeight() <= LOWEST_TIMELINE) {
+        watch();
+      } else {
+        resizeTimeline(getTimelineHeight() + way * LINE_STEP);
+      }
     }
   };
-  const resizeLine = !isCompact && (
+  const resizeLine = (
     <div
       role="separator"
       tabIndex={0}
       aria-orientation="horizontal"
       aria-label={t('Height of the timeline')}
       aria-valuenow={timelineHeight ?? undefined}
-      title={t('Drag to make the video larger or smaller. Double click to reset.')}
+      title={isCompact ? undefined : t('Drag to make the video larger or smaller. Double click to reset.')}
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
         if (event.button === 0) {
           event.currentTarget.setPointerCapture(event.pointerId);
-          lineRef.current = { y: event.clientY, height: getTimelineHeight() };
+          lineRef.current = { y: event.clientY, height: getTimelineHeight(), highest: getHighest(), before: timelineHeight };
         }
       }}
-      onPointerMove={(event) => lineRef.current && resizeTimeline(lineRef.current.height + lineRef.current.y - event.clientY)}
+      onPointerMove={(event) => {
+        const line = lineRef.current;
+        if (line) {
+          const height = line.height + line.y - event.clientY;
+          resizeTimeline(height, line.highest);
+          setIsPulledAway(isCompact && !isEmpty && height < LOWEST_TIMELINE - PULL_AWAY);
+        }
+      }}
+      onPointerUp={() => {
+        if (isPulledAway && lineRef.current) {
+          // It has the same height as before when the video gets smaller again
+          setTimelineHeight(lineRef.current.before);
+          watch();
+        }
+      }}
       onLostPointerCapture={() => {
         lineRef.current = null;
+        setIsPulledAway(false);
       }}
-      onDoubleClick={() => {
-        setTimelineHeight(null);
-        saveTimelineHeight(null);
-      }}
+      onDoubleClick={() => setTimelineHeight(null)}
       onKeyDown={pressLine}
-      className="group/line absolute inset-x-0 -top-1.5 z-20 h-3 cursor-row-resize touch-none focus-visible:outline-none [@media(pointer:coarse)]:-top-3 [@media(pointer:coarse)]:h-5"
+      className={cn('group/line z-20 cursor-row-resize touch-none focus-visible:outline-none', isUpright ? "relative -mt-1 h-6 shrink-0 before:absolute before:inset-x-0 before:-top-1.5 before:bottom-0 before:content-['']" : 'absolute inset-x-0 -top-1.5 h-3 [@media(pointer:coarse)]:-top-3 [@media(pointer:coarse)]:h-5')}
     >
+      {isPulledAway && (
+        <span role="status" className="pointer-events-none absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-950/85 px-3 py-1.5 text-[13px] font-semibold text-white">
+          {t('Let go to see only the video')}
+        </span>
+      )}
       <span aria-hidden className="absolute inset-x-0 top-1/2 h-0.5 bg-sky-500 opacity-0 transition-opacity group-hover/line:opacity-100 group-focus-visible/line:opacity-100 group-active/line:opacity-100" />
       <span aria-hidden className="absolute left-1/2 top-1/2 h-1 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-400 dark:bg-slate-600" />
     </div>
@@ -2121,16 +2164,16 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       data-guide-wide={isGuideWide || undefined}
       className={cn(
         'editor-layout video-layout fixed inset-0 z-40 bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100',
-        isGuideWide ? 'grid grid-cols-[minmax(0,1fr)_min(26rem,45%)] grid-rows-[auto_minmax(0,1fr)]' : hidesTools || isUpright ? 'flex' : 'grid grid-rows-[auto_minmax(0,1fr)_auto]',
-        !hidesTools && !isUpright && (isSideways ? 'grid-cols-[3.75rem_minmax(0,1fr)]' : 'grid-cols-[4.5rem_minmax(0,1fr)]'),
-        !isSideways && 'flex-col',
+        isGuideWide ? 'grid grid-cols-[minmax(0,1fr)_min(26rem,45%)] grid-rows-[auto_minmax(0,1fr)]' : isBare || isUpright ? 'flex' : 'grid grid-rows-[auto_minmax(0,1fr)_auto]',
+        !isBare && !isUpright && (isSideways ? 'grid-cols-[3.75rem_minmax(0,1fr)]' : 'grid-cols-[4.5rem_minmax(0,1fr)]'),
+        (!isSideways || isWatching) && 'flex-col',
       )}
     >
       <input ref={fileInputRef} type="file" multiple accept={MEDIA_ACCEPT} onChange={handleFiles} className="hidden" />
       <input ref={folderInputRef} type="file" multiple {...{ webkitdirectory: '' }} onChange={handleFolder} className="hidden" />
 
       {isGuideOpen && guide.header}
-      {!hidesTools && (
+      {!isBare && (
         <header className={cn('flex shrink-0 items-center gap-0.5 px-2', !isUpright && 'relative col-span-2 border-b border-slate-200 dark:border-slate-800', isSideways ? 'h-11' : 'h-14 lg:px-3')}>
           {iconButton('All projects', ArrowLeft, () => void close())}
           {fullScreen.canBeFull && (!isSimple || fullScreen.isFull) && iconButton(fullScreen.isFull ? 'Leave full screen' : 'Full screen', fullScreen.isFull ? Minimize : Maximize, fullScreen.toggle)}
@@ -2168,21 +2211,22 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           </div>
         </header>
       )}
-      {!hidesTools && isUpright && guideButton && <div className="flex shrink-0 justify-center px-2 pb-2">{guideButton}</div>}
-      {(!hidesTools || isGuideOpen) && isUpright && loadingNotice}
+      {!isBare && isUpright && guideButton && <div className="flex shrink-0 justify-center px-2 pb-2">{guideButton}</div>}
+      {(!isBare || isGuideOpen) && isUpright && loadingNotice}
 
       <div
         data-video-main
         className={cn(
-          'grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)]',
+          'grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]',
+          isUpright && timelineHeight !== null && !isBare ? 'min-h-32' : 'min-h-0',
           tool?.name === 'tap' && 'hidden',
           isGuideWide && 'col-start-1 row-start-2',
-          !hidesTools && !isUpright && 'col-start-2 row-start-2',
-          !hidesTools && isSideways && 'grid-cols-[minmax(0,1fr)_21rem]',
-          !hidesTools && !isCompact && !isPanelHidden && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
+          !isBare && !isUpright && 'col-start-2 row-start-2',
+          !isBare && isSideways && 'grid-cols-[minmax(0,1fr)_21rem]',
+          !isBare && !isCompact && !isPanelHidden && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
         )}
       >
-        {!isCompact && !hidesTools && !isWideMedia && !isPanelHidden && sidePanel}
+        {!isCompact && !isBare && !isWideMedia && !isPanelHidden && sidePanel}
         {isWideMedia && (
           <section data-video-media aria-label={t('Media')} className="z-[5] col-span-full col-start-1 row-start-1 flex min-h-0 flex-col bg-white dark:bg-slate-950">
             {loadingNotice}
@@ -2212,7 +2256,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
             </div>
           </section>
         )}
-        <div className={cn('relative min-h-0 bg-slate-100 dark:bg-[#0d0f0d]', isSideways ? 'p-1.5' : 'p-2.5 sm:p-4', isWideMedia && 'col-start-2 row-start-1')}>
+        <div className={cn('relative min-h-0 bg-slate-100 dark:bg-[#0d0f0d]', isWatching ? 'p-0' : isSideways ? 'p-1.5' : 'p-2.5 sm:p-4', isUpright && !isBare && 'pb-0 sm:pb-0', isWideMedia && 'col-start-2 row-start-1')}>
           <div ref={stageRef} data-editor-area inert={isWideMedia} className="isolate flex h-full min-h-0 items-center justify-center overflow-hidden">
             <div ref={frameRef} data-editor-frame className="relative" onContextMenu={openPreviewMenu}>
               <canvas ref={canvasRef} aria-label={t('Video preview')} onClick={pressPreview} className={cn('block bg-black motion-safe:transition-opacity motion-safe:duration-300', isEmpty && 'opacity-0')} />
@@ -2224,7 +2268,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                   className={cn('pointer-events-none absolute inset-0 h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-200', !isCovered && 'opacity-0')}
                 />
               )}
-              {selected && !isPlaying && !hidesTools && isMovable && (
+              {selected && !isPlaying && !isBare && isMovable && (
                 <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
                   {(held) => (
                     <FrameBox
@@ -2243,7 +2287,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                   )}
                 </AtRedLine>
               )}
-              {selected?.place && !isPlaying && !hidesTools && !editTools.onPath && (
+              {selected?.place && !isPlaying && !isBare && !editTools.onPath && (
                 <AtRedLine clip={selected} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
                   {(held) => (
                     <LayerBox
@@ -2261,9 +2305,9 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                 <LayerBox clip={guide.titleClip} media={undefined} ratio={ratio} onChange={guide.moveTitle} onDone={endStep} onEdit={null} written={guide.written} />
               )}
               {guide.cover}
-              {!isPlaying && !hidesTools && editTools.zoomFrames}
-              {!hidesTools && <ColorPicker player={player} timeline={shown} getCanvas={getCanvas} />}
-              {editTools.onPath && !hidesTools && <PathDrawer onDone={editTools.onPath} onCancel={editTools.cancelPath} />}
+              {!isPlaying && !isBare && editTools.zoomFrames}
+              {!isBare && <ColorPicker player={player} timeline={shown} getCanvas={getCanvas} />}
+              {editTools.onPath && !isBare && <PathDrawer onDone={editTools.onPath} onCancel={editTools.cancelPath} />}
             </div>
           </div>
           {guide.playButton}
@@ -2296,7 +2340,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
               </Button>
             </div>
           )}
-          {(isGuideWide || (isPanelHidden && !hidesTools)) && <div className="absolute inset-x-0 top-0 z-10 bg-white dark:bg-slate-950">{loadingNotice}</div>}
+          {(isGuideWide || (isPanelHidden && !isBare)) && <div className="absolute inset-x-0 top-0 z-10 bg-white dark:bg-slate-950">{loadingNotice}</div>}
           <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', isWideMedia ? 'bottom-4' : 'top-4')}>
             {progress && (
               <DropIn key="progress">
@@ -2313,7 +2357,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                 </Button>
               </DropIn>
             )}
-            {!progress && !message && !hidesTools && offeredShape && offeredShape !== timeline.shape && (
+            {!progress && !message && !isBare && offeredShape && offeredShape !== timeline.shape && (
               <DropIn key="shape">
                 <p role="status" className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md bg-slate-950/85 py-1 pl-3 text-sm font-medium text-white">
                   {t(offeredShape === 'landscape' ? 'Your clips are landscape.' : 'Your clips are portrait.')}
@@ -2351,14 +2395,14 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
             )}
           </div>
         </div>
-        {editTools.values && !hidesTools && !isPanelHidden && (
+        {editTools.values && !isBare && !isPanelHidden && (
           <aside data-video-values aria-label={t('Every value')} inert={isWideMedia} onScroll={editTools.onValuesScroll} className={cn('min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800', editTools.page !== 'media' && "after:block after:h-[calc(100%-7rem)] after:content-['']", isWideMedia && 'col-start-3 row-start-1')}>
             {editTools.values}
           </aside>
         )}
-        {isSideways && !hidesTools && sidePanel}
+        {isSideways && !isBare && sidePanel}
       </div>
-      {!isUpright && !hidesTools && <SideTabs {...tabs} />}
+      {!isUpright && !isBare && <SideTabs {...tabs} />}
 
       {isGuideOpen && guide.panel}
       {tool?.name === 'pick' && (
@@ -2409,7 +2453,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
         />
       )}
       {!hidesTools && (
-        <div ref={barRef} data-video-tools className={cn('relative flex min-w-0 shrink-0 flex-col', !isUpright && 'col-start-2 row-start-3', isSideways && 'border-t border-slate-200 dark:border-slate-800')}>
+        <div ref={barRef} data-video-tools className={cn('relative min-w-0 flex-col', isWatching ? 'hidden' : 'flex', isUpright && timelineHeight !== null ? 'min-h-0 shrink' : 'shrink-0', !isUpright && 'col-start-2 row-start-3', isSideways && 'border-t border-slate-200 dark:border-slate-800')}>
           {resizeLine}
           {!isSideways && (
             <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
@@ -2458,7 +2502,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
             beatMarks={isSimple ? NO_MARKS : beatMarks}
             stickyMarks={beatMarks}
             isLow={isSideways}
-            height={isCompact ? null : timelineHeight}
+            height={timelineHeight}
             isSimple={isSimple}
             formatClock={formatClock}
             onAddSong={() => void chooseFiles(['audio'], 'song')}
@@ -2475,6 +2519,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           {isUpright && <ToolTabs {...tabs} heading={editTools.heading} tools={editTools.tools} tray={editTools.tray} onClear={editTools.onClear} />}
         </div>
       )}
+
+      {isWatching && !hidesTools && <WatchBar player={player} isPlaying={isPlaying} length={length} getTime={getTime} subscribeTime={subscribeTime} onClose={stopWatching} />}
 
       {askedWay && <TurnNote way={askedWay} canTurn={canTurn} onClose={() => setAskedWay(null)} />}
       {offersPro && !askedWay && <TurnNote way="landscape" canTurn={canTurn} onTurn={() => void chooseMode('pro')} onClose={() => setOffersPro(false)} />}

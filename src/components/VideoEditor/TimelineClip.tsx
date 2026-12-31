@@ -27,6 +27,10 @@ interface TimelineClipProps {
   canChangeRow: boolean;
   /** Where it is being dragged to, in pixels. */
   dragLeft: number | null;
+  /** How far down it is being dragged, in pixels. */
+  dragTop: number;
+  /** A finger picked it up. */
+  isLifted: boolean;
   isStill: boolean;
   /** The part of the timeline on screen, in pixels. */
   visibleFrom: number;
@@ -38,7 +42,7 @@ const HANDLE_CLASS =
 const FULL_HANDLE_CLASS = 'after:h-3/5 after:bg-red-600 dark:after:bg-red-600';
 
 const TimelineClip = memo(
-  ({ clip, media, isMissing, isDrawing, pixelsPerSecond, height, isSelected, isOneOfMany, isLocked, canChangeRow, dragLeft, isStill, visibleFrom, visibleTo }: TimelineClipProps) => {
+  ({ clip, media, isMissing, isDrawing, pixelsPerSecond, height, isSelected, isOneOfMany, isLocked, canChangeRow, dragLeft, dragTop, isLifted, isStill, visibleFrom, visibleTo }: TimelineClipProps) => {
     const { t } = usePageText();
     const left = dragLeft ?? toSeconds(clip.start) * pixelsPerSecond;
     const width = toSeconds(clip.duration) * pixelsPerSecond;
@@ -82,16 +86,18 @@ const TimelineClip = memo(
           dragLeft === null && !isStill && 'transition-[left,width] duration-200 ease-[cubic-bezier(0.3,0.9,0.3,1)] motion-reduce:transition-none',
           dragLeft !== null ? 'z-30 cursor-grabbing' : 'cursor-grab',
           isSelected && 'z-20',
+          isLifted ? 'z-30' : '[[data-lifted]_&]:opacity-35',
           canChangeRow && 'touch-none',
           isLocked && 'cursor-not-allowed saturate-50',
         )}
-        style={{ left, width }}
+        style={{ left, width, transform: dragTop ? `translateY(${dragTop}px)` : undefined }}
       >
         <div
           className={cn(
             'absolute inset-x-px inset-y-0 overflow-hidden rounded-[5px] group-focus-visible:ring-2 group-focus-visible:ring-sky-500',
             isBlock ? 'bg-[#e6d3ee] text-[#4a2b5a] dark:bg-[#4a2f57] dark:text-[#e6d3ee]' : text ? 'bg-amber-200 text-amber-950 dark:bg-amber-900 dark:text-amber-100' : isMusic ? 'bg-sky-200 text-sky-800 dark:bg-sky-800 dark:text-sky-300' : 'bg-slate-200 dark:bg-slate-800',
-            dragLeft !== null && 'scale-[1.03] shadow-2xl',
+            (dragLeft !== null || isLifted) && 'scale-[1.03] shadow-2xl',
+            isLifted && 'motion-safe:transition-transform motion-safe:duration-150',
             isSelected && !isOneOfMany && 'rounded-none',
           )}
         >
