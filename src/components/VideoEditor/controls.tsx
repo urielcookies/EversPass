@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ComponentProps, type PointerEvent, type ReactNode } from 'react';
 import { clamp } from 'lodash-es';
-import type { LucideIcon } from 'lucide-react';
+import { RotateCcw, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
+import Dial, { useDone } from './Dial';
 import { getToolColors } from './toolColors';
 
 export interface Tool {
@@ -243,38 +244,130 @@ interface SliderProps {
   onDone: () => void;
   /** A button next to its number. */
   extra?: ReactNode;
+  /** It's a moment in the video, which people look for on a bar as long as the video. */
+  isMoment?: boolean;
+  /** Says why it can't be more, after someone typed too much. */
+  why?: string;
 }
 
-export const Slider = ({ label, value, min, max, step, usual, format, onChange, onDone, extra }: SliderProps) => {
-  const slider = (
-    <label className="block text-sm">
-      <span className={cn('flex justify-between gap-3', extra && 'pr-7')}>
-        <span>{label}</span>
-        <span className="tabular-nums text-slate-600 dark:text-slate-400">{format(value)}</span>
-      </span>
-      <Range
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        onPointerUp={onDone}
-        onKeyUp={onDone}
-        onDoubleClick={() => {
-          onChange(usual);
-          onDone();
+/** The number in what someone typed or in what is written there, also as minutes and seconds. */
+const readNumber = (text: string): number => {
+  const clean = text.replace(',', '.').replace('−', '-').replace(/[^\d.:-]/g, '');
+  const [minutes, seconds] = clean.split(':');
+  return seconds === undefined ? Number.parseFloat(clean) : Number.parseFloat(minutes) * 60 + Number.parseFloat(seconds);
+};
+
+/** People type what they see, like 50 for half of it. This finds the value that is written like that. */
+const toTypedValue = (typed: string, { min, max, format }: Pick<SliderProps, 'min' | 'max' | 'format'>): number => {
+  const number = readNumber(typed);
+  const factor = (readNumber(format(max)) - readNumber(format(min))) / (max - min);
+  // What is written is rounded, so the factor is never exact
+  return number / (factor > 50 ? 100 : 1);
+};
+
+/** The number of a slider. A tap lets people type another one. */
+const TypedNumber = ({ label, value, min, max, format, onChange, onDone, onTooMuch }: Pick<SliderProps, 'label' | 'value' | 'min' | 'max' | 'format' | 'onChange' | 'onDone'> & { onTooMuch: (isTooMuch: boolean) => void }) => {
+  const { t } = usePageText();
+  const [typed, setTyped] = useState<string | null>(null);
+  const isCanceledRef = useRef(false);
+  const written = format(value).replace(/[^\d.,:+-]/g, '');
+  const numberClass = '-my-1 h-8 min-w-14 rounded px-1.5 text-right text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500';
+  if (typed === null) {
+    return (
+      <button
+        type="button"
+        aria-label={t('{name}: type a number', { name: label })}
+        onClick={() => {
+          isCanceledRef.current = false;
+          setTyped(written);
         }}
-        className="mt-1 h-6 w-full"
-      />
-    </label>
+        className={cn(numberClass, 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800')}
+      >
+        {format(value)}
+      </button>
+    );
+  }
+  const save = () => {
+    const next = toTypedValue(typed, { min, max, format });
+    setTyped(null);
+    // The number that was there is rounded, so it isn't saved again
+    if (!isCanceledRef.current && Number.isFinite(next) && typed !== written) {
+      onTooMuch(next > max + 0.005);
+      onChange(clamp(next, min, max));
+      onDone();
+    }
+  };
+  return (
+    <input
+      autoFocus
+      type="text"
+      // The number keys of iPhones have no minus
+      inputMode={min < 0 ? 'text' : 'decimal'}
+      enterKeyHint="done"
+      aria-label={label}
+      value={typed}
+      onChange={(event) => setTyped(event.target.value)}
+      onFocus={(event) => event.target.select()}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          isCanceledRef.current = event.key === 'Escape';
+          event.currentTarget.blur();
+        }
+      }}
+      className={cn(numberClass, 'w-16 bg-slate-100 text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:bg-slate-800 dark:text-slate-100 [@media(pointer:coarse)]:text-base')}
+    />
   );
-  return extra ? (
-    <div className="relative">
-      {slider}
-      <span className="absolute -right-1.5 -top-1">{extra}</span>
+};
+
+/** A value with its name and its number. Everything that moves here can also be typed. */
+export const Slider = ({ label, value, min, max, step, usual, format, onChange, onDone, extra, isMoment, why }: SliderProps) => {
+  const { t } = usePageText();
+  const [wasTooMuch, setWasTooMuch] = useState(false);
+  const change = (next: number) => {
+    setWasTooMuch(false);
+    onChange(next);
+  };
+  const finish = useDone(onDone);
+  const reset = () => {
+    change(usual);
+    finish();
+  };
+  return (
+    <div className="text-sm">
+      <div className="flex min-h-7 items-center gap-1">
+        <span className="min-w-0 flex-1">{label}</span>
+        {!isMoment && format(value) !== format(usual) && (
+          <button
+            type="button"
+            aria-label={t('{name}: back to {value}', { name: label, value: format(usual) })}
+            title={t('Reset')}
+            onClick={reset}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 motion-safe:animate-in motion-safe:fade-in dark:text-slate-400 dark:hover:bg-slate-800"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        )}
+        {isMoment ? (
+          <span className="tabular-nums text-slate-600 dark:text-slate-400">{format(value)}</span>
+        ) : (
+          <TypedNumber label={label} value={value} min={min} max={max} format={format} onChange={onChange} onDone={finish} onTooMuch={setWasTooMuch} />
+        )}
+        {extra && <span className="-mr-1.5 shrink-0">{extra}</span>}
+      </div>
+      {isMoment ? (
+        <Range aria-label={label} aria-valuetext={format(value)} min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} onPointerUp={onDone} onKeyUp={onDone} onDoubleClick={reset} className="mt-1 h-6 w-full" />
+      ) : (
+        <Dial label={label} text={format(value)} value={value} min={min} max={max} step={step} usual={usual} onChange={change} onDone={onDone} />
+      )}
+      {why && (
+        <p role="status" className="text-xs text-slate-600 dark:text-slate-400">
+          {wasTooMuch && why}
+        </p>
+      )}
     </div>
-  ) : (
-    slider
   );
 };
 

@@ -6,7 +6,8 @@ import { usePageText } from '@/i18n/usePageText';
 import { cleanView, getSmallestView, LARGEST_VIEW, setFit, USUAL_VIEW } from '@/lib/videoEditor/framing';
 import type { Clip } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
-import { Chips, Range } from './controls';
+import { Chips, toPercent } from './controls';
+import Dial from './Dial';
 
 interface PlaceTrayProps {
   clip: Clip;
@@ -39,15 +40,16 @@ const PlaceTray = ({ clip, onChange, onDone, moves }: PlaceTrayProps) => {
           />
         </div>
       )}
-      <Range
-        aria-label={t('Size')}
+      <Dial
+        label={t('Size')}
+        text={toPercent(size)}
+        usual={1}
         min={place ? 0.05 : getSmallestView(fit)}
         max={place ? 2 : LARGEST_VIEW}
         step={0.01}
         value={size}
-        onChange={(event) => setSize(Number(event.target.value))}
-        onPointerUp={onDone}
-        onKeyUp={onDone}
+        onChange={setSize}
+        onDone={onDone}
         className={cn('h-9 min-w-24 sm:max-w-xs', moves ? 'w-24 shrink-0 sm:w-48' : 'flex-1')}
       />
       {moves && <div className="min-w-0 flex-1">{moves}</div>}

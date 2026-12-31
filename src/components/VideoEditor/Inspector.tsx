@@ -125,8 +125,8 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       <>
         {shows('video-fades') && (
           <Section part="video-fades" title={t('Fades')}>
-            <TimeSlider label="Comes in from black" value={toSeconds(timeline.fadeIn ?? 0)} min={0} reach={4} longest={toSeconds(getLength(timeline))} why={LONGER_THAN_VIDEO} step={0.1} usual={0} onChange={(seconds) => onChange((current) => ({ ...current, fadeIn: toTicks(seconds) || undefined }), 'video-in')} onDone={onDone} />
-            <TimeSlider label="Goes to black" value={toSeconds(timeline.fadeOut ?? 0)} min={0} reach={6} longest={toSeconds(getLength(timeline))} why={LONGER_THAN_VIDEO} step={0.1} usual={0} onChange={(seconds) => onChange((current) => ({ ...current, fadeOut: toTicks(seconds) || undefined }), 'video-out')} onDone={onDone} />
+            <TimeSlider label="Comes in from black" value={toSeconds(timeline.fadeIn ?? 0)} min={0} longest={toSeconds(getLength(timeline))} why={LONGER_THAN_VIDEO} step={0.1} usual={0} onChange={(seconds) => onChange((current) => ({ ...current, fadeIn: toTicks(seconds) || undefined }), 'video-in')} onDone={onDone} />
+            <TimeSlider label="Goes to black" value={toSeconds(timeline.fadeOut ?? 0)} min={0} longest={toSeconds(getLength(timeline))} why={LONGER_THAN_VIDEO} step={0.1} usual={0} onChange={(seconds) => onChange((current) => ({ ...current, fadeOut: toTicks(seconds) || undefined }), 'video-out')} onDone={onDone} />
           </Section>
         )}
         {shows('preview') && (
@@ -254,7 +254,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           <TransitionChips clip={clip} onChange={(changes) => update(changes, 'transition')} />
           {clip.dissolve !== undefined && (
             <>
-              <TimeSlider label="Takes" value={toSeconds(clip.dissolve)} min={0.1} reach={2} longest={toSeconds(getLongestDissolve(timeline, clip))} why="It can't be longer than half of the shorter clip, {count} seconds." step={0.05} usual={USUAL_TRANSITION} onChange={(seconds) => update({ dissolve: toTicks(seconds) }, 'dissolve')} onDone={onDone} />
+              <TimeSlider label="Takes" value={toSeconds(clip.dissolve)} min={0.1} longest={toSeconds(getLongestDissolve(timeline, clip))} why="It can't be longer than half of the shorter clip, {count} seconds." step={0.05} usual={USUAL_TRANSITION} onChange={(seconds) => update({ dissolve: toTicks(seconds) }, 'dissolve')} onDone={onDone} />
               <Button variant="secondary-cta" className="h-10 w-full" onClick={() => onChange((current) => setEveryTransition(current, clip))}>
                 {t('Use it on every cut')}
               </Button>
@@ -323,7 +323,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
                 value={zoom?.across ?? 0}
                 onChange={(across) => update({ zoom: across ? { from: Math.max(zoom?.from ?? 1, PAN_ZOOM), to: Math.max(zoom?.to ?? 1, PAN_ZOOM), across } : zoom && zoom.from === zoom.to ? undefined : zoom && { ...zoom, across: undefined } }, 'move')}
               />
-              {zoom && <TimeSlider label="Takes" value={toSeconds(zoom.over ?? clip.duration)} min={0.1} reach={Infinity} longest={toSeconds(clip.duration)} why={LONGER_THAN_CLIP} step={0.05} usual={toSeconds(clip.duration)} onChange={(over) => update({ zoom: { ...zoom, over: over >= toSeconds(clip.duration) - 0.03 ? undefined : toTicks(over) } }, 'zoom')} onDone={onDone} />}
+              {zoom && <TimeSlider label="Takes" value={toSeconds(zoom.over ?? clip.duration)} min={0.1} longest={toSeconds(clip.duration)} why={LONGER_THAN_CLIP} step={0.05} usual={toSeconds(clip.duration)} onChange={(over) => update({ zoom: { ...zoom, over: over >= toSeconds(clip.duration) - 0.03 ? undefined : toTicks(over) } }, 'zoom')} onDone={onDone} />}
               {isMain && zoom && !hasMovePoints(clip) && (
                 <Button variant="secondary-cta" className="h-10 w-full" onClick={() => changeNow((now) => pointZoom(now, ratio, SHAPE_RATIOS[timeline.shape]))}>
                   <Diamond />
@@ -391,7 +391,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
               {slide('Left and right', keep.x, [0, 1, 0.005], 0.5, toPercent, (x) => setKeep({ x }))}
               {slide('Up and down', keep.y, [0, 1, 0.005], 0.5, toPercent, (y) => setKeep({ y }))}
               {slide('How close', keep.zoom, [1, CLOSEST_KEEP, 0.01], 1, toPercent, (closer) => setKeep({ zoom: closer }))}
-              <TimeSlider label="How softly it follows" value={keep.softness} min={0} reach={2} longest={toSeconds(clip.duration)} why={LONGER_THAN_CLIP} step={0.05} usual={0.4} onChange={(softness) => setKeep({ softness })} onDone={onDone} />
+              <TimeSlider label="How softly it follows" value={keep.softness} min={0} longest={toSeconds(clip.duration)} why={LONGER_THAN_CLIP} step={0.05} usual={0.4} onChange={(softness) => setKeep({ softness })} onDone={onDone} />
               <p className="text-xs text-slate-600 dark:text-slate-400">{t("You can also drag the picture. If it can't get all the way to its place, make it closer.")}</p>
               {!isKeptThroughout(keep, part.from, part.to) && <p className="text-xs text-amber-800 dark:text-amber-200">{t('In a part of this clip nobody was followed or can be seen, so the picture stays still there.')}</p>}
               <div className="grid grid-cols-2 gap-1.5">

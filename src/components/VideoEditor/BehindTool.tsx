@@ -266,6 +266,7 @@ const BehindTool = ({ heading, timeline, title, start, byId, getOpen, player, fr
       {(step === 'tapping' || step === 'looking') && (
         <>
           <Slider
+            isMoment
             label={t('Moment where you see all of it')}
             value={moment}
             min={title.start}

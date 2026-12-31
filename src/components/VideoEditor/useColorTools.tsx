@@ -18,7 +18,8 @@ import { changeAt } from '@/lib/videoEditor/moves';
 import { changeClip, getSpan, getVideoClips, updateClip, VIDEO_TRACK_ID, type VideoPart } from '@/lib/videoEditor/timeline';
 import { toSeconds, type Clip, type Look, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
-import { Chips, Range, type Tool, TRAY_ROW } from './controls';
+import { Chips, toPercent, type Tool, TRAY_ROW } from './controls';
+import Dial from './Dial';
 import EvenOutDialog from './EvenOutDialog';
 import LutsDialog from './LutsDialog';
 import type { ToolTray } from './ToolTabs';
@@ -330,15 +331,16 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
     <div className={TRAY_ROW}>
       <div className="min-w-0 flex-1">{chips}</div>
       {look?.id && look !== MIXED && (
-        <Range
-          aria-label={t('Strength')}
+        <Dial
+          label={t('Strength')}
+          text={toPercent(look.strength)}
+          usual={1}
           min={0}
           max={1}
           step={0.01}
           value={look.strength}
-          onChange={(event) => save({ ...look, strength: Number(event.target.value) })}
-          onPointerUp={endStep}
-          onKeyUp={endStep}
+          onChange={(strength) => save({ ...look, strength })}
+          onDone={endStep}
           className="h-9 w-24 shrink-0 sm:w-40"
         />
       )}
@@ -449,20 +451,22 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
           onChoose={(id) => chooseLook(id || null)}
           cards={[{ value: '', name: t('None') }, ...LOOKS.map(({ id, name }) => ({ value: id, name: t(name) })), ...lutItems].map(({ value, name }) => ({ id: value, name, part: pictured, look: value ? startLook(value, undefined) : undefined }))}
         />
-        <label className={cn('flex h-9 items-center gap-3 text-sm', !look?.id && 'invisible')}>
-          {t('Strength')}
-          <Range
+        <div className={cn('flex h-9 items-center gap-3 text-sm', !look?.id && 'invisible')}>
+          <span aria-hidden>{t('Strength')}</span>
+          <Dial
+            label={t('Strength')}
+            text={toPercent(look?.strength ?? 0)}
+            usual={1}
             min={0}
             max={1}
             step={0.01}
             value={look?.strength ?? 0}
-            onChange={(event) => look && saveLook({ ...look, strength: Number(event.target.value) }, 'look-strength')}
-            onPointerUp={endStep}
-            onKeyUp={endStep}
+            onChange={(strength) => look && saveLook({ ...look, strength }, 'look-strength')}
+            onDone={endStep}
             className="h-9 min-w-0 flex-1"
           />
           <span className="w-8 text-right tabular-nums">{Math.round((look?.strength ?? 0) * 100)}</span>
-        </label>
+        </div>
         {!target && !isEmpty && <p className="pb-2 text-center text-[13px] leading-snug text-slate-600 dark:text-slate-400">{t('For the whole video. Tap a clip to change only that one.')}</p>}
       </div>
     ),

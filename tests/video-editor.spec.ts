@@ -235,12 +235,14 @@ test('a slider only follows a finger that goes sideways', async ({ page }, { pro
   await expect(slider).toHaveValue('1');
 
   const { width, height } = (await slider.boundingBox())!;
-  await slider.tap({ position: { x: width * 0.1, y: height / 2 } });
+  const box = (await slider.boundingBox())!;
+  await page.touchscreen.tap(box.x + width * 0.1, box.y + height / 2);
   await page.waitForTimeout(400);
   await expect(slider).toHaveValue('1');
   await dragFinger(page, slider, 5, -60);
   await expect(slider).toHaveValue('1');
-  await dragFinger(page, slider, -60, 0);
+  // The ruler goes along with the finger, so the smaller numbers come from the left
+  await dragFinger(page, slider, 140, 0, 20);
   expect(Number(await slider.inputValue())).toBeLessThan(0.9);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(slider).toHaveValue('1');
@@ -675,8 +677,8 @@ test('the tools of Pro have titles, and opacity and fades are one tool', async (
   const picture = page.getByRole('group', { name: 'Picture', exact: true }).getByRole('button', { name: 'Fade in' });
   await expect(picture).toBeInViewport();
   expect((await opacity.boundingBox())!.y).toBeGreaterThan((await picture.boundingBox())!.y);
-  await opacity.click();
-  await expect(opacity).toHaveValue(/^0\.(49|5|51)$/);
+  await opacity.fill('0.5');
+  await expect(opacity).toHaveValue('0.5');
 });
 
 test('the video downloads as an MP4 that plays', async ({ page }) => {
@@ -861,30 +863,31 @@ test('a transition starts at 1 second, keeps its time and can be typed', async (
   const transition = page.locator('[data-part="transition"]');
   await transition.getByRole('button', { name: 'Blend', exact: true }).click();
   const takes = transition.getByRole('group', { name: 'Takes' });
-  const typed = takes.getByRole('textbox');
-  await expect(typed).toHaveValue('1');
+  const time = takes.getByRole('button', { name: 'Takes: type a number' });
+  const type = async (group: Locator, text: string) => {
+    await group.getByRole('button', { name: /: type a number$/ }).click();
+    await group.getByRole('textbox').fill(text);
+    await group.getByRole('textbox').press('Enter');
+  };
+  await expect(time).toHaveText('1s');
 
-  await typed.fill('0.7');
-  await typed.press('Enter');
+  await type(takes, '0.7');
   await transition.getByRole('button', { name: 'Glitch', exact: true }).click();
-  await expect(typed).toHaveValue('0.7');
+  await expect(time).toHaveText('0.7s');
 
   // Only half of the shorter clip fits
-  await typed.fill('30');
-  await typed.press('Enter');
+  await type(takes, '30');
   await expect(takes.getByText(/half of the shorter clip/)).toBeVisible();
-  await expect(typed).toHaveValue('1.5');
+  await expect(time).toHaveText('1.5s');
 
   await page.getByRole('button', { name: 'Select nothing' }).click();
   const black = page.getByRole('group', { name: 'Goes to black' });
   if (await black.isHidden()) {
     await page.getByRole('button', { name: 'Fades', exact: true }).click();
   }
-  await black.getByRole('textbox').fill('3,5');
-  await black.getByRole('textbox').press('Enter');
-  await expect(black.getByRole('textbox')).toHaveValue('3.5');
-  await black.getByRole('textbox').fill('99');
-  await black.getByRole('textbox').press('Enter');
+  await type(black, '3,5');
+  await expect(black.getByRole('button', { name: /: type a number$/ })).toHaveText('3.5s');
+  await type(black, '99');
   await expect(black.getByText(/longer than the video/)).toBeVisible();
 });
 

@@ -2139,4 +2139,6 @@ export const es: Record<string, string> = {
   'Show a photo from the album': 'Mostrar una foto del álbum',
   'Chat apps can keep a copy after the album is gone.': 'Las apps de chat pueden guardar una copia cuando el álbum ya no exista.',
   "To show the photos on a TV, open this in the TV's browser:": 'Para mostrar las fotos en una TV, abre esto en el navegador de la TV:',
+  '{name}: type a number': '{name}: escribir un número',
+  '{name}: back to {value}': '{name}: volver a {value}',
 };
