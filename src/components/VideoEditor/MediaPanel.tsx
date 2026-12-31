@@ -103,7 +103,7 @@ const SortControls = () => {
   const direction = t(sort.isDescending ? 'Descending' : 'Ascending');
   return (
     <div className="flex items-center gap-1">
-      <DropdownMenu modal={false}>
+      <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" className="h-9 min-w-0 flex-1 justify-start gap-1.5 px-2 text-[13px]" aria-label={`${t('Sort by')}: ${t(SORT_NAMES[sort.key])}`}>
             <span className="truncate">{t(SORT_NAMES[sort.key])}</span>

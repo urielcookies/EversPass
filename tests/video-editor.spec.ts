@@ -256,10 +256,26 @@ test('a menu opens with a tap, and stays closed while scrolling', async ({ page 
   const choices = page.getByRole('menuitemradio');
   await dragFinger(page, sort, 0, -60);
   await expect(choices).toHaveCount(0);
+  const tapPlace = async (place: { x: number; y: number; width: number; height: number } | null) => {
+    if (!place) {
+      throw new Error('Nothing to tap');
+    }
+    // Its right side, because the menu covers the left one on a phone
+    await page.touchscreen.tap(place.x + place.width - 4, place.y + place.height / 2);
+  };
+  const sortPlace = await sort.boundingBox();
   await sort.tap();
   await expect(choices).not.toHaveCount(0);
-  await sort.tap();
+  // The open menu covers the page, so only the place can be tapped
+  await tapPlace(sortPlace);
   await expect(choices).toHaveCount(0);
+
+  const infoPlace = await page.getByRole('button', { name: /^About / }).last().boundingBox();
+  await sort.tap();
+  await expect(choices).not.toHaveCount(0);
+  await tapPlace(infoPlace);
+  await expect(choices).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'About this file' })).toHaveCount(0);
 });
 
 test('the i on a file shows what the file knows, and does not add it to the video', async ({ page }) => {
