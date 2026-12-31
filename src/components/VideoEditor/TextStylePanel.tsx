@@ -15,23 +15,27 @@ export interface TextStyle extends ShownLook {
   font: string | undefined;
   usualFont: FontId;
   color: string;
+  /** The other color of a finished title, for what has one. */
+  accent?: string;
   /** 1 is the size it comes with. */
   size: number;
 }
 
-export type TextStyleChange = Partial<TextLook> & { font?: string; color?: string; size?: number };
+export type TextStyleChange = Partial<TextLook> & { font?: string; color?: string; accent?: string; size?: number };
 
 interface TextStylePanelProps {
   style: TextStyle;
   usedFonts: readonly string[];
   canAddFonts: boolean;
   tab: StyleTab;
-  /** The ready-made ones. */
+  /** Finished ones, with words. */
+  ready?: ReactNode;
+  /** The plain ones. */
   designs: ReactNode;
   onChange: (change: TextStyleChange) => void;
 }
 
-export const STYLE_TABS = ['Designs', 'Size', 'Font', 'Color', 'Background', 'Format', 'Outline', 'Shadow'] as const;
+export const STYLE_TABS = ['Ready made', 'Designs', 'Size', 'Font', 'Color', 'Background', 'Format', 'Outline', 'Shadow'] as const;
 export type StyleTab = (typeof STYLE_TABS)[number];
 
 const COLORS = [TITLE_COLORS[0], TITLE_COLORS[1], '#c94b3b', ...TITLE_COLORS.slice(2)];
@@ -44,11 +48,11 @@ const DOT = 'relative flex h-10 w-10 shrink-0 items-center justify-center rounde
 const CHOSEN_DOT = 'ring-2 ring-slate-900 ring-offset-2 ring-offset-slate-50 dark:ring-white dark:ring-offset-slate-900';
 
 /** One row of colors, with any other one, and with none where that is possible. */
-const ColorRow = ({ color, onChange, onNone }: { color: string | null; onChange: (color: string) => void; onNone?: () => void }) => {
+const ColorRow = ({ label = 'Color', color, onChange, onNone }: { label?: string; color: string | null; onChange: (color: string) => void; onNone?: () => void }) => {
   const { t } = usePageText();
   const isOther = color !== null && !COLORS.includes(color);
   return (
-    <div role="group" aria-label={t('Color')} className="-mx-4 flex gap-2.5 overflow-x-auto px-4 py-1.5 [scrollbar-width:none] [[data-beside]_&]:flex-wrap">
+    <div role="group" aria-label={t(label)} className="-mx-4 flex gap-2.5 overflow-x-auto px-4 py-1.5 [scrollbar-width:none] [[data-beside]_&]:flex-wrap">
       {onNone && (
         <button type="button" aria-label={t('None')} aria-pressed={color === null} onClick={onNone} className={cn(DOT, 'text-slate-600 dark:text-slate-300', color === null && CHOSEN_DOT)}>
           <Ban className="h-5 w-5" aria-hidden />
@@ -90,7 +94,7 @@ const ALIGNS: { value: TextAlign; name: string; icon: LucideIcon }[] = [
 ];
 
 /** The look of any words on a video. It only says what changed, so titles and captions can both use it. */
-const TextStylePanel = ({ style, usedFonts, canAddFonts, tab, designs, onChange }: TextStylePanelProps) => {
+const TextStylePanel = ({ style, usedFonts, canAddFonts, tab, ready, designs, onChange }: TextStylePanelProps) => {
   const { t } = usePageText();
   const { background, outline, shadow } = style;
   const strength = (value: number, change: (opacity: number) => void) => (
@@ -98,10 +102,16 @@ const TextStylePanel = ({ style, usedFonts, canAddFonts, tab, designs, onChange 
   );
 
   const topics: Record<StyleTab, () => ReactNode> = {
+    'Ready made': () => ready,
     Designs: () => designs,
     Size: () => <Slider label={t('Size')} value={style.size} {...SIZES} step={0.01} usual={1} format={toPercent} onChange={(size) => onChange({ size })} onDone={goOn} />,
     Font: () => <FontGrid value={style.font} usual={style.usualFont} used={usedFonts} canAdd={canAddFonts} onChange={(font) => onChange({ font })} />,
-    Color: () => <ColorRow color={style.color} onChange={(color) => onChange({ color })} />,
+    Color: () => (
+      <>
+        <ColorRow color={style.color} onChange={(color) => onChange({ color })} />
+        {style.accent !== undefined && <ColorRow label="Second color" color={style.accent} onChange={(accent) => onChange({ accent })} />}
+      </>
+    ),
     Background: () => (
       <>
         <ColorRow color={background?.color ?? null} onChange={(color) => onChange({ background: { opacity: 1, round: 0.014, ...background, color } })} onNone={() => onChange({ background: null })} />
@@ -154,6 +164,6 @@ const TextStylePanel = ({ style, usedFonts, canAddFonts, tab, designs, onChange 
 };
 
 /** Which topic is open. It stays while someone goes from title to title. */
-export const useStyleTab = () => useState<StyleTab>('Designs');
+export const useStyleTab = () => useState<StyleTab>('Ready made');
 
 export default TextStylePanel;

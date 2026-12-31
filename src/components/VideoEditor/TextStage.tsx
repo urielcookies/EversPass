@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { LayoutTemplate } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { getFontAt } from '@/lib/videoEditor/fonts';
+import { READY_TITLES } from '@/lib/videoEditor/readyTitles';
+import { chooseReady } from '@/lib/videoEditor/textStyle';
 import { drawTitle, getDesignOf, getLook, getTitleDesign, loadTitleFonts, type DrawnTitle, type TitleDesign } from '@/lib/videoEditor/titles';
 import type { Place, TextAlign, TitleText } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { FontRow } from './FontPicker';
+import ReadyMade, { useSample } from './ReadyMade';
 import { useFreeScreen } from './TitleWriter';
 
 interface TextStageProps {
@@ -26,28 +30,30 @@ interface TextStageProps {
 }
 
 const NEW_TITLE: TitleText = { title: '', subtitle: '', design: 'basic', color: '#ffffff' };
-/** How wide words get, as a part of the frame's width. */
-const WIDEST = 0.88;
 /** The words are measured for a frame of this size. */
 const SHORT_SIDE = 720;
+
+type Row = NonNullable<DrawnTitle['words']>['rows'][number];
 
 interface FieldProps {
   ref?: Ref<HTMLTextAreaElement>;
   label: string;
   value: string;
   line: TitleDesign['title'];
-  row: { top: number; size: number };
+  row: Row;
+  /** Words that only show what it's for, so the first letter replaces them. */
+  isSample: boolean;
   padding: number;
   align: TextAlign;
   scale: number;
-  ratio: number;
   /** Nothing is under it, so there's room for lines to come. */
   isLast: boolean;
+  onFocus: () => void;
   onChange: (value: string) => void;
 }
 
 /** The preview draws the letters. This one is invisible over them, so the cursor is where the next letter goes. */
-const WordsField = ({ ref, label, value, line, row, padding, align, scale, ratio, isLast, onChange }: FieldProps) => {
+const WordsField = ({ ref, label, value, line, row, padding, align, scale, isSample, isLast, onFocus, onChange }: FieldProps) => {
   const toUnits = (part: number): string => `${part * 100 * scale}cqmin`;
   const room = line.spacing * row.size;
   const sides: Record<TextAlign, CSSProperties> = {
@@ -61,6 +67,14 @@ const WordsField = ({ ref, label, value, line, row, padding, align, scale, ratio
       ref={ref}
       value={value}
       onChange={(event) => onChange(event.target.value)}
+      onFocus={(event) => {
+        onFocus();
+        if (isSample) {
+          event.target.select();
+        }
+      }}
+      // A tap puts the cursor somewhere after the focus
+      onClick={(event) => isSample && event.currentTarget.select()}
       placeholder={label}
       aria-label={label}
       autoComplete="off"
@@ -70,9 +84,9 @@ const WordsField = ({ ref, label, value, line, row, padding, align, scale, ratio
         ...sides[align],
         top: toUnits(row.top),
         // As wide as words get, or its lines would break somewhere else. The last bit is for rounding
-        width: toUnits(WIDEST * Math.max(1, ratio) + 2 * room + 0.002),
-        height: isLast ? `calc(100% + ${toUnits(row.size * 2)})` : toUnits(row.size * 1.15),
-        font: getFontAt(line, `${toUnits(row.size)}/1.12`),
+        width: toUnits(row.widest + 2 * room + 0.002),
+        height: isLast ? `calc(100% + ${toUnits(row.size * 2)})` : toUnits(row.size * row.leading * (row.count + 1)),
+        font: getFontAt(line, `${toUnits(row.size)}/${row.leading}`),
         letterSpacing: `${line.spacing}em`,
         textAlign: align === 'middle' ? 'center' : align,
         textTransform: line.isUpper ? 'uppercase' : 'none',
@@ -113,6 +127,8 @@ const TextStage = ({ text, ratio, usedFonts, getCanvas, onDraft, children, onSav
   const [draft, setDraft] = useState(text ?? NEW_TITLE);
   const [place, setPlace] = useState<Place | null>(null);
   const [hasFonts, setHasFonts] = useState(false);
+  const [isChoosing, setIsChoosing] = useState(false);
+  const getSample = useSample();
   const free = useFreeScreen();
   const area = usePreviewArea();
   const firstRef = useRef<HTMLTextAreaElement>(null);
@@ -124,7 +140,7 @@ const TextStage = ({ text, ratio, usedFonts, getCanvas, onDraft, children, onSav
   const isEmpty = !draft.title.trim() && !draft.subtitle.trim();
   const label = t('Write your title');
   /** Old titles have a smaller line of their own. New ones get another line with Enter. */
-  const hasSecond = Boolean(text?.subtitle);
+  const hasSecond = Boolean(text?.subtitle) || getTitleDesign(draft.design).isReady === true;
   const drawn = useMemo<DrawnTitle | null>(() => {
     const [width, height] = ratio >= 1 ? [SHORT_SIDE * ratio, SHORT_SIDE] : [SHORT_SIDE, SHORT_SIDE / ratio];
     return drawTitle({ ...draft, title: draft.title.trim() ? draft.title : label }, Math.round(width), Math.round(height));
@@ -164,7 +180,11 @@ const TextStage = ({ text, ratio, usedFonts, getCanvas, onDraft, children, onSav
   const { rows = [], padding = 0 } = drawn?.words ?? {};
   const titleRow = rows.find(({ isTitle }) => isTitle);
   const secondRow = rows.find(({ isTitle }) => !isTitle);
-  const common = { padding, align, scale: place?.size ?? 1, ratio };
+  const usualRow = (top: number, size: number): Row => ({ isTitle: false, top, size, widest: 0.88 * Math.max(1, ratio), leading: 1.12, count: 1 });
+  // Without words, it waits next to the title
+  const waiting = usualRow(design.isSecondFirst ? -design.subtitle.size : ((drawn?.height ?? 0) / Math.min(1, ratio)) - padding / 2, design.subtitle.size);
+  const samples = READY_TITLES.map(getSample);
+  const common = { padding, align, scale: place?.size ?? 1, onFocus: () => setIsChoosing(false) };
 
   return (
     <DialogPrimitive.Root open onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -217,15 +237,40 @@ const TextStage = ({ text, ratio, usedFonts, getCanvas, onDraft, children, onSav
                   transform: `translate(-50%, -50%) rotate(${place?.turn ?? 0}deg)`,
                 }}
               >
-                <WordsField ref={firstRef} label={label} value={draft.title} line={design.title} row={titleRow ?? { top: 0, size: design.title.size }} isLast={!hasSecond} onChange={(title) => update({ title })} {...common} />
-                {hasSecond && <WordsField label={t('Second line')} value={draft.subtitle} line={design.subtitle} row={secondRow ?? { top: 0.1, size: design.subtitle.size }} isLast onChange={(subtitle) => update({ subtitle })} {...common} />}
+                <WordsField ref={firstRef} label={label} value={draft.title} line={design.title} row={titleRow ?? usualRow(0, design.title.size)} isSample={samples.some(({ title }) => title === draft.title)} isLast={!hasSecond} onChange={(title) => update({ title })} {...common} />
+                {hasSecond && <WordsField label={t('Second line')} value={draft.subtitle} line={design.subtitle} row={secondRow ?? waiting} isSample={samples.some(({ subtitle }) => subtitle === draft.subtitle)} isLast onChange={(subtitle) => update({ subtitle })} {...common} />}
               </div>
             </div>
           </div>
-          <div className="shrink-0 space-y-2 py-2.5">
-            <FontRow value={draft.font} usual={getTitleDesign(draft.design).title.font} used={usedFonts} onChange={(font) => update({ font })} />
-            {isEmpty && children && <div className="px-3">{children}</div>}
-          </div>
+          {isChoosing ? (
+            <div className="shrink-0 px-4 pb-4 pt-3">
+              <ReadyMade design={draft.design} onChoose={(ready) => setDraft(chooseReady(draft, ready, getSample))} />
+            </div>
+          ) : (
+            <div className="shrink-0 space-y-2 py-2.5">
+              <div className="flex items-center">
+                {!text && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="ml-3 h-11 shrink-0 gap-1.5 rounded-md bg-slate-800 px-3 text-white hover:bg-slate-700 hover:text-white"
+                    onClick={() => {
+                      // The keyboard makes room for them
+                      (document.activeElement as HTMLElement | null)?.blur();
+                      setIsChoosing(true);
+                    }}
+                  >
+                    <LayoutTemplate className="h-4 w-4" aria-hidden />
+                    {t('Ready made')}
+                  </Button>
+                )}
+                <div className="min-w-0 flex-1">
+                  <FontRow value={draft.font} usual={getTitleDesign(draft.design).title.font} used={usedFonts} onChange={(font) => update({ font })} />
+                </div>
+              </div>
+              {isEmpty && children && <div className="px-3">{children}</div>}
+            </div>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

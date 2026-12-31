@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { getVersionFor } from '../src/lib/videoEditor/convertProject';
-import { applyToAll } from '../src/lib/videoEditor/textStyle';
+import { READY_TITLES } from '../src/lib/videoEditor/readyTitles';
+import { applyToAll, chooseReady } from '../src/lib/videoEditor/textStyle';
 import { countShown, getTitleMotion } from '../src/lib/videoEditor/titles';
 import { addTitle } from '../src/lib/videoEditor/timeline';
 import type { Clip, Timeline, TitleText } from '../src/lib/videoEditor/types';
@@ -59,6 +60,18 @@ test.describe('without a screen', () => {
     expect(countShown(slow, 'words', 1.1, 10)).toBe(6);
     // In a title of one second there's a moment with all of it
     expect(getTitleMotion(slow, 'soft', 'soft', 0.6, 1).opacity).toBe(1);
+  });
+
+  test('a finished title keeps the words someone wrote, and needs the newest EversPass', () => {
+    const [vows, invitation] = READY_TITLES;
+    const getSample = ({ sample }: (typeof READY_TITLES)[number]) => sample;
+    const first = chooseReady({ title: '', subtitle: '' }, vows, getSample);
+    expect(first).toMatchObject(vows.sample);
+    expect(chooseReady(first, invitation, getSample)).toMatchObject(invitation.sample);
+    expect(chooseReady({ ...first, title: 'Eva & Max' }, invitation, getSample)).toMatchObject({ title: 'Eva & Max', subtitle: invitation.sample.subtitle });
+    expect(chooseReady({ title: 'Eva & Max', subtitle: '' }, invitation, getSample)).toMatchObject({ title: 'Eva & Max', subtitle: '' });
+    expect(getVersionFor(addTitle(EMPTY, first, 0).timeline)).toBe(7);
+    expect(new Set(READY_TITLES.map(({ id }) => id)).size).toBe(READY_TITLES.length);
   });
 
   test('one look for all titles keeps their words and how they move', () => {
@@ -154,4 +167,35 @@ test('pictures show how a title comes and goes, with a time for each', async ({ 
   await moves.getByRole('button', { name: 'Cancel' }).click();
   await open();
   await expect(time).toHaveValue('1.5');
+});
+
+test('a finished title goes on the video with a tap, and its words can be typed', async ({ page }, { project }) => {
+  test.skip(project.name === 'phone-sideways', 'It has a writer of its own');
+  await makeVideo(page);
+  await page.getByRole('button', { name: /^Title/ }).first().click();
+  const writer = page.getByRole('dialog', { name: 'Add a title' });
+  await writer.getByRole('button', { name: 'Ready made' }).click();
+  await writer.getByRole('button', { name: 'Quinceañera' }).click();
+  await expect(writer.getByRole('button', { name: 'Quinceañera' })).toHaveAttribute('aria-pressed', 'true');
+  await writer.getByRole('button', { name: 'Mis quince' }).click();
+  const field = writer.getByRole('textbox', { name: 'Write your title' });
+  await expect(field).toHaveValue('Mis quince');
+  // The first letter replaces the sample
+  await field.click();
+  await page.keyboard.type('Camila');
+  await expect(field).toHaveValue('Camila');
+  await writer.getByRole('textbox', { name: 'Second line' }).click();
+  await page.keyboard.type('15');
+  await writer.getByRole('button', { name: 'Done' }).click();
+  await expect(getClips(page, 'Camila')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Style', exact: true }).click();
+  const style = page.getByRole('dialog', { name: 'Style' });
+  await expect(style.getByRole('button', { name: 'Mis quince' })).toHaveAttribute('aria-pressed', 'true');
+  await style.getByRole('button', { name: 'XV', exact: true }).click();
+  await style.getByRole('button', { name: 'Color', exact: true }).click();
+  await style.getByRole('group', { name: 'Second color' }).getByRole('button', { name: '#c94b3b' }).click();
+  await expect.poll(() => countRed(page)).toBeGreaterThan(20);
+  await style.getByRole('button', { name: 'Done' }).click();
+  await expect(getClips(page, 'Camila')).toHaveCount(1);
 });

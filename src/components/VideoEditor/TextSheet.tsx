@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,8 @@ const MOST_HEIGHT = 520;
 /** Under the video, or over the tools where those are next to it. */
 const useSheetPlace = (): { place: CSSProperties; isBeside: boolean } => {
   const [state, setState] = useState<{ place: CSSProperties; isBeside: boolean }>({ place: { left: 0, right: 0, bottom: 0, height: LEAST_HEIGHT }, isBeside: false });
-  useEffect(() => {
+  // Before anything inside measures itself
+  useLayoutEffect(() => {
     const preview = document.querySelector('[data-editor-area]')?.parentElement;
     const tools = document.querySelector('[data-tool-panel]');
     const measure = () => {

@@ -1,3 +1,4 @@
+import { isReadyTitle } from './readyTitles';
 import type { ColorStep, ProjectProblem, TextLook, Timeline, VideoProject } from './types';
 
 type ConvertStep = (timeline: Timeline) => Timeline;
@@ -18,6 +19,10 @@ export const STEPS: ConvertStep[] = [
   (timeline) => timeline,
   // How long a title takes to come and go can be chosen. Nothing in older videos changes
   (timeline) => timeline,
+  // This number is for captions
+  (timeline) => timeline,
+  // There are finished titles. Nothing in older videos changes
+  (timeline) => timeline,
 ];
 
 const hasSwap = ({ steps }: { steps?: ColorStep[] }): boolean => steps?.some(({ kind }) => kind === 'swap') === true;
@@ -31,6 +36,8 @@ const ADDED: Partial<Record<number, (timeline: Timeline) => boolean>> = {
   3: (timeline) => [timeline, ...timeline.clips, ...(timeline.cameraSteps ?? []), ...(timeline.styledFrom ?? [])].some(hasSwap),
   4: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(hasOwnLook),
   5: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(({ text }) => text?.comeTime !== undefined || text?.awayTime !== undefined),
+  6: () => false,
+  7: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(({ text }) => text !== undefined && (text.accent !== undefined || isReadyTitle(text.design))),
 };
 
 /** Goes up when an older EversPass couldn't open the video or file anymore. */

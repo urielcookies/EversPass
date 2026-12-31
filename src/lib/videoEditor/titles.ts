@@ -1,7 +1,9 @@
 import { clamp } from 'lodash-es';
 import { BOLD, findFont, getFont, isFontKnown, isFontLoaded, loadFont, loadOwnFonts, type FontId } from './fonts';
+import { READY_TITLES } from './readyTitles';
 import { drawSticker } from './stickers';
-import type { TextAlign, TextBackground, TextOutline, TextShadow, TitleAway, TitleBacking, TitleMotion, TitleText } from './types';
+import { drawArt, SIDE_GAP, type ArtBox, type TitleArt } from './titleArt';
+import type { TextAlign, TextBackground, TextLook, TextOutline, TextShadow, TitleAway, TitleBacking, TitleMotion, TitleText } from './types';
 
 export const DARK_BOX = 'rgb(12 14 12 / 0.72)';
 const DARK_BACKGROUND = { color: '#0c0e0c', opacity: 0.72 };
@@ -16,6 +18,8 @@ interface Line {
   size: number;
   /** Extra room between letters, as a part of the size. */
   spacing: number;
+  /** From one row to the next, as a part of the size. */
+  leading?: number;
   isUpper?: boolean;
   isBold?: boolean;
   isItalic?: boolean;
@@ -41,6 +45,21 @@ export interface TitleDesign {
   /** The color of the box, for designs with a color of their own there. */
   box?: string;
   color: string;
+  /** Finished ones have more of their own, and long words get smaller before they fill the frame. */
+  isReady?: boolean;
+  /** The smaller line is over the title. */
+  isSecondFirst?: boolean;
+  /** The smaller line has the color of the title, and only what is around them has the other one. */
+  isSecondPlain?: boolean;
+  /** For the second line and everything around the words. */
+  accent?: string;
+  /** What is around the letters, where a backing isn't enough. */
+  look?: Pick<TextLook, 'background' | 'outline' | 'shadow'>;
+  art?: TitleArt[];
+  /** Room around the words, as a part of the frame's short side. */
+  room?: { x: number; y: number };
+  /** In degrees. */
+  turn?: number;
 }
 
 export const TITLE_DESIGNS: TitleDesign[] = [
@@ -154,7 +173,7 @@ export const TITLE_DESIGNS: TitleDesign[] = [
 /** Saved titles can have a design that doesn't exist anymore. */
 const USUAL_DESIGN = 'wide';
 
-export const getTitleDesign = (id: string): TitleDesign => (TITLE_DESIGNS.find((design) => design.id === id) ?? TITLE_DESIGNS.find((design) => design.id === USUAL_DESIGN))!;
+export const getTitleDesign = (id: string): TitleDesign => (TITLE_DESIGNS.find((design) => design.id === id) ?? READY_TITLES.find((design) => design.id === id) ?? TITLE_DESIGNS.find((design) => design.id === USUAL_DESIGN))!;
 
 type Lettered = Pick<TitleText, 'design' | 'font' | 'isBold' | 'isItalic'>;
 
@@ -180,7 +199,8 @@ export const getDesignOf = ({ design: id, font, isBold, isItalic }: Lettered): T
       isItalic: isItalic && !isDrawnItalic,
     };
   };
-  return { ...design, title: change(design.title), subtitle: change(design.subtitle) };
+  // The two fonts of a finished one were chosen for each other, so only its title changes
+  return { ...design, title: change(design.title), subtitle: design.isReady ? design.subtitle : change(design.subtitle) };
 };
 
 /** Gets a title's letters ready. Without a connection, it shows in the device's own letters. */
@@ -240,7 +260,7 @@ export interface DrawnTitle {
   width: number;
   height: number;
   /** Where the words begin, for writing in them. Everything is a part of the frame's short side, and pictures have none. */
-  words?: { rows: { isTitle: boolean; top: number; size: number }[]; padding: number };
+  words?: { rows: { isTitle: boolean; top: number; size: number; widest: number; leading: number; count: number }[]; padding: number };
 }
 
 export const getMotionOf = ({ design, motion }: TitleText): TitleMotion => motion ?? getTitleDesign(design).motion;
@@ -282,9 +302,9 @@ export const getLook = (text: TitleText): ShownLook => {
   };
   const choose = <T>(chosen: T | undefined, usual: T): T => (chosen === undefined ? usual : chosen);
   return {
-    background: choose(text.background, backing === 'box' ? { ...usualBox, round: USUAL_ROUND } : null),
-    outline: choose(text.outline, backing === 'outline' ? { color: isOnLight ? '#ffffff' : '#000000', opacity: isOnLight ? 1 : 0.88, width: USUAL_OUTLINE } : null),
-    shadow: choose(text.shadow, getUsualShadow()),
+    background: choose(text.background ?? (text.background === null ? null : design.look?.background), backing === 'box' ? { ...usualBox, round: USUAL_ROUND } : null),
+    outline: choose(text.outline ?? (text.outline === null ? null : design.look?.outline), backing === 'outline' ? { color: isOnLight ? '#ffffff' : '#000000', opacity: isOnLight ? 1 : 0.88, width: USUAL_OUTLINE } : null),
+    shadow: choose(text.shadow ?? (text.shadow === null ? null : design.look?.shadow), getUsualShadow()),
     isBold: text.isBold ?? design.title.weight >= BOLD,
     isItalic: text.isItalic ?? false,
     isUnderlined: text.isUnderlined ?? false,
@@ -321,6 +341,16 @@ const makeSame = ({ width, height }: HTMLCanvasElement): { canvas: HTMLCanvasEle
   return { canvas, context };
 };
 
+/** How many rows a line of a finished title gets before it's smaller, and how small that can be. */
+const MOST_ROWS = { title: 2, subtitle: 1 };
+const SMALLEST = { title: 0.42, subtitle: 0.7 };
+/** How much narrower rows get at once, on the way to even ones. */
+const EVENLY = 0.95;
+/** Around the letters of a second line with an area behind it, as parts of the letters. */
+const PILL = { x: 0.75, y: 0.32 };
+const NO_PAD = { x: 0, y: 0 };
+const getLeading = ({ leading = 1.12 }: Line): number => leading;
+
 /** How far the letters drift apart, as a part of their size. */
 const DRIFT = 0.16;
 /** How many letters are on their way in at once, when each one fades in. */
@@ -341,9 +371,18 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
   const unit = Math.min(frameWidth, frameHeight);
   const { background, outline, shadow, isUnderlined, align } = getLook(text);
   const largest = design.title.size * (design.isEven ? LARGEST_EVEN : 1);
-  const reach = largest * ((text.outline ? text.outline.width / 2 : 0) + (shadow?.kind === 'hard' ? HARD_SHADOW : 0));
-  const padding = Math.ceil(unit * Math.max(background ? 0.032 : 0.05, reach));
-  const widest = frameWidth * 0.88;
+  const ownOutline = text.outline ?? (text.outline === null ? null : design.look?.outline);
+  const reach = largest * ((ownOutline ? ownOutline.width / 2 : 0) + (shadow?.kind === 'hard' ? HARD_SHADOW : 0));
+  const paddingX = Math.ceil(unit * Math.max(design.room?.x ?? (background ? 0.032 : 0.05), reach));
+  const paddingY = Math.ceil(unit * Math.max(design.room?.y ?? (background ? 0.032 : 0.05), reach));
+  const widest = design.isReady ? Math.min(frameWidth * 0.88, frameWidth * 0.97 - paddingX * 2) : frameWidth * 0.88;
+  const art = design.art ?? [];
+  const accent = text.accent ?? design.accent ?? color;
+  const sides = art.find((item) => item.kind === 'sides');
+  const hasPill = art.some(({ kind }) => kind === 'pill');
+  const emblem = art.find((item) => item.kind === 'emblem');
+  /** What is next to the second line, on each of its sides. */
+  const beside = sides ? (sides.length + SIDE_GAP) * unit : 0;
   const motion = getMotionOf(text);
   // There has to be room for the letters where they are the farthest apart
   const drift = motion === 'drift' ? DRIFT : 0;
@@ -351,6 +390,9 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
     { text: title.trim(), line: design.title },
     { text: subtitle.trim(), line: design.subtitle },
   ].filter(({ text }) => text);
+  if (design.isSecondFirst) {
+    unevenLines.reverse();
+  }
   const texts = design.isEven && title.trim() ? [...splitEvenly(title.trim()).map((text) => ({ text, line: design.title })), ...unevenLines.slice(1)] : unevenLines;
   const evenLines = design.isEven ? texts.filter(({ line }) => line === design.title) : [];
   const evenWidths = evenLines.map(({ text, line }) => {
@@ -366,36 +408,65 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
     const isEven = order < evenLines.length;
     let size = line.size * unit;
     context.font = getFont(line, size);
+    const isSecond = texts[order].line === design.subtitle;
+    let most = widest - (isSecond ? beside * 2 + (hasPill ? size * PILL.x * 2 : 0) : 0);
     // One long word gets smaller instead of leaving the frame
     const longest = Math.max(...text.split(/\s+/).map((word) => measure(context, getLetters(word, line), line.spacing * size)));
-    size *= Math.min(1, widest / longest);
+    size *= Math.min(1, most / longest);
     if (isEven) {
       context.font = getFont(line, size);
       const now = measure(context, getLetters(text, line), line.spacing * size);
       size *= Math.min(LARGEST_EVEN, evenWidth / Math.max(1, now));
     }
-    context.font = getFont(line, size);
+    const split = (): string[][] => {
+      context.font = getFont(line, size);
+      return isEven ? [getLetters(text, line)] : splitLines(context, text, line, line.spacing * size, most);
+    };
+    let lines = split();
+    const enough = Math.max(MOST_ROWS[isSecond ? 'subtitle' : 'title'], text.split('\n').length);
+    while (design.isReady && lines.length > enough && size > line.size * unit * SMALLEST[isSecond ? 'subtitle' : 'title']) {
+      size *= 0.92;
+      lines = split();
+    }
+    if (design.isReady && lines.length > 1) {
+      // Rows of about the same width, so no word ends up alone
+      const word = Math.max(...text.split(/\s+/).map((item) => measure(context, getLetters(item, line), line.spacing * size)));
+      const full = most;
+      while (most * EVENLY > word) {
+        most *= EVENLY;
+        if (split().length > lines.length) {
+          most /= EVENLY;
+          break;
+        }
+      }
+      most = Math.min(full, most);
+      lines = split();
+    }
     const room = line.spacing * size;
-    const lines = isEven ? [getLetters(text, line)] : splitLines(context, text, line, room, widest);
     return {
-      line, size, lines,
+      line, size, lines, isSecond, most,
+      /** The room of the area behind it. */
+      pad: isSecond && hasPill ? { x: size * PILL.x, y: size * PILL.y } : NO_PAD,
       widths: lines.map((letters) => measure(context, letters, room)),
       room: room - drift * size * (1 - apart),
-      leading: size * (isEven ? EVEN_LEADING : 1.12),
+      leading: size * (isEven ? EVEN_LEADING : getLeading(line)),
       gap: order < evenLines.length - 1 ? 0 : design.gap * unit,
     };
   });
-  const width = Math.max(...blocks.flatMap(({ widths }) => widths));
-  const height = blocks.reduce((total, { lines, leading, gap }, index) => total + lines.length * leading + (index < blocks.length - 1 ? gap : 0), 0);
-  canvas.width = Math.ceil(width + padding * 2);
-  canvas.height = Math.ceil(height + padding * 2);
+  const width = Math.max(...blocks.flatMap(({ widths, isSecond, pad }) => widths.map((wide) => wide + (isSecond ? beside * 2 : 0) + pad.x * 2)));
+  const hasRule = art.some(({ kind }) => kind === 'rule');
+  // A line between the two is under the title while there's no second one
+  const height = blocks.reduce((total, { lines, leading, gap, pad }, index) => total + lines.length * leading + pad.y * 2 + (index < blocks.length - 1 || (hasRule && blocks.length === 1) ? gap : 0), 0);
+  const top = paddingY + (emblem ? (emblem.size + emblem.gap) * unit : 0);
+  canvas.width = Math.ceil(width + paddingX * 2);
+  canvas.height = Math.ceil(height + top + paddingY);
 
-  const tops = blocks.reduce<number[]>((all, { lines, leading, gap }) => [...all, all[all.length - 1] + lines.length * leading + gap], [padding]);
+  const tops = blocks.reduce<number[]>((all, { lines, leading, gap, pad }) => [...all, all[all.length - 1] + lines.length * leading + pad.y * 2 + gap], [top]);
   const drawn: DrawnTitle = {
     canvas,
     width: canvas.width / frameWidth,
     height: canvas.height / frameHeight,
-    words: { rows: blocks.map(({ size }, order) => ({ isTitle: texts[order].line === design.title, top: tops[order] / unit, size: size / unit })), padding: padding / unit },
+    words: { rows: blocks.map(({ size, isSecond, pad, most, lines }, order) => ({ isTitle: !isSecond, top: (tops[order] + pad.y) / unit, size: size / unit, widest: most / unit, leading: getLeading(texts[order].line), count: lines.length })), padding: paddingX / unit },
   };
   if (shown <= 0) {
     return drawn;
@@ -412,16 +483,19 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
   const paint = design.isMetal ? makeMetal(context, color, canvas.width, canvas.height) : color;
   // The tube of a neon light is almost white
   const fillPaint = shadow?.kind === 'glow' ? `color-mix(in srgb, ${color} 35%, white)` : paint;
-  const written = blocks.map(({ line, size, room, lines, leading }, order) => {
+  const toFill = (own: string): string => (shadow?.kind === 'glow' ? `color-mix(in srgb, ${own} 35%, white)` : own);
+  const hasAccent = accent !== color;
+  const letters = blocks.map(({ line, size, room, lines, leading, isSecond, pad }, order) => {
     context.font = getFont(line, size);
     const placed: { letter: string; x: number; y: number; part: number }[] = [];
     const underlines: { x: number; y: number; width: number; height: number }[] = [];
     lines.forEach((letters, row) => {
       const spare = width - measure(context, letters, room);
-      let x = padding + (align === 'left' ? 0 : align === 'right' ? spare : spare / 2);
+      const inside = isSecond ? pad.x + beside : 0;
+      let x = paddingX + (align === 'left' ? inside : align === 'right' ? spare - inside : spare / 2);
       const start = x;
       let end = x;
-      const down = tops[order] + row * leading + leading * 0.5 + size * 0.36;
+      const down = tops[order] + pad.y + row * leading + leading * 0.5 + size * 0.36;
       letters.forEach((letter) => {
         const letterWidth = context.measureText(letter).width;
         if (left > 0) {
@@ -443,8 +517,10 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
       });
       target.globalAlpha = 1;
     };
+    const own = isSecond && hasPill ? (isDark(accent) ? '#ffffff' : '#111411') : isSecond && hasAccent && !design.isSecondPlain ? accent : null;
     return {
       size,
+      paint: own === null ? { first: paint, last: fillPaint } : { first: own, last: toFill(own) },
       fill: (target: CanvasRenderingContext2D) => {
         each(target, (...letter) => target.fillText(...letter));
         underlines.forEach((under) => target.fillRect(under.x, under.y, under.width, under.height));
@@ -455,6 +531,32 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
       },
     };
   });
+  const secondAt = blocks.findIndex(({ isSecond }) => isSecond);
+  const second = blocks[secondAt];
+  const getSecond = (): ArtBox['second'] => {
+    if (!second) {
+      return undefined;
+    }
+    const wide = Math.max(...second.widths) + second.pad.x * 2;
+    const spare = width - wide;
+    return { x: paddingX + (align === 'left' ? beside : align === 'right' ? spare - beside : spare / 2), y: tops[secondAt], width: wide, height: second.lines.length * second.leading + second.pad.y * 2 };
+  };
+  const written = [
+    ...(art.length > 0
+      ? [
+          {
+            size: 0,
+            paint: { first: accent, last: accent },
+            fill: (target: CanvasRenderingContext2D) => {
+              const box: ArtBox = { unit, width: canvas.width, height: canvas.height, words: { x: paddingX, y: top, width, height }, second: getSecond(), ruleY: tops[1] - blocks[0].gap / 2, align, accent };
+              art.forEach((item) => drawArt(target, item, box));
+            },
+            stroke: () => undefined,
+          },
+        ]
+      : []),
+    ...letters,
+  ];
   const setShadow = (blur: number, across = 0, down = 0) => {
     context.shadowColor = shadow ? toPaint(shadow.color, shadow.opacity) : 'transparent';
     Object.assign(context, { shadowBlur: blur, shadowOffsetX: across, shadowOffsetY: down });
@@ -472,13 +574,20 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
       const away = unit * largest * HARD_SHADOW;
       setShadow(0, away, away);
     } else if (shadow) {
+      if (design.isReady && !text.shadow) {
+        // Small and thin letters need more than an edge on a bright video
+        setShadow(unit * 0.05, 0, unit * 0.004);
+        draw(false);
+        setShadow(unit * 0.022, 0, unit * 0.002);
+        draw(false);
+      }
       setShadow(Math.max(2, unit * 0.014), 0, unit * 0.003);
     }
     draw(true);
   };
 
-  if (!text.outline && !text.shadow) {
-    written.forEach(({ size, fill, stroke }) => {
+  if (!text.outline && !text.shadow && !design.isReady) {
+    written.forEach(({ size, paint: own, fill, stroke }) => {
       if (outline) {
         context.strokeStyle = toPaint(outline.color, outline.opacity);
         context.lineWidth = Math.max(2, size * outline.width);
@@ -486,7 +595,7 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
         stroke(context);
       }
       drawLit((isLast) => {
-        context.fillStyle = isLast ? fillPaint : paint;
+        context.fillStyle = isLast ? own.last : own.first;
         fill(context);
       });
     });
@@ -510,8 +619,10 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
     words.context.drawImage(around.canvas, 0, 0);
     words.context.globalAlpha = 1;
   }
-  words.context.fillStyle = fillPaint;
-  written.forEach(({ fill }) => fill(words.context!));
+  written.forEach(({ paint: own, fill }) => {
+    words.context!.fillStyle = own.last;
+    fill(words.context!);
+  });
   drawLit(() => context.drawImage(words.canvas, 0, 0));
   return drawn;
 };

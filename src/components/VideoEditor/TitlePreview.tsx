@@ -32,14 +32,14 @@ const TitlePreview = ({ text, moves, className }: TitlePreviewProps) => {
     let isGone = false;
     let isInView = false;
     const scale = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(canvas.clientWidth * scale);
-    canvas.height = Math.round(canvas.clientHeight * scale);
     const isMoving = moves !== undefined && !prefersLessMotion();
     const motion = isMoving && moves === 'start' ? getMotionOf(text) : 'none';
     const away = isMoving && moves === 'end' ? getAwayOf(text) : 'cut';
     let drawn: { shown: number | undefined; apart: number | undefined; title: ReturnType<typeof drawTitle> } | null = null;
     let fit = 1;
     const measure = () => {
+      canvas.width = Math.round(canvas.clientWidth * scale);
+      canvas.height = Math.round(canvas.clientHeight * scale);
       const title = drawTitle(text, FRAME.width, FRAME.height);
       fit = title ? Math.min((canvas.width * 0.94) / title.canvas.width, (canvas.height * 0.94) / title.canvas.height, canvas.width / 420) : 1;
     };
@@ -80,17 +80,24 @@ const TitlePreview = ({ text, moves, className }: TitlePreviewProps) => {
       };
       step();
     };
+    const load = () => {
+      if (!hasTitleFonts(text)) {
+        void loadTitleFonts(text).then(() => !isGone && begin());
+      }
+    };
     begin();
-    // Many of them move at once, so the ones nobody sees rest
+    // Many of them move at once, so the ones nobody sees rest, and don't load their letters yet
     const observer = new IntersectionObserver(([entry]) => {
       isInView = entry.isIntersecting;
       begin();
+      if (isInView) {
+        load();
+      }
     });
-    if (isMoving) {
+    if (moves) {
       observer.observe(canvas);
-    }
-    if (!hasTitleFonts(text)) {
-      void loadTitleFonts(text).then(() => !isGone && begin());
+    } else {
+      load();
     }
     return () => {
       isGone = true;

@@ -334,6 +334,7 @@ test('a title starts plain, gets another font, and says what is the default', as
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Style', exact: true }).click();
   const style = page.getByRole('dialog', { name: 'Style' });
+  await style.getByRole('button', { name: 'Designs', exact: true }).click();
   await expect(style.getByRole('button', { name: 'Basic' }).first()).toHaveAttribute('aria-pressed', 'true');
   // Another design keeps the font, and brings its own way of coming in
   await style.getByRole('group', { name: 'Design' }).getByRole('button', { name: 'Elegant' }).click();

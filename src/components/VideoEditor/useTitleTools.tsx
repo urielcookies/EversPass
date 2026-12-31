@@ -6,16 +6,17 @@ import { readFilmedTime } from '@/lib/videoEditor/fileInfo';
 import type { OpenMedia } from '@/lib/videoEditor/media';
 import { changeAt, holdAt } from '@/lib/videoEditor/moves';
 import type { Player } from '@/lib/videoEditor/player';
-import { applyToAll, getOtherTitles, getUsedFonts } from '@/lib/videoEditor/textStyle';
+import { applyToAll, chooseReady, FRESH_LOOK, getOtherTitles, getUsedFonts } from '@/lib/videoEditor/textStyle';
 import { $titleTemplates, addFromTemplate, fillWords, getSameTemplate, hasField, matchTitles, saveTemplate, type Filmed, type TitleTemplate } from '@/lib/videoEditor/titleTemplates';
 import { changeClip, getLength, getMediaTime, getVideoClipAt, updateClip } from '@/lib/videoEditor/timeline';
 import { getLook, getTitleDesign, loadTitleFonts } from '@/lib/videoEditor/titles';
-import { toSeconds, toTicks, type Clip, type Media, type Timeline } from '@/lib/videoEditor/types';
+import { toSeconds, toTicks, type Clip, type Media, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import type { Tool } from './controls';
 import TemplateDialog from './TemplateDialog';
+import ReadyMade, { useSample } from './ReadyMade';
 import TextSheet, { SheetTabs } from './TextSheet';
 import TextStylePanel, { STYLE_TABS, useStyleTab } from './TextStylePanel';
-import { DesignPicker, MOVE_TABS, TitleMoves, type MoveTab, type TitleLookChange } from './TitleLook';
+import { DesignPicker, MOVE_TABS, TitleMoves, type MoveTab } from './TitleLook';
 import type { HintedTool } from './ToolTabs';
 import type { TitleSpot } from './useEditTools';
 import type { ChangeTimeline } from './useTimelineHistory';
@@ -46,6 +47,7 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
   /** The title whose look is open. It closes when another one is selected. */
   const [open, setOpen] = useState<{ sheet: 'style' | 'comes'; id: string; before: Clip; timeline: Timeline } | null>(null);
   const [tab, setTab] = useStyleTab();
+  const getSample = useSample();
   const [moveTab, setMoveTab] = useState<MoveTab>('At the start');
   /** The videos that came from here, to know if anything else changed in between. */
   const madeRef = useRef(new WeakSet<Timeline>());
@@ -83,7 +85,7 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
       madeRef.current.add(next);
       return next;
     }, group);
-  const setLook = ({ size, ...look }: TitleLookChange & { size?: number }) => {
+  const setLook = ({ size, ...look }: Partial<TitleText> & { size?: number }) => {
     if (!selected || !text) {
       return;
     }
@@ -192,10 +194,11 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
         {...shared}
       >
         <TextStylePanel
-          style={{ ...getLook(text), font: text.font, usualFont: getTitleDesign(text.design).title.font, color: text.color, size: holdAt(selected, player?.getTime() ?? selected.start).place?.size ?? 1 }}
+          style={{ ...getLook(text), font: text.font, usualFont: getTitleDesign(text.design).title.font, color: text.color, accent: text.accent ?? getTitleDesign(text.design).accent, size: holdAt(selected, player?.getTime() ?? selected.start).place?.size ?? 1 }}
           usedFonts={getUsedFonts(timeline)}
           canAddFonts={isPro}
           tab={tab}
+          ready={<ReadyMade design={text.design} onChoose={(ready) => setLook({ ...FRESH_LOOK, ...chooseReady(text, ready, getSample) })} />}
           designs={<DesignPicker text={text} onChange={setLook} />}
           onChange={setLook}
         />

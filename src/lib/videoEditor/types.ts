@@ -83,6 +83,8 @@ export interface TitleText extends TextLook {
   font?: string;
   /** Like #ffffff. */
   color: string;
+  /** For the second line and what is around the words, where it's not the one of a finished title. */
+  accent?: string;
   /** How it comes in, where that's not how the design does it. */
   motion?: TitleMotion;
   /** How it goes away, where that's not how the design does it. */

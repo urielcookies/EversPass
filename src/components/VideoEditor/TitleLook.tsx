@@ -49,6 +49,7 @@ interface LookProps {
 /** A design brings its own color, unless someone chose another. */
 export const chooseDesign = ({ design: before, color }: TitleText, design: string): TitleLookChange => ({
   design,
+  accent: undefined,
   color: color === getTitleDesign(before).color ? getTitleDesign(design).color : color,
 });
 
