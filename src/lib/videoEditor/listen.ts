@@ -5,12 +5,16 @@ import type { CaptionWord } from './types';
 
 export type HeardWord = CaptionWord;
 
-export type ListenRequest = { is: 'load'; files: string; avoidsGraphics: boolean } | { is: 'listen'; sound: Float32Array; language: string; isSong: boolean };
+export type ListenRequest =
+  | { is: 'load'; files: string; avoidsGraphics: boolean; /** Only finds where someone talks, which needs far smaller files. */ isOnlyVoice?: boolean }
+  | { is: 'voice'; sound: Float32Array }
+  | { is: 'listen'; sound: Float32Array; language: string; isSong: boolean };
 export type ListenAnswer =
   | { is: 'loading'; loaded: number; total: number }
   | { is: 'ready' }
   | { is: 'listening'; done: number }
   | { is: 'heard'; words: HeardWord[] }
+  | { is: 'voice'; voice: Float32Array; perSecond: number }
   | { is: 'failed'; reason: string };
 
 /** The languages offered here, as the speech model calls them. */
@@ -76,13 +80,12 @@ export const readSound = async ({ track, from, to }: Omit<SpokenPart, 'mediaId'>
   return sound;
 };
 
-/** Writes down what people say, all on this device. */
-export const listenTo = async ({ parts, language, signal, onProgress }: ListenOptions): Promise<Record<string, CaptionWord[]>> => {
+type FinalAnswer = Exclude<ListenAnswer, { is: 'loading' | 'listening' | 'failed' }>;
+
+/** Starts what listens, away from the page so nothing gets stuck. */
+export const startListener = (signal: AbortSignal, onProgress: (progress: ListenProgress) => void) => {
   const worker = new Worker(new URL('./captions.worker.ts', import.meta.url), { type: 'module' });
-  const total = parts.reduce((sum, { from, to }) => sum + to - from, 0);
-  let passed = 0;
-  let current = 0;
-  const ask = (request: ListenRequest, transfer: Transferable[] = []): Promise<HeardWord[]> =>
+  const ask = (request: ListenRequest, transfer: Transferable[] = []): Promise<FinalAnswer> =>
     new Promise((resolve, reject) => {
       const stop = () => reject(signal.reason);
       signal.addEventListener('abort', stop, { once: true });
@@ -91,18 +94,27 @@ export const listenTo = async ({ parts, language, signal, onProgress }: ListenOp
         if (data.is === 'loading') {
           onProgress({ is: 'loading', done: data.loaded / data.total });
         } else if (data.is === 'listening') {
-          onProgress({ is: 'listening', done: Math.min(1, (passed + current * data.done) / total) });
+          onProgress({ is: 'listening', done: data.done });
         } else {
           signal.removeEventListener('abort', stop);
           if (data.is === 'failed') {
             reject(new Error(data.reason));
           } else {
-            resolve(data.is === 'heard' ? data.words : []);
+            resolve(data);
           }
         }
       };
       worker.postMessage(request, transfer);
     });
+  return { ask, stop: () => worker.terminate() };
+};
+
+/** Writes down what people say, all on this device. */
+export const listenTo = async ({ parts, language, signal, onProgress }: ListenOptions): Promise<Record<string, CaptionWord[]>> => {
+  const total = parts.reduce((sum, { from, to }) => sum + to - from, 0);
+  let passed = 0;
+  let current = 0;
+  const { ask, stop } = startListener(signal, ({ is, done }) => onProgress({ is, done: is === 'loading' ? done : Math.min(1, (passed + current * done) / total) }));
 
   try {
     onProgress({ is: 'loading', done: 0 });
@@ -114,13 +126,14 @@ export const listenTo = async ({ parts, language, signal, onProgress }: ListenOp
       current = part.to - part.from;
       const wide = { ...part, from: Math.max(0, part.from - AROUND), to: part.to + AROUND };
       const sound = await readSound(wide, signal);
-      const words = await ask({ is: 'listen', sound, language: part.language ?? language, isSong: part.isSong === true }, [sound.buffer]);
+      const answer = await ask({ is: 'listen', sound, language: part.language ?? language, isSong: part.isSong === true }, [sound.buffer]);
+      const words = answer.is === 'heard' ? answer.words : [];
       heard[part.mediaId] = words.map(({ text, from, to }) => ({ text, from: from + wide.from, to: to + wide.from }));
       passed += current;
       onProgress({ is: 'listening', done: passed / total });
     }
     return heard;
   } finally {
-    worker.terminate();
+    stop();
   }
 };

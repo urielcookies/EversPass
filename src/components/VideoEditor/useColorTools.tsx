@@ -14,7 +14,7 @@ import { cleanGrade } from '@/lib/videoEditor/grade';
 import { getCamera, getItemColor, getLookValues, LOOKS } from '@/lib/videoEditor/looks';
 import { findLut, getLooks, joinLuts, loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
 import { resetWholeColor } from '@/lib/videoEditor/quickGrade';
-import { $autoLut } from '@/lib/videoEditor/autoLut';
+import { $cameraLuts, findCameraLut } from '@/lib/videoEditor/cameraLuts';
 import { hasCameraLut, resetColor } from '@/lib/videoEditor/resetColor';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { getStripCell, loadStrip } from '@/lib/videoEditor/strips';
@@ -23,6 +23,7 @@ import { changeClip, getSpan, getVideoClips, updateClip, VIDEO_TRACK_ID, type Vi
 import { toSeconds, type Clip, type Look, type Media, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import { DialRow } from './AdjustPanel';
+import { AlwaysForCamera } from './CameraLuts';
 import { Chips, Slider, toPercent, type Tool, TRAY_ROW } from './controls';
 import EvenOutDialog from './EvenOutDialog';
 import LutsDialog from './LutsDialog';
@@ -214,7 +215,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   const [isEveningOut, setIsEveningOut] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [kindKey, setKindKey] = useState<string | null>(null);
-  const autoLut = useStore($autoLut);
+  const cameraLuts = useStore($cameraLuts);
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
   const { luts, allLuts, add, pick, input } = useLutPicker(projectId, (names) => onMessage(t("{names} isn't a LUT this editor can read.", { names: names.join(', ') })));
@@ -236,7 +237,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   /** The files that were here before, or null until the video is open. */
   const knownRef = useRef<Set<string> | null>(null);
   const knownClipsRef = useRef<Set<string>>(new Set());
-  // New gray clips only get the base LUT that someone chose in Settings
+  // New clips only get the base LUT that someone chose for their camera
   useEffect(() => {
     if (isBusy) {
       return;
@@ -273,11 +274,21 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
     }
     // A LUT for the whole camera is in its steps
     const hasSharedLut = (clip: Clip) => getCameraSteps(timeline, clip.mediaId).some(({ kind: stepKind, look: used }) => stepKind === 'camera' && used?.id);
-    const canDevelop = autoLut === STANDARD || findLut(autoLut) !== null;
-    const gray = known && canDevelop ? timeline.clips.filter((clip) => !known.has(clip.mediaId) && !clip.camera && isGray(clip) && !hasSharedLut(clip)) : [];
-    if (gray.length > 0) {
-      const chosen = { id: autoLut, strength: 1 };
-      change((current) => gray.reduce((result, { id }) => updateClip(result, id, { camera: chosen }), current));
+    // A camera whose clips someone left as they are stays that way
+    const isLeft = (clip: Clip) => getKind(clip)?.clips.some((other) => known?.has(other.mediaId) && !getCamera(timeline, other, getMedia(other)?.log)?.id) === true;
+    const isPlain = (clip: Clip) => !known?.has(clip.mediaId) && !getCamera(timeline, clip, getMedia(clip)?.log)?.id && !hasSharedLut(clip) && !isLeft(clip);
+    const developed = new Map<string, Look>();
+    if (known) {
+      filmed.filter(isPlain).forEach((clip) => {
+        const always = findCameraLut(cameraLuts, getMedia(clip))?.look;
+        // It can be deleted since then
+        if (always && (always.id === STANDARD || findLut(always.id))) {
+          developed.set(clip.id, always);
+        }
+      });
+    }
+    if (developed.size > 0) {
+      change((current) => [...developed].reduce((result, [id, used]) => updateClip(result, id, { camera: used }), current));
     }
   });
 
@@ -331,10 +342,11 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   const addItem = { value: ADD, name: t('Add a LUT') };
   const pickLut = (onAdded: (id: string) => void, isCamera = false) => pick((lut) => onAdded(toLookId(lut)), isCamera);
 
-  const withStrength = (chips: ReactNode, look: Look | undefined, save: (look: Look) => void) => (
+  const withStrength = (chips: ReactNode, look: Look | undefined, save: (look: Look) => void, more?: ReactNode) => (
     <div data-two-rows={(look?.id && look !== MIXED) || undefined}>
       <div className="min-w-0">{chips}</div>
       {look?.id && look !== MIXED && <Slider isLow label={t('Strength')} value={look.strength} min={0} max={1} step={0.01} usual={1} format={toPercent} onChange={(strength) => save({ ...look, strength })} onDone={endStep} />}
+      {more}
     </div>
   );
 
@@ -389,6 +401,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
         </div>,
         camera,
         (next) => saveCamera(next, 'camera-strength'),
+        <AlwaysForCamera media={kind || target || kinds.length === 1 ? forCamera.map(getMedia).find(Boolean) : undefined} look={camera === MIXED ? undefined : camera} />,
       ),
     }),
   };

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ScissorsLineDashed } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { noteStep } from '@/lib/report/lastSteps';
+import type { OpenMedia } from '@/lib/videoEditor/media';
 import type { Player } from '@/lib/videoEditor/player';
 import { getPartsLength, getSoundFiles, hasOwnSound } from '@/lib/videoEditor/silences';
 import { getTrack, getVideoClips, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
@@ -16,13 +17,14 @@ interface SilenceToolOptions {
   selected: Clip | undefined;
   byId: Record<string, Media | undefined>;
   player: Player | null;
+  getOpen: (mediaId: string) => OpenMedia | undefined;
   change: ChangeTimeline;
   onSelect: (id: string | null) => void;
   onMessage: (message: string) => void;
 }
 
 /** Takes the quiet parts out of a video. */
-export const useSilenceTool = ({ timeline, selected, byId, player, change, onSelect, onMessage }: SilenceToolOptions) => {
+export const useSilenceTool = ({ timeline, selected, byId, player, getOpen, change, onSelect, onMessage }: SilenceToolOptions) => {
   const { t } = usePageText();
   const [isOpen, setIsOpen] = useState(false);
   const silenceTool: Tool = {
@@ -46,6 +48,7 @@ export const useSilenceTool = ({ timeline, selected, byId, player, change, onSel
     <SilenceDialog
       timeline={timeline}
       byId={byId}
+      getOpen={getOpen}
       clip={selected?.trackId === VIDEO_TRACK_ID && byId[selected.mediaId]?.hasSound ? selected : undefined}
       startFile={selected?.mediaId}
       onCut={(next, parts) => {

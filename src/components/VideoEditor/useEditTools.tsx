@@ -268,7 +268,7 @@ export const useEditTools = (options: EditToolsOptions) => {
 
   const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
 
-  const { silenceTool, silenceDialog } = useSilenceTool({ timeline, selected, byId, player, change, onSelect, onMessage });
+  const { silenceTool, silenceDialog } = useSilenceTool({ timeline, selected, byId, player, getOpen, change, onSelect, onMessage });
   const { alignTool, alignDialog } = useAlignTool({ timeline, selectedIds: options.selectedIds, byId, getOpen, player, change, onWorkingChange: options.onWorkingChange, onMessage });
 
   const page = tab === 'media' && !options.hasList ? 'edit' : tab;

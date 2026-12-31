@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { groupBy } from 'lodash-es';
 import { useStore } from '@nanostores/react';
@@ -7,10 +7,9 @@ import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { useSoftly } from '@/lib/motion';
 import { cn } from '@/lib/utils';
-import { $autoLut, setAutoLut } from '@/lib/videoEditor/autoLut';
-import { $luts, loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
 import { $savePlaces, setSavePlace, type SavePlace } from '@/lib/videoEditor/savePlace';
 import { $hiddenTools, showTool } from '@/lib/videoEditor/toolChoice';
+import { CameraLutRows } from './CameraLuts';
 import { Chips } from './controls';
 import { findTools, type CatalogTool, type ToolNeed } from './toolCatalog';
 import { getToolColors } from './toolColors';
@@ -63,23 +62,6 @@ const SavePlaceRows = () => {
         ))}
         <p className="text-[13px] leading-tight text-slate-600 dark:text-slate-400">{t('What you saved before stays where it is.')}</p>
       </div>
-    </section>
-  );
-};
-
-/** Whether new log clips stay gray, or get a base LUT by themselves. */
-const AutoLutRow = () => {
-  const { t } = usePageText();
-  const chosen = useStore($autoLut);
-  const luts = useStore($luts);
-  useEffect(() => void loadLuts(), []);
-  // One that is only for some projects would be missing in the others
-  const items = [{ value: '', name: t('Off') }, { value: STANDARD, name: t('Automatic') }, ...luts.filter(({ projectIds }) => !projectIds).map((lut) => ({ value: toLookId(lut), name: lut.name }))];
-  return (
-    <section aria-label={t('Base LUT for new S-Log3 clips')} className="mb-3 space-y-1.5 px-2">
-      <h3 className="text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Base LUT for new S-Log3 clips')}</h3>
-      <Chips<string> label={t('Base LUT for new S-Log3 clips')} items={items} value={items.some(({ value }) => value === chosen) ? chosen : ''} onChange={setAutoLut} />
-      <p className="text-[13px] leading-tight text-slate-600 dark:text-slate-400">{t('Your own LUTs are here once they are saved for all projects.')}</p>
     </section>
   );
 };
@@ -186,7 +168,7 @@ const SearchWindow = ({ tools, isSimple, isCompact, startsWithChoice, onOpen }: 
         {isChoosing ? (
           <>
             <SavePlaceRows />
-            <AutoLutRow />
+            <CameraLutRows />
             <p className="px-2 pb-3 pt-1 text-sm text-slate-600 dark:text-slate-400">{t('Turn off what you never use. The search still finds it, and your videos stay the same.')}</p>
             <Groups tools={tools.filter(({ isOptional }) => isOptional)}>
               {({ name, icon }) => (

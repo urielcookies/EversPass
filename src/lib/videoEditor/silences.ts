@@ -2,7 +2,8 @@ import { clamp, sortBy, sumBy } from 'lodash-es';
 import { isAudible } from './levels';
 import { shiftPoints } from './moves';
 import { createId, getEnd, getLength, getMediaTime, getTrack, getVideoClips, isEffectBlock, MIN_DURATION, VIDEO_TRACK_ID, withDuration } from './timeline';
-import { PEAKS_PER_SECOND, toTicks, type Clip, type Media, type Timeline } from './types';
+import { PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media, type Timeline } from './types';
+import type { FileVoice } from './voices';
 
 /** A piece of time on the timeline, in ticks. */
 export interface TimePart {
@@ -14,6 +15,23 @@ export interface TimePart {
 export const QUIET_LEVELS = { silence: 38, usual: 30, soft: 20 } as const;
 export type QuietLevel = keyof typeof QUIET_LEVELS;
 
+/** Whose talking stays: everyone's, or only of who is close to the camera. */
+export type WhoTalks = 'all' | 'close';
+/** How sure it has to be that someone begins to talk, and still does. From 0 to 1. */
+const SURENESS: Record<WhoTalks, { begins: number; stays: number }> = {
+  // Losing a word is worse than keeping some noise
+  all: { begins: 0.35, stays: 0.2 },
+  close: { begins: 0.6, stays: 0.4 },
+};
+/** Who is close is at most this much softer than the loudest one. In decibels. */
+const CLOSE = 12;
+/** A voice this short is only a noise. In steps. */
+const SHORTEST_VOICE = 7;
+
+/** How much stays around the words. In seconds. */
+export const ROOMS = { tight: { before: 0.08, after: 0.1 }, usual: { before: 0.14, after: 0.2 }, wide: { before: 0.35, after: 0.5 } } as const;
+export type Room = keyof typeof ROOMS;
+
 /** The sound of the video and the voices, or one file that plays next to it. */
 export type SoundSource = 'video' | { mediaId: string };
 
@@ -24,12 +42,12 @@ interface SilenceOptions {
   level: QuietLevel;
   /** Shorter breaks belong to how someone talks. In seconds. */
   longerThan: number;
+  room?: Room;
+  /** Where someone talks in each file. With it, wind, traffic and music are as good as silence. */
+  talking?: { voices: Record<string, FileVoice>; who: WhoTalks };
 }
 
 const STEP = toTicks(1 / PEAKS_PER_SECOND);
-/** What stays before someone goes on and after someone stopped, so no word loses its edge. */
-const BEFORE = toTicks(0.14);
-const AFTER = toTicks(0.2);
 /** A click or a bump this short is still silence. In steps. */
 const CLICK = 2;
 /** Background noise changes a little, so what counts as loud is always this much above it, and this much below the loudest. In decibels. */
@@ -76,6 +94,41 @@ const getEdge = (clip: Clip, peaks: Uint8Array, level: QuietLevel): number | nul
   return edge > toDecibels(loud) - BELOW_LOUD ? 0 : 255 * 10 ** (edge / 20);
 };
 
+/** For every step of a file, whether someone talks there who counts. */
+const findTalking = ({ sureness }: FileVoice, peaks: Uint8Array | undefined, who: WhoTalks): Uint8Array => {
+  const { begins, stays } = SURENESS[who];
+  const parts: { from: number; to: number; loud: number }[] = [];
+  for (let step = 0; step < sureness.length; step += 1) {
+    if (sureness[step] < begins * 255) {
+      continue;
+    }
+    let end = step;
+    while (end < sureness.length && sureness[end] >= stays * 255) {
+      end += 1;
+    }
+    if (end - step >= SHORTEST_VOICE) {
+      const sorted = peaks?.slice(step, end).sort();
+      parts.push({ from: step, to: end, loud: toDecibels(sorted?.[Math.floor(sorted.length * 0.9)] ?? 255) });
+    }
+    step = end;
+  }
+  const loudest = parts.reduce((most, { loud }) => Math.max(most, loud), -Infinity);
+  const result = new Uint8Array(sureness.length);
+  parts.filter(({ loud }) => who !== 'close' || loud >= loudest - CLOSE).forEach(({ from, to }) => result.fill(1, from, to));
+  return result;
+};
+
+/** The parts of every file that have to be listened to, in seconds. */
+export const getPartsToHear = (timeline: Timeline, source: SoundSource, byId: Files): { mediaId: string; from: number; to: number }[] => {
+  const parts = new Map<string, { from: number; to: number }>();
+  getHeard(timeline, source, byId).forEach((clip) => {
+    const [from, to] = [getMediaTime(clip, clip.start), getMediaTime(clip, getEnd(clip) - 1)].sort((a, b) => a - b).map(toSeconds);
+    const known = parts.get(clip.mediaId);
+    parts.set(clip.mediaId, { from: Math.min(from, known?.from ?? from), to: Math.max(to, known?.to ?? to) });
+  });
+  return [...parts].map(([mediaId, part]) => ({ mediaId, ...part }));
+};
+
 /** How loud the video is in small steps, for a picture of it. From 0 to 255. */
 export const getLoudness = (timeline: Timeline, source: SoundSource, byId: Files): Uint8Array => {
   const result = new Uint8Array(Math.ceil(getLength(timeline) / STEP));
@@ -92,19 +145,23 @@ export const getLoudness = (timeline: Timeline, source: SoundSource, byId: Files
 const snap = (time: number, edges: number[]): number => edges.find((edge) => Math.abs(edge - time) < MIN_DURATION) ?? time;
 
 /** The parts where nobody says anything, and nothing else that counts can be heard. In order. */
-export const findSilences = (timeline: Timeline, byId: Files, { source, within, level, longerThan }: SilenceOptions): TimePart[] => {
+export const findSilences = (timeline: Timeline, byId: Files, { source, within, level, longerThan, room = 'usual', talking }: SilenceOptions): TimePart[] => {
+  const [before, after] = [toTicks(ROOMS[room].before), toTicks(ROOMS[room].after)];
   const length = getLength(timeline);
   const steps = Math.ceil(length / STEP);
   /** Nothing is there, it's quiet, or it isn't. */
   const states = new Uint8Array(steps);
   for (const clip of getHeard(timeline, source, byId)) {
     const peaks = byId[clip.mediaId]?.peaks;
-    const edge = peaks ? getEdge(clip, peaks, level) : 0;
+    const voice = talking?.voices[clip.mediaId];
+    const talked = talking && voice && findTalking(voice, peaks, talking.who);
+    const edge = talking ? 0 : peaks ? getEdge(clip, peaks, level) : 0;
     if (edge === null) {
       continue;
     }
     for (let step = Math.ceil(clip.start / STEP); step < steps && step * STEP < getEnd(clip); step += 1) {
-      const isLoud = !peaks || edge === 0 || (peaks[Math.floor(getMediaTime(clip, step * STEP) / STEP)] ?? 0) > edge;
+      const place = Math.floor(getMediaTime(clip, step * STEP) / STEP);
+      const isLoud = talked ? talked[place] === 1 : !peaks || edge === 0 || (peaks[place] ?? 0) > edge;
       states[step] = Math.max(states[step], isLoud ? 2 : 1);
     }
   }
@@ -134,8 +191,8 @@ export const findSilences = (timeline: Timeline, byId: Files, { source, within, 
     if (to - from >= toTicks(longerThan)) {
       // At the very beginning and end there is nobody to leave room for
       const part = {
-        from: snap(clamp(from === 0 ? 0 : from + AFTER, within?.from ?? 0, within?.to ?? length), edges),
-        to: snap(clamp(to === length ? length : to - BEFORE, within?.from ?? 0, within?.to ?? length), edges),
+        from: snap(clamp(from === 0 ? 0 : from + after, within?.from ?? 0, within?.to ?? length), edges),
+        to: snap(clamp(to === length ? length : to - before, within?.from ?? 0, within?.to ?? length), edges),
       };
       // A title or a picture that is only there wouldn't be left at all
       const hasMore = whole.some((clip) => clip.start >= part.from - MIN_DURATION && getEnd(clip) <= part.to + MIN_DURATION);

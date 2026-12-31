@@ -61,8 +61,8 @@ const hasGraphics = async (): Promise<boolean> => {
   }
 };
 
-const load = async (files: string, avoidsGraphics: boolean): Promise<void> => {
-  if (transcribe && detect) {
+const load = async (files: string, avoidsGraphics: boolean, isOnlyVoice = false): Promise<void> => {
+  if (detect && (transcribe || isOnlyVoice)) {
     return;
   }
   engine = (await import(/* @vite-ignore */ `${files}engine.js`)) as Engine;
@@ -73,6 +73,10 @@ const load = async (files: string, avoidsGraphics: boolean): Promise<void> => {
   env.remoteHost = files;
   env.remotePathTemplate = 'models/{model}/';
   env.backends.onnx.wasm.wasmPaths = files;
+  detect ??= await AutoModel.from_pretrained('voice', { config: { model_type: 'custom' }, dtype: 'fp32', device: 'wasm' });
+  if (isOnlyVoice) {
+    return;
+  }
   const usesGraphics = !avoidsGraphics && (await hasGraphics());
   const progress = new Map<string, [number, number]>();
   const onProgress = ({ status, file, loaded, total }: { status: string; file?: string; loaded?: number; total?: number }) => {
@@ -82,7 +86,6 @@ const load = async (files: string, avoidsGraphics: boolean): Promise<void> => {
       answer({ is: 'loading', loaded: sum[0], total: sum[1] });
     }
   };
-  detect = await AutoModel.from_pretrained('voice', { config: { model_type: 'custom' }, dtype: 'fp32', device: 'wasm' });
   transcribe = await pipeline('automatic-speech-recognition', 'speech', {
     device: usesGraphics ? 'webgpu' : 'wasm',
     dtype: usesGraphics ? { encoder_model: 'fp16', decoder_model_merged: 'q4f16' } : { encoder_model: 'int8', decoder_model_merged: 'int8' },
@@ -237,8 +240,10 @@ const listen = async (sound: Float32Array, language: string, isSong: boolean): P
 self.addEventListener('message', async ({ data }: MessageEvent<ListenRequest>) => {
   try {
     if (data.is === 'load') {
-      await load(data.files, data.avoidsGraphics);
+      await load(data.files, data.avoidsGraphics, data.isOnlyVoice);
       answer({ is: 'ready' });
+    } else if (data.is === 'voice') {
+      answer({ is: 'voice', voice: await findVoice(data.sound), perSecond: RATE / STEP });
     } else {
       answer({ is: 'heard', words: await listen(data.sound, data.language, data.isSong) });
     }

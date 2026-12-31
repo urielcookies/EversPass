@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { cutParts, findSilences, getSoundFiles, hasOwnSound } from '../src/lib/videoEditor/silences';
+import { cutParts, findSilences, getPartsToHear, getSoundFiles, hasOwnSound } from '../src/lib/videoEditor/silences';
 import { addEffect, addLayer, addMedia, addTitle, createReel, getEnd, getLength, getMediaTime, getVideoClips, updateTrack } from '../src/lib/videoEditor/timeline';
 import { PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media } from '../src/lib/videoEditor/types';
 import { expect, getFile, test } from './site';
@@ -116,6 +116,38 @@ test.describe('cutting them', () => {
   });
 });
 
+test.describe('finding where people talk', () => {
+  /** Someone talks in these parts, and how sure the detector is of it. */
+  const makeVoice = (parts: [number, number, number][]) => ({
+    talk: { from: 0, to: 20, sureness: Uint8Array.from({ length: 20 * PEAKS_PER_SECOND }, (_, index) => (parts.find(([from, to]) => index / PEAKS_PER_SECOND >= from && index / PEAKS_PER_SECOND < to)?.[2] ?? 0.05) * 255) },
+  });
+  const voices = makeVoice([[1, 5, 0.9], [8, 12, 0.9], [12.6, 16, 0.9]]);
+  const windy = { talk: { ...talk, peaks: makePeaks(20, [[1, 5]], 200) } };
+
+  test('noise that is as loud as the voice goes away, and only without the voices it would stay', () => {
+    expect(findSilences(video, windy, usual)).toEqual([]);
+    expect(inSeconds(findSilences(video, windy, { ...usual, talking: { voices, who: 'all' } }))).toEqual([[0, 0.86], [5.2, 7.86], [16.2, 20]]);
+  });
+
+  test('someone far away only stays with everyone, and a short noise never does', () => {
+    const peaks = Uint8Array.from(talk.peaks!, (peak, index) => (index >= 8 * PEAKS_PER_SECOND && index < 12 * PEAKS_PER_SECOND ? 20 : peak));
+    const find = (who: 'all' | 'close', heard = voices) => inSeconds(findSilences(video, { talk: { ...talk, peaks } }, { ...usual, talking: { voices: heard, who } }));
+    expect(find('all')).toEqual([[0, 0.86], [5.2, 7.86], [16.2, 20]]);
+    expect(find('close')).toEqual([[0, 0.86], [5.2, 12.46], [16.2, 20]]);
+    expect(find('all', makeVoice([[1, 5, 0.9], [6, 6.1, 0.9], [8, 16, 0.9]]))).toEqual([[0, 0.86], [5.2, 7.86], [16.2, 20]]);
+  });
+
+  test('more or less room stays around the words', () => {
+    const find = (room: 'tight' | 'wide') => inSeconds(findSilences(video, files, { ...usual, room, talking: { voices, who: 'all' } }))[1];
+    expect(find('tight')).toEqual([5.1, 7.92]);
+    expect(find('wide')).toEqual([5.5, 7.65]);
+  });
+
+  test('only what is used of a file is listened to', () => {
+    expect(getPartsToHear(video, 'video', files).map(({ mediaId, from, to }) => [mediaId, Math.round(from), Math.round(to)])).toEqual([['talk', 0, 20]]);
+  });
+});
+
 /** A voice from 0 to 1 and from 3 to 4 seconds, as a sound file. */
 const makeVoice = () => {
   const rate = 16_000;
@@ -138,6 +170,7 @@ const getClips = (page: Page, name: string) => page.getByRole('region', { name: 
 test('the window shows what goes, cuts it in one step, and undo brings it back', async ({ page }) => {
   const { width, height } = page.viewportSize()!;
   test.skip(width < height, 'Pro needs a phone or tablet held sideways');
+  await page.context().route(/media\.everspass\.com/, (route) => route.abort());
   await page.goto('/video-editor');
   await page.getByRole('button', { name: /^Make a video/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Landscape' }).click();
@@ -151,6 +184,10 @@ test('the window shows what goes, cuts it in one step, and undo brings it back',
   await page.getByRole('button', { name: 'Cut silences', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Cut silences' });
   await dialog.getByRole('button', { name: 'voice', exact: true }).click();
+  // Nothing is cut by guessing when talking can't be found
+  await expect(dialog.getByText("Talking couldn't be found.")).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cut them' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Any sound', exact: true }).click();
   await expect(dialog.getByRole('button', { name: /^Quiet from 0:01.2 to 0:02.8/ })).toBeVisible();
   await expect(dialog.getByRole('status')).toContainText('Cuts: 1. The video goes from 0:04.0 to 0:02.3.');
   if (process.env.LOOK) {

@@ -5,6 +5,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { GLIDE, useSoftly } from '@/lib/motion';
 import { prefersLessMotion } from '@/lib/preferences';
 import { useKeyboardRoom } from '@/lib/useKeyboardRoom';
+import { cn } from '@/lib/utils';
 
 interface EditorDialogProps {
   title: string;
@@ -12,6 +13,8 @@ interface EditorDialogProps {
   onClose: () => void;
   /** Off while something is being made, so a stray tap doesn't stop it. */
   canClose?: boolean;
+  /** Uses the width of a phone held sideways, for what is laid out in two columns there. */
+  isWide?: boolean;
   children: ReactNode;
 }
 
@@ -54,7 +57,7 @@ const useWindowMotion = (ref: RefObject<HTMLDivElement | null>) => {
 };
 
 /** What is in the window. It only exists while the window does. */
-const DialogWindow = ({ children }: { children: ReactNode }) => {
+const DialogWindow = ({ isWide, children }: Pick<EditorDialogProps, 'isWide' | 'children'>) => {
   const ref = useRef<HTMLDivElement>(null);
   useWindowMotion(ref);
   const keyboardRoom = useKeyboardRoom();
@@ -67,7 +70,10 @@ const DialogWindow = ({ children }: { children: ReactNode }) => {
         event.preventDefault();
         (event.currentTarget as HTMLElement).focus();
       }}
-      className="fixed left-1/2 top-1/2 z-[70] max-h-[90dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-slate-200 bg-white p-5 text-slate-900 dark:border-slate-800 focus:outline-none dark:bg-slate-900 dark:text-slate-100"
+      className={cn(
+        'fixed left-1/2 top-1/2 z-[70] max-h-[90dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-slate-200 bg-white p-5 text-slate-900 dark:border-slate-800 focus:outline-none dark:bg-slate-900 dark:text-slate-100',
+        isWide && '[@media(max-height:500px)_and_(min-width:640px)]:max-w-3xl [@media(max-height:500px)_and_(min-width:640px)]:space-y-2 [@media(max-height:500px)_and_(min-width:640px)]:p-4',
+      )}
     >
       {children}
     </DialogPrimitive.Content>
@@ -75,13 +81,13 @@ const DialogWindow = ({ children }: { children: ReactNode }) => {
 };
 
 /** The shared dialog opens underneath the editor, which covers the whole site. */
-const EditorDialog = ({ title, description, onClose, canClose = true, children }: EditorDialogProps) => {
+const EditorDialog = ({ title, description, onClose, canClose = true, isWide, children }: EditorDialogProps) => {
   const { t } = usePageText('editor');
   return (
   <DialogPrimitive.Root open onOpenChange={(isOpen) => !isOpen && canClose && onClose()}>
     <DialogPrimitive.Portal>
       <Backdrop />
-      <DialogWindow>
+      <DialogWindow isWide={isWide}>
         <div className="space-y-1 pr-8">
           <DialogPrimitive.Title className="text-lg font-semibold">{title}</DialogPrimitive.Title>
           <DialogPrimitive.Description className="text-sm text-slate-600 dark:text-slate-400">

@@ -76,9 +76,14 @@ test('what someone saves is only for its project, unless Settings say something 
   expect(saved).toEqual([{ name: 'MyCamera', projectIds: undefined }]);
 });
 
-/** A clip whose camera says that it filmed in S-Log3. */
-const addLogClip = async (page: Page, name: string) => {
-  const note = Buffer.from('<Item name="CaptureGammaEquation" value="s-log3-cine"/>');
+/** What cameras write about themselves near the end of a file. */
+const NOTES = {
+  sony: '<Item name="CaptureGammaEquation" value="s-log3-cine"/><Device manufacturer="Sony" modelName="ILCE-7SM3"/>',
+  canon: 'Canon EOS R5',
+  dji: 'DJI OsmoAction4',
+};
+const addClipFrom = async (page: Page, camera: keyof typeof NOTES, name: string) => {
+  const note = Buffer.from(NOTES[camera]);
   const head = Buffer.alloc(8);
   head.writeUInt32BE(note.length + 8);
   head.write('free', 4);
@@ -87,51 +92,63 @@ const addLogClip = async (page: Page, name: string) => {
   await expect(page.locator(`[data-clip][aria-label^="${name},"]`)).toHaveCount(1);
 };
 
-test('new log clips stay gray until someone chooses a base LUT for them in Settings', async ({ page }, { project }) => {
-  test.skip(project.name !== 'desktop', 'The same everywhere');
-  /** The base LUT of every clip on the timeline, as it is saved. */
-  const readCameras = () =>
-    page.evaluate(
-      () =>
-        new Promise<string[]>((resolve) => {
-          const request = indexedDB.open('everspass-video-editor');
-          request.onsuccess = () => {
-            const all = request.result.transaction('projects').objectStore('projects').getAll();
-            all.onsuccess = () => resolve(all.result.flatMap(({ timeline }) => timeline?.clips ?? []).map(({ camera }) => camera?.id ?? 'gray'));
-          };
-        }),
-    );
-  const start = async () => {
-    await page.getByRole('button', { name: /^Make a video/ }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Landscape' }).click();
-  };
-  await page.goto('/video-editor');
-  await start();
-  await addLogClip(page, 'one.mp4');
-  await expect.poll(readCameras).toEqual(['gray']);
+for (const [camera, label] of [['canon', 'Canon EOS R5'], ['dji', 'DJI Osmo Action 4'], ['sony', 'Sony ILCE-7SM3']] as const) {
+  test(`new clips from a ${camera} get a base LUT only once someone chose one for that camera`, async ({ page }, { project }) => {
+    test.skip(project.name !== 'desktop', 'The same everywhere');
+    /** The clips of the newest project with their base LUTs, as they are saved. */
+    const readCameras = () =>
+      page.evaluate(
+        () =>
+          new Promise<Record<string, boolean>>((resolve) => {
+            const request = indexedDB.open('everspass-video-editor');
+            request.onsuccess = () => {
+              const read = (store: string) => new Promise<{ id: string; name: string; timeline: { clips: { mediaId: string; camera?: { id: string } }[] } }[]>((done) => {
+                const all = request.result.transaction(store).objectStore(store).getAll();
+                all.onsuccess = () => done(all.result);
+              });
+              void Promise.all([read('projects'), read('media')]).then(([projects, media]) =>
+                resolve(Object.fromEntries(projects.flatMap(({ timeline }) => timeline.clips).map(({ mediaId, camera: used }) => [media.find(({ id }) => id === mediaId)?.name, Boolean(used?.id)]))),
+              );
+            };
+          }),
+      );
+    const start = async () => {
+      await page.getByRole('button', { name: /^Make a video/ }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Landscape' }).click();
+    };
+    const other = camera === 'canon' ? 'dji' : 'canon';
+    await page.goto('/video-editor');
+    await start();
+    await addClipFrom(page, camera, 'one.mp4');
+    await expect.poll(readCameras).toEqual({ 'one.mp4': false });
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('group', { name: 'New base LUTs' }).getByRole('button', { name: 'All projects' }).click();
-  const choice = page.getByRole('group', { name: 'Base LUT for new S-Log3 clips' });
-  await expect(choice.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-  await choice.getByRole('button', { name: 'Automatic' }).click();
-  await page.keyboard.press('Escape');
-  await addLogClip(page, 'two.mp4');
-  await expect.poll(readCameras).toEqual(['gray', 'standard']);
+    await openTab(page, 'Color');
+    await page.locator('[data-clip][aria-label^="one.mp4,"]').click();
+    const steps = page.locator('[data-part="steps"]');
+    await steps.getByRole('button', { name: /^Base LUT/ }).first().click();
+    await addCube(page, 'MyCamera', '0.2');
+    const always = steps.getByRole('switch', { name: `Always for ${label}` });
+    await expect(always).toHaveAttribute('aria-checked', 'false');
+    await always.click();
+    await expect(always).toHaveAttribute('aria-checked', 'true');
+    if (process.env.LOOK) {
+      await page.screenshot({ path: `${process.env.LOOK}/always-${camera}.png` });
+    }
 
-  // Someone's own LUT, in the next project
-  await openTab(page, 'Color');
-  await page.locator('[data-clip][aria-label^="two.mp4,"]').click();
-  await page.locator('[data-part="steps"]').getByRole('button', { name: /^Base LUT/ }).first().click();
-  await addCube(page, 'MyCamera', '0.2');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await choice.getByRole('button', { name: 'MyCamera' }).click();
-  if (process.env.LOOK) {
-    await page.screenshot({ path: `${process.env.LOOK}/auto-lut.png` });
-  }
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'All projects', exact: true }).click();
-  await start();
-  await addLogClip(page, 'three.mp4');
-  await expect.poll(async () => (await readCameras()).filter((camera) => camera.startsWith('lut:')).length).toBe(2);
-});
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'All projects', exact: true }).click();
+    await start();
+    await addClipFrom(page, camera, 'two.mp4');
+    await addClipFrom(page, other, 'three.mp4');
+    await expect.poll(readCameras).toEqual({ 'one.mp4': true, 'two.mp4': true, 'three.mp4': false });
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const list = page.getByRole('region', { name: 'Base LUT for each camera' });
+    await expect(list.getByText('MyCamera')).toBeVisible();
+    if (process.env.LOOK) {
+      await page.screenshot({ path: `${process.env.LOOK}/cameras-${camera}.png` });
+    }
+    await list.getByRole('button', { name: `Remove the LUT of ${label}` }).click();
+    await expect(list.getByText('MyCamera')).toHaveCount(0);
+  });
+}

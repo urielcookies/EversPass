@@ -19,6 +19,7 @@ import type { Clip, ColorStep, ColorStepKind, Grade, KeyName, Look, Media, Timel
 import { $workflows, READY_WORKFLOWS, removeWorkflow, saveWorkflows, shareWorkflow, type Workflow } from '@/lib/videoEditor/workflows';
 import { cn } from '@/lib/utils';
 import ClipMenu from './ClipMenu';
+import { AlwaysForCamera } from './CameraLuts';
 import ColorChange, { $colorPick } from './ColorChange';
 import ColorWheel from './ColorWheel';
 import { Chips, Section, Slider, toPercent } from './controls';
@@ -309,6 +310,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
           <FileUp className="h-4 w-4" aria-hidden />
           {t('Add a LUT')}
         </button>
+        {step.kind === 'camera' && !isWhole && <AlwaysForCamera media={media} look={look} />}
         {look?.id && (
           <Slider
             label={t('Strength')}
