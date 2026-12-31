@@ -176,6 +176,9 @@ const ExportDialog = ({ projectId, name, timeline, byId, getMedia, isSimple, onS
   const address = step.is === 'done' ? step.address : null;
   useEffect(() => () => void (address && URL.revokeObjectURL(address)), [address]);
 
+  // The phone's back button closes the project, and nobody would see the export anymore
+  useEffect(() => () => stopRef.current?.abort(), []);
+
   useAwake(isBusy);
   useEffect(() => {
     if (!isBusy) {

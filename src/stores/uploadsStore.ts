@@ -533,7 +533,8 @@ if (typeof window !== 'undefined') {
   });
   // Saved photos go on by themselves later. Only the ones that couldn't be saved would be lost.
   window.addEventListener('beforeunload', (event) => {
-    if (unsavedIds.size > 0 && hasActive()) {
+    // The tabs ask too, but changing tabs doesn't close the page
+    if (event.isTrusted && unsavedIds.size > 0 && hasActive()) {
       event.preventDefault();
     }
   });

@@ -83,7 +83,8 @@ const useRealtimeSessions = (user: User | null = null) => {
   const clearData = () => {    
     const currentUrl = new URL(window.location.href);
     currentUrl.search = '';
-    window.history.replaceState({}, '', currentUrl.toString());
+    // Astro keeps its place in the history there, and needs it for the back button
+    window.history.replaceState(window.history.state, '', currentUrl.toString());
   };
 
   // The address never says whose albums these are, so it is safe to copy. Only done once, because by a later

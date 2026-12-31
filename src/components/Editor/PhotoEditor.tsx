@@ -41,7 +41,7 @@ import type { Size } from '@/components/Editor/useZoom';
 import LoadFailed from '@/components/LoadFailed';
 import LogoLoader from '@/components/LogoLoader';
 import { Button } from '@/components/ui/button';
-import { localizePath } from '@/i18n';
+import { getBasePath, localizePath } from '@/i18n';
 import { getPageLang, usePageText, type Translate } from '@/i18n/usePageText';
 import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/lib/editor/crop';
 import { markFinished } from '@/lib/installSuggestion';
@@ -2090,6 +2090,10 @@ const PhotoEditor = () => {
 
   useEffect(() => {
     const handleBack = (event: Event) => {
+      // Back to the tab someone came from
+      if (getBasePath(window.location.pathname) !== '/editor') {
+        return;
+      }
       event.preventDefault();
       if (isPhotoStep(window.history.state)) {
         // Going forward to a closed photo has nothing to show

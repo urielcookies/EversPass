@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { usePageText } from '@/i18n/usePageText';
 import { setDataParam } from '@/lib/encryptRole';
 import { mustStopOffline } from '@/lib/offline';
+import { loadStyles, MAX_PAGE_AGE_MS, parsePage } from '@/lib/readyPages';
 import { cn } from '@/lib/utils';
 import { createSession } from '@/services/createSession';
 import { NEW_ALBUM_ID, rememberCreatedSession, startNewAlbum } from '@/stores/sessionsStore';
@@ -22,29 +23,8 @@ interface CreateAlbumFormProps {
   onCreatingChange?: (isCreating: boolean) => void;
 }
 
-/** Older than this, the page could belong to a version that was replaced since. */
-const MAX_PAGE_AGE_MS = 5 * 60 * 1000;
-
 /** The empty album page, which is the same for every new album. */
 let albumPage: { address: string; html: string; loadedAt: number } | null = null;
-
-const parsePage = (html: string): Document => {
-  const page = new DOMParser().parseFromString(html, 'text/html');
-  page.querySelectorAll('noscript').forEach((element) => element.remove());
-  return page;
-};
-
-/** Styles this page doesn't have yet would otherwise come in after the album shows. */
-const loadStyles = (page: Document): void => {
-  page.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]').forEach((style) => {
-    const address = style.getAttribute('href');
-    if (address && !document.head.querySelector(`link[href="${CSS.escape(address)}"]`)) {
-      const link = document.createElement('link');
-      Object.assign(link, { rel: 'preload', as: 'style', href: address });
-      document.head.append(link);
-    }
-  });
-};
 
 /** Loads the album page and its code early, so it can open on the tap. */
 const loadAlbumPage = async (address: string): Promise<void> => {
