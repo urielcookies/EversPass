@@ -15,7 +15,7 @@ const GRADE_NAMES: Partial<Record<keyof Grade, string>> = {
   bright: 'Color wheels',
   curves: 'Curves',
 };
-const STEP_NAMES: Record<ColorStep['kind'], string> = { camera: 'Base LUT', adjust: 'Adjust', look: 'Creative LUT', swap: 'Change a color' };
+const STEP_NAMES: Record<ColorStep['kind'], string> = { camera: 'Base LUT', adjust: 'Adjust', look: 'Creative LUT', swap: 'Color change' };
 
 /** What a change of a clip is called. The first one that fits counts, because many tools also move the clip or change its length. */
 const CLIP_NAMES: [name: string, keys: (keyof Clip)[]][] = [

@@ -87,7 +87,7 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Copy color', icon: ClipboardCopy, page: 'color', ...pro('clip'), isOptional: true, words: 'paste grade copiar pegar' },
   { name: 'Even out clips', icon: Equal, page: 'color', ...pro('whole'), isOptional: true, words: 'match same shot emparejar igualar' },
   { name: 'Select an object', icon: SquareDashedMousePointer, page: 'color', ...pro('clip'), isOptional: true, words: 'this thing mask person background part only objeto mascara persona fondo' },
-  { name: 'Change a color', icon: PaintRoller, page: 'color', ...pro('clip'), isOptional: true, words: 'this color wall paint replace hue recolor swap pared pintar pintura cambiar reemplazar tono' },
+  { name: 'Color change', icon: PaintRoller, page: 'color', ...pro('clip'), isOptional: true, words: 'this color wall paint replace hue recolor swap pared pintar pintura cambiar reemplazar tono' },
   { name: 'My LUTs', icon: FolderOpen, page: 'color', ...pro('whole'), isOptional: true, words: 'cube import color file importar archivo' },
   { name: 'Before', icon: Eye, page: 'color', needs: ['whole'], words: 'compare after original comparar antes despues' },
   { name: 'Reset color', labels: ['Reset'], icon: RotateCcw, page: 'color', needs: ['clip', 'whole'], mustChoose: true, words: 'remove lut look grade undo original quitar lut borrar color restablecer' },

@@ -187,12 +187,12 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
   const title = tap && timeline.clips.find(({ text, start, duration }) => text && tap.time >= start && tap.time < start + duration);
   const keepTool = { label: 'Keep in place', icon: Crosshair, hint: 'It stays in the middle while it moves', needsInternet: isFollowingAway && !target?.keep };
   const thingTool = { label: 'This thing', name: 'Select an object', icon: SquareDashedMousePointer, hint: 'Changes the light and color only there', needsInternet: isFollowingAway };
-  const colorTool = { label: 'This color', name: 'Change a color', icon: PaintRoller, hint: 'Turns it into another color' };
+  const colorTool = { label: 'This color', name: 'Color change', icon: PaintRoller, hint: 'Turns it into another color' };
   const partTools: HintedTool[] = isEdit
     ? [
         ...(isMain && isMoving && onKeep ? [{ ...keepTool, onClick: withTap(onKeep) }] : []),
         ...(isMain && title && onBehind ? [{ label: 'Text behind', name: 'Behind something', icon: SendToBack, hint: 'It stays in front of the title', needsInternet: isFollowingAway, onClick: withTap((at) => onBehind(title, at)) }] : []),
-        { label: 'Change color', name: 'Change a color', icon: PaintRoller, hint: 'Of a thing, or one color everywhere', onClick: () => options.onTab('color') },
+        { label: 'Change color', name: 'Color change', icon: PaintRoller, hint: 'Of a thing, or one color everywhere', onClick: () => options.onTab('color') },
       ]
     : [];
   const canPickThing = isMain && onThing !== undefined && !hidden.includes(thingTool.name);

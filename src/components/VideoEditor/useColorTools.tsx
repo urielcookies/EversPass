@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useStore } from '@nanostores/react';
 import { isEqual, partition } from 'lodash-es';
 import { RotateCcw, Camera, Check, ChevronDown, ClipboardCopy, Eye, Equal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,8 +12,9 @@ import { getCameraSteps } from '@/lib/videoEditor/colorSteps';
 import type { Lut } from '@/lib/videoEditor/cube';
 import { cleanGrade } from '@/lib/videoEditor/grade';
 import { getCamera, getItemColor, getLookValues, LOOKS } from '@/lib/videoEditor/looks';
-import { getLooks, joinLuts, loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
+import { findLut, getLooks, joinLuts, loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
 import { resetWholeColor } from '@/lib/videoEditor/quickGrade';
+import { $autoLut } from '@/lib/videoEditor/autoLut';
 import { hasCameraLut, resetColor } from '@/lib/videoEditor/resetColor';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { getStripCell, loadStrip } from '@/lib/videoEditor/strips';
@@ -212,6 +214,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   const [isEveningOut, setIsEveningOut] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [kindKey, setKindKey] = useState<string | null>(null);
+  const autoLut = useStore($autoLut);
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
   const { luts, allLuts, add, pick, input } = useLutPicker(projectId, (names) => onMessage(t("{names} isn't a LUT this editor can read.", { names: names.join(', ') })));
@@ -233,7 +236,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   /** The files that were here before, or null until the video is open. */
   const knownRef = useRef<Set<string> | null>(null);
   const knownClipsRef = useRef<Set<string>>(new Set());
-  // New gray clips get their colors back without a question
+  // New gray clips only get the base LUT that someone chose in Settings
   useEffect(() => {
     if (isBusy) {
       return;
@@ -268,13 +271,12 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
       change((current) => [...alike].reduce((result, [id, used]) => updateClip(result, id, { camera: used }), current));
       return;
     }
-    // In the pro mode, a camera whose clips someone left gray stays gray
-    const staysGray = (clip: Clip) => isPro && getKind(clip)?.clips.some((other) => known?.has(other.mediaId) && isGray(other)) === true;
     // A LUT for the whole camera is in its steps
     const hasSharedLut = (clip: Clip) => getCameraSteps(timeline, clip.mediaId).some(({ kind: stepKind, look: used }) => stepKind === 'camera' && used?.id);
-    const gray = known ? timeline.clips.filter((clip) => !known.has(clip.mediaId) && !clip.camera && isGray(clip) && !hasSharedLut(clip) && !staysGray(clip)) : [];
+    const canDevelop = autoLut === STANDARD || findLut(autoLut) !== null;
+    const gray = known && canDevelop ? timeline.clips.filter((clip) => !known.has(clip.mediaId) && !clip.camera && isGray(clip) && !hasSharedLut(clip)) : [];
     if (gray.length > 0) {
-      const chosen = filmed.find((clip) => isLog(clip) && clip.camera?.id)?.camera ?? { id: STANDARD, strength: 1 };
+      const chosen = { id: autoLut, strength: 1 };
       change((current) => gray.reduce((result, { id }) => updateClip(result, id, { camera: chosen }), current));
     }
   });

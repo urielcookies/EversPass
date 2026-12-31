@@ -25,7 +25,7 @@ const KIND_TOOLS: Record<ToolKind, readonly string[]> = {
   sound: ['Song', 'Change song', 'Voice', 'Beat', 'Volume', 'Song volume', 'Mute clips', 'Turn clips on', 'Clean voice', 'Hear this clip', 'Separate sound', 'Auto align', 'Choose the part', 'Make it shorter'],
   clip: [
     'On top', 'Split', 'Cut silences', 'Quick Pick', 'Sort clips', 'Shape', 'Duplicate', 'Speed', 'Length', 'Freeze', 'Other moment', 'Position', 'Place', 'Crop', 'Stabilize', 'Keep in place',
-    'Look', 'Same look for all', 'Base LUT', 'Adjust', 'Wheels', 'Curves', 'Color steps', 'Change a color', 'Change color', 'This color', 'This thing', 'Light graph', 'Copy color', 'Even out clips', 'Select an object', 'My LUTs',
+    'Look', 'Same look for all', 'Base LUT', 'Adjust', 'Wheels', 'Curves', 'Color steps', 'Color change', 'Change color', 'This color', 'This thing', 'Light graph', 'Copy color', 'Even out clips', 'Select an object', 'My LUTs',
   ],
   effect: ['Style', 'Styles', 'Transition', 'Effect', 'Effects', 'Blur', 'Zoom', 'Movement', 'In and out', 'Fades', 'Opacity and fades'],
 };

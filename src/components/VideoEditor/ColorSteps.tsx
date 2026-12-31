@@ -31,7 +31,7 @@ const KINDS: Record<ColorStepKind, { name: string; icon: LucideIcon }> = {
   camera: { name: 'Base LUT', icon: Camera },
   adjust: { name: 'Adjust', icon: SlidersHorizontal },
   look: { name: 'Creative LUT', icon: Palette },
-  swap: { name: 'Change a color', icon: PaintRoller },
+  swap: { name: 'Color change', icon: PaintRoller },
 };
 const KIND_ORDER: ColorStepKind[] = ['camera', 'adjust', 'look', 'swap'];
 const NONE: Look = { id: '', strength: 0 };
