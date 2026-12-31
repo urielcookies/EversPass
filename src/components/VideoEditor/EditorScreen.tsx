@@ -14,6 +14,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pause,
+  Minus,
   Pencil,
   Play,
   Plus,
@@ -59,6 +60,7 @@ import { closeMeter } from '@/lib/videoEditor/autoColor';
 import { addReportDetails } from '@/lib/report/describeDevice';
 import { noteStep } from '@/lib/report/lastSteps';
 import { ProjectError } from '@/lib/videoEditor/convertProject';
+import { describeChange } from '@/lib/videoEditor/describeChange';
 import { describeClips } from '@/lib/videoEditor/describeClips';
 import { $preview } from '@/lib/videoEditor/lightPreview';
 import { startSteps } from '@/lib/videoEditor/colorSteps';
@@ -301,7 +303,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const isCompact = isNarrow || isSideways;
   const canTurn = useMediaQuery('(pointer: coarse)');
   const fullScreen = useFullScreen();
-  const { timeline, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
+  const { timeline, before, after, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
   const { media: allMedia, byId, isLoading, drawingIds, progress, copyProgress, startCopies, stopCopies, isStorageLow, missing, unopened, getOpen, getShown, stillCount, improve, setIsRemoved, add, allowAccess, findAgain, setIsPaused } = useProjectMedia(project.id);
   const isUpright = isCompact && !isSideways;
   const savedMode = useStore($editorMode);
@@ -1324,11 +1326,24 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       setMessage(clips.length > 0 ? 'The file and its clips are out of this project. The original stays on your device.' : 'The file is out of this project. The original stays on your device.');
     }
   };
+  /** Only its clips go. The file stays in the list. */
+  const takeFromVideo = (file: Media) => {
+    const clips = timeline.clips.filter(({ mediaId }) => mediaId === file.id);
+    if (clips.some(({ trackId }) => getTrack(timeline, trackId)?.isLocked)) {
+      setMessage('That track is locked.');
+      return;
+    }
+    change((current) => removeClips(current, clips.map(({ id }) => id)));
+    setMessage('It is out of your video. The file is still in Media.');
+  };
   const canPutBack = removed !== null && removed.timeline === timeline;
   /** A file that was removed last comes back first. */
   const undoStep = () => {
     if (!canPutBack) {
-      undo();
+      if (before) {
+        undo();
+        setMessage(t('Undone: {what}', { what: t(describeChange(before, timeline)) }));
+      }
       return;
     }
     void setIsRemoved(removed.id, false);
@@ -1337,6 +1352,12 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     }
     setRemoved(null);
     setMessage(null);
+  };
+  const redoStep = () => {
+    if (after) {
+      redo();
+      setMessage(t('Redone: {what}', { what: t(describeChange(timeline, after)) }));
+    }
   };
 
   const copiedRef = useRef<CopiedClip[]>([]);
@@ -1603,13 +1624,13 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       return false;
     }
     if (isCommand && key === 'z') {
-      (event.shiftKey ? redo : undoStep)();
+      (event.shiftKey ? redoStep : undoStep)();
     } else if (isCommand && key === 'a') {
       const isInList = !isCompact && !canTurn && editTools.page === 'media' && media.length > 0 && (isOnFile || isEmpty);
       (isInList ? selectAllFiles : selectAll)();
     } else if (event.ctrlKey && key === 'y') {
       // How it's done on Windows
-      redo();
+      redoStep();
     } else if (isCommand && key === 'd') {
       duplicate();
     } else if (isCommand && key === 'c') {
@@ -1963,13 +1984,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     onUseAll: (items: Media[]) => putInVideo(items),
     onAbout: setAboutId,
     getPart: (id: string) => parts[id],
-  };
-  /** Next to the timeline, files can be dragged there. */
-  const besideTimeline = {
-    onDrag: (files: Media[] | null) => setDragged(files && files.map(withPart)),
-    onPick: canTurn ? undefined : pickFiles,
-    // The keys are for a file or for a clip, so only one of them looks selected
-    pickedIds: isOnFile ? pickedIds : undefined,
     onMenu: (file: Media, event: MouseEvent) => {
       event.preventDefault();
       const isOneOfMany = !canTurn && isOnFile && pickedIds.length > 1 && pickedIds.includes(file.id);
@@ -1978,6 +1992,13 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       }
       setMenu({ x: event.clientX, y: event.clientY, files: isOneOfMany ? listShown(media, folder, $mediaSort.get()).filter(({ id }) => pickedIds.includes(id)) : [file] });
     },
+  };
+  /** Next to the timeline, files can be dragged there. */
+  const besideTimeline = {
+    onDrag: (files: Media[] | null) => setDragged(files && files.map(withPart)),
+    onPick: canTurn ? undefined : pickFiles,
+    // The keys are for a file or for a clip, so only one of them looks selected
+    pickedIds: isOnFile ? pickedIds : undefined,
   };
 
   const openFromMenu = (label: string) => {
@@ -2043,7 +2064,10 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       }
       return [
         addActions,
-        [{ label: isUsed ? 'Remove with its clips' : 'Remove', icon: Trash2, onSelect: () => takeOut(file), shortcut: isUsed ? undefined : { key: '⌫' }, isRed: true }],
+        [
+          ...(isUsed ? [{ label: 'Take out of the video', icon: Minus, onSelect: () => takeFromVideo(file) }] : []),
+          { label: 'Remove from Media', icon: Trash2, onSelect: () => takeOut(file), shortcut: isUsed ? undefined : { key: '⌫' }, isRed: true },
+        ],
       ];
     }
     if (selectedClips.length > 1) {
@@ -2135,7 +2159,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const historyButtons = (
     <>
       {iconButton('Undo', Undo2, undoStep, { isDisabled: !canUndo && !canPutBack })}
-      {iconButton('Redo', Redo2, redo, { isDisabled: !canRedo })}
+      {iconButton('Redo', Redo2, redoStep, { isDisabled: !canRedo })}
       {iconButton('Find a tool', Search, openSearch)}
       {iconButton('Settings', Settings, openChoice)}
     </>

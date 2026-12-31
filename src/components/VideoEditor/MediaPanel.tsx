@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { useStore } from '@nanostores/react';
 import { without } from 'lodash-es';
-import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, ChevronLeft, Film, FolderPlus, Info, ListPlus, Play, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, ChevronLeft, Ellipsis, Film, FolderPlus, Info, ListPlus, Play, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { usePageText } from '@/i18n/usePageText';
@@ -208,7 +208,7 @@ const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, picked
                         <span className="sr-only">{t('In your video')}</span>
                       </span>
                     )}
-                    <span className="mt-1 flex gap-1.5 text-xs">
+                    <span className={cn('mt-1 flex gap-1.5 text-xs', onMenu && 'pr-5')}>
                       <span className="min-w-0 flex-1 truncate font-medium">{item.name.replace(/\.[^.]+$/, '')}</span>
                       <span className={cn('shrink-0 tabular-nums', part ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400')}>{formatDuration(part?.duration ?? item.duration)}</span>
                     </span>
@@ -224,6 +224,17 @@ const Files = ({ media, usedIds, folder, onFolder, onUse, onDrag, onPick, picked
                       <Info className="h-4 w-4" aria-hidden />
                     </span>
                   </button>
+                  {onMenu && (
+                    <button
+                      type="button"
+                      aria-label={t('Options for {name}', { name: item.name })}
+                      title={t('Options')}
+                      onClick={(event) => onMenu(item, event)}
+                      className="absolute -bottom-2 right-0 flex h-9 w-9 items-center justify-end rounded text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-300"
+                    >
+                      <Ellipsis className="h-4 w-4" aria-hidden />
+                    </button>
+                  )}
                   {onWatch && (
                     <span className="pointer-events-none absolute inset-x-0 top-0 flex aspect-video items-end justify-end">
                       <button

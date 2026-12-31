@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { isEqual } from 'lodash-es';
 import { DEFAULT_EDITS, type Edits } from '@/lib/editor/types';
 
@@ -67,8 +67,13 @@ const reducer = (state: HistoryState, action: HistoryAction): HistoryState => {
 export const isTyping = (target: EventTarget | null): boolean =>
   target instanceof HTMLInputElement && target.type !== 'range';
 
-export const useEditHistory = (isEnabled: boolean) => {
+type StepListener = (kind: 'undo' | 'redo', before: Edits, after: Edits) => void;
+
+/** The listener hears what an undo or a redo goes back and forth between, in the order it happened. */
+export const useEditHistory = (isEnabled: boolean, onStep?: StepListener) => {
   const [state, dispatch] = useReducer(reducer, DEFAULT_EDITS, createState);
+  const latestRef = useRef({ state, onStep });
+  latestRef.current = { state, onStep };
 
   const change = useCallback(
     (update: (current: Edits) => Edits, group: string | null = null) =>
@@ -76,8 +81,22 @@ export const useEditHistory = (isEnabled: boolean) => {
     [],
   );
   const endStep = useCallback(() => dispatch({ type: 'endStep' }), []);
-  const undo = useCallback(() => dispatch({ type: 'undo' }), []);
-  const redo = useCallback(() => dispatch({ type: 'redo' }), []);
+  const undo = useCallback(() => {
+    const { state: now, onStep: tell } = latestRef.current;
+    const before = now.past.at(-1);
+    if (before) {
+      dispatch({ type: 'undo' });
+      tell?.('undo', before, now.present);
+    }
+  }, []);
+  const redo = useCallback(() => {
+    const { state: now, onStep: tell } = latestRef.current;
+    const [after] = now.future;
+    if (after) {
+      dispatch({ type: 'redo' });
+      tell?.('redo', now.present, after);
+    }
+  }, []);
   const reset = useCallback(
     (edits: Edits) => dispatch({ type: 'reset', edits }),
     [],

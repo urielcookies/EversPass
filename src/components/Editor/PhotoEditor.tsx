@@ -54,6 +54,7 @@ import LogoLoader from '@/components/LogoLoader';
 import { Button } from '@/components/ui/button';
 import { getBasePath, localizePath } from '@/i18n';
 import { getPageLang, usePageText, type Translate } from '@/i18n/usePageText';
+import { describeEdits } from '@/lib/editor/describeEdits';
 import { startCropDraft, updateDraftCrop, type CropDraft, type Point } from '@/lib/editor/crop';
 import { markFinished } from '@/lib/installSuggestion';
 import { takeSharedFiles } from '@/lib/sharedFiles';
@@ -372,7 +373,17 @@ const PhotoEditor = () => {
   /** What to do if they choose to leave something unfinished. */
   const [leave, setLeave] = useState<(() => void) | null>(null);
 
-  const history = useEditHistory(photo !== null && cropDraft === null);
+  /** What the last undo or redo changed. */
+  const [stepNotice, setStepNotice] = useState<string | null>(null);
+  const history = useEditHistory(photo !== null && cropDraft === null, (kind, before, after) =>
+    setStepNotice(t(kind === 'undo' ? 'Undone: {what}' : 'Redone: {what}', { what: t(describeEdits(before, after)) })),
+  );
+  useEffect(() => {
+    if (stepNotice) {
+      const timer = window.setTimeout(() => setStepNotice(null), 2500);
+      return () => window.clearTimeout(timer);
+    }
+  }, [stepNotice]);
   const { edits } = history;
   const { adjustments, camera, masks, spots } = edits;
   const { change: changeEdits } = history;
@@ -2573,6 +2584,13 @@ const PhotoEditor = () => {
           )}
           {(photo || projects.length > 0) && isDragging && (
             <p className="rounded-md bg-sky-600 px-3 py-2 text-sm text-white">{t(photo ? 'Drop to open' : 'Drop to add')}</p>
+          )}
+          {stepNotice && !message && (
+            <DropIn>
+              <p role="status" className="rounded-md bg-slate-950/85 px-3 py-2 text-sm font-medium text-white shadow-lg">
+                {stepNotice}
+              </p>
+            </DropIn>
           )}
           {message && (
             <DropIn>

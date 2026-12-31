@@ -57,5 +57,5 @@ export const useTimelineHistory = (timeline: Timeline) => {
   const undo = useCallback(() => dispatch({ type: 'undo' }), []);
   const redo = useCallback(() => dispatch({ type: 'redo' }), []);
 
-  return { timeline: state.present, canUndo: state.past.length > 0, canRedo: state.future.length > 0, change, endStep, undo, redo };
+  return { timeline: state.present, before: state.past.at(-1), after: state.future.at(0), canUndo: state.past.length > 0, canRedo: state.future.length > 0, change, endStep, undo, redo };
 };
