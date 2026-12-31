@@ -17,7 +17,7 @@ import { getLoop } from './stickers';
 import { getEffectsAt, getMediaTime, getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
 import { countShown, drawTitle, getApart, getAwayOf, getDesignOf, getMotionOf, getTitleMotion, hasTitleFonts, loadTitleFonts } from './titles';
 import { getTransition } from './transitions';
-import { SHAPE_RATIOS, toSeconds, type Clip, type Timeline } from './types';
+import { SHAPE_RATIOS, toSeconds, type Captions, type Clip, type Timeline } from './types';
 
 const MOST_TITLES = 24;
 const MOST_CAPTIONS = 40;
@@ -236,12 +236,13 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
     }
   });
   const caption = getCaptionAt(timeline, time);
-  const written = caption && art.getCaption(timeline, caption.line, caption.active);
+  const captions = timeline.captions && { ...timeline.captions, ...caption?.line.look };
+  const written = caption && captions && art.getCaption(captions, caption.line, caption.active);
   if (caption && written) {
-    const { active } = getCaptionStyle(timeline.captions?.style ?? '');
+    const { active } = getCaptionStyle(captions?.style ?? '');
     const since = toSeconds(time - (active === 'only' ? caption.line.words[caption.active].start : caption.line.start));
     const zoom = sources.isStill || active === 'none' ? 1 : 0.9 + 0.1 * clamp(since / POP, 0, 1);
-    items.push({ ...written.picture, place: { x: 0.5, y: getCaptionPlace(timeline), size: written.width * zoom, turn: 0, opacity: 1 } });
+    items.push({ ...written.picture, place: { x: 0.5, y: getCaptionPlace({ ...timeline, captions }), size: written.width * zoom, turn: 0, opacity: 1 } });
   }
   return items;
 };
@@ -294,10 +295,7 @@ export class SceneArt {
     return title;
   }
 
-  getCaption({ captions }: Timeline, line: CaptionLine, active: number): TitlePicture | null {
-    if (!captions) {
-      return null;
-    }
+  getCaption(captions: Captions, line: CaptionLine, active: number): TitlePicture | null {
     const style = getStyleOf(captions);
     const { width, height } = this.painter.getSize();
     const isReady = isFontKnown(captions.font) && isFontLoaded(style.font);
@@ -305,12 +303,13 @@ export class SceneArt {
       void loadOwnFonts().then(() => loadFont(getStyleOf(captions).font)).then(this.onReady, () => undefined);
     }
     const texts = line.words.map(({ text }) => text);
-    const key = JSON.stringify([texts, style.active === 'none' ? 0 : active, style.id, style.font, captions.color, captions.activeColor, captions.size, width, height, isReady]);
+    const lit = line.words.flatMap(({ isLit }, index) => (isLit ? [index] : []));
+    const key = JSON.stringify([texts, style.active === 'none' ? 0 : active, style.id, style.font, captions.color, captions.activeColor, captions.size, width, height, isReady, lit]);
     const known = this.captions.get(key);
     if (known && this.painter.holds(known.copy)) {
       return known;
     }
-    const drawn = drawCaption(texts, active, style, captions.color ?? style.color, captions.size ?? 1, width, height, captions.activeColor);
+    const drawn = drawCaption(texts, active, style, captions.color ?? style.color, captions.size ?? 1, width, height, captions.activeColor, lit);
     if (!drawn) {
       return null;
     }

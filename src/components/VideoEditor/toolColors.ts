@@ -21,7 +21,7 @@ export const KIND_COLORS = {
 };
 
 const KIND_TOOLS: Record<ToolKind, readonly string[]> = {
-  words: ['Title', 'Stickers', 'Captions', 'Edit words', 'Another sticker', 'Font', 'Text color', 'Design', 'Behind something', 'Save as template'],
+  words: ['Title', 'Stickers', 'Captions', 'Edit words', 'Highlight', 'Another sticker', 'Font', 'Text color', 'Design', 'Behind something', 'Save as template'],
   sound: ['Song', 'Change song', 'Voice', 'Beat', 'Volume', 'Mute clips', 'Turn clips on', 'Clean voice', 'Hear this clip', 'Song under it', 'Separate sound', 'Auto align', 'Choose the part', 'Make it shorter'],
   clip: [
     'On top', 'Split', 'Cut silences', 'Quick Pick', 'Sort clips', 'Duplicate', 'Speed', 'Length', 'Freeze', 'Other moment', 'Position', 'Place', 'Crop', 'Shaky video', 'Keep in place',

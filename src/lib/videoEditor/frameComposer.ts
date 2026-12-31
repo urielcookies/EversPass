@@ -1,4 +1,4 @@
-import { clamp, compact, findLast } from 'lodash-es';
+import { clamp, compact, findLast, uniq } from 'lodash-es';
 import { VideoSampleSink, type InputVideoTrack } from 'mediabunny';
 import { getStyleOf } from './captions';
 import { loadFont, loadOwnFonts } from './fonts';
@@ -177,9 +177,12 @@ export class FrameComposer {
   /** The letters have to be there before the first title is drawn. */
   async prepare(): Promise<void> {
     await loadLuts();
-    if (this.timeline.captions) {
+    const { captions } = this.timeline;
+    if (captions) {
       await loadOwnFonts();
-      await loadFont(getStyleOf(this.timeline.captions).font).catch(() => undefined);
+      const looks = Object.values(captions.words).flatMap((words) => words.flatMap(({ look }) => (look ? [{ ...captions, ...look }] : [])));
+      const fonts = uniq([captions, ...looks].map((look) => getStyleOf(look).font));
+      await Promise.all(fonts.map((font) => loadFont(font).catch(() => undefined)));
     }
     await Promise.all(compact(this.timeline.clips.map(({ text }) => text)).map(loadTitleFonts));
   }

@@ -43,6 +43,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { DRAFT_ID, getUsedCutouts, holdCutout, holdCutouts, isBehindThroughout, putBehind } from '@/lib/videoEditor/behind';
 import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace } from '@/lib/videoEditor/beatCuts';
 import { findFrameRate } from '@/lib/videoEditor/frameRates';
+import { getCaptionLines } from '@/lib/videoEditor/captions';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
 import { $editorMode, changeEditorMode, type EditorMode } from '@/lib/videoEditor/editorMode';
 import { getEditedAlbum } from '@/lib/albumEdit';
@@ -312,7 +313,12 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const [lastView] = useState(() => (isGuided || firstFiles ? null : readView(project.id)));
   /** The one that was clicked last is the last one. */
   const [selectedIds, setSelectedIds] = useState<string[]>(() => (lastView?.selectedIds ?? []).filter((id) => project.timeline.clips.some((clip) => clip.id === id)));
-  const setSelectedId = useCallback((id: string | null) => setSelectedIds(id ? [id] : []), []);
+  /** A sentence of the captions, while no clip is selected. */
+  const [captionId, setCaptionId] = useState<string | null>(null);
+  const setSelectedId = useCallback((id: string | null) => {
+    setSelectedIds(id ? [id] : []);
+    setCaptionId(null);
+  }, []);
   const [player, setPlayer] = useState<Player | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSnapping, setIsSnapping] = useState(true);
@@ -431,6 +437,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
 
+  const captionLine = selectedIds.length === 0 && captionId ? getCaptionLines(timeline).find(({ id }) => id === captionId) : undefined;
   const selectedClips = useMemo(() => timeline.clips.filter(({ id }) => selectedIds.includes(id)), [selectedIds, timeline.clips]);
   /** Only when it's the only one, because most tools change one clip. */
   const selected = selectedClips.length === 1 ? selectedClips[0] : undefined;
@@ -1198,6 +1205,10 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const cameFromMediaRef = useRef(false);
 
   const split = () => {
+    if (captionLine) {
+      editTools.captions.splitLine();
+      return;
+    }
     const time = player?.getTime() ?? 0;
     const isUnder = (clip: typeof selected) => clip && time > clip.start && time < clip.start + clip.duration;
     const target = isUnder(selected) ? selected : getVideoClipAt(timeline, time);
@@ -1250,6 +1261,10 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   };
 
   const remove = () => {
+    if (captionLine) {
+      editTools.captions.removeLine();
+      return;
+    }
     const ids = selectedClips.filter(({ trackId }) => selectedClips.length === 1 || !getTrack(timeline, trackId)?.isLocked).map(({ id }) => id);
     if (ids.length > 0) {
       change((current) => removeClips(current, ids));
@@ -1737,6 +1752,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     onDuplicate: duplicate,
     selectedCount: selectedClips.length,
     selectedIds,
+    captionLine,
+    onSelectCaption: setCaptionId,
     onQuickPick: () => openTool('pick'),
     onBeat: () => setIsBeatOpen(true),
     hasVideos: media.some(({ kind }) => kind === 'video'),
@@ -1868,6 +1885,23 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       editTools.setTab('edit');
     }
   };
+  const selectCaption = (id: string) => {
+    const line = getCaptionLines(timeline).find((item) => item.id === id);
+    if (!line) {
+      return;
+    }
+    setIsOnFile(false);
+    setSelectedId(null);
+    setCaptionId(id);
+    const time = player?.getTime() ?? 0;
+    if (time < line.start || time >= line.end) {
+      player?.seek(line.start);
+    }
+    // Its words can be tapped one sentence after the other
+    if (!editTools.captions.isHighlighting) {
+      editTools.setTab('edit');
+    }
+  };
   const openTools = (id: string) => {
     select(id);
     if (editTools.page === 'media') {
@@ -1983,6 +2017,15 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       [{ label: 'Delete', icon: Trash2, onSelect: remove, shortcut: { key: '⌫' }, isDisabled: isLocked, isRed: true }],
     ];
   };
+  const getCaptionActions = (): MenuAction[][] => {
+    const { editWords, lineTools } = editTools.captions;
+    const [cut, , ...others] = lineTools;
+    const toAction = ({ label, icon, onClick, isDisabled, isRed }: (typeof lineTools)[number]): MenuAction => ({ label, icon, onSelect: onClick, isDisabled, isRed });
+    return [
+      [{ ...toAction(cut), shortcut: { key: 'S' } }, { label: 'Edit words', icon: Pencil, onSelect: editWords }, ...others.filter(({ isRed }) => !isRed).map(toAction)],
+      [{ label: 'Delete', icon: Trash2, onSelect: remove, shortcut: { key: '⌫' }, isRed: true }],
+    ];
+  };
   const getMenuGroups = ({ files, isOnHead }: OpenMenu): MenuAction[][] => {
     if (files) {
       const [file] = files;
@@ -2009,6 +2052,9 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
         [selectAllAction],
         [{ label: 'Delete', icon: Trash2, onSelect: remove, shortcut: { key: '⌫' }, isRed: true }],
       ];
+    }
+    if (captionLine) {
+      return getCaptionActions();
     }
     return selected
       ? getClipActions(selected)
@@ -2507,7 +2553,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                 {!isSimple && (
                   <>
                     {barButton('Duplicate', Copy, duplicate, { isDisabled: selectedClips.length === 0 })}
-                    {barButton('Delete', Trash2, remove, { isDisabled: selectedClips.length === 0 })}
+                    {barButton('Delete', Trash2, remove, { isDisabled: selectedClips.length === 0 && !captionLine })}
                     {snapButton}
                   </>
                 )}
@@ -2549,6 +2595,12 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
             onSelect={selectToEdit}
             onSelectMore={selectMore}
             onOpen={openTools}
+            captionId={captionLine?.id ?? null}
+            onSelectCaption={selectCaption}
+            onOpenCaption={(id) => {
+              selectCaption(id);
+              editTools.captions.editWords();
+            }}
             onMenu={(x, y, isOnHead) => setMenu({ x, y, isOnHead })}
             onChange={change}
             onStepEnd={endStep}

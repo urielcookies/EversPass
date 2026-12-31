@@ -12,10 +12,11 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { clamp, isEqual, sumBy, times } from 'lodash-es';
-import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Type, Volume2, VolumeX, WandSparkles, type LucideIcon } from 'lucide-react';
+import { AudioLines, Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Type, Volume2, VolumeX, WandSparkles, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive } from '@/lib/motion';
 import { startsBar, type BeatMark } from '@/lib/videoEditor/beatCuts';
+import { getCaptionLines, placeCaption } from '@/lib/videoEditor/captions';
 import { moveKeys } from '@/lib/videoEditor/keyPoints';
 import type { LastView } from '@/lib/videoEditor/lastView';
 import { getRowIndex, liftBelow, type RowKind } from '@/lib/videoEditor/newRow';
@@ -50,6 +51,7 @@ import {
 } from '@/lib/videoEditor/timeline';
 import { toSeconds, toTicks, type Clip, type Media, type Timeline as TimelineData, type TitleText, type Track } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
+import CaptionBlock from './CaptionBlock';
 import { PIECE_WIDTH } from './ClipPicture';
 import { drawRuler, RULER_HEIGHT } from './drawRuler';
 import { formatDuration } from './formatTime';
@@ -115,6 +117,10 @@ interface TimelineProps {
   onSelectMore: (id: string, isRange: boolean) => void;
   /** Someone double clicked a clip. */
   onOpen: (id: string) => void;
+  /** The selected sentence. */
+  captionId: string | null;
+  onSelectCaption: (id: string) => void;
+  onOpenCaption: (id: string) => void;
   /** A right click, or a finger that stays in one place. The clip under it is already selected then. */
   onMenu: (x: number, y: number, isOnHead: boolean) => void;
   onChange: ChangeTimeline;
@@ -125,6 +131,8 @@ interface TimelineProps {
 interface Gesture {
   type: 'scrub' | 'pan' | 'move' | 'start' | 'end' | 'pinch' | 'key';
   clipId: string | null;
+  /** A sentence of the captions instead of a clip. */
+  captionId: string | null;
   /** Which of the clip's points it is, as a time from the clip's start. */
   keyAt: number | null;
   /** Every clip that moves with it, and itself. */
@@ -254,6 +262,9 @@ const Timeline = ({
   onSelect,
   onSelectMore,
   onOpen,
+  captionId,
+  onSelectCaption,
+  onOpenCaption,
   onMenu,
   onChange,
   onStepEnd,
@@ -298,6 +309,9 @@ const Timeline = ({
         }
       : { song: false, title: false };
   const tracks = offers.song ? timeline.tracks.filter(({ id, kind }) => kind !== 'music' || getTrackClips(timeline, id).length > 0) : timeline.tracks;
+  const captionLines = getCaptionLines(timeline);
+  /** What the row of the captions takes, over all the others. */
+  const captionSpace = captionLines.length > 0 ? heights.text + TRACK_GAP : 0;
   const emptyRow = newRow?.kind ?? offeredRow;
   const topIndex = emptyRow ? getRowIndex(tracks, emptyRow, newRow?.isBelow === true) : 0;
   const rows: Track[] = emptyRow ? [...tracks.slice(0, topIndex), { id: NEW_ROW, kind: emptyRow }, ...tracks.slice(topIndex)] : tracks;
@@ -577,7 +591,7 @@ const Timeline = ({
 
   /** Which row the pointer is on, as a place for something over the video. The main video is a place too, and a null track is a new one. */
   const findRow = (kind: RowKind | 'effect', y: number, isLifted = false): { trackId: string | null; isBelow?: boolean } | 'video' | null => {
-    const top = contentRef.current?.getBoundingClientRect().top ?? 0;
+    const top = (contentRef.current?.getBoundingClientRect().top ?? 0) + captionSpace;
     let bottom = top;
     const row = latestRef.current.rows.find((item) => {
       bottom += heights[item.kind] + TRACK_GAP;
@@ -644,7 +658,29 @@ const Timeline = ({
     return show(row.isBelow ? liftBelow(origin, clip.id, guide ?? start, whole) : liftClip(origin, clip.id, guide ?? start, row.trackId, whole), guide, row.isBelow);
   };
 
+  /** A sentence stays on its row, and never goes over the ones beside it. */
+  const dragCaption = ({ type, captionId: id, origin, startPlace, group }: Gesture, x: number) => {
+    const line = getCaptionLines(origin).find((item) => item.id === id);
+    if (!line) {
+      return;
+    }
+    const view = viewRef.current;
+    const moved = toTicks((x - getLeft() - startPlace) / view.zoom);
+    const [byStart, byEnd] = [type === 'end' ? null : snap(line.start + moved, [], origin), type === 'start' ? null : snap(line.end + moved, [], origin)];
+    const time = type === 'move' ? (byStart ?? (byEnd === null ? line.start + moved : byEnd - (line.end - line.start))) : type === 'start' ? (byStart ?? line.start + moved) : (byEnd ?? line.end + moved);
+    const next = placeCaption(origin, line, time, type === 'move' ? 'whole' : type === 'end' ? 'end' : 'start');
+    const placed = getCaptionLines(next).find((item) => item.id === id) ?? line;
+    view.edge = type === 'end' ? placed.end : placed.start;
+    showGuide([byStart, byEnd].find((edge) => edge !== null && (edge === placed.start || edge === placed.end)) ?? null);
+    onChange(() => next, group);
+    place();
+  };
+
   const dragClip = (gesture: Gesture, x: number) => {
+    if (gesture.captionId) {
+      dragCaption(gesture, x);
+      return;
+    }
     const { clipId, movingIds, origin, group, isLifted } = gesture;
     const clip = origin.clips.find(({ id }) => id === clipId);
     if (!clip) {
@@ -794,6 +830,11 @@ const Timeline = ({
     onMenu(x, y, isOnHead);
   };
 
+  const openCaptionMenu = (id: string, x: number, y: number) => {
+    onSelectCaption(id);
+    onMenu(x, y, false);
+  };
+
   /** Moves everything a clip remembers at one moment. It sticks to the red line. */
   const dragKey = ({ origin, clipId, keyAt, group }: Gesture, x: number, { clientY, pointerType }: PointerEvent) => {
     const clip = origin.clips.find(({ id }) => id === clipId);
@@ -829,6 +870,12 @@ const Timeline = ({
       setKeySpot({ clipId: keyClip, at: keyAt, x: event.clientX, y: event.clientY });
       return;
     }
+    const caption = target?.closest<HTMLElement>('[data-caption]')?.dataset.caption;
+    if (caption) {
+      player?.pause();
+      openCaptionMenu(caption, event.clientX, event.clientY);
+      return;
+    }
     if (!target?.closest('button')) {
       player?.pause();
       const { time, zoom: perSecond, width: viewWidth } = viewRef.current;
@@ -861,11 +908,15 @@ const Timeline = ({
 
     player.pause();
     const clipId = target?.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? null;
+    const caption = target?.closest<HTMLElement>('[data-caption]')?.dataset.caption ?? null;
     const handle = target?.closest<HTMLElement>('[data-handle]')?.dataset.handle;
     const clip = timeline.clips.find(({ id }) => id === clipId);
     const keyAt = getKeyAt(target);
     const isLocked = clip !== undefined && getTrack(timeline, clip.trackId)?.isLocked === true;
     const getType = (): Gesture['type'] => {
+      if (caption) {
+        return handle === 'start' || handle === 'end' ? handle : !isCentered || caption === captionId ? 'move' : 'pan';
+      }
       if (clip && !isLocked && keyAt !== null) {
         return 'key';
       }
@@ -884,6 +935,7 @@ const Timeline = ({
     const gesture: Gesture = {
       type: getType(),
       clipId,
+      captionId: caption,
       keyAt,
       movingIds: isWithOthers ? selectedIds : clipId ? [clipId] : [],
       startX: x,
@@ -912,18 +964,22 @@ const Timeline = ({
         if (gestureRef.current !== gesture || gesture.hasMoved) {
           return;
         }
-        if (clipId && !isLocked && (gesture.type === 'move' || gesture.type === 'pan')) {
+        if ((caption || (clipId && !isLocked)) && (gesture.type === 'move' || gesture.type === 'pan')) {
           navigator.vibrate?.(12);
           cancelAnimationFrame(glideRef.current);
           Object.assign(gesture, { type: 'move', isLifted: true, canLift: true, startY: clientY, fingerY: null, startRows: areaRef.current?.closest('section')?.scrollTop ?? 0 });
           view.held = view.time;
           glideRef.current = requestAnimationFrame(followEdge);
-          setLiftedId(clipId);
+          setLiftedId(caption ?? clipId);
           return;
         }
         gestureRef.current = null;
         finishDrag(gesture);
         navigator.vibrate?.(12);
+        if (caption) {
+          openCaptionMenu(caption, clientX, clientY);
+          return;
+        }
         if (gesture.type === 'key' && clipId && keyAt !== null) {
           setKeySpot({ clipId, at: keyAt, x: clientX, y: clientY });
           return;
@@ -972,6 +1028,12 @@ const Timeline = ({
         gesture.type = 'move';
         view.held = view.time;
         glideRef.current = requestAnimationFrame(followEdge);
+      }
+      if (gesture.captionId && gesture.type !== 'pan') {
+        if (!gesture.isLifted) {
+          onSelectCaption(gesture.captionId);
+        }
+        setIsStill(true);
       }
       if (gesture.clipId && gesture.type !== 'pan') {
         // Selecting it brings other tools, and those can move everything under the finger
@@ -1078,6 +1140,14 @@ const Timeline = ({
       onChange(() => next, gesture.group);
     }
     finishDrag(gesture);
+    if (gesture.captionId && gesture.isLifted && !gesture.hasMoved) {
+      openCaptionMenu(gesture.captionId, event.clientX || gesture.startX, event.clientY || (gesture.startY ?? 0));
+      return;
+    }
+    if (gesture.captionId && (gesture.isLifted || (!gesture.hasMoved && event.type === 'pointerup'))) {
+      onSelectCaption(gesture.captionId);
+      return;
+    }
     if (gesture.isLifted) {
       if (!gesture.hasMoved) {
         openMenu(gesture.clipId, event.clientX || gesture.startX, event.clientY || (gesture.startY ?? 0));
@@ -1284,6 +1354,12 @@ const Timeline = ({
       {!isCompact && (
         <div className={cn('z-20 shrink-0 self-start border-r border-slate-200 bg-white pb-2 dark:border-slate-800 dark:bg-slate-950', hasNames ? (isSimple ? 'w-32' : 'w-40') : isSimple && !timeline.tracks.some(({ isLocked }) => isLocked) ? 'w-[4.25rem]' : 'w-[6.5rem]')}>
           <div style={{ height: RULER_HEIGHT }} />
+          {captionSpace > 0 && (
+            <div className={cn('flex items-center pr-1', hasNames ? 'pl-3' : 'pl-2')} title={hasNames ? undefined : t('Captions')} style={{ height: heights.text, marginBottom: TRACK_GAP }}>
+              <Captions className={cn('h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400', hasNames ? 'mr-2' : 'mr-1')} aria-hidden />
+              <span className={hasNames ? 'min-w-0 flex-1 truncate text-[13px] font-semibold' : 'sr-only'}>{t('Captions')}</span>
+            </div>
+          )}
           {rows.map((track) => {
             const Icon = TRACK_ICONS[track.kind];
             const lockLabel = t(track.isLocked ? 'Unlock' : 'Lock');
@@ -1320,6 +1396,11 @@ const Timeline = ({
           if (shiftKey || metaKey || ctrlKey) {
             return;
           }
+          const caption = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-caption]')?.dataset.caption;
+          if (caption) {
+            onOpenCaption(caption);
+            return;
+          }
           // The first click holds on to the pointer, so the clip isn't the target
           const clipId = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-clip]')?.dataset.clip;
           if (clipId) {
@@ -1330,6 +1411,10 @@ const Timeline = ({
           const clipId = event.target instanceof HTMLElement ? event.target.dataset.clip : undefined;
           if (event.key === 'Enter' && clipId) {
             onSelect(clipId);
+          }
+          const caption = event.target instanceof HTMLElement ? event.target.dataset.caption : undefined;
+          if (event.key === 'Enter' && caption) {
+            onSelectCaption(caption);
           }
         }}
         className={cn('relative min-w-0 flex-1 touch-pan-y select-none self-start overflow-hidden pb-2', height !== null && 'min-h-full')}
@@ -1343,13 +1428,22 @@ const Timeline = ({
         {emptyRow && !isOverEmptyRow && (
           <p
             className="pointer-events-none absolute left-8 z-[30] flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300"
-            style={{ top: RULER_HEIGHT + sumBy(tracks.slice(0, topIndex), ({ kind }) => heights[kind] + TRACK_GAP), height: heights[emptyRow] }}
+            style={{ top: RULER_HEIGHT + captionSpace + sumBy(tracks.slice(0, topIndex), ({ kind }) => heights[kind] + TRACK_GAP), height: heights[emptyRow] }}
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden />
             {t('Drop here for a new track')}
           </p>
         )}
         <div ref={contentRef} data-lifted={liftedId ? true : undefined} className="relative will-change-transform" style={{ width: toSeconds(length) * zoom }}>
+          {captionSpace > 0 && (
+            <div data-row="captions" className="relative" style={{ height: heights.text, marginBottom: TRACK_GAP }}>
+              {captionLines
+                .filter(({ id, start, end }) => id === captionId || (toSeconds(end) * zoom > visibleFrom - PIECE_WIDTH && toSeconds(start) * zoom < visibleFrom + width + PIECE_WIDTH * 2))
+                .map((line) => (
+                  <CaptionBlock key={line.id} line={line} pixelsPerSecond={zoom} isSelected={line.id === captionId} isLifted={line.id === liftedId} isStill={isStill || isZooming} />
+                ))}
+            </div>
+          )}
           {rows.map((track) => (
             <div key={track.id} data-row={track.kind} className={cn('relative', track.isMuted && track.kind !== 'video' && 'opacity-40')} style={{ height: heights[track.kind], marginBottom: TRACK_GAP }}>
               {isCompact &&

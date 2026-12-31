@@ -34,6 +34,7 @@ import TemplateRow from './TemplateRow';
 import TextStage from './TextStage';
 import TitleWriter from './TitleWriter';
 import { ToolList, type HintedTool, type ToolPage, type ToolTray } from './ToolTabs';
+import type { CaptionLine } from '@/lib/videoEditor/captions';
 import { useCaptionTools } from './useCaptionTools';
 import { $colorPick } from './ColorChange';
 import { $chosenStep } from './ColorSteps';
@@ -86,6 +87,9 @@ interface EditToolsOptions {
   /** How many clips are selected. With more than one, none of them is the selected one. */
   selectedCount: number;
   selectedIds: string[];
+  /** The selected sentence of the captions. */
+  captionLine: CaptionLine | undefined;
+  onSelectCaption: (id: string | null) => void;
   onAddSong: () => void;
   /** Another song instead of the one there is. */
   onChangeSong: () => void;
@@ -217,7 +221,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const songClip = selected && kindOf(selected) === 'music' ? selected : timeline.clips.find((clip) => kindOf(clip) === 'music');
   const song = songClip && byId[songClip.mediaId];
   const videoTrack = getTrack(timeline, VIDEO_TRACK_ID);
-  const captions = useCaptionTools({ timeline, name: options.name, byId, getOpen, player, isPro: options.isPro, change, endStep, onMessage });
+  const captions = useCaptionTools({ timeline, name: options.name, byId, getOpen, player, isPro: options.isPro, change, endStep, onMessage, selected: selected?.trackId === VIDEO_TRACK_ID ? selected : undefined, line: options.captionLine, onSelectLine: options.onSelectCaption });
   const color = useColorTools({
     projectId: options.projectId,
     startTray: options.start?.tray,
@@ -596,6 +600,9 @@ export const useEditTools = (options: EditToolsOptions) => {
     if (options.selectedCount > 1) {
       return { main: [duplicateTool, deleteTool], more: [] };
     }
+    if (captions.line) {
+      return { main: captions.lineTools, more: [] };
+    }
     if (!selected) {
       return {
         main: [
@@ -658,6 +665,7 @@ export const useEditTools = (options: EditToolsOptions) => {
         moreTool,
       ],
       more: [
+        ...(captions.isShown && hasSound && selected.trackId === VIDEO_TRACK_ID ? [{ ...captions.tool, hint: 'Write what people say' }] : []),
         { label: 'Position', icon: Move, hint: 'Move or zoom the picture', onClick: () => openTray('place') },
         ...(selected.trackId === VIDEO_TRACK_ID ? [{ label: 'Transition', icon: Blend, hint: 'How it follows the clip before', onClick: () => openTray('blend'), isDisabled: getVideoClips(timeline).length < 2 }] : []),
         { label: 'Reset', icon: RotateCcw, hint: 'Back to how it was filmed', onClick: () => reset(selected), isDisabled: resetClip(timeline, selected.id) === timeline },
@@ -675,6 +683,9 @@ export const useEditTools = (options: EditToolsOptions) => {
   const getEditTools = (): Tool[] => {
     if (options.selectedCount > 1) {
       return [duplicateTool, alignTool, deleteTool];
+    }
+    if (captions.line) {
+      return captions.lineTools;
     }
     if (!selected) {
       return [
@@ -777,7 +788,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           ...(isMain && isVideo && (options.onObject || selected.keep) ? [{ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep'), needsInternet: options.isFollowingAway && !selected.keep }] : []),
         ),
       ]),
-      ...(hasSound ? inSection('Sound', [volumeTool, ...pro(improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate }, silenceTool, alignTool)]) : []),
+      ...(hasSound ? inSection('Sound', [volumeTool, ...(captions.isShown && isMain ? [captions.tool] : []), ...pro(improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate }, silenceTool, alignTool)]) : []),
       { label: 'Reset', icon: RotateCcw, onClick: () => reset(selected), isDisabled: resetClip(timeline, selected.id) === timeline },
     ];
   };
@@ -831,7 +842,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     return kindOf(clip) === 'music' ? 'This song' : clip.isSound ? 'This sound' : 'This clip';
   };
   // Colors of a title or a song don't exist, so there it's about the whole video
-  const heading = page === 'color' ? (target ? 'This clip' : 'Whole video') : options.selectedCount > 1 ? t('{count} clips selected', { count: options.selectedCount }) : selected ? getSelectedName(selected) : 'Your video';
+  const heading = page === 'color' ? (target ? 'This clip' : 'Whole video') : options.selectedCount > 1 ? t('{count} clips selected', { count: options.selectedCount }) : captions.line ? 'This caption' : selected ? getSelectedName(selected) : 'Your video';
 
   const placeTray = (clip: Clip) => (
     <AtRedLine clip={clip} isPlaying={options.isPlaying} getTime={options.getTime} subscribeTime={options.subscribeTime}>
@@ -1197,7 +1208,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     },
     heading,
     /** Back to what can be added, when something is selected. */
-    onClear: options.selectedCount > 0
+    onClear: options.selectedCount > 0 || captions.line
       ? () => {
           closeTrays();
           onSelect(null);
@@ -1210,6 +1221,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     /** What is open, to open it again the next time. */
     trayName: hasValues ? (shownPart.part ?? undefined) : opened ? (tray ?? undefined) : page === 'color' ? color.trayName : undefined,
     dialogs,
+    captions,
     onValuesScroll: shownPart.onScroll,
     showPart: (part: ValuePart) => shownPart.show([part]),
     chooseMoment,

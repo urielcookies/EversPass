@@ -1,8 +1,8 @@
-import { sortBy } from 'lodash-es';
+import { minBy, range, sortBy } from 'lodash-es';
 import { findFont, type FontId } from './fonts';
 import { isAudible } from './levels';
 import { getLength, getSpan, getSpeed, getTrack, getVideoClips } from './timeline';
-import { toSeconds, toTicks, type Captions, type CaptionWord, type Clip, type Media, type Timeline } from './types';
+import { toSeconds, toTicks, type CaptionLook, type Captions, type CaptionWord, type Clip, type Media, type Timeline } from './types';
 
 export interface CaptionStyle {
   id: string;
@@ -56,6 +56,7 @@ export const getCaptionPlace = ({ shape, captions }: Timeline): number => captio
 
 export interface CaptionLine {
   id: string;
+  clipId: string;
   mediaId: string;
   /** Its words' places in what was heard in the file. */
   first: number;
@@ -63,7 +64,10 @@ export interface CaptionLine {
   /** On the timeline, in ticks. */
   start: number;
   end: number;
-  words: { text: string; start: number; end: number }[];
+  words: { text: string; start: number; end: number; isLit?: boolean }[];
+  /** Someone moved or trimmed it, so it wins over the others. */
+  isPlaced?: boolean;
+  look?: CaptionLook;
 }
 
 /** Whether what is said in a clip can be heard, and written. */
@@ -107,12 +111,29 @@ const divide = <T>(items: readonly T[], getLength: (item: T) => number, longest:
   return parts;
 };
 
+/** For every word, the place of the first one of its caption when that caption was moved or looks different. Such a caption always stays in one piece. */
+const getOwners = (words: readonly CaptionWord[]): (number | undefined)[] => {
+  let owner: number | undefined;
+  return words.map(({ block, look, startsLine }, index) => {
+    if (block || look) {
+      owner = index;
+    } else if (startsLine) {
+      owner = undefined;
+    }
+    return owner;
+  });
+};
+
+/** The shortest a caption can be made, in ticks. */
+const SHORTEST = toTicks(0.2);
+
 const readClip = (clip: Clip, words: readonly CaptionWord[], style: CaptionStyle, room: number): CaptionLine[] => {
   const from = toSeconds(clip.offset);
   const to = toSeconds(clip.offset + getSpan(clip));
   const toTimeline = (seconds: number) => clip.start + toTicks((Math.min(to, Math.max(from, seconds)) - from) / getSpeed(clip));
   // What is said without a pause, up to the end of a sentence
   const phrases: { word: CaptionWord; index: number }[][] = [];
+  const owners = getOwners(words);
   words.forEach((word, index) => {
     // A word that a cut goes through belongs to the side with more of it
     const middle = (word.from + word.to) / 2;
@@ -121,24 +142,61 @@ const readClip = (clip: Clip, words: readonly CaptionWord[], style: CaptionStyle
     }
     const phrase = phrases.at(-1);
     const before = phrase?.at(-1);
-    if (!phrase || !before || word.startsLine || word.from - before.word.to > PAUSE || /[.!?…]$/.test(before.word.text)) {
+    const isSame = before !== undefined && owners[index] === owners[before.index];
+    const isKept = isSame && owners[index] !== undefined;
+    if (!phrase || !before || !isSame || (!isKept && (word.startsLine || word.from - before.word.to > PAUSE || /[.!?…]$/.test(before.word.text)))) {
       phrases.push([{ word, index }]);
     } else {
       phrase.push({ word, index });
     }
   });
-  const lines = phrases.flatMap((phrase) =>
-    divide(phrase, ({ word }) => word.text.length + 1, style.longest * room, style.mostWords).map((part): CaptionLine => {
-      const [first, last] = [part[0], part[part.length - 1]];
-      const spoken = part.map(({ word }) => ({ text: word.text, start: toTimeline(word.from), end: toTimeline(word.to) }));
-      return { id: `${clip.id}-${first.index}`, mediaId: clip.mediaId, first: first.index, last: last.index, start: spoken[0].start, end: spoken[spoken.length - 1].end, words: spoken };
-    }),
-  );
   const end = clip.start + clip.duration;
+  const lines = phrases.flatMap((phrase) => {
+    const owner = owners[phrase[0].index];
+    const { block, look } = owner === undefined ? {} : words[owner];
+    const parts = owner === undefined ? divide(phrase, ({ word }) => word.text.length + 1, style.longest * room, style.mostWords) : [phrase];
+    return parts.map((part): CaptionLine => {
+      const [first, last] = [part[0], part[part.length - 1]];
+      const spoken = part.map(({ word }) => ({ text: word.text, start: toTimeline(word.from), end: toTimeline(word.to), ...(word.isLit && { isLit: true }) }));
+      const line: CaptionLine = { id: `${clip.id}-${first.index}`, clipId: clip.id, mediaId: clip.mediaId, first: first.index, last: last.index, start: spoken[0].start, end: spoken[spoken.length - 1].end, words: spoken, ...(look && { look }) };
+      if (!block) {
+        return line;
+      }
+      const toPlace = (seconds: number) => clip.start + toTicks((seconds - from) / getSpeed(clip));
+      // Where a cut goes through it, each side stays on its own side
+      const start = first.index === owner ? toPlace(block.from) : Math.max(clip.start, toPlace(block.from));
+      const stop = owners[last.index + 1] === owner ? Math.min(end, toPlace(block.to)) : toPlace(block.to);
+      const hold = (time: number) => Math.min(stop, Math.max(start, time));
+      return { ...line, isPlaced: true, start, end: stop, words: part.map(({ word }, index) => ({ ...spoken[index], start: hold(toPlace(word.from + block.by)), end: hold(toPlace(word.to + block.by)) })) };
+    });
+  });
   lines.forEach((line, index) => {
-    line.end = Math.min(lines[index + 1]?.start ?? end, line.end + toTicks(STAYS), end);
+    if (!line.isPlaced) {
+      line.end = Math.min(lines[index + 1]?.isPlaced ? end : (lines[index + 1]?.start ?? end), line.end + toTicks(STAYS), end);
+    }
   });
   return lines;
+};
+
+/** What someone moved stays where it is, and the others make room for it. */
+const makeRoom = (lines: CaptionLine[], length: number): CaptionLine[] => {
+  const placed = sortBy(
+    lines.filter(({ isPlaced }) => isPlaced),
+    'start',
+  )
+    .map((line, index, all) => ({ ...line, start: Math.max(0, line.start), end: Math.min(length, line.end, all[index + 1]?.start ?? length) }))
+    .filter(({ start, end }) => end > start);
+  const others = lines.flatMap((line) => {
+    if (line.isPlaced) {
+      return [];
+    }
+    const [start, end] = placed.reduce(
+      ([from, to], other) => (other.start >= to || other.end <= from ? [from, to] : other.start <= from ? [other.end, to] : [from, other.start]),
+      [line.start, line.end],
+    );
+    return end - start >= Math.min(SHORTEST, line.end - line.start) ? [{ ...line, start, end }] : [];
+  });
+  return sortBy([...placed, ...others], 'start');
 };
 
 const known = new WeakMap<Timeline, CaptionLine[]>();
@@ -158,7 +216,8 @@ export const getCaptionLines = (timeline: Timeline): CaptionLine[] => {
     clips.filter((clip) => isSpoken(timeline, clip)).flatMap((clip) => readClip(clip, captions.words[clip.mediaId] ?? [], style, SHAPES[shape].room / (captions.size ?? 1)));
   const spoken = read(getVideoClips(timeline));
   const sung = fitLyrics(spoken, read(getSongClips(timeline)));
-  const lines = sung.length > 0 ? sortBy([...spoken, ...sung], 'start') : spoken;
+  const all = sung.length > 0 ? sortBy([...spoken, ...sung], 'start') : spoken;
+  const lines = all.some(({ isPlaced }) => isPlaced) ? makeRoom(all, getLength(timeline)) : all;
   known.set(timeline, lines);
   return lines;
 };
@@ -169,17 +228,44 @@ export const getCaptionAt = (timeline: Timeline, time: number): { line: CaptionL
   return line ? { line, active: Math.max(0, line.words.findLastIndex(({ start }) => time >= start)) } : null;
 };
 
-/** The files with sound that nobody has listened to yet, with the part of them that is used, in seconds. */
-export const getUnheard = (timeline: Timeline, getMedia: (id: string) => Media | undefined, isSong = false): { mediaId: string; from: number; to: number }[] => {
-  const parts = new Map<string, { from: number; to: number }>();
+interface Span {
+  from: number;
+  to: number;
+}
+
+/** Less than this, in seconds, is too short to have a word in it. */
+const NOTHING = 0.25;
+
+/** What is left of a part without the others. */
+const leaveOut = (part: Span, others: readonly Span[]): Span[] =>
+  others.reduce((left, { from, to }) => left.flatMap((item) => (from >= item.to || to <= item.from ? [item] : [{ from: item.from, to: from }, { from: to, to: item.to }].filter((rest) => rest.to > rest.from))), [part]);
+
+const join = (parts: readonly Span[]): Span[] =>
+  sortBy(parts, 'from').reduce<Span[]>((all, part) => {
+    const last = all.at(-1);
+    return last && part.from <= last.to ? [...all.slice(0, -1), { from: last.from, to: Math.max(last.to, part.to) }] : [...all, part];
+  }, []);
+
+const getUnheardParts = ({ captions }: Timeline, clip: Clip): Span[] => {
+  const part = { from: toSeconds(clip.offset), to: toSeconds(clip.offset + getSpan(clip)) };
+  if (!captions?.words[clip.mediaId]) {
+    return [part];
+  }
+  const heard = captions.heard?.[clip.mediaId];
+  return heard ? leaveOut(part, heard).filter(({ from, to }) => to - from > NOTHING) : [];
+};
+
+/** The files with sound that nobody has listened to yet, with the part of them that is used, in seconds. With a clip, only what is used in that one. */
+export const getUnheard = (timeline: Timeline, getMedia: (id: string) => Media | undefined, isSong = false, clipId?: string): { mediaId: string; from: number; to: number }[] => {
+  const parts = new Map<string, Span>();
   (isSong ? getSongClips(timeline) : getVideoClips(timeline))
-    .filter((clip) => isSpoken(timeline, clip) && getMedia(clip.mediaId)?.hasSound && !timeline.captions?.words[clip.mediaId])
-    .forEach((clip) => {
-      const { mediaId, offset } = clip;
-      const [from, to] = [toSeconds(offset), toSeconds(offset + getSpan(clip))];
-      const part = parts.get(mediaId);
-      parts.set(mediaId, { from: Math.min(part?.from ?? from, from), to: Math.max(part?.to ?? to, to) });
-    });
+    .filter((clip) => (clipId === undefined || clip.id === clipId) && isSpoken(timeline, clip) && getMedia(clip.mediaId)?.hasSound)
+    .forEach((clip) =>
+      getUnheardParts(timeline, clip).forEach(({ from, to }) => {
+        const part = parts.get(clip.mediaId);
+        parts.set(clip.mediaId, { from: Math.min(part?.from ?? from, from), to: Math.max(part?.to ?? to, to) });
+      }),
+    );
   return [...parts].map(([mediaId, part]) => ({ mediaId, ...part }));
 };
 
@@ -188,14 +274,29 @@ const changeWords = (timeline: Timeline, mediaId: string, change: (words: Captio
     ? { ...timeline, captions: { ...timeline.captions, words: { ...timeline.captions.words, [mediaId]: change(timeline.captions.words[mediaId] ?? []) } } }
     : timeline;
 
+/** Makes sure that a caption begins and ends exactly here, also when it's a piece of a longer one. */
+const detach = (words: CaptionWord[], first: number, last: number): CaptionWord[] => {
+  const owners = getOwners(words);
+  const begin = (word: CaptionWord, owner: number | undefined): CaptionWord => {
+    const { block, look } = owner === undefined ? {} : words[owner];
+    return { ...word, startsLine: true, ...(block && { block }), ...(look && { look }) };
+  };
+  return words.map((word, index) => (index === first || index === last + 1 ? begin(word, owners[index]) : word));
+};
+
+const getLetters = (text: string): string => text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
 /** Writes something else in a caption. Without any words, it goes away. */
 export const editCaption = (timeline: Timeline, { mediaId, first, last }: CaptionLine, text: string): Timeline =>
-  changeWords(timeline, mediaId, (words) => {
+  changeWords(timeline, mediaId, (all) => {
+    const words = detach(all, first, last);
     const before = words.slice(first, last + 1);
     const next = text.trim().split(/\s+/).filter(Boolean);
     if (before.length === 0) {
-      return words;
+      return all;
     }
+    const { block, look } = before[0];
+    const lit = new Set(before.filter(({ isLit }) => isLit).map((word) => getLetters(word.text)));
     const [from, to] = [before[0].from, before[before.length - 1].to];
     const letters = next.reduce((sum, word) => sum + word.length + 1, 0);
     let passed = 0;
@@ -203,28 +304,119 @@ export const editCaption = (timeline: Timeline, { mediaId, first, last }: Captio
       // The same number of words keeps the time of each one. Otherwise longer words take longer
       const start = from + ((to - from) * passed) / letters;
       passed += word.length + 1;
-      const timed = next.length === before.length ? { ...before[index], text: word } : { text: word, from: start, to: from + ((to - from) * passed) / letters };
-      return { ...timed, startsLine: index === 0 || undefined };
+      const timed = next.length === before.length ? { ...before[index], text: word } : { text: word, from: start, to: from + ((to - from) * passed) / letters, ...(lit.has(getLetters(word)) && { isLit: true }) };
+      return { ...timed, startsLine: index === 0 || undefined, ...(index === 0 && block && { block }), ...(index === 0 && look && { look }) };
     });
     // What was after it stays after it
-    const after = words.slice(last + 1).map((word, index) => (index === 0 ? { ...word, startsLine: true } : word));
-    return [...words.slice(0, first), ...written, ...after];
+    return [...words.slice(0, first), ...written, ...words.slice(last + 1)];
   });
 
+/** The parts of the video where no other caption has words. */
+const getFreeParts = (timeline: Timeline, line: CaptionLine): { start: number; end: number }[] => {
+  const taken = sortBy(
+    getCaptionLines(timeline)
+      .filter(({ id }) => id !== line.id)
+      // The last word of a caption can stay shorter, but someone made this one end there
+      .map((other) => ({ start: other.start, end: other.isPlaced ? other.end : Math.min(other.end, getSpokenEnd(other)) })),
+    'start',
+  );
+  let from = 0;
+  const free = taken.map(({ start, end }) => {
+    const part = { start: from, end: start };
+    from = Math.max(from, end);
+    return part;
+  });
+  return [...free, { start: from, end: getLength(timeline) }].filter(({ start, end }) => end > start);
+};
+
+/** Puts a caption somewhere else, or makes it shorter or longer. It never goes over another one. */
+export const placeCaption = (timeline: Timeline, line: CaptionLine, time: number, part: 'whole' | 'start' | 'end'): Timeline => {
+  const clip = timeline.clips.find(({ id }) => id === line.clipId);
+  if (!clip) {
+    return timeline;
+  }
+  const free = getFreeParts(timeline, line);
+  const length = line.end - line.start;
+  let { start, end } = line;
+  if (part === 'whole') {
+    const places = free.filter((item) => item.end - item.start >= length).map((item) => Math.min(item.end - length, Math.max(item.start, time)));
+    start = minBy(places, (place) => Math.abs(place - time)) ?? line.start;
+    end = start + length;
+  } else if (part === 'start') {
+    const from = free.findLast((item) => item.start < line.end)?.start ?? line.start;
+    start = Math.min(line.end - SHORTEST, Math.max(Math.min(from, line.start), time));
+  } else {
+    const to = free.find((item) => item.end > line.start)?.end ?? line.end;
+    end = Math.max(line.start + SHORTEST, Math.min(Math.max(to, line.end), time));
+  }
+  if (start === line.start && end === line.end) {
+    return timeline;
+  }
+  const toFile = (place: number) => toSeconds(clip.offset) + toSeconds(place - clip.start) * getSpeed(clip);
+  return changeWords(timeline, line.mediaId, (all) => {
+    const words = detach(all, line.first, line.last);
+    const moved = part === 'whole' ? toFile(start) - toFile(line.start) : 0;
+    words[line.first] = { ...words[line.first], block: { from: toFile(start), to: toFile(end), by: (words[line.first].block?.by ?? 0) + moved } };
+    return words;
+  });
+};
+
+/** Makes two captions out of one, at the word that begins closest to a time. */
+export const splitCaption = (timeline: Timeline, line: CaptionLine, time: number): Timeline => {
+  const clip = timeline.clips.find(({ id }) => id === line.clipId);
+  const second = minBy(range(1, line.words.length), (index) => Math.abs(line.words[index].start - time));
+  if (!clip || second === undefined) {
+    return timeline;
+  }
+  return changeWords(timeline, line.mediaId, (all) => {
+    const words = detach(all, line.first, line.last);
+    const { block, look } = words[line.first];
+    // A caption that was moved is cut where its words are now
+    const cut = toSeconds(clip.offset) + toSeconds(line.words[second].start - clip.start) * getSpeed(clip);
+    words[line.first + second] = { ...words[line.first + second], startsLine: true, ...(look && { look }), ...(block && { block: { ...block, from: cut } }) };
+    if (block) {
+      words[line.first] = { ...words[line.first], block: { ...block, to: cut } };
+    }
+    return words;
+  });
+};
+
+/** Gives a word the color for highlighted words, or takes it away. The place is the one in its caption. */
+export const toggleLit = (timeline: Timeline, { mediaId, first }: CaptionLine, place: number): Timeline =>
+  changeWords(timeline, mediaId, (words) => words.map((word, index) => (index === first + place ? { ...word, isLit: word.isLit ? undefined : true } : word)));
+
 /** Moves a caption earlier or later, in seconds, without going over the ones beside it. */
-export const moveCaption = (timeline: Timeline, { mediaId, first, last }: CaptionLine, seconds: number): Timeline =>
-  changeWords(timeline, mediaId, (words) => {
+export const moveCaption = (timeline: Timeline, line: CaptionLine, seconds: number): Timeline => {
+  const { mediaId, first, last } = line;
+  if (line.isPlaced) {
+    return placeCaption(timeline, line, line.start + toTicks(seconds), 'whole');
+  }
+  return changeWords(timeline, mediaId, (words) => {
     const least = (words[first - 1]?.to ?? 0) - words[first].from;
     const most = (words[last + 1]?.from ?? Infinity) - words[last].to;
     const change = Math.min(Math.max(seconds, Math.min(0, least)), Math.max(0, most));
     return words.map((word, index) => (index >= first && index <= last ? { ...word, from: word.from + change, to: word.to + change } : word));
   });
+};
 
-export const addHeard = (captions: Captions | undefined, heard: Record<string, CaptionWord[]>): Captions => ({
-  style: CAPTION_STYLES[0].id,
-  ...captions,
-  words: { ...captions?.words, ...heard },
-});
+/** Only what wasn't listened to before is new, so nothing that someone changed is written over. */
+const addWords = (before: CaptionWord[], heard: readonly Span[], found: CaptionWord[]): CaptionWord[] => {
+  const added = new Set(found.filter(({ from, to }) => !heard.some((part) => (from + to) / 2 >= part.from && (from + to) / 2 < part.to)));
+  const all = sortBy([...before, ...added], 'from');
+  // It isn't a part of the caption before it
+  return all.map((word, index) => (index > 0 && added.has(word) && !added.has(all[index - 1]) ? { ...word, startsLine: true } : word));
+};
+
+export const addHeard = (captions: Captions | undefined, found: Record<string, CaptionWord[]>, parts: readonly (Span & { mediaId: string })[]): Captions => {
+  const words = { ...captions?.words };
+  const heard = { ...captions?.heard };
+  Object.entries(found).forEach(([mediaId, next]) => {
+    const spans = parts.filter((part) => part.mediaId === mediaId).map(({ from, to }) => ({ from, to }));
+    words[mediaId] = words[mediaId] ? addWords(words[mediaId], heard[mediaId] ?? [], next) : next;
+    heard[mediaId] = join([...(heard[mediaId] ?? []), ...spans]);
+  });
+  return { style: CAPTION_STYLES[0].id, ...captions, words, heard };
+};
 
 const toStamp = (ticks: number): string => {
   const all = Math.round(toSeconds(ticks) * 1000);

@@ -37,7 +37,7 @@ interface TimelineClipProps {
   visibleTo: number;
 }
 
-const HANDLE_CLASS =
+export const HANDLE_CLASS =
   'clip-handle absolute inset-y-0 z-10 w-3.5 cursor-ew-resize touch-none bg-amber-500 after:absolute after:left-1/2 after:top-1/2 after:h-4 after:w-[3px] after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-slate-950 before:absolute before:-inset-x-2.5 before:-inset-y-1 [@media(pointer:coarse)]:w-[18px] [@media(pointer:coarse)]:before:-inset-x-3.5 dark:bg-amber-300';
 const FULL_HANDLE_CLASS = 'after:h-3/5 after:bg-red-600 dark:after:bg-red-600';
 

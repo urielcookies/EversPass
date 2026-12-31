@@ -8,11 +8,14 @@ import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { LANGUAGES, listenTo, type Language, type ListenProgress, type SpokenPart } from '@/lib/videoEditor/listen';
 import type { CaptionWord } from '@/lib/videoEditor/types';
 import { Chips } from './controls';
+import { formatDuration } from './formatTime';
 
-interface CaptionsDialogProps {
-  /** What nobody has listened to yet. */
-  parts: SpokenPart[];
-  onDone: (heard: Record<string, CaptionWord[]>) => void;
+export interface CaptionsDialogProps {
+  /** What nobody has listened to yet, and how many clips there are. */
+  whole: { parts: SpokenPart[]; clips: number };
+  /** The same for the clip someone tapped, with how long it is. */
+  clip?: { parts: SpokenPart[]; length: number };
+  onDone: (heard: Record<string, CaptionWord[]>, parts: SpokenPart[]) => void;
   onClose: () => void;
 }
 
@@ -24,8 +27,10 @@ const PROBLEMS: Record<Problem, string> = {
 };
 
 /** Asks for the language, and then listens on this device. */
-const CaptionsDialog = ({ parts, onDone, onClose }: CaptionsDialogProps) => {
+const CaptionsDialog = ({ whole, clip, onDone, onClose }: CaptionsDialogProps) => {
   const { t, lang } = usePageText();
+  const [isOnlyClip, setIsOnlyClip] = useState(clip !== undefined);
+  const { parts } = isOnlyClip && clip ? clip : whole;
   const [language, setLanguage] = useState<Language>(lang === 'es' ? 'spanish' : 'english');
   const [progress, setProgress] = useState<ListenProgress | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -42,7 +47,7 @@ const CaptionsDialog = ({ parts, onDone, onClose }: CaptionsDialogProps) => {
       const heard = await listenTo({ parts, language, signal: stop.signal, onProgress: setProgress });
       if (Object.values(heard).some((words) => words.length > 0)) {
         noteStep('finished captions');
-        onDone(heard);
+        onDone(heard, parts);
         return;
       }
       setProblem('silent');
@@ -92,6 +97,25 @@ const CaptionsDialog = ({ parts, onDone, onClose }: CaptionsDialogProps) => {
         <p role="alert" className="rounded-md bg-amber-100 px-3 py-2.5 text-sm text-amber-900">
           {t(PROBLEMS[problem])} {problem === 'failed' && <ReportLink area="video" className="underline" />}
         </p>
+      )}
+      {clip && (
+        <div role="radiogroup" aria-label={t('Captions')} className="space-y-2">
+          {[
+            { isClip: true, name: 'Only this clip', hint: t('The one you tapped, {duration}', { duration: formatDuration(clip.length) }) },
+            { isClip: false, name: 'The whole video', hint: whole.clips === 1 ? t('1 clip') : t('All {count} clips', { count: whole.clips }) },
+          ].map(({ isClip, name, hint }) => (
+            <label
+              key={name}
+              className="flex min-h-16 cursor-pointer items-center gap-3 rounded-lg border-2 border-transparent bg-slate-100 px-4 py-2.5 has-[:checked]:border-amber-500 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-sky-500 dark:bg-slate-800 dark:has-[:checked]:border-amber-300"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold leading-tight">{t(name)}</span>
+                <span className="block text-sm text-slate-600 dark:text-slate-400">{hint}</span>
+              </span>
+              <input type="radio" name="captions-for" checked={isOnlyClip === isClip} onChange={() => setIsOnlyClip(isClip)} className="h-5 w-5 shrink-0 appearance-none rounded-full border-2 border-slate-400 checked:border-[6px] checked:border-amber-500 focus:outline-none dark:border-slate-500 dark:checked:border-amber-300" />
+            </label>
+          ))}
+        </div>
       )}
       <div>
         <p className="mb-2 text-sm font-semibold">{t('What language do they speak?')}</p>

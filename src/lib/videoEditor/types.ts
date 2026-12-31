@@ -355,13 +355,23 @@ export interface CaptionWord {
   to: number;
   /** Someone wrote this caption, so it always begins here. */
   startsLine?: boolean;
+  /** Someone gave it the color for highlighted words. */
+  isLit?: boolean;
+  /** Where someone put the caption that begins here, in seconds into the file, and how much later than they were said its words show. It goes on until the next word that starts a line. */
+  block?: { from: number; to: number; by: number };
+  /** What the caption that begins here has of its own, instead of what all of them have. */
+  look?: CaptionLook;
 }
+
+export type CaptionLook = Partial<Pick<Captions, 'style' | 'y' | 'size' | 'font' | 'color' | 'activeColor'>>;
 
 /** What people say in a video, written on it. */
 export interface Captions {
   style: string;
   /** For every file that was listened to, also when nobody talks in it. */
   words: Record<string, CaptionWord[]>;
+  /** Which parts of a file were listened to, in seconds. A file with words that isn't in here was listened to completely. */
+  heard?: Record<string, { from: number; to: number }[]>;
   /** Where the middle of it goes, from the top of the frame. Missing means where the style has it. */
   y?: number;
   /** How many times larger than the style has it. */

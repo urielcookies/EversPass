@@ -106,7 +106,7 @@ const unpack = async (value: unknown, readPart: (index: number) => Promise<unkno
   return Object.fromEntries(await Promise.all(entries.map(async ([key, item]) => [key, await unpack(item, readPart)])));
 };
 
-const getFontIds = ({ clips, captions, styledFrom = [] }: Timeline): string[] => compact([captions?.font, ...[...clips, ...styledFrom].map(({ text }) => text?.font)]);
+const getFontIds = ({ clips, captions, styledFrom = [] }: Timeline): string[] => compact([captions?.font, ...Object.values(captions?.words ?? {}).flatMap((words) => words.map(({ look }) => look?.font)), ...[...clips, ...styledFrom].map(({ text }) => text?.font)]);
 
 const getFileName = (name: string, extra: string): string => `${name.replace(/[\\/:*?"<>|\s]+/g, ' ').trim() || 'video'}${extra && ` (${extra})`}${PROJECT_ENDING}`;
 
@@ -300,7 +300,7 @@ const translate = (timeline: Timeline, mediaIds: Record<string, string>, lookIds
     ...(steps && { steps: toSteps(steps) }),
     ...(cameraSteps && { cameraSteps: cameraSteps.map((item) => ({ ...item, mediaIds: item.mediaIds.map((id) => mediaIds[id] ?? id), steps: toSteps(item.steps) })) }),
     ...(styledFrom && { styledFrom: styledFrom.map(toClip) }),
-    ...(captions && { captions: { ...toFont(captions), words: mapKeys(captions.words, (_, id) => mediaIds[id] ?? id) } }),
+    ...(captions && { captions: { ...toFont(captions), words: mapKeys(mapValues(captions.words, (words) => words.map((word) => (word.look ? { ...word, look: toFont(word.look) } : word))), (_, id) => mediaIds[id] ?? id), ...(captions.heard && { heard: mapKeys(captions.heard, (_, id) => mediaIds[id] ?? id) }) } }),
   };
 };
 

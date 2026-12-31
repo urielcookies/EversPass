@@ -24,8 +24,26 @@ const lightUp = (style: CaptionStyle, color: string | undefined): CaptionStyle =
   return style.active === 'box' ? { ...style, activeBox: color, activeColor: getReadable(color) } : { ...style, activeColor: color };
 };
 
+/** For highlighted words where the style has no color for them. */
+const HIGHLIGHT = '#ffd84a';
+export const getHighlight = (usual: CaptionStyle, activeColor?: string): string => {
+  const style = lightUp(usual, activeColor);
+  return (style.active === 'box' ? style.activeBox : style.activeColor) ?? HIGHLIGHT;
+};
+
+/**
+ * Browsers on some systems round every letter to whole pixels, so the same words take more or less room in a small preview than in the exported video.
+ * Only there, because this also changes the edges of letters a little.
+ */
+const keepWidths = (context: CanvasRenderingContext2D, style: CaptionStyle): void => {
+  context.font = getFont(style, 10.4);
+  if ([...'inoat'].every((letter) => Number.isInteger(context.measureText(letter).width))) {
+    context.textRendering = 'geometricPrecision';
+  }
+};
+
 /** Draws a caption for a frame of this size, with the word that is being said. */
-export const drawCaption = (texts: readonly string[], active: number, usual: CaptionStyle, color: string, size: number, frameWidth: number, frameHeight: number, activeColor?: string): DrawnTitle | null => {
+export const drawCaption = (texts: readonly string[], active: number, usual: CaptionStyle, color: string, size: number, frameWidth: number, frameHeight: number, activeColor?: string, lit: readonly number[] = []): DrawnTitle | null => {
   const style = lightUp(usual, activeColor);
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
@@ -36,6 +54,7 @@ export const drawCaption = (texts: readonly string[], active: number, usual: Cap
   const unit = Math.min(frameWidth, frameHeight);
   const widest = frameWidth * WIDEST;
   let letters = style.size * size * unit;
+  keepWidths(context, style);
   context.font = getFont(style, letters);
   // One long word gets smaller instead of leaving the frame
   letters *= Math.min(1, widest / Math.max(...shown.map(({ text }) => context.measureText(text).width)));
@@ -68,22 +87,29 @@ export const drawCaption = (texts: readonly string[], active: number, usual: Cap
     context.fill();
   }
   // A canvas forgets its settings when its size changes
+  keepWidths(context, style);
   context.font = getFont(style, letters);
   context.textBaseline = 'alphabetic';
   context.lineJoin = 'round';
   const top = (canvas.height - rows.length * letters * LEADING) / 2;
-  const draw = (paint: (text: string, x: number, y: number, isActive: boolean, width: number) => void) =>
+  const draw = (paint: (text: string, x: number, y: number, isActive: boolean, width: number, index: number) => void) =>
     rows.forEach((row, line) => {
       let x = (canvas.width - row.width) / 2;
       row.words.forEach(({ text, index, width: wide }) => {
-        paint(text, x, top + letters * LEADING * (line + 0.5) + letters * 0.36, index === active, wide);
+        paint(text, x, top + letters * LEADING * (line + 0.5) + letters * 0.36, index === active, wide, index);
         x += wide + space;
       });
     });
   if (style.outline) {
-    context.strokeStyle = 'rgb(0 0 0 / 0.82)';
     context.lineWidth = letters * style.outline;
-    draw((text, x, y, isActive) => !(isActive && style.active === 'box') && context.strokeText(text, x, y));
+    // Dark letters need a light line around them
+    const hasDarkLit = getReadable(getHighlight(usual, activeColor)) === '#ffffff';
+    draw((text, x, y, isActive, _, index) => {
+      if (!(isActive && style.active === 'box')) {
+        context.strokeStyle = hasDarkLit && !isActive && lit.includes(index) ? 'rgb(255 255 255 / 0.9)' : 'rgb(0 0 0 / 0.82)';
+        context.strokeText(text, x, y);
+      }
+    });
   }
   draw((_, x, y, isActive, wide) => {
     if (isActive && style.activeBox) {
@@ -93,8 +119,8 @@ export const drawCaption = (texts: readonly string[], active: number, usual: Cap
       context.fill();
     }
   });
-  draw((text, x, y, isActive) => {
-    context.fillStyle = isActive && (style.active === 'color' || style.active === 'box') ? (style.activeColor ?? color) : color;
+  draw((text, x, y, isActive, _, index) => {
+    context.fillStyle = isActive && (style.active === 'color' || style.active === 'box') ? (style.activeColor ?? color) : lit.includes(index) ? getHighlight(usual, activeColor) : color;
     context.fillText(text, x, y);
   });
   return { canvas, width: canvas.width / frameWidth, height: canvas.height / frameHeight };

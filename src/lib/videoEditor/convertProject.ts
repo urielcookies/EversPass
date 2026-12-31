@@ -19,7 +19,7 @@ export const STEPS: ConvertStep[] = [
   (timeline) => timeline,
   // How long a title takes to come and go can be chosen. Nothing in older videos changes
   (timeline) => timeline,
-  // This number is for captions
+  // Captions can be moved, and have highlighted words and looks of their own. Nothing in older videos changes
   (timeline) => timeline,
   // There are finished titles. Nothing in older videos changes
   (timeline) => timeline,
@@ -36,7 +36,7 @@ const ADDED: Partial<Record<number, (timeline: Timeline) => boolean>> = {
   3: (timeline) => [timeline, ...timeline.clips, ...(timeline.cameraSteps ?? []), ...(timeline.styledFrom ?? [])].some(hasSwap),
   4: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(hasOwnLook),
   5: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(({ text }) => text?.comeTime !== undefined || text?.awayTime !== undefined),
-  6: () => false,
+  6: ({ captions }) => Object.values(captions?.words ?? {}).some((words) => words.some(({ isLit, block, look }) => isLit || block || look)),
   7: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(({ text }) => text !== undefined && (text.accent !== undefined || isReadyTitle(text.design))),
 };
 
