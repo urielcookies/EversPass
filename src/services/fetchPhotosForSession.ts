@@ -1,6 +1,7 @@
 import axios from "axios";
 import { BACKEND_API } from "@/lib/constants";
 import { loadOrSaved } from "@/lib/offline";
+import { withPicture } from "@/lib/rawPhotos";
 import { READ_LIMIT_MS, withRetries } from "@/lib/request";
 import { readSavedPhotos, savePhotoPage } from "@/lib/savedAlbums";
 
@@ -38,11 +39,12 @@ interface PagedPhotoResponse {
 
 /** What is in the album right now. Fails without internet, for when an older copy would be wrong. */
 export const loadPhotosFromBackend = async (sessionId: string, page: number, perPage: number): Promise<PagedPhotoResponse> => {
-  const { data } = await withRetries(() =>
+  const { data: loaded } = await withRetries(() =>
     axios.get<PagedPhotoResponse>(`${BACKEND_API}/photosession/${sessionId}/photos?page=${page}&perPage=${perPage}`, {
       timeout: READ_LIMIT_MS,
     }),
   );
+  const data = { ...loaded, items: loaded.items.map(withPicture), ...(loaded.pinned && { pinned: loaded.pinned.map(withPicture) }) };
   void savePhotoPage(sessionId, data);
   return data;
 };

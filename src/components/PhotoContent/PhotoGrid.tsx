@@ -225,9 +225,11 @@ import type { Lang } from '@/i18n';
 import { canUseSmallPictures } from '@/lib/connection';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
+import { isRaw } from '@/lib/rawPhotos';
 import { $sentShare, removeUpload, retryUploads, type PhotoUpload } from '@/stores/uploadsStore';
 import { useLongPress } from '@/components/Editor/useLongPress';
 import { SORT_LABELS, type SortOption } from './AlbumActions';
+import RawTag from './RawTag';
 
 interface PhotoGridProps {
   photos: PhotoRecord[];
@@ -538,6 +540,8 @@ const Tile = ({ photo, position, totalPhotos, upload, isOnItsWay, isPhone, isBig
           <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />
         </span>
       )}
+
+      {isRaw(photo) && upload?.status !== 'failed' && <RawTag />}
 
       {photo.likes > 0 && (
         <span

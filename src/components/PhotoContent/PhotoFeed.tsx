@@ -13,9 +13,11 @@ import type { PhotoRecord } from '@/services/fetchPhotosForSession';
 import type { Lang } from '@/i18n';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
+import { isRaw } from '@/lib/rawPhotos';
 import { useLongPress } from '@/components/Editor/useLongPress';
 import { getPhotoName, getShape, rememberShape } from './PhotoGrid';
 import type { Pins } from './usePins';
+import RawTag from './RawTag';
 
 interface PhotoFeedProps {
   photos: PhotoRecord[];
@@ -280,6 +282,7 @@ const FeedPhoto = ({ photo, name, isOpenedOn, isLiked, holdProps, onToggleLike }
         style={{ aspectRatio: shape ?? 1 }}
         className="block w-full rounded-t-lg bg-slate-200 object-cover dark:bg-slate-700"
       />
+      {isRaw(photo) && <RawTag />}
       {heartKey > 0 && (
         <span key={heartKey} aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <Heart className="heart-pop h-28 w-28 fill-red-400 text-red-400 drop-shadow-[0_6px_16px_rgb(0_0_0/0.35)]" />

@@ -68,6 +68,7 @@ import PhotoGrid from './PhotoGrid';
 import PhotoViewModal, { VIEWER_COLOR } from './PhotoViewModal';
 import PhotoViewTabs from './PhotoViewTabs';
 import SelectionBar, { SaveMessage, savePhotos, type ReadyPhotos, type SaveProgress } from './SelectionBar';
+import { getAlbumAccept, isRawName } from '@/lib/rawPhotos';
 import SharePageModal from './SharePageModal';
 import UploadPhotosMessage from './UploadPhotosMessage';
 import UploadPhotosModal from './UploadPhotosModal';
@@ -120,7 +121,8 @@ const isFeedStep = (state: unknown): boolean =>
 const addFeedStep = (): void =>
   History.prototype.pushState.call(window.history, { ...window.history.state, isAlbumFeed: true }, '', window.location.href);
 
-const isPhotoOrVideo = ({ type }: File): boolean => type.startsWith('image/') || type.startsWith('video/');
+/** Computers often don't say what kind of file a RAW photo is. */
+const isPhotoOrVideo = ({ type, name }: File): boolean => type.startsWith('image/') || type.startsWith('video/') || isRawName(name);
 
 /** Files dragged from the computer, and not a picture dragged from the page itself. */
 const hasFiles = ({ dataTransfer }: DragEvent): boolean =>
@@ -1025,7 +1027,7 @@ const PhotoSession = ({
         isRaised={isSaveShown}
       />
 
-      <input ref={pickerRef} type="file" accept="image/*,video/*" multiple onChange={handlePick} className="hidden" />
+      <input ref={pickerRef} type="file" accept={getAlbumAccept()} multiple onChange={handlePick} className="hidden" />
       <UploadPhotosModal
         files={pickedFiles}
         albumName={albumName}

@@ -8,6 +8,7 @@ import { fitInside, type Flight } from '@/lib/openMotion';
 import { usePageText } from '@/i18n/usePageText';
 import { getPhotoName } from './PhotoGrid';
 import { cn } from '@/lib/utils';
+import { isRaw } from '@/lib/rawPhotos';
 import { PhotoMenu } from './PhotoFeed';
 import type { Pins } from './usePins';
 
@@ -217,7 +218,7 @@ const PhotoViewModal = ({
                 key={photo.id}
                 ref={showPicture}
                 data-small={photo.thumbnail_1200_url}
-                src={photo.image_url}
+                src={isRaw(photo) ? photo.thumbnail_1200_url : photo.image_url}
                 alt={name}
                 // Only the smaller copies are kept for offline use
                 onError={({ currentTarget }) => {
