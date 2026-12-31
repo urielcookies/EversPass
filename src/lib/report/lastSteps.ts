@@ -23,6 +23,7 @@ export type Step =
   | 'froze a picture'
   | 'played'
   | 'used a style'
+  | 'added an effect'
   | 'started captions'
   | 'finished captions'
   | 'changed the colors'

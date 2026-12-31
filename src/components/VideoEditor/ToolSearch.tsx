@@ -19,6 +19,7 @@ const NEED_NAMES: Record<ToolNeed, string> = {
   title: 'For a title',
   song: 'For a song',
   sound: 'For a sound',
+  effect: 'For an effect',
 };
 const getBody = () => document.body;
 

@@ -1,6 +1,6 @@
 import { compact, isPlainObject, mapKeys, mapValues, omit, sum, sumBy, uniq } from 'lodash-es';
 import { getUsedCutouts } from './pickedFiles';
-import { convertProject, getVersion, ProjectError } from './convertProject';
+import { convertProject, getVersion, getVersionFor, ProjectError } from './convertProject';
 import type { LutTable } from './cube';
 import { readSaved } from './linkedFiles';
 import { mapStepLooks } from './colorSteps';
@@ -16,7 +16,7 @@ export const PROJECT_ENDING = '.everspass';
 /** Every project file starts with this. After it comes how long the notes are, the notes, and then all parts one after another. */
 const START = 'EVERSPASS VIDEO\n';
 const START_BYTES = START.length + 4;
-const TRACK_KINDS: TrackKind[] = ['video', 'music', 'layer', 'text'];
+const TRACK_KINDS: TrackKind[] = ['video', 'music', 'layer', 'text', 'effect'];
 
 type PartKind = 'file' | 'bytes' | 'floats';
 
@@ -152,7 +152,7 @@ export const makeProjectFile = async (saved: ProjectToSave, hasClips: boolean, e
   );
   const lookIds = uniq(getLooks(project.timeline).map(({ id }) => id));
   const notes: Notes = {
-    version: getVersion(),
+    version: getVersionFor(project.timeline),
     project: { name: project.name, timeline: project.timeline, thumbnail: project.thumbnail },
     media: all.map((item) => (files[item.id] ? item : withoutPictures(item))),
     luts: $luts

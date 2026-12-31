@@ -244,9 +244,9 @@ test.describe('projects from before', () => {
 
     test('the first save after a new format is in the new one, and what was removed still goes', async ({ page }) => {
       await openStorage(page);
-      const { version } = await getSaved(page);
+      expect(await getSaved(page)).toMatchObject({ version: 1 });
       await changeAfterUpdate(page);
-      expect(await getSaved(page)).toMatchObject({ version: (version ?? 0) + 1, timeline: { clips: [], songUnder: 0.5 } });
+      expect(await getSaved(page)).toMatchObject({ version: getVersion() + 1, timeline: { clips: [], songUnder: 0.5 } });
       expect(await clearAndList(page)).toEqual({ media: [], files: [], cutouts: [] });
     });
 

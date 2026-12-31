@@ -18,8 +18,8 @@ export const OFFERED_SHAPES: readonly Shape[] = ['landscape', 'portrait'];
 /** Width divided by height. */
 export const SHAPE_RATIOS: Record<Shape, number> = { landscape: 16 / 9, portrait: 9 / 16, square: 1 };
 
-/** Layers are pictures and videos on top of the main one. */
-export type TrackKind = 'video' | 'music' | 'layer' | 'text';
+/** Layers are pictures and videos on top of the main one. Effects only change the main one. */
+export type TrackKind = 'video' | 'music' | 'layer' | 'text' | 'effect';
 
 export interface Track {
   id: string;

@@ -9,10 +9,27 @@ type ConvertStep = (timeline: Timeline) => Timeline;
  * The first step has to raise DATABASE_VERSION in storage.ts in the same release. Pages from before December 30, 2026 don't know about versions,
  * and would save an old edit over a converted one. With a higher number, they can't open the storage at all.
  */
-export const STEPS: ConvertStep[] = [];
+export const STEPS: ConvertStep[] = [
+  // Effects got rows of their own. Nothing in older videos changes
+  (timeline) => timeline,
+];
+
+/** For versions that only added something: whether a video has it. One without it is saved the way it was before, so an older EversPass still opens it. */
+const ADDED: Partial<Record<number, (timeline: Timeline) => boolean>> = {
+  2: ({ tracks }) => tracks.some(({ kind }) => kind === 'effect'),
+};
 
 /** Goes up when an older EversPass couldn't open the video or file anymore. */
 export const getVersion = (): number => STEPS.length + 1;
+
+/** The oldest version that has everything in this video. */
+export const getVersionFor = (timeline: Timeline): number => {
+  let version = getVersion();
+  while (ADDED[version]?.(timeline) === false) {
+    version -= 1;
+  }
+  return version;
+};
 
 export class ProjectError extends Error {
   constructor(

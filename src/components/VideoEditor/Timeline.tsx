@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { clamp, isEqual, sumBy, times } from 'lodash-es';
-import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Type, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
+import { AudioLines, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Type, Volume2, VolumeX, WandSparkles, type LucideIcon } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { arrive } from '@/lib/motion';
 import { startsBar, type BeatMark } from '@/lib/videoEditor/beatCuts';
@@ -42,6 +42,7 @@ import {
   trimEnd,
   trimStart,
   updateClip,
+  isEffectBlock,
   updateTrack,
   VIDEO_TRACK_ID,
   type NewClip,
@@ -209,8 +210,8 @@ const COMING_LENGTH = 3;
 
 const buzz = () => navigator.vibrate?.(8);
 
-const TRACK_NAMES: Record<Track['kind'], string> = { video: 'Video', music: 'Audio', layer: 'On top', text: 'Text' };
-const TRACK_ICONS: Record<Track['kind'], LucideIcon> = { video: Film, music: AudioLines, layer: Layers, text: Type };
+const TRACK_NAMES: Record<Track['kind'], string> = { video: 'Video', music: 'Audio', layer: 'On top', text: 'Text', effect: 'Effects' };
+const TRACK_ICONS: Record<Track['kind'], LucideIcon> = { video: Film, music: AudioLines, layer: Layers, text: Type, effect: WandSparkles };
 
 const Timeline = ({
   ref,
@@ -274,7 +275,7 @@ const Timeline = ({
   const snappedRef = useRef<number | null>(null);
   const hasFitRef = useRef(startView !== null);
 
-  const heights: Record<Track['kind'], number> = isLow ? { video: 38, music: 24, layer: 28, text: 24 } : isCompact ? { video: 58, music: 44, layer: 40, text: 32 } : { video: 66, music: 48, layer: 44, text: 34 };
+  const heights: Record<Track['kind'], number> = isLow ? { video: 38, music: 24, layer: 28, text: 24, effect: 24 } : isCompact ? { video: 58, music: 44, layer: 40, text: 32, effect: 32 } : { video: 66, music: 48, layer: 44, text: 34, effect: 34 };
   /** Empty rows say what could go there. */
   const offers =
     isSimple && getTrackClips(timeline, VIDEO_TRACK_ID).length > 0
@@ -529,14 +530,14 @@ const Timeline = ({
   };
 
   /** Which row the pointer is on, as a place for something over the video. The main video is a place too, and a null track is a new one. */
-  const findRow = (kind: 'layer' | 'text', y: number): { trackId: string | null } | 'video' | null => {
+  const findRow = (kind: 'layer' | 'text' | 'effect', y: number): { trackId: string | null } | 'video' | null => {
     const top = contentRef.current?.getBoundingClientRect().top ?? 0;
     let bottom = top;
     const row = latestRef.current.rows.find((item) => {
       bottom += heights[item.kind] + TRACK_GAP;
       return y < bottom;
     });
-    if (y < top || row?.id === NEW_ROW || (kind === 'layer' && row?.kind === 'text')) {
+    if (kind !== 'effect' && (y < top || row?.id === NEW_ROW || (kind === 'layer' && row?.kind === 'text'))) {
       return { trackId: null };
     }
     if (row?.kind === kind) {
@@ -559,7 +560,7 @@ const Timeline = ({
     if (lastY === null || movingIds.length > 1 || !own || own.kind === 'music') {
       return null;
     }
-    const row = findRow(own.kind === 'text' ? 'text' : 'layer', lastY);
+    const row = findRow(own.kind === 'text' || own.kind === 'effect' ? own.kind : 'layer', lastY);
     const start = Math.max(0, clip.start + toTicks((x - getLeft() - startPlace) / viewRef.current.zoom));
     const show = (next: TimelineData, guide: number | null) => {
       const moved = next.clips.find(({ id }) => id === clip.id);
@@ -592,7 +593,7 @@ const Timeline = ({
     const view = viewRef.current;
     const moved = toTicks((x - getLeft() - gesture.startPlace) / view.zoom);
     const isVideo = clip.trackId === VIDEO_TRACK_ID;
-    const isEndless = clip.text !== undefined || byId[clip.mediaId]?.kind === 'picture';
+    const isEndless = clip.text !== undefined || isEffectBlock(clip) || byId[clip.mediaId]?.kind === 'picture';
 
     const other = gesture.type === 'move' ? findMove(gesture, clip, x) : null;
     if (gesture.drop || other) {
@@ -1143,7 +1144,7 @@ const Timeline = ({
   };
 
   const muteButton = (track: Track, className: string) => {
-    const isSeen = track.kind === 'text' || track.kind === 'layer';
+    const isSeen = track.kind === 'text' || track.kind === 'layer' || track.kind === 'effect';
     const label = isSeen ? t(track.isMuted ? 'Show' : 'Hide') : t(track.isMuted ? 'Turn sound on' : 'Turn sound off');
     const Icon = isSeen ? (track.isMuted ? EyeOff : Eye) : track.isMuted ? VolumeX : Volume2;
     return (
@@ -1258,7 +1259,7 @@ const Timeline = ({
                   key={clip.id}
                   clip={clip}
                   media={byId[clip.mediaId]}
-                  isMissing={!isLoading && !clip.text && isFileMissing(clip.mediaId)}
+                  isMissing={!isLoading && !clip.text && !isEffectBlock(clip) && isFileMissing(clip.mediaId)}
                   isDrawing={isLoading || drawingIds.has(clip.mediaId)}
                   pixelsPerSecond={zoom}
                   height={heights[track.kind]}

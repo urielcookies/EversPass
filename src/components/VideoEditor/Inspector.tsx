@@ -52,6 +52,8 @@ interface InspectorProps {
   onSeparate: () => void;
   /** Another part of the song. */
   onPickPart: () => void;
+  /** Another effect, for only a part of the video. */
+  onAddEffect: () => void;
   speeds: { value: number; name: string }[];
   /** Makes the clip slow on every beat. Missing when no beat is in it. */
   onBeatRamp?: () => void;
@@ -109,7 +111,7 @@ const LONGER_THAN_CLIP = "It can't be longer than the clip, {count} seconds.";
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, isFollowingAway, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, zoomFrames, getCanvas, parts }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, isFollowingAway, color, improve, onSeparate, onPickPart, onAddEffect, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, zoomFrames, getCanvas, parts }: InspectorProps) => {
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
@@ -363,6 +365,10 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       )}
       {shows('effect') && isMain && hasPicture && (
         <Section part="effect" title={t('Effect')}>
+          <Button variant="secondary-cta" className="h-10 w-full" onClick={onAddEffect}>
+            {t('Add one at the red line')}
+          </Button>
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">{t('For the whole clip')}</p>
           <EffectChips clip={clip} onChange={(changes) => update(changes, 'effect')} />
           {clip.effect && slide('Strength', clip.effect.strength, [0.05, 1, 0.01], USUAL_STRENGTH, toPercent, (strength) => clip.effect && update({ effect: { ...clip.effect, strength } }, 'effect-strength'), 'effect')}
         </Section>

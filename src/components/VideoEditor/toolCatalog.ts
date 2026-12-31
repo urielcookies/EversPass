@@ -5,7 +5,7 @@ import { deburr } from 'lodash-es';
 import type { ToolTab } from './ToolTabs';
 
 /** What has to be selected before a tool shows. */
-export type ToolNeed = 'whole' | 'clip' | 'title' | 'song' | 'sound';
+export type ToolNeed = 'whole' | 'clip' | 'title' | 'song' | 'sound' | 'effect';
 
 export interface CatalogTool {
   /** In English. Usually also what its button says. */
@@ -45,8 +45,8 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Shaky video', icon: Vibrate, page: 'edit', ...pro('clip', 'whole'), isOptional: true, words: 'stabilize steady smooth gyro estabilizar estable temblor movido' },
   { name: 'Mute clips', labels: ['Mute clips', 'Turn clips on'], icon: VolumeX, page: 'edit', ...pro('whole'), isOptional: true, words: 'silence sound off silenciar sin sonido' },
   { name: 'Preview plays', icon: MonitorPlay, page: 'edit', ...pro('whole'), isOptional: true, words: 'proxy lighter copies choppy quality vista previa calidad trabado copias' },
-  { name: 'Duplicate', icon: Copy, page: 'edit', needs: ['clip', 'title', 'song', 'sound'], pro: ['clip', 'song', 'sound'], mustChoose: true, words: 'copy double duplicar copiar' },
-  { name: 'Delete', icon: Trash2, page: 'edit', needs: ['clip', 'title', 'song', 'sound'], mustChoose: true, words: 'remove trash borrar eliminar quitar' },
+  { name: 'Duplicate', icon: Copy, page: 'edit', needs: ['clip', 'title', 'song', 'sound', 'effect'], pro: ['clip', 'song', 'sound'], mustChoose: true, words: 'copy double duplicar copiar' },
+  { name: 'Delete', icon: Trash2, page: 'edit', needs: ['clip', 'title', 'song', 'sound', 'effect'], mustChoose: true, words: 'remove trash borrar eliminar quitar' },
   { name: 'Speed', labels: ['Speed', 'Length'], icon: Gauge, page: 'edit', needs: ['clip'], words: 'slow motion fast timelapse backwards reverse ramp velocidad lento rapido camara lenta al reves' },
   { name: 'Freeze', icon: Snowflake, page: 'edit', ...pro('clip'), isOptional: true, words: 'still frame stop pause congelar pausa detener' },
   { name: 'Other moment', icon: GalleryHorizontal, page: 'edit', ...pro('clip'), isOptional: true, words: 'slip slide part otro momento parte' },
@@ -57,7 +57,7 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Blur', icon: Droplets, page: 'edit', ...pro('clip', 'title'), isOptional: true, words: 'soft out of focus hide desenfoque borroso difuminar' },
   { name: 'Zoom', icon: ZoomIn, page: 'edit', ...pro('clip'), isOptional: true, words: 'closer ken burns pan dynamic frame start end acercar alejar dinamico cuadro inicio final' },
   { name: 'Movement', icon: Route, page: 'edit', needs: ['clip', 'title'], pro: ['clip'], words: 'keyframe point fotograma clave animate animation path movimiento animar animacion puntos clave' },
-  { name: 'Effects', icon: WandSparkles, page: 'edit', ...pro('clip'), isOptional: true, words: 'effect shake flash efectos' },
+  { name: 'Effects', icon: WandSparkles, page: 'edit', needs: ['whole', 'clip'], pro: ['clip'], isOptional: true, words: 'effect shake flash glitch old film vhs light leak pulse cinema bars efecto efectos temblor interferencia cine antiguo' },
   { name: 'Keep in place', icon: Crosshair, page: 'edit', ...pro('clip'), isOptional: true, words: 'track follow object center seguir objeto centrar mantener' },
   { name: 'Reset', icon: RotateCcw, page: 'edit', needs: ['clip'], mustChoose: true, words: 'original undo all restablecer reiniciar' },
   { name: 'Volume', icon: Volume2, page: 'edit', needs: ['clip', 'song', 'sound'], words: 'loud quiet sound audio volumen sonido fuerte bajo' },

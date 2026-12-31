@@ -27,7 +27,7 @@ const KIND_TOOLS: Record<ToolKind, readonly string[]> = {
     'On top', 'Split', 'Quick Pick', 'Sort clips', 'Duplicate', 'Speed', 'Length', 'Freeze', 'Other moment', 'Position', 'Place', 'Crop', 'Shaky video', 'Keep in place',
     'Look', 'Same look for all', 'Fix light', 'Camera', 'Color steps', 'Light graph', 'Copy color', 'Even out clips', 'Less grain', 'Select an object', 'My LUTs',
   ],
-  effect: ['Style', 'Styles', 'Transition', 'Effects', 'Blur', 'Zoom', 'Movement', 'In and out', 'Fades', 'Opacity and fades'],
+  effect: ['Style', 'Styles', 'Transition', 'Effect', 'Effects', 'Blur', 'Zoom', 'Movement', 'In and out', 'Fades', 'Opacity and fades'],
 };
 const KINDS = new Map(Object.entries(KIND_TOOLS).flatMap(([kind, tools]) => tools.map((tool) => [tool, kind as ToolKind] as const)));
 

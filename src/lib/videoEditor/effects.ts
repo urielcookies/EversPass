@@ -64,6 +64,13 @@ export const getEffect = ({ id, strength }: Effect, seconds: number): ItemMotion
   }
 };
 
+/** Adds effects with a time of their own to what a clip does already. Where both do the same, the stronger one counts. */
+export const addMotions = (motion: ItemMotion, added: ItemMotion[]): ItemMotion =>
+  added.reduce<ItemMotion>((one, other) => {
+    const most = (name: 'glow' | 'leak' | 'aged' | 'tape' | 'bars') => (one[name] === undefined && other[name] === undefined ? {} : { [name]: Math.max(one[name] ?? 0, other[name] ?? 0) });
+    return { ...joinMotions(one, other), ...most('glow'), ...most('leak'), ...most('aged'), ...most('tape'), ...most('bars'), seconds: one.seconds ?? other.seconds };
+  }, motion);
+
 /** Both at once, for an effect during a transition. */
 export const joinMotions = (one: ItemMotion, other: ItemMotion): ItemMotion => ({
   ...one,

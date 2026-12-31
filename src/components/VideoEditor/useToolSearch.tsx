@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useReadiness } from '@/hooks/useReadiness';
 import { getCaptionReadiness, getFollowReadiness } from '@/lib/videoEditor/readiness';
-import { getVideoClipAt, getVideoClips } from '@/lib/videoEditor/timeline';
+import { getVideoClipAt, getVideoClips, isEffectBlock } from '@/lib/videoEditor/timeline';
 import { showTool } from '@/lib/videoEditor/toolChoice';
 import type { Clip, Media, Timeline } from '@/lib/videoEditor/types';
 import type { Tool } from './controls';
@@ -41,7 +41,7 @@ export const useToolSearch = (options: ToolSearchOptions) => {
   const following = useReadiness(getFollowReadiness);
   const captions = useReadiness(getCaptionReadiness);
 
-  const getNeed = (clip: Clip): ToolNeed => (clip.text ? 'title' : clip.isSound ? 'sound' : byId[clip.mediaId]?.kind === 'music' ? 'song' : 'clip');
+  const getNeed = (clip: Clip): ToolNeed => (clip.text ? 'title' : isEffectBlock(clip) ? 'effect' : clip.isSound ? 'sound' : byId[clip.mediaId]?.kind === 'music' ? 'song' : 'clip');
   const findFor = (need: ToolNeed): Clip | undefined => {
     const time = getTime();
     if (need === 'clip') {

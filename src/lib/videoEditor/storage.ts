@@ -1,5 +1,5 @@
 import { compact, groupBy, mapValues, omit, orderBy, sumBy } from 'lodash-es';
-import { convertProject, getVersion, isNewer, ProjectError } from './convertProject';
+import { convertProject, getVersionFor, isNewer, ProjectError } from './convertProject';
 import type { Lut } from './cube';
 import type { OwnFont } from './fonts';
 import type { Cutout, Media, VideoProject } from './types';
@@ -7,7 +7,7 @@ import type { Cutout, Media, VideoProject } from './types';
 // Its own database, so it never touches the photo editor's.
 const DATABASE_NAME = 'everspass-video-editor';
 /** Has to go up with the first change of the format, see STEPS in convertProject. */
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const PROJECTS = 'projects';
 const MEDIA = 'media';
 const FILES = 'files';
@@ -80,7 +80,7 @@ export const listProjects = async (): Promise<VideoProject[]> => {
 
 export const saveProject = async (project: VideoProject): Promise<void> => {
   await runTransaction([PROJECTS], 'readwrite', (transaction) => {
-    transaction.objectStore(PROJECTS).put({ ...project, version: getVersion() });
+    transaction.objectStore(PROJECTS).put({ ...project, version: getVersionFor(project.timeline) });
   });
 };
 
@@ -96,7 +96,8 @@ export const updateProject = async (id: string, changes: Partial<VideoProject>):
         return;
       }
       try {
-        store.put({ ...convertProject(saved), ...changes, updatedAt: Date.now() });
+        const next = { ...convertProject(saved), ...changes, updatedAt: Date.now() };
+        store.put({ ...next, version: getVersionFor(next.timeline) });
       } catch (error) {
         problem = error;
         transaction.abort();

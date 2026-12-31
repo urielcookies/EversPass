@@ -3,7 +3,7 @@ import { DRAFT_ID, findMask, hasDraft, type Mask, type Point } from './behind';
 import { drawCaption } from './captionArt';
 import { getCaptionAt, getCaptionPlace, getCaptionStyle, getStyleOf, type CaptionLine } from './captions';
 import { findInPicture, type ItemColor, type ItemMotion, type SceneItem } from './compositor';
-import { getEffect, joinMotions } from './effects';
+import { addMotions, getEffect, joinMotions } from './effects';
 import { isFontKnown, isFontLoaded, loadFont, loadOwnFonts } from './fonts';
 import { moveAcross } from './framing';
 import { getLight } from './levels';
@@ -14,7 +14,7 @@ import { getViewAt, holdAt } from './moves';
 import type { Painter, PictureCopy } from './painter';
 import { getSteady } from './steady';
 import { getLoop } from './stickers';
-import { getMediaTime, getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
+import { getEffectsAt, getMediaTime, getTrackClips, getVideoClips, VIDEO_TRACK_ID } from './timeline';
 import { countShown, drawTitle, getApart, getAwayOf, getDesignOf, getMotionOf, getTitleMotion, hasTitleFonts, loadTitleFonts } from './titles';
 import { getTransition } from './transitions';
 import { SHAPE_RATIOS, toSeconds, type Clip, type Timeline } from './types';
@@ -63,6 +63,7 @@ export const getLayersAt = (timeline: Timeline, time: number, ahead = 0): Clip[]
 export const needsScene = (timeline: Timeline, main: Clip | undefined, time: number, media: OpenMedia | undefined): boolean =>
   media?.picture !== undefined ||
   getLayersAt(timeline, time).length > 0 ||
+  getEffectsAt(timeline, time).length > 0 ||
   getCaptionAt(timeline, time) !== null ||
   getLight(timeline, time) < 1 ||
   hasDraft() ||
@@ -131,7 +132,8 @@ const buildClip = (timeline: Timeline, source: Clip, picture: ScenePicture, time
   // Its view goes on by itself, because a slow move across needs the time too
   const clip = { ...holdAt(source, time), view: source.view };
   const steady = steadyClip(clip, media, picture, time);
-  const moved = clip.effect ? joinMotions(getEffect(clip.effect, toSeconds(time - clip.start)), motion) : motion;
+  const own = clip.effect ? joinMotions(getEffect(clip.effect, toSeconds(time - clip.start)), motion) : motion;
+  const moved = addMotions(own, getEffectsAt(timeline, time).flatMap(({ effect, start }) => (effect ? [getEffect(effect, toSeconds(time - start))] : [])));
   return {
     ...picture,
     ...moved,

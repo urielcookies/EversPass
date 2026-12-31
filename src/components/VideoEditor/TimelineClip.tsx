@@ -2,8 +2,9 @@ import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { Gauge, Rewind, Snowflake, TriangleAlert } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { leaveCopy } from '@/lib/motion';
+import { EFFECTS } from '@/lib/videoEditor/effects';
 import { getKeyTimes } from '@/lib/videoEditor/keyPoints';
-import { getMediaTime, getSpan, getSpeed } from '@/lib/videoEditor/timeline';
+import { getMediaTime, getSpan, getSpeed, isEffectBlock } from '@/lib/videoEditor/timeline';
 import { toSeconds, toTicks, type Clip, type Media } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
 import ClipPicture from './ClipPicture';
@@ -44,7 +45,8 @@ const TimelineClip = memo(
     const isMusic = media?.kind === 'music' || clip.isSound === true;
     const duration = formatDuration(clip.duration);
     const { text } = clip;
-    const name = text ? text.title || text.subtitle || t('Title') : media?.name;
+    const isBlock = isEffectBlock(clip);
+    const name = text ? text.title || text.subtitle || t('Title') : isBlock ? t(EFFECTS.find(({ id }) => id === clip.effect?.id)?.name ?? 'Effect') : media?.name;
     const speed = getSpeed(clip);
     // Moving a clip changes nothing in it, so it isn't drawn again
     const { ramp, offset, duration: length, isReversed } = clip;
@@ -88,7 +90,7 @@ const TimelineClip = memo(
         <div
           className={cn(
             'absolute inset-x-px inset-y-0 overflow-hidden rounded-[5px] group-focus-visible:ring-2 group-focus-visible:ring-sky-500',
-            text ? 'bg-amber-200 text-amber-950 dark:bg-amber-900 dark:text-amber-100' : isMusic ? 'bg-sky-200 text-sky-800 dark:bg-sky-800 dark:text-sky-300' : 'bg-slate-200 dark:bg-slate-800',
+            isBlock ? 'bg-[#e6d3ee] text-[#4a2b5a] dark:bg-[#4a2f57] dark:text-[#e6d3ee]' : text ? 'bg-amber-200 text-amber-950 dark:bg-amber-900 dark:text-amber-100' : isMusic ? 'bg-sky-200 text-sky-800 dark:bg-sky-800 dark:text-sky-300' : 'bg-slate-200 dark:bg-slate-800',
             dragLeft !== null && 'scale-[1.03] shadow-2xl',
             isSelected && !isOneOfMany && 'rounded-none',
           )}
@@ -110,6 +112,7 @@ const TimelineClip = memo(
               isSound={isMusic}
             />
           )}
+          {!isMissing && !isMusic && !text && !isBlock && <span aria-hidden data-kind-line className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[#4f8fc4] dark:bg-[#86b8e0]" />}
           {isMissing && (
             <span className="absolute inset-0 flex items-center gap-1.5 bg-red-100 px-2 text-xs font-semibold text-red-800 dark:bg-red-900 dark:text-red-100">
               <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -121,11 +124,11 @@ const TimelineClip = memo(
               aria-hidden
               className={cn(
                 'pointer-events-none absolute left-1.5 right-1 top-1 flex gap-1 overflow-hidden whitespace-nowrap text-[11px] font-semibold leading-4',
-                !isMusic && !text && 'text-white [&>span]:rounded-[3px] [&>span]:bg-slate-950/70 [&>span]:px-1',
+                !isMusic && !text && !isBlock && 'text-white [&>span]:rounded-[3px] [&>span]:bg-slate-950/70 [&>span]:px-1',
               )}
             >
-              {(width > 110 || text) && <span className="min-w-0 truncate">{text ? name : name?.replace(/\.[^.]+$/, '')}</span>}
-              <span className="shrink-0 tabular-nums">{duration}</span>
+              {(width > 110 || text || isBlock) && <span className="min-w-0 truncate">{text || isBlock ? name : name?.replace(/\.[^.]+$/, '')}</span>}
+              {(width > 110 || !isBlock) && <span className="shrink-0 tabular-nums">{duration}</span>}
               {clip.isFrozen && (
                 <span className="flex shrink-0 items-center">
                   <Snowflake className="h-3 w-3" />

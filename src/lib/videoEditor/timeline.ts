@@ -2,7 +2,7 @@ import { clamp, isEqual, isUndefined, minBy, omit, omitBy, orderBy, partition, s
 import { withoutKeys } from './keyPoints';
 import { fitPoints, holdAt, shiftPoints, stretchPoints } from './moves';
 import { getRampSpeed, getRampTime, moveInRamp, shiftRamp, type RampPart } from './speedRamp';
-import { SHAPE_RATIOS, toTicks, type Clip, type Media, type Place, type RampPoint, type Shape, type Timeline, type TitleText, type Track, type TrackKind } from './types';
+import { SHAPE_RATIOS, toTicks, type Clip, type Effect, type Media, type Place, type RampPoint, type Shape, type Timeline, type TitleText, type Track, type TrackKind } from './types';
 
 export const MIN_DURATION = toTicks(0.1);
 export const VIDEO_TRACK_ID = 'video';
@@ -160,8 +160,8 @@ const replaceClip = (timeline: Timeline, clip: Clip): Timeline => {
 const isFree = (timeline: Timeline, trackId: string, start: number, duration: number): boolean =>
   getTrackClips(timeline, trackId).every((clip) => start >= getEnd(clip) || start + duration <= clip.start);
 
-/** Titles are on top of everything, then come pictures and videos, the main one, and what can only be heard. */
-const TRACK_ORDER: TrackKind[] = ['text', 'layer', 'video', 'music'];
+/** Titles are on top of everything, then come pictures and videos, effects for the main one, the main one, and what can only be heard. */
+const TRACK_ORDER: TrackKind[] = ['text', 'layer', 'effect', 'video', 'music'];
 
 /** Puts a clip on the first track of its kind with room there, or on a new one. The wanted track goes first, and null always makes a new one. */
 const placeFree = (timeline: Timeline, clip: Clip, kind: TrackKind, wantedId?: string | null): Timeline => {
@@ -183,6 +183,27 @@ export const addTitle = (timeline: Timeline, text: TitleText, start: number, dur
   const id = createId();
   const clip: Clip = { id, trackId: '', mediaId: '', start: Math.round(start), duration: Math.round(duration), offset: 0, fit: 'fit', place, text };
   return { timeline: placeFree(timeline, clip, 'text', trackId), newId: id };
+};
+
+/** How long an effect is until someone changes that. */
+const EFFECT_DURATION = toTicks(1);
+
+/** Whether this is an effect with a place of its own on the timeline, and not a clip that has one. */
+export const isEffectBlock = ({ effect, mediaId, text }: Pick<Clip, 'effect' | 'mediaId' | 'text'>): boolean => effect !== undefined && mediaId === '' && !text;
+
+/** Puts an effect over a part of the video. Close to the end, it's as long as what is left. */
+export const addEffect = (timeline: Timeline, effect: Effect, time: number): { timeline: Timeline; newId: string } => {
+  const id = createId();
+  const length = getLength(timeline);
+  const start = Math.round(clamp(time, 0, Math.max(0, length - MIN_DURATION * 2)));
+  const clip: Clip = { id, trackId: '', mediaId: '', start, duration: Math.max(MIN_DURATION, Math.min(EFFECT_DURATION, length - start)), offset: 0, fit: 'fit', effect };
+  return { timeline: placeFree(timeline, clip, 'effect'), newId: id };
+};
+
+/** The effects over the video at a time. */
+export const getEffectsAt = ({ tracks, clips }: Timeline, time: number): Clip[] => {
+  const shown = tracks.filter(({ kind, isMuted }) => kind === 'effect' && !isMuted).map(({ id }) => id);
+  return shown.length === 0 ? [] : clips.filter((clip) => shown.includes(clip.trackId) && time >= clip.start && time < getEnd(clip));
 };
 
 /** Over the whole frame, like the clips of the main video. */
@@ -214,7 +235,7 @@ export const liftClip = (timeline: Timeline, id: string, start: number, trackId:
   }
   const rest = removeClips(timeline, [id]);
   if (clip.trackId !== VIDEO_TRACK_ID) {
-    return placeFree(rest, { ...clip, start: Math.round(start) }, clip.text ? 'text' : 'layer', trackId);
+    return placeFree(rest, { ...clip, start: Math.round(start) }, getTrack(timeline, clip.trackId)?.kind ?? 'layer', trackId);
   }
   // Blending with the clip before it and moving inside the frame only exist in the main video
   const own = omit(clip, ['dissolve', 'transition', 'view', 'points', 'move', 'backdrop', 'opacity']);
@@ -461,7 +482,7 @@ export const freezeFrame = (timeline: Timeline, id: string, time: number, durati
 export const removeClips = (timeline: Timeline, ids: string[]): Timeline => {
   const clips = timeline.clips.filter(({ id }) => !ids.includes(id));
   // Titles and layers come back with a new track, so an empty one would only take up room
-  const tracks = timeline.tracks.filter(({ id, kind }) => (kind !== 'text' && kind !== 'layer') || clips.some(({ trackId }) => trackId === id));
+  const tracks = timeline.tracks.filter(({ id, kind }) => (kind !== 'text' && kind !== 'layer' && kind !== 'effect') || clips.some(({ trackId }) => trackId === id));
   const next = { ...timeline, tracks, clips };
   return layOut(next, getVideoClips(next));
 };

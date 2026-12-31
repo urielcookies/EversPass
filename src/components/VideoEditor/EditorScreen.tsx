@@ -89,6 +89,7 @@ import {
   getVideoClipAt,
   getVideoClips,
   hasOnlyWholeClips,
+  isEffectBlock,
   NO_END,
   removeClips,
   removeFile,
@@ -1195,7 +1196,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   };
   const freeze = () => {
     const time = player?.getTime() ?? 0;
-    const target = selected && !selected.text && !selected.isSound && time >= selected.start && time < selected.start + selected.duration ? selected : getVideoClipAt(timeline, time);
+    const target = selected && !selected.text && !isEffectBlock(selected) && !selected.isSound && time >= selected.start && time < selected.start + selected.duration ? selected : getVideoClipAt(timeline, time);
     if (!target || byId[target.mediaId]?.kind !== 'video') {
       setMessage(target ? 'A photo stands still already. Drag an edge to change how long it stays.' : 'Move the red line over a clip first.');
       return;
@@ -1507,7 +1508,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       setIsFindingOpen(true);
       return;
     }
-    if (timeline.clips.some(({ mediaId, text }) => !text && !mediaIds.has(mediaId))) {
+    if (timeline.clips.some((clip) => !clip.text && !isEffectBlock(clip) && !mediaIds.has(clip.mediaId))) {
       setMessage('Remove the clips with missing files first.');
       return;
     }
@@ -1921,7 +1922,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       ],
       [
         ...(clip.text && !clip.text.sticker ? [{ label: 'Edit words', icon: Pencil, onSelect: editTools.editTitle, isDisabled: isLocked }] : []),
-        ...(clip.text || isVideo || byId[clip.mediaId]?.kind === 'picture' ? [{ label: 'Length', icon: Timer, onSelect: () => setLengthId(clip.id), isDisabled: isLocked }] : []),
+        ...(clip.text || isEffectBlock(clip) || isVideo || byId[clip.mediaId]?.kind === 'picture' ? [{ label: 'Length', icon: Timer, onSelect: () => setLengthId(clip.id), isDisabled: isLocked }] : []),
         ...(isVideo && !clip.isFrozen ? [{ label: 'Speed', icon: Gauge, onSelect: () => openFromMenu('Speed'), isDisabled: isLocked }] : []),
         ...(hasSound ? [{ label: 'Volume', icon: Volume2, onSelect: () => openFromMenu('Volume'), isDisabled: isLocked }] : []),
       ],
