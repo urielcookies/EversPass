@@ -19,7 +19,7 @@ const GHOST_HEIGHT = 56;
 const GHOST_PATH =
   'M15 4H49Q54 4 54 9V54C54 61.5 45 61.5 42.6 54.5C41 49.5 37.6 49.5 36 54.5C34 61 30 61 28 54.5C26.4 49.5 23 49.5 21.4 54.5C19 61.5 10 61.5 10 54V9Q10 4 15 4ZM17 11V38H47V11Z';
 
-const useMinutesLeft = (expiresAt: string): number => {
+export const useMinutesLeft = (expiresAt: string): number => {
   const getMinutes = () => Math.max(differenceInMinutes(parseISO(expiresAt), new Date()), 0);
   const [minutes, setMinutes] = useState(getMinutes);
   useEffect(() => {

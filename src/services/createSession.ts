@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getPageLang } from '@/i18n/usePageText';
 import { getOwnerHeaders, rememberAlbumKeys } from '@/lib/access';
 import { BACKEND_API } from '@/lib/constants';
 import { isUnanswered, WRITE_LIMIT_MS } from '@/lib/request';
@@ -25,7 +26,9 @@ const createSession = async (data: SessionData) => {
   try {
     const record = await axios.post<SessionRecord>(`${BACKEND_API}/create-session`, {
         device_id: data.device_id,
-        name: data.name
+        name: data.name,
+        // For the email before it's deleted
+        language: getPageLang(),
       }, { headers: await getOwnerHeaders(data.device_id), timeout: WRITE_LIMIT_MS }).catch(async (error) => {
         console.error(error);
         const created = isUnanswered(error) && navigator.onLine ? await findCreated(data, startedAt) : undefined;

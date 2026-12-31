@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import HoldMenu from '@/components/HoldMenu';
 import EventPass from '@/components/PhotoContent/EventPass';
+import KeepAlbum from '@/components/PhotoContent/KeepAlbum';
 import StorageMeter from '@/components/SessionContent/StorageMeter';
 import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
 import { usePageText } from '@/i18n/usePageText';
@@ -857,7 +858,10 @@ const PhotoSession = ({
       )}
 
       {session.is_mine && !isCreating && !isSelecting && !isFeed && (
-        <EventPass session={session} user={user} onChange={onSessionChange} />
+        <>
+          <KeepAlbum session={session} onChange={onSessionChange} />
+          <EventPass session={session} user={user} onChange={onSessionChange} />
+        </>
       )}
 
       {canEdit && usedShare >= NEARLY_FULL && (

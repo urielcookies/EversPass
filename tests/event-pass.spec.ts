@@ -23,6 +23,10 @@ interface Album {
   morePhotos?: number;
   pinned?: string[];
   canPin?: boolean;
+  /** The account it belongs to, instead of this browser. */
+  account?: string;
+  /** What the server answers when someone wants to keep it longer. */
+  keepStatus?: number;
   /** Before the server knows about the Event Pass, or who added each photo. */
   isOldServer?: boolean;
 }
@@ -32,11 +36,11 @@ const toDay = (iso: string): string => new Date(iso).toLocaleDateString('en-CA')
 
 /** Stands in for the server, and keeps what the page asked it to change. */
 const openAlbum = async (page: Page, album: Album = {}, language = '') => {
-  const { isMine = true, daysLeft = 1, passDays, usedBytes = 2000, storageLimit, canBuy = true, isOldServer = false, morePhotos = 0, canPin = true } = album;
-  const asked: { end?: string; deleted: string[]; pinned: string[] } = { deleted: [], pinned: album.pinned ?? [] };
+  const { isMine = true, daysLeft = 1, passDays, usedBytes = 2000, storageLimit, canBuy = true, isOldServer = false, morePhotos = 0, canPin = true, account, keepStatus = 200 } = album;
+  const asked: { end?: string; keptBy?: string; deleted: string[]; pinned: string[] } = { deleted: [], pinned: album.pinned ?? [] };
   const access = isMine ? 'OWNER' : 'EDITOR';
   const record = {
-    id: ALBUM, created: fromNow(0), updated: fromNow(0), device_id: isMine ? GUEST_ID : null, name: 'Wedding',
+    id: ALBUM, created: fromNow(0), updated: fromNow(0), device_id: isMine ? account ?? GUEST_ID : null, name: 'Wedding',
     expires_at: fromNow(daysLeft), total_photos: 2, total_photos_bytes: 2000, access, is_mine: isMine,
     editor_key: 'editor', owner_key: isMine ? 'owner' : null, pass_until: passDays ? fromNow(passDays) : null,
   };
@@ -51,6 +55,10 @@ const openAlbum = async (page: Page, album: Album = {}, language = '') => {
     [/\/end$/, (route) => {
       asked.end = (route.request().postDataJSON() as { expires_at: string }).expires_at;
       return route.fulfill({ json: { expires_at: asked.end } });
+    }],
+    [/\/keep$/, (route) => {
+      asked.keptBy = route.request().headers().authorization;
+      return route.fulfill({ status: keepStatus, json: keepStatus === 200 ? { expires_at: fromNow(1) } : {} });
     }],
     [/\/load-session$/, (route) => route.fulfill({ json: { page: 1, per_page: 500, total_pages: 1, total_items: 1, items: [record] } })],
     [/\/find-session\//, (route) => route.fulfill({ json: { exists: true, record } })],
@@ -252,6 +260,46 @@ test('the album list shows the pinned photo first, and what a guest can store', 
   const sources = await pictures.evaluateAll((images) => images.map((image) => image.getAttribute('src')?.split('/').at(-2)));
   expect(sources).toEqual(['theirs', 'more0', 'mine']);
 });
+
+const HALF_HOUR = 0.5 / 24;
+/** After the album opened, because this page waits for the account of someone who is logged in. */
+const logIn = (page: Page) => page.evaluate(() => {
+  const { Clerk } = window as unknown as { Clerk: { session: object } };
+  Clerk.session = { getToken: async () => 'test-token' };
+});
+
+test('an account keeps its album for 24 more hours', async ({ page }) => {
+  const asked = await openAlbum(page, { account: 'user_test', daysLeft: HALF_HOUR, canBuy: false });
+  await logIn(page);
+  await expect(page.getByText('This album and all of its photos are about to be deleted.')).toBeVisible();
+  expect(asked.keptBy).toBeUndefined();
+  await page.getByRole('button', { name: 'Keep it 24 more hours' }).click();
+  await expect(page.getByText('Your album stays for 24 more hours')).toBeVisible();
+  await expect(page.getByText('Gone in 24 hours').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep it 24 more hours' })).toBeHidden();
+  expect(asked.keptBy).toBe('Bearer test-token');
+});
+
+test('an album that could not be kept says so', async ({ page }) => {
+  await openAlbum(page, { account: 'user_test', daysLeft: HALF_HOUR, canBuy: false, keepStatus: 404 });
+  await logIn(page);
+  await page.getByRole('button', { name: 'Keep it 24 more hours' }).click();
+  await expect(page.getByText("The album couldn't be kept.")).toBeVisible();
+});
+
+const CANNOT_KEEP: [string, Album][] = [
+  ['a guest', { daysLeft: HALF_HOUR }],
+  ['someone who only has the link', { daysLeft: HALF_HOUR, isMine: false }],
+  ['an account before the last hour', { account: 'user_test', daysLeft: 0.5 }],
+];
+
+for (const [who, album] of CANNOT_KEEP) {
+  test(`${who} is not offered to keep the album longer`, async ({ page }) => {
+    await openAlbum(page, { ...album, canBuy: false });
+    await expect(page.getByText('Gone in').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Keep it 24 more hours' })).toBeHidden();
+  });
+}
 
 test('the offer is in Spanish on the Spanish site', async ({ page }) => {
   await openAlbum(page, {}, '/es');
