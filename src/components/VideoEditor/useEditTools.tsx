@@ -41,6 +41,7 @@ import { useShownPart } from './useShownPart';
 import { useSpeeds } from './useSpeeds';
 import { useAlignTool } from './useAlignTool';
 import { useEffectTool } from './useEffectTool';
+import { useSilenceTool } from './useSilenceTool';
 import { useImproveTools } from './useImproveTools';
 import { useTitleTools } from './useTitleTools';
 import { useZoomFrames } from './useZoomFrames';
@@ -233,6 +234,7 @@ export const useEditTools = (options: EditToolsOptions) => {
 
   const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
 
+  const { silenceTool, silenceDialog } = useSilenceTool({ timeline, selected, byId, player, change, onSelect, onMessage });
   const { alignTool, alignDialog } = useAlignTool({ timeline, selectedIds: options.selectedIds, byId, getOpen, player, change, onWorkingChange: options.onWorkingChange, onMessage });
 
   const page = tab === 'media' && !options.hasList ? 'edit' : tab;
@@ -657,6 +659,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           ...pro(
             { label: 'Quick Pick', icon: Zap, onClick: options.onQuickPick, isDisabled: !options.hasVideos },
             { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
+            silenceTool,
             fadesTool,
             improve.steadyTool,
             {
@@ -739,7 +742,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           ...(isMain && isVideo && (options.onObject || selected.keep) ? [{ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep'), needsInternet: options.isFollowingAway && !selected.keep }] : []),
         ),
       ]),
-      ...(hasSound ? inSection('Sound', [volumeTool, ...pro(improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate }, alignTool)]) : []),
+      ...(hasSound ? inSection('Sound', [volumeTool, ...pro(improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate }, silenceTool, alignTool)]) : []),
       { label: 'Reset', icon: RotateCcw, onClick: () => reset(selected), isDisabled: resetClip(timeline, selected.id) === timeline },
     ];
   };
@@ -1014,6 +1017,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       {captions.dialogs}
       {improve.dialogs}
       {alignDialog}
+      {silenceDialog}
       {effects.effectDialog}
       {isSticking && <StickerDialog text={isSticking === 'edit' ? (selected?.text ?? null) : null} onChoose={(text) => void writeTitle(text)} onClose={() => setIsSticking(null)} />}
       {titles.dialogs}

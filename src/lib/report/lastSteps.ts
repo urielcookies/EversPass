@@ -24,6 +24,7 @@ export type Step =
   | 'played'
   | 'used a style'
   | 'added an effect'
+  | 'cut silences'
   | 'started captions'
   | 'finished captions'
   | 'changed the colors'
