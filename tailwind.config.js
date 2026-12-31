@@ -95,5 +95,7 @@ export default {
       }
     }
   },
+  // Touch screens keep a button's hover color after a tap, until someone taps somewhere else
+  future: { hoverOnlyWhenSupported: true },
   plugins: [require("tailwindcss-animate")],
 };

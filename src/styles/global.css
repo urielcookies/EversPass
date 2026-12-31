@@ -267,16 +267,20 @@
     color: var(--tone-bg);
   }
 
-  .tone-button:hover { background-color: color-mix(in srgb, var(--tone-ink) 82%, var(--tone-bg)); }
+  @media (hover: hover) and (pointer: fine) {
+    .tone-button:hover { background-color: color-mix(in srgb, var(--tone-ink) 82%, var(--tone-bg)); }
+  }
 
   .tone-button-line {
     border: 2px solid var(--tone-ink);
     color: var(--tone-ink);
   }
 
-  .tone-button-line:hover {
-    background-color: var(--tone-ink);
-    color: var(--tone-bg);
+  @media (hover: hover) and (pointer: fine) {
+    .tone-button-line:hover {
+      background-color: var(--tone-ink);
+      color: var(--tone-bg);
+    }
   }
 
   /* Backgrounds behind the drawings. */
