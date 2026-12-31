@@ -34,7 +34,7 @@ import { useStore } from '@nanostores/react';
 import { DropIn } from '@/components/Editor/MotionParts';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
-import { canPutBehind, DRAFT_ID, getUsedCutouts, holdCutout, holdCutouts, isBehindThroughout, putBehind } from '@/lib/videoEditor/behind';
+import { DRAFT_ID, getUsedCutouts, holdCutout, holdCutouts, isBehindThroughout, putBehind } from '@/lib/videoEditor/behind';
 import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace } from '@/lib/videoEditor/beatCuts';
 import { findFrameRate } from '@/lib/videoEditor/frameRates';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
@@ -59,7 +59,7 @@ import { startSteps } from '@/lib/videoEditor/colorSteps';
 import { startKeep } from '@/lib/videoEditor/keepInPlace';
 import { readView, saveView } from '@/lib/videoEditor/lastView';
 import { getCamera, withoutColors } from '@/lib/videoEditor/looks';
-import { $luts } from '@/lib/videoEditor/luts';
+import { $luts, reloadLuts } from '@/lib/videoEditor/luts';
 import { findStripCell } from '@/lib/videoEditor/strips';
 import type { ProjectToSave } from '@/lib/videoEditor/projectFile';
 import { $mediaSort } from '@/lib/videoEditor/sortMedia';
@@ -105,6 +105,9 @@ import {
 } from '@/lib/videoEditor/timeline';
 import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Cutout, type Media, type Timeline, type VideoProject, type Shape } from '@/lib/videoEditor/types';
 import { releaseScreen, turnScreen, type Way } from '@/lib/videoEditor/turnScreen';
+import { FIRST_TIME, mustStopOffline } from '@/lib/offline';
+import { getFollowReadiness } from '@/lib/videoEditor/readiness';
+import { useReadiness } from '@/hooks/useReadiness';
 import { cn } from '@/lib/utils';
 import BeatDialog from './BeatDialog';
 import { Tip } from './controls';
@@ -345,7 +348,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   /** A tool that opens as soon as the tools show. */
   const [askedTool, setAskedTool] = useState<string | null>(null);
   const [isComparing, setIsComparing] = useState(false);
-  const [hasBehind, setHasBehind] = useState(false);
+  const following = useReadiness(getFollowReadiness);
+  const mustWaitForFollowing = () => following === 'later' && mustStopOffline(t(FIRST_TIME));
   const [tool, setTool] = useState<OpenTool | null>(null);
   /** The questions stay until someone leaves them, also when the video is made. */
   const [isInGuide, setIsInGuide] = useState(isGuided);
@@ -534,7 +538,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     };
   }, []);
 
-  useEffect(() => void canPutBehind().then(setHasBehind), []);
   useEffect(() => {
     let isCurrent = true;
     const used = getUsedCutouts(project.timeline);
@@ -773,6 +776,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       // Nothing was ever added, so there's nothing to keep
       pendingRef.current = null;
       await deleteProject(project.id).catch(() => undefined);
+      await reloadLuts();
       onClose();
       return;
     }
@@ -1338,7 +1342,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
 
   const openBehind = () => {
     const title = selected?.text ? selected : undefined;
-    if (!title) {
+    if (!title || mustWaitForFollowing()) {
       return;
     }
     player?.pause();
@@ -1386,7 +1390,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
 
   const openObject = ({ id }: Clip, purpose: ObjectPurpose, stepId?: string) => {
     const clip = timeline.clips.find((item) => item.id === id);
-    if (!clip) {
+    if (!clip || mustWaitForFollowing()) {
       return;
     }
     player?.pause();
@@ -1684,8 +1688,9 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     onAddSong: () => void chooseFiles(['audio'], 'song'),
     onChangeSong: () => void chooseFiles(['audio'], 'new song'),
     onRecord: openRecorder,
-    onBehind: hasBehind ? openBehind : undefined,
-    onObject: hasBehind ? openObject : undefined,
+    onBehind: following !== 'never' ? openBehind : undefined,
+    onObject: following !== 'never' ? openObject : undefined,
+    isFollowingAway: following === 'later',
     onAddLayer: () => void chooseFiles(['video', 'image'], 'layer'),
     onDragTitle: isCompact || canTurn ? undefined : setIsTitleDragged,
     onSplit: split,

@@ -4,6 +4,9 @@ const APP = 'everspass-app-';
 const PHOTOS = 'everspass-photos';
 const FONTS = 'everspass-fonts';
 const SETTINGS = 'everspass-settings';
+const ENGINE = 'everspass-engine';
+/** Captions and following an object run on these. Their models are kept by the engine itself. */
+const ENGINE_FILE = /^\/captions\/v\d+\/[^/]+\.(?:js|mjs|wasm)$/;
 /** Then the saved page is better than waiting. */
 const PAGE_LIMIT_MS = 10000;
 /** Albums live this long, so no copy of a photo should outlive it. */
@@ -21,10 +24,10 @@ const ACCOUNT_ALBUM = /^\/app\/albums\/photos\/([\w-]+)\/?$/;
 const NOT_SAVED = /\/albums\/gone\/?$|\/offline\/?$|^\/app\/albums\/photos\/new\/?$|^\/share-photos\/?$/;
 /** Big files that are only kept once someone used them. */
 const ONLY_WHEN_USED = /\.wasm$|libraw|aac|softDecoder|\/worker-/i;
-const ASSET = /\/_astro\/[\w.@~-]+\.(?:js|css|woff2|wasm)/g;
+const ASSET = /\/_astro\/(?:[\w-]+\/)?[\w.@~-]+\.(?:js|css|woff2|wasm)/g;
 const ASSET_IN_CODE = /["'`(](?:\.\/|\/?_astro\/)?([\w@~-][\w.@~-]*\.(?:js|css|woff2|wasm))["'`)?]/g;
 /** Files that code can't start without, unlike the ones it loads later. */
-const NEEDED_IN_CODE = /(?:\bfrom|\bimport)\s*["']\.\/([\w.@~-]+\.js)["']/g;
+const NEEDED_IN_CODE = /(?:\bfrom|\bimport)\s*["']\.{1,2}\/([\w.@~-]+\.js)["']/g;
 
 const isPage = ({ pathname }) => !/\.[a-z0-9]+$/i.test(pathname) && !/^\/(?:_|api\/|s\/)/.test(pathname);
 const canSavePage = (url) => isPage(url) && !NOT_SAVED.test(url.pathname);
@@ -203,10 +206,10 @@ const answerFile = async (event) => {
   }
 };
 
-/** The fonts for video titles. Their address changes with their content too. */
-const answerFont = async (event) => {
+/** For files of other addresses, which change with their content too. */
+const answerKept = async (event, name) => {
   const { url } = event.request;
-  const cache = await caches.open(FONTS);
+  const cache = await caches.open(name);
   const saved = await cache.match(url);
   if (saved) {
     return saved;
@@ -217,6 +220,9 @@ const answerFont = async (event) => {
   }
   return response;
 };
+
+/** The fonts for video titles. Their address changes with their content too. */
+const answerFont = (event) => answerKept(event, FONTS);
 
 const PICTURE = /\/(?:(?:420|800|1200)_[^/]+|poster\.jpg)$/;
 
@@ -469,6 +475,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) {
     if (url.hostname === 'fonts.gstatic.com') {
       event.respondWith(answerFont(event));
+    } else if (url.hostname === 'media.everspass.com' && ENGINE_FILE.test(url.pathname)) {
+      event.respondWith(answerKept(event, ENGINE));
     } else if (request.destination === 'image' && PICTURE.test(url.pathname)) {
       event.respondWith(answerPicture(event));
     }

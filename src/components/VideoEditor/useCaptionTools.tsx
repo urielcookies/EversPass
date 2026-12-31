@@ -3,14 +3,17 @@ import { pickBy } from 'lodash-es';
 import { Captions, MicVocal, PencilLine, RefreshCw, Trash2, type LucideIcon } from 'lucide-react';
 import ReportLink from '@/components/Report/ReportLink';
 import { useAwake } from '@/hooks/useAwake';
+import { useReadiness } from '@/hooks/useReadiness';
 import { usePageText } from '@/i18n/usePageText';
+import { FIRST_TIME, mustStopOffline } from '@/lib/offline';
 import { addHeard, CAPTION_STYLES, getCaptionAt, getCaptionLines, getCaptionPlace, getCaptionStyle, getUnheard } from '@/lib/videoEditor/captions';
-import { hasCaptionFiles } from '@/lib/videoEditor/captionFiles';
 import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { LANGUAGES, listenTo, type Language, type ListenProgress, type SpokenPart } from '@/lib/videoEditor/listen';
 import type { OpenMedia } from '@/lib/videoEditor/media';
 import type { Player } from '@/lib/videoEditor/player';
+import { getCaptionReadiness } from '@/lib/videoEditor/readiness';
 import type { CaptionWord, Media, Timeline } from '@/lib/videoEditor/types';
+import { cn } from '@/lib/utils';
 import CaptionsDialog from './CaptionsDialog';
 import CaptionWords from './CaptionWords';
 import FontPicker from './FontPicker';
@@ -37,8 +40,8 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
   const [isTrayOpen, setIsTrayOpen] = useState(false);
   const [toHear, setToHear] = useState<SpokenPart[] | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [canMake, setCanMake] = useState(false);
-  useEffect(() => void hasCaptionFiles().then(setCanMake), []);
+  const readiness = useReadiness(getCaptionReadiness);
+  const isLater = readiness === 'later';
   const { captions } = timeline;
 
   const findParts = (current: Timeline): SpokenPart[] =>
@@ -49,6 +52,9 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
   const hasNew = captions !== undefined && getUnheard(timeline, (id) => byId[id]).length > 0;
 
   const listen = (current: Timeline) => {
+    if (isLater && mustStopOffline(t(FIRST_TIME))) {
+      return;
+    }
     const parts = findParts(current);
     if (parts.length === 0) {
       onMessage('There are no clips with sound to listen to. Clips at another speed play without sound.');
@@ -87,7 +93,7 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
                 {t('Edit words')}
               </button>
               {hasNew && (
-                <button type="button" className={actionClass} onClick={() => listen(timeline)}>
+                <button type="button" aria-disabled={isLater || undefined} className={cn(actionClass, isLater && 'opacity-50')} onClick={() => listen(timeline)}>
                   <RefreshCw className="h-4 w-4" aria-hidden />
                   {t('Add new clips')}
                 </button>
@@ -176,8 +182,8 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
     </>
   );
 
-  const tool: Tool = { label: 'Captions', icon: Captions, onClick: open, isDisabled: timeline.clips.length === 0 };
-  return { isShown: canMake || captions !== undefined, tool, tray, dialogs, closeTray: () => setIsTrayOpen(false) };
+  const tool: Tool = { label: 'Captions', icon: Captions, onClick: open, isDisabled: timeline.clips.length === 0, needsInternet: isLater && !captions };
+  return { isShown: readiness !== 'never' || captions !== undefined, tool, tray, dialogs, closeTray: () => setIsTrayOpen(false) };
 };
 
 /** The captions of the guide, with which part of each file was listened to, in seconds. */
@@ -227,17 +233,20 @@ interface SwitchRowProps {
   icon: LucideIcon;
   isChecked: boolean;
   isDisabled?: boolean;
+  /** Dimmed, but a tap says that it needs internet. */
+  needsInternet?: boolean;
   onChange: () => void;
 }
 
-export const SwitchRow = ({ name, hint, icon: Icon, isChecked, isDisabled, onChange }: SwitchRowProps) => (
+export const SwitchRow = ({ name, hint, icon: Icon, isChecked, isDisabled, needsInternet, onChange }: SwitchRowProps) => (
   <button
     type="button"
     role="switch"
     aria-checked={isChecked}
     disabled={isDisabled}
+    aria-disabled={needsInternet || undefined}
     onClick={onChange}
-    className="group flex w-full items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-50"
+    className={cn('group flex w-full items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-50', needsInternet && 'opacity-50')}
   >
     <Icon className="h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden />
     <span className="min-w-0 flex-1">
@@ -263,8 +272,8 @@ export const useGuideCaptions = ({ saved, usualStyle = CAPTION_STYLES[0].id, tim
   const [progress, setProgress] = useState<ListenProgress | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
   const [isFixing, setIsFixing] = useState(false);
-  const [canMake, setCanMake] = useState(false);
-  useEffect(() => void hasCaptionFiles().then(setCanMake), []);
+  const readiness = useReadiness(getCaptionReadiness);
+  const isLater = readiness === 'later';
   useAwake(progress !== null);
   const { isOn, hasLyrics, color, activeColor, y, language, lyricsLanguage, words, heard } = captions;
   const style = captions.style ?? usualStyle;
@@ -275,11 +284,12 @@ export const useGuideCaptions = ({ saved, usualStyle = CAPTION_STYLES[0].id, tim
     const find = (isSong: boolean) => (timeline ? getUnheard({ ...timeline, captions: undefined }, (id) => byId[id], isSong) : []);
     return [find(false), find(true)];
   }, [byId, timeline]);
-  const missing = [...(isOn ? spoken : []), ...(hasLyrics ? sung : [])].filter(({ mediaId, from, to }) => {
+  const isUnheard = ({ mediaId, from, to }: { mediaId: string; from: number; to: number }) => {
     const part = heard[mediaId];
     return getOpen(mediaId)?.audio && !(part && part.from <= from + NEARLY && part.to >= to - NEARLY);
-  });
-  const isBusy = canMake && !hasFailed && (progress !== null || missing.length > 0);
+  };
+  const missing = [...(isOn ? spoken : []), ...(hasLyrics ? sung : [])].filter(isUnheard);
+  const isBusy = readiness === 'ready' && !hasFailed && (progress !== null || missing.length > 0);
 
   const optionsRef = useRef({ onProblem, onShow, onListen });
   optionsRef.current = { onProblem, onShow, onListen };
@@ -336,11 +346,13 @@ export const useGuideCaptions = ({ saved, usualStyle = CAPTION_STYLES[0].id, tim
     setHasFailed(false);
     setCaptions((current) => ({ ...current, ...changes }));
   };
+  const mustWait = () => isLater && mustStopOffline(t(FIRST_TIME));
   const forget = (parts: { mediaId: string }[]): Pick<GuideCaptions, 'words' | 'heard'> => {
     const isKept = (_: unknown, id: string) => !parts.some(({ mediaId }) => mediaId === id);
     return { words: pickBy(words, isKept), heard: pickBy(heard, isKept) };
   };
 
+  const canMake = readiness !== 'never';
   const shown = useMemo(() => {
     if (!timeline) {
       return null;
@@ -387,7 +399,7 @@ export const useGuideCaptions = ({ saved, usualStyle = CAPTION_STYLES[0].id, tim
   /** It listened, and there was nothing. */
   const isSilent = (parts: { mediaId: string }[]) => parts.length > 0 && parts.every(({ mediaId }) => heard[mediaId] && !words[mediaId]?.length);
   const makeLanguages = (label: string, value: Language, onChange: (next: Language) => void) => (
-    <Chips<Language> isRow label={t(label)} items={LANGUAGES.map(({ id, name }) => ({ value: id, name }))} value={value} onChange={(next) => next !== value && onChange(next)} />
+    <Chips<Language> isRow label={t(label)} items={LANGUAGES.map(({ id, name }) => ({ value: id, name }))} value={value} onChange={(next) => next !== value && !mustWait() && onChange(next)} />
   );
   const makeProblem = (text: string) => (
     <p role="alert" className="scroll-mb-3 rounded-md bg-amber-100 px-3 py-2.5 text-sm text-amber-900">
@@ -409,16 +421,19 @@ export const useGuideCaptions = ({ saved, usualStyle = CAPTION_STYLES[0].id, tim
   const { active, activeBox, activeColor: activeLetters } = getCaptionStyle(style);
   const litColor = active === 'box' ? activeBox : active === 'color' ? activeLetters : undefined;
   const hasClipSound = timeline?.clips.some(({ mediaId }) => byId[mediaId]?.kind === 'video' && byId[mediaId]?.hasSound);
+  const areWordsAway = isLater && !isOn && spoken.some(isUnheard);
+  const areLyricsAway = isLater && !hasLyrics && sung.some(isUnheard);
   const panel = canMake && (hasClipSound || sung.length > 0) && (
     <div ref={panelRef} className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-800">
-      {hasClipSound && <SwitchRow name={t('Captions')} hint={t('Write what people say')} icon={Captions} isChecked={isOn} isDisabled={spoken.length === 0} onChange={() => answer({ isOn: !isOn })} />}
+      {hasClipSound && <SwitchRow name={t('Captions')} hint={t('Write what people say')} icon={Captions} isChecked={isOn} isDisabled={spoken.length === 0} needsInternet={areWordsAway} onChange={() => !(areWordsAway && mustWait()) && answer({ isOn: !isOn })} />}
       {hasClipSound && spoken.length === 0 && <p className={hintClass}>{t('Your clips have no sound in this video, so there is nothing to write.')}</p>}
       {isOn && spoken.length > 0 && makeLanguages('What language do they speak?', language, (next) => answer({ language: next, ...forget(spoken) }))}
       {isOn && isSilent(spoken) && makeProblem('Nobody seems to talk in these clips. If someone does, try another language.')}
-      {sung.length > 0 && <SwitchRow name={t('Lyrics')} hint={t('Write the words of your song')} icon={MicVocal} isChecked={hasLyrics} onChange={() => answer({ hasLyrics: !hasLyrics })} />}
+      {sung.length > 0 && <SwitchRow name={t('Lyrics')} hint={t('Write the words of your song')} icon={MicVocal} isChecked={hasLyrics} needsInternet={areLyricsAway} onChange={() => !(areLyricsAway && mustWait()) && answer({ hasLyrics: !hasLyrics })} />}
       {hasLyrics && sung.length > 0 && makeLanguages('What language is the song in?', lyricsLanguage, (next) => answer({ lyricsLanguage: next, ...forget(sung) }))}
       {hasLyrics && isSilent(sung) && makeProblem('No words were found in this part of the song. Try another part, or another language.')}
       {!isAnyOn && Object.keys(heard).length === 0 && <p className={hintClass}>{t('Your sound stays on this device. The first time it downloads about 140 MB, so Wi-Fi is best.')}</p>}
+      {isLater && missing.length > 0 && <p className={hintClass}>{t(FIRST_TIME)}</p>}
       {progress && (
         <div data-progress className="scroll-mb-3">
           <p role="status" className="text-sm font-semibold tabular-nums">

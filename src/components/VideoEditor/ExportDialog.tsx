@@ -32,6 +32,8 @@ import { isComputer } from '@/lib/videoEditor/limits';
 import { getFreeSpace, isStorageFull } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
 import { OFFERED_SHAPES, toSeconds, type Media, type Shape, type Timeline } from '@/lib/videoEditor/types';
+import { useOffline } from '@/hooks/useOffline';
+import { mustStopOffline } from '@/lib/offline';
 import { cn } from '@/lib/utils';
 import { describeTime } from './describeTime';
 import { formatBytes } from './formatBytes';
@@ -159,6 +161,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onSav
 
   const resultRef = useRef<HTMLVideoElement>(null);
   const isDone = step.is === 'done';
+  const isAway = useOffline();
   const { sending, choose, send, stop: stopSending, reset } = useSendVideo();
   const isBusy = isExporting || sending.is === 'sending';
   useLayoutEffect(() => {
@@ -280,7 +283,7 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onSav
                 {t(sending.reason)} <ReportLink area="video" className="underline" />
               </p>
             )}
-            <Button variant="secondary-cta" className="h-11 w-full" onClick={choose}>
+            <Button variant="secondary-cta" aria-disabled={isAway || undefined} className={cn('h-11 w-full', isAway && 'opacity-50')} onClick={() => !mustStopOffline(t('Sending to an album needs internet.')) && choose()}>
               <Images />
               {t('Send to album')}
             </Button>

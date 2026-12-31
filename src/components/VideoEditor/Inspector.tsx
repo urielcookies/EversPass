@@ -4,6 +4,7 @@ import { Diamond } from 'lucide-react';
 import { useStore } from '@nanostores/react';
 import { usePageText } from '@/i18n/usePageText';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { $preview, PREVIEWS, setPreview, type Preview } from '@/lib/videoEditor/lightPreview';
 import { cleanView, getSmallestView, LARGEST_VIEW, MOST_TURN, setFit, USUAL_VIEW, type View } from '@/lib/videoEditor/framing';
 import { USUAL_STRENGTH } from '@/lib/videoEditor/effects';
@@ -42,6 +43,7 @@ interface InspectorProps {
   onBehind?: () => void;
   /** Chooses what stays in place. Missing like the one above. */
   onKeep?: (clip: Clip) => void;
+  isFollowingAway: boolean;
   color: ColorTools;
   improve: ImproveTools;
   /** Takes the sound out of the clip. */
@@ -79,7 +81,7 @@ const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Ligh
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, isFollowingAway, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
@@ -165,7 +167,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
             {t(text.sticker ? 'Change the sticker' : 'Edit the title')}
           </Button>
           {onBehind && (
-            <Button variant="secondary-cta" className="h-10 w-full" onClick={onBehind}>
+            <Button variant="secondary-cta" aria-disabled={isFollowingAway || undefined} className={cn('h-10 w-full', isFollowingAway && 'opacity-50')} onClick={onBehind}>
               {t(clip.behind ? 'Change what it is behind' : 'Behind something')}
             </Button>
           )}
@@ -359,7 +361,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
               {!isKeptThroughout(keep, part.from, part.to) && <p className="text-xs text-amber-800 dark:text-amber-200">{t('In a part of this clip nobody was followed or can be seen, so the picture stays still there.')}</p>}
               <div className="grid grid-cols-2 gap-1.5">
                 {onKeep && (
-                  <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => onKeep(clip)}>
+                  <Button variant="secondary-cta" aria-disabled={isFollowingAway || undefined} className={cn('h-10 min-w-0 px-2 text-[13px]', isFollowingAway && 'opacity-50')} onClick={() => onKeep(clip)}>
                     {t('Choose again')}
                   </Button>
                 )}
@@ -369,7 +371,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
               </div>
             </>
           ) : (
-            <Button variant="secondary-cta" className="h-10 w-full" onClick={() => onKeep?.(clip)}>
+            <Button variant="secondary-cta" aria-disabled={isFollowingAway || undefined} className={cn('h-10 w-full', isFollowingAway && 'opacity-50')} onClick={() => onKeep?.(clip)}>
               {t('Choose who or what')}
             </Button>
           )}

@@ -28,6 +28,14 @@ export const loadLuts = (): Promise<void> => {
   return loading;
 };
 
+/** Deleting a project can take tables along. */
+export const reloadLuts = async (): Promise<void> => {
+  if (loading) {
+    loading = null;
+    await loadLuts();
+  }
+};
+
 export const isForProject = ({ projectIds }: { projectIds?: string[] }, projectId: string): boolean => !projectIds || projectIds.includes(projectId);
 
 const updateLut = async (next: Lut): Promise<void> => {

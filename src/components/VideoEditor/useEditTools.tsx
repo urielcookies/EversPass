@@ -82,6 +82,8 @@ interface EditToolsOptions {
   onBehind?: () => void;
   /** Someone taps a person or a thing in a clip, to change only its colors or to keep it in place. Missing like the one above. */
   onObject?: (clip: Clip, purpose: ObjectPurpose, stepId?: string) => void;
+  /** Those two still have to download their files, and there is no internet. */
+  isFollowingAway: boolean;
   onAddLayer: () => void;
   /** Missing where nothing can be dragged to the timeline. */
   onDragTitle?: (isDragging: boolean) => void;
@@ -217,6 +219,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     isComparing: options.isComparing,
     onCompare: options.onCompare,
     onObject: options.onObject && ((clip, stepId) => options.onObject?.(clip, 'color', stepId)),
+    isFollowingAway: options.isFollowingAway,
   });
 
   const titles = useTitleTools({ timeline, selected, byId, getOpen, player, isPro: options.isPro, startTray: options.start?.tray, change, onSelect, onMessage });
@@ -325,11 +328,15 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
   const editTitle = () => (selected?.text?.sticker ? setIsSticking('edit') : setIsWriting('edit'));
   const behindTools: HintedTool[] = options.onBehind
-    ? [{ label: 'Behind something', icon: SendToBack, hint: selected?.behind && !isBehindThroughout(timeline, selected) ? 'A part is in front again' : 'Someone stays in front', onClick: options.onBehind, isOn: selected?.behind ? true : undefined }]
+    ? [{ label: 'Behind something', icon: SendToBack, hint: selected?.behind && !isBehindThroughout(timeline, selected) ? 'A part is in front again' : 'Someone stays in front', onClick: options.onBehind, isOn: selected?.behind ? true : undefined, needsInternet: options.isFollowingAway }]
     : [];
   /** Its values only make sense once someone was chosen. */
   const openKeep = () => {
     if (!selected) {
+      return;
+    }
+    if (!selected.keep && options.isFollowingAway) {
+      options.onObject?.(selected, 'keep');
       return;
     }
     showTray('keep');
@@ -466,6 +473,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           onDone={endStep}
           onEditTitle={editTitle}
           onBehind={options.onBehind}
+          isFollowingAway={options.isFollowingAway}
           onKeep={options.onObject && ((clip) => options.onObject?.(clip, 'keep'))}
           color={color}
           improve={improve}
@@ -692,7 +700,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           { label: 'Movement', icon: Route, onClick: () => openTray('move'), isShown: isPart('movement') },
           ...(isMain ? [{ label: 'Effects', icon: WandSparkles, onClick: () => openTray('effect'), isShown: isPart('effect') }] : []),
           ...(isVideo ? [{ ...improve.steadyTool, ...(options.hasValues && { onClick: () => shownPart.show(['steady']) }), isShown: isPart('steady') }] : []),
-          ...(isMain && isVideo && (options.onObject || selected.keep) ? [{ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep') }] : []),
+          ...(isMain && isVideo && (options.onObject || selected.keep) ? [{ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep'), needsInternet: options.isFollowingAway && !selected.keep }] : []),
         ),
       ]),
       ...(hasSound ? inSection('Sound', [volumeTool, ...pro(improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate })]) : []),

@@ -27,13 +27,14 @@ let isGoingOnline = false;
 /** Some are left again before they could be saved. */
 const visitedPages = new Set<string>();
 
-const showNote = (text: string | undefined, duration = NOTE_MS): void => {
+const showNote = (text: string | undefined, duration = NOTE_MS, isAsked = false): void => {
   const note = document.querySelector<HTMLElement>('[data-offline-note]');
   if (!note || !text) {
     return;
   }
   clearTimeout(noteTimer);
   note.textContent = text;
+  note.toggleAttribute('data-asked', isAsked);
   note.hidden = false;
   noteTimer = setTimeout(() => {
     note.hidden = true;
@@ -171,7 +172,7 @@ const handleLogin = (event: MouseEvent): void => {
 };
 
 export const initOffline = (): void => {
-  window.addEventListener(NOTE_EVENT, (event) => showNote((event as CustomEvent<string>).detail));
+  window.addEventListener(NOTE_EVENT, (event) => showNote((event as CustomEvent<string>).detail, NOTE_MS, true));
   window.addEventListener('offline', showOfflineNote);
   window.addEventListener('online', () => {
     if (hasStartedOffline()) {

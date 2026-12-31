@@ -9,6 +9,8 @@ export interface Tool {
   icon: LucideIcon;
   onClick: () => void;
   isDisabled?: boolean;
+  /** Dimmed, but a tap says that it needs internet. */
+  needsInternet?: boolean;
   isRed?: boolean;
   isOn?: boolean;
   /** Its values are the ones on top at the right. */
@@ -33,18 +35,20 @@ export const getDragProps = (name: string, onDrag: Tool['onDrag']): Pick<Compone
     : {};
 
 /** A button with its name under it. */
-export const ToolButton = ({ label, icon: Icon, onClick, isDisabled, isRed, isOn, isShown, onDrag, className }: Tool & { className?: string }) => {
+export const ToolButton = ({ label, icon: Icon, onClick, isDisabled, needsInternet, isRed, isOn, isShown, onDrag, className }: Tool & { className?: string }) => {
   const { t } = usePageText();
   return (
     <button
       type="button"
       disabled={isDisabled}
+      aria-disabled={needsInternet || undefined}
       aria-pressed={isOn}
       aria-current={isShown || undefined}
       onClick={onClick}
       {...getDragProps(t(label), isDisabled ? undefined : onDrag)}
       className={cn(
         'flex shrink-0 flex-col items-center justify-center gap-1 text-center text-[11px] font-medium leading-tight text-slate-700 transition active:scale-95 disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:text-slate-300',
+        needsInternet && 'opacity-50',
         isRed && !isDisabled && 'text-red-600 dark:text-red-400',
         isShown && 'rounded-md bg-slate-200 text-slate-950 dark:bg-slate-800 dark:text-white',
         isOn && 'text-sky-700 dark:text-sky-300',

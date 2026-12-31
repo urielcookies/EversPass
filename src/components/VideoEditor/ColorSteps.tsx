@@ -319,7 +319,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       </>
     );
   };
-  const { pickObject } = tools;
+  const { pickObject, isFollowingAway } = tools;
   const areaChoice = (step: ColorStep) => {
     const { only } = step;
     if (!isClip || clip.trackId !== VIDEO_TRACK_ID || (step.kind !== 'adjust' && step.kind !== 'look') || (!only && !pickObject)) {
@@ -327,7 +327,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
     }
     if (!only) {
       return (
-        <Button variant="secondary-cta" className="h-10 w-full" onClick={() => pickObject?.(clip, isOwn(step) ? undefined : step.id)}>
+        <Button variant="secondary-cta" aria-disabled={isFollowingAway || undefined} className={cn('h-10 w-full', isFollowingAway && 'opacity-50')} onClick={() => pickObject?.(clip, isOwn(step) ? undefined : step.id)}>
           <SquareDashedMousePointer />
           {t('Only an object')}
         </Button>
@@ -345,7 +345,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
         {!isFollowedThroughout(only.cutouts, timeline, clip) && <p className="text-xs text-amber-800 dark:text-amber-200">{t('A part of this clip has nothing chosen yet. Choose the object again there.')}</p>}
         <div className="grid grid-cols-2 gap-1.5">
           {pickObject && (
-            <Button variant="secondary-cta" className="h-10 min-w-0 px-2 text-[13px]" onClick={() => pickObject(clip, step.id)}>
+            <Button variant="secondary-cta" aria-disabled={isFollowingAway || undefined} className={cn('h-10 min-w-0 px-2 text-[13px]', isFollowingAway && 'opacity-50')} onClick={() => pickObject(clip, step.id)}>
               {t('Choose again')}
             </Button>
           )}

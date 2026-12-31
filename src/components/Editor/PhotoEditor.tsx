@@ -66,7 +66,7 @@ import { closeLine } from '@/lib/editor/objectCut';
 import { createMask, DEFAULT_SOFTNESS, hasMaskEffect, isPainted } from '@/lib/editor/masks';
 import { readTakenAt } from '@/lib/editor/photoInfo';
 import type { Preset } from '@/lib/editor/presets';
-import { developPhoto, isRawFile, isRawImage, PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
+import { canDecodeRaw, developPhoto, isRawFile, isRawImage, PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
 import { getSessionFileName, sendToSession, type SessionChoice } from '@/lib/editor/session';
 import { findSources } from '@/lib/editor/spots';
 import {
@@ -117,6 +117,7 @@ import {
 import { createZip } from '@/lib/editor/zip';
 import { fadeBetween, waitForClosed } from '@/lib/motion';
 import type { Flight } from '@/lib/openMotion';
+import { mustStopOffline } from '@/lib/offline';
 import { cn } from '@/lib/utils';
 
 type WindowWithPicker = Window & {
@@ -683,8 +684,16 @@ const PhotoEditor = () => {
       await showNewPhotos();
     });
 
-  const openFiles = (files: File[]) => {
+  const openFiles = async (chosen: File[]) => {
     noteStep('added photos');
+    const canOpenAll = !chosen.some(isRawFile) || (await canDecodeRaw());
+    const files = canOpenAll ? chosen : chosen.filter((file) => !isRawFile(file));
+    if (!canOpenAll) {
+      mustStopOffline(t('RAW photos need internet the first time. After that they open offline too.'));
+    }
+    if (files.length === 0) {
+      return undefined;
+    }
     if (files.length === 1) {
       return openFile(files[0]);
     }
@@ -1844,6 +1853,9 @@ const PhotoEditor = () => {
   };
 
   const startSending = (targets: EditorProject[]) => {
+    if (mustStopOffline(t('Sending to an album needs internet.'))) {
+      return;
+    }
     setSentNotice(null);
     setSendTargets(targets);
   };

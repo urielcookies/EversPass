@@ -39,16 +39,18 @@ export const ToolList = ({ tools }: { tools: HintedTool[] }) => {
   const { t } = usePageText();
   return (
     <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-      {tools.map(({ label, hint, icon: Icon, onClick, isDisabled, isRed, isOn, onDrag }) => (
+      {tools.map(({ label, hint, icon: Icon, onClick, isDisabled, needsInternet, isRed, isOn, onDrag }) => (
         <li key={label}>
           <button
             type="button"
             disabled={isDisabled}
+            aria-disabled={needsInternet || undefined}
             aria-pressed={isOn}
             onClick={onClick}
             {...getDragProps(t(label), isDisabled ? undefined : onDrag)}
             className={cn(
               'flex min-h-14 w-full items-center gap-3.5 rounded-md px-1.5 py-2 text-left transition-colors hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:hover:bg-slate-800',
+              needsInternet && 'opacity-50',
               isRed && 'text-red-600 dark:text-red-400',
             )}
           >

@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useOffline } from '@/hooks/useOffline';
 import { usePageText } from '@/i18n/usePageText';
 import { MAX_RATING } from '@/lib/editor/library';
 import type { EditorProject, PhotoDetails } from '@/lib/editor/storage';
@@ -79,6 +80,7 @@ const PhotoActions = ({
   layout = 'strip',
 }: Props) => {
   const { t } = usePageText('editor');
+  const isAway = useOffline();
   const isBar = layout === 'bar';
   const isLarge = layout !== 'strip';
   const isSelecting = selectedIds !== null;
@@ -164,7 +166,8 @@ const PhotoActions = ({
       {!isCollapsed && (
         <button
           type="button"
-          className={className}
+          aria-disabled={isAway || undefined}
+          className={cn(className, isAway && 'opacity-50')}
           disabled={isDisabled || isEmpty}
           title={t('Add these photos to one of your albums')}
           onClick={() => onSend(targets)}

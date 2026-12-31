@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
 import { FileUp, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useOffline } from '@/hooks/useOffline';
 import { usePageText } from '@/i18n/usePageText';
+import { FIRST_TIME, mustStopOffline } from '@/lib/offline';
 import { $ownFonts, addFonts, findFont, findMissing, FONT_GROUPS, getFont, getFontGroup, getFontsOf, isFontLoaded, loadFont, loadOwnFonts, removeOwnFont, toFontId, type FontGroup, type FontId } from '@/lib/videoEditor/fonts';
 import { isAppleTouch } from '@/lib/videoEditor/limits';
 import { cn } from '@/lib/utils';
@@ -23,26 +25,33 @@ interface FontButtonProps {
 
 /** A font shows its name in its own letters, as soon as they're here. */
 const FontButton = ({ id, name, isChosen, onChoose }: FontButtonProps) => {
+  const { t } = usePageText();
+  const isAway = useOffline();
   const [isReady, setIsReady] = useState(() => isFontLoaded(id));
+  const [hasFailed, setHasFailed] = useState(false);
   useEffect(() => {
     let isCurrent = true;
     setIsReady(isFontLoaded(id));
+    setHasFailed(false);
     void loadFont(id).then(
       () => isCurrent && setIsReady(true),
-      () => undefined,
+      () => isCurrent && setHasFailed(true),
     );
     return () => {
       isCurrent = false;
     };
-  }, [id]);
+  }, [id, isAway]);
+  const needsInternet = isAway && hasFailed && !isReady;
   return (
     <button
       type="button"
       aria-pressed={isChosen}
-      onClick={onChoose}
+      aria-disabled={needsInternet || undefined}
+      onClick={() => !(needsInternet && mustStopOffline(t(FIRST_TIME))) && onChoose()}
       style={isReady ? { font: getFont({ font: id, weight: 600 }, 18) } : undefined}
       className={cn(
         'h-12 max-w-48 shrink-0 truncate rounded-md border border-slate-700 bg-slate-800 px-3 text-lg text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500',
+        needsInternet && 'opacity-50',
         isChosen && 'border-amber-400 ring-1 ring-inset ring-amber-400',
       )}
     >

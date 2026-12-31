@@ -115,8 +115,22 @@ const isEditor = ['/editor', '/video-editor'].includes(getBasePath(Astro.url.pat
 
 <style>
   /* The editor's progress and messages appear in the same spot, and updating would cancel a send or download */
-  :global(:root:has(p[role='status'])) [data-in-editor='true'] {
+  :global(:root:has(p[role='status'])) [data-in-editor='true'] [data-update-bar] {
     display: none;
+  }
+
+  /* The answer to a tap, which can come from an open window. Taps go through it */
+  [data-in-editor='true']:has([data-asked]:not([hidden])) {
+    z-index: 90;
+  }
+
+  [data-in-editor='true']:has([data-asked]:not([hidden])) [data-update-bar] {
+    display: none;
+  }
+
+  /* Someone who tapped something still has to see why nothing happened, so this goes below them */
+  :global(:root:has(p[role='status'])) [data-in-editor='true'] {
+    padding-top: 3.75rem;
   }
 </style>
 

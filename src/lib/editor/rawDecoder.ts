@@ -1,5 +1,6 @@
 import type LibRaw from 'libraw-wasm-nothread';
 import type { LibRawSettings } from 'libraw-wasm-nothread';
+import { isOffline } from '@/lib/offline';
 import { matchCamera, type CameraLook } from './cameraMatch';
 import { getWarp, hasPerspective, type Perspective, type Warp } from './perspective';
 import { findLensFix, fixPixels, readLensInfo, type LensFix, type LensInfo } from './lens';
@@ -255,6 +256,16 @@ const decodeWith = async (
     };
   }
   throw new Error("This RAW file couldn't be read. The camera or format may not be supported yet.");
+};
+
+/** Without internet it would wait for its files, which are only kept once a RAW photo was opened. */
+export const canDecodeRaw = async (): Promise<boolean> => {
+  if (!isOffline()) {
+    return true;
+  }
+  const kept = await Promise.all((await caches.keys()).map(async (name) => (await caches.open(name)).keys()));
+  const addresses = kept.flat().map(({ url }) => url);
+  return [/\/libraw-[^/]*\.wasm$/, /\/worker-[^/]*\.js$/].every((file) => addresses.some((url) => file.test(url)));
 };
 
 export const decodeRaw = async (file: Blob, isPreview: boolean): Promise<RawDecodeResult> => {

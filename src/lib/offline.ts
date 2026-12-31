@@ -19,6 +19,9 @@ export const isOffline = (): boolean => !navigator.onLine || hasStartedOffline()
 /** Shows a short note at the top of the page. See scripts/offline.ts. */
 export const NOTE_EVENT = 'everspass:note';
 
+/** For big files that are only downloaded once someone wants what they do. */
+export const FIRST_TIME = 'This needs internet the first time. After that it works offline.';
+
 /** For things that can't work without internet. Says so, and tells whether to stop. */
 export const mustStopOffline = (message: string): boolean => {
   if (isOffline()) {

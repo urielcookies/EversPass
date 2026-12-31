@@ -46,6 +46,7 @@ interface ColorToolsOptions {
   onCompare: (isComparing: boolean) => void;
   /** Someone taps a person or a thing, and only that changes. Missing where this device can't do it. */
   onObject?: (clip: Clip, stepId?: string) => void;
+  isFollowingAway: boolean;
 }
 
 const COLOR_TRAYS = ['camera', 'grain'] as const;
@@ -204,7 +205,7 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
 };
 
 /** Looks, LUTs and everything that puts light and color right with one tap. */
-export const useColorTools = ({ projectId, startTray, timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject }: ColorToolsOptions) => {
+export const useColorTools = ({ projectId, startTray, timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject, isFollowingAway }: ColorToolsOptions) => {
   const { t } = usePageText();
   const [tray, setTray] = useState<ColorTray | null>(() => COLOR_TRAYS.find((name) => name === startTray) ?? null);
   const [isListOpen, setIsListOpen] = useState(false);
@@ -495,10 +496,13 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
               label: 'Select an object',
               icon: SquareDashedMousePointer,
               isDisabled: isEmpty || (target !== undefined && target.trackId !== VIDEO_TRACK_ID),
+              needsInternet: isFollowingAway,
               onClick: () => {
                 const clip = target ?? getShown();
                 if (clip) {
-                  onShow('steps');
+                  if (!isFollowingAway) {
+                    onShow('steps');
+                  }
                   onObject(clip);
                 }
               },
@@ -536,6 +540,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
     luts,
     remindCamera,
     pickObject: onObject,
+    isFollowingAway,
     filmed,
     getCameraItems,
     kinds,

@@ -5,7 +5,7 @@ import type { LutTable } from './cube';
 import { readSaved } from './linkedFiles';
 import { mapStepLooks } from './colorSteps';
 import { $ownFonts, adoptFont, loadOwnFonts, toFontId, type OwnFont } from './fonts';
-import { $luts, adoptLut, loadLuts, toLookId } from './luts';
+import { $luts, adoptLut, getLooks, loadLuts, reloadLuts, toLookId } from './luts';
 import { withOwnPart, withOwnParts } from './ownParts';
 import { deleteProject, listCutouts, listMedia, saveCutout, saveFile, saveMedia, saveProject } from './storage';
 import { createId } from './timeline';
@@ -106,14 +106,6 @@ const unpack = async (value: unknown, readPart: (index: number) => Promise<unkno
   return Object.fromEntries(await Promise.all(entries.map(async ([key, item]) => [key, await unpack(item, readPart)])));
 };
 
-const getLooks = ({ clips, look, camera, styledFrom = [], steps = [], cameraSteps = [] }: Timeline): Look[] =>
-  compact([
-    look,
-    camera,
-    ...[...clips, ...styledFrom].flatMap((clip) => [clip.look, clip.camera]),
-    ...[steps, ...cameraSteps.map((item) => item.steps), ...clips.map((clip) => clip.steps ?? []), ...styledFrom.map((clip) => clip.steps ?? [])].flat().map((step) => step.look),
-  ]);
-
 const getFontIds = ({ clips, captions, styledFrom = [] }: Timeline): string[] => compact([captions?.font, ...[...clips, ...styledFrom].map(({ text }) => text?.font)]);
 
 const getFileName = (name: string, extra: string): string => `${name.replace(/[\\/:*?"<>|\s]+/g, ' ').trim() || 'video'}${extra && ` (${extra})`}${PROJECT_ENDING}`;
@@ -166,7 +158,7 @@ export const makeProjectFile = async (saved: ProjectToSave, hasClips: boolean, e
     luts: $luts
       .get()
       .filter((lut) => lookIds.includes(toLookId(lut)))
-      .map(({ id, ...lut }) => ({ ...lut, lookId: toLookId({ id, ...lut }) })),
+      .map((lut) => ({ ...omit(lut, 'id', 'projectIds'), lookId: toLookId(lut) })),
     fonts: $ownFonts
       .get()
       .filter((font) => usedFonts.includes(toFontId(font)))
@@ -325,7 +317,7 @@ export const keepProject = async ({ project, media, luts, fonts = [], cutouts = 
   await loadLuts();
   const lookIds: Record<string, string> = {};
   for (const { lookId, name, ...table } of luts) {
-    lookIds[lookId] = toLookId(await adoptLut(name, table));
+    lookIds[lookId] = toLookId(await adoptLut(name, table, id));
   }
   const fontIds: Record<string, string> = {};
   for (const { fontId, name, bytes } of fonts) {
@@ -358,6 +350,7 @@ export const keepProject = async ({ project, media, luts, fonts = [], cutouts = 
     return kept;
   } catch (error) {
     await deleteProject(id).catch(() => undefined);
+    await reloadLuts();
     throw error;
   }
 };

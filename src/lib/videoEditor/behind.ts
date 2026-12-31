@@ -1,7 +1,6 @@
 import { VideoSampleSink, type InputVideoTrack, type VideoSample } from 'mediabunny';
 import { sortedIndex } from 'lodash-es';
-import { CAPTION_FILES } from './captionFiles';
-import { isAppleTouch } from './limits';
+import { CAPTION_FILES, FOLLOW_FILES } from './captionFiles';
 import { getTrackSize, type OpenMedia } from './media';
 import { readPictures } from './opening';
 import { createPainter, type Painter } from './painter';
@@ -23,8 +22,6 @@ export type BehindRequest =
   | { is: 'follow'; pictures: ImageBitmap[] };
 export type BehindAnswer = { is: 'loading'; done: number } | { is: 'done'; masks: Uint8Array[] } | { is: 'failed'; reason: string };
 
-/** The model, kept in our own storage like the one for captions. A new version gets a new folder. */
-const FILES = import.meta.env.DEV ? 'http://localhost:8136/follow/v1/' : 'https://media.everspass.com/follow/v1/';
 /** The longest side of a cutout. Larger ones take more room, and their edges aren't better. */
 const LONGEST_SIDE = 1280;
 /** In seconds. Pictures closer together than this get their outline from the ones around them. */
@@ -37,24 +34,6 @@ const PIECE = 0.35;
 const LEAST_SEEN = 0.0002;
 /** How far from the closest picture an outline still fits, in seconds. */
 const SLACK = 0.1;
-
-let checking: Promise<boolean> | null = null;
-
-/** Whether this device can find people in a video, and the files for it are there. */
-export const canPutBehind = (): Promise<boolean> => {
-  checking ??= (async () => {
-    const { gpu } = navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } };
-    // iPhones and iPads close pages that use a lot of the graphics chip's memory
-    if (isAppleTouch || !(await gpu?.requestAdapter())) {
-      return false;
-    }
-    return fetch(`${FILES}LICENSES.txt`, { method: 'HEAD' }).then(
-      ({ ok }) => ok,
-      async () => (await (await caches.open('transformers-cache')).match(`${FILES}extra.json`)) !== undefined,
-    );
-  })().catch(() => false);
-  return checking;
-};
 
 /** What the video that's open has. They are kept here, because every frame needs them right away. */
 const cutouts = new Map<string, Cutout>();
@@ -218,7 +197,7 @@ export class Follower {
   }
 
   load(): Promise<unknown> {
-    return this.ask({ is: 'load', engine: CAPTION_FILES, files: FILES });
+    return this.ask({ is: 'load', engine: CAPTION_FILES, files: FOLLOW_FILES });
   }
 
   /** Looks at the picture that someone will tap on. */

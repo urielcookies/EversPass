@@ -7,7 +7,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useOffline } from '@/hooks/useOffline';
 import { usePageText } from '@/i18n/usePageText';
+import { cn } from '@/lib/utils';
 
 interface EditorToolbarProps {
   photoName: string;
@@ -57,6 +59,7 @@ const EditorToolbar = ({
   exportButton,
 }: EditorToolbarProps) => {
   const { t } = usePageText('editor');
+  const isAway = useOffline();
   const versionName = versionNumber === null ? t('Versions') : t('Version {number}', { number: versionNumber });
   const hideOriginal = () => onShowOriginal(false);
 
@@ -159,7 +162,8 @@ const EditorToolbar = ({
         </Button>
         <Button
           variant="ghost"
-          className="hidden px-3 lg:inline-flex"
+          aria-disabled={isAway || undefined}
+          className={cn('hidden px-3 lg:inline-flex', isAway && 'opacity-50')}
           disabled={!canSend}
           title={t('Add this photo to one of your albums')}
           onClick={onSend}
@@ -186,7 +190,7 @@ const EditorToolbar = ({
               <Layers2 />
               {versionName}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onSend} disabled={!canSend}>
+            <DropdownMenuItem onSelect={onSend} disabled={!canSend} className={cn(isAway && 'opacity-50')}>
               <Send />
               {t('Send to album')}
             </DropdownMenuItem>
