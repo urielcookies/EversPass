@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { usePageText } from '@/i18n/usePageText';
+import { SITE_URL } from '@/lib/constants';
 import { getReadyLink, loadShareLink, type ShareLink } from '@/services/shortenUrl';
 import SharingScreen from './SharingScreen';
 
@@ -294,7 +295,7 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
           </span>
         </button>
 
-        <div className="sm:col-start-2">
+        <div className="min-w-0 sm:col-start-2">
           <div className="flex gap-2.5">
             {canSend && (
               <Button
@@ -332,6 +333,17 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
             onFocus={(event) => event.target.select()}
             className="mt-3 w-full truncate bg-transparent text-center text-sm text-slate-600 placeholder:text-slate-500 focus:outline-none focus-visible:underline dark:text-slate-400"
           />
+          {/* A phone on its side has no room for it */}
+          <figure className="mt-3 [@media(max-height:479px)]:hidden">
+            <figcaption className="text-xs text-slate-600 dark:text-slate-400">{t('How the link looks in a chat')}</figcaption>
+            <div className="mt-1.5 flex items-center gap-3 overflow-hidden rounded-lg border border-slate-300 dark:border-slate-700">
+              <img src="/og-image.png" alt="" width={1200} height={630} className="h-14 w-auto shrink-0" />
+              <span className="min-w-0 pr-3">
+                <span className="block truncate text-sm font-bold leading-tight">{sessionName}</span>
+                <span className="mt-0.5 block truncate text-xs text-slate-600 dark:text-slate-400">{new URL(SITE_URL).host}</span>
+              </span>
+            </div>
+          </figure>
           {copyResult === 'failed' && (
             <p role="alert" className="mt-2 text-center text-sm text-red-700 dark:text-red-400">
               {t('Failed to copy URL. Please try manually.')}

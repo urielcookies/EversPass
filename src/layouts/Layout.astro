@@ -12,7 +12,7 @@ import { getBasePath, getLang, isTranslated, localizePath, useTranslations } fro
 /** Stamped on every build by astro.config.mjs */
 declare const __APP_VERSION__: string;
 
-const { title, description, currentPage, isAppSubdomain, isFullWidth, isUnlisted } = Astro.props;
+const { title, description, currentPage, isAppSubdomain, isFullWidth, isUnlisted, previewTitle } = Astro.props;
 
 const { pathname } = Astro.url;
 const lang = getLang(pathname);
@@ -38,7 +38,7 @@ const pageDescription = description || 'Fast and simple event photo galleries wi
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="EversPass" />
     <meta property="og:locale" content={lang === 'es' ? 'es_US' : 'en_US'} />
-    <meta property="og:title" content={pageTitle} />
+    <meta property="og:title" content={previewTitle || pageTitle} />
     <meta property="og:description" content={pageDescription} />
     {!isUnlisted && <meta property="og:url" content={mainUrl} />}
     <meta property="og:image" content={absoluteUrl('/og-image.png')} />

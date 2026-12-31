@@ -2,8 +2,12 @@
 import Layout from '@/layouts/Layout.astro';
 import PhotoSessionContent from '@/components/PhotoContent/PhotoSessionContent';
 import PageLoading from '@/components/PageLoading.astro';
+import { getSharedAlbumName } from '@/lib/encryptRole';
+
+// Only for chat apps. The title of the page stays the same, because the page is also saved for offline use
+const previewTitle = getSharedAlbumName(Astro.url.searchParams.get('data'));
 ---
-<Layout title="Photo Album" currentPage="/photos" isUnlisted={true}>
+<Layout title="Photo Album" currentPage="/photos" isUnlisted={true} previewTitle={previewTitle}>
   <Fragment slot="head">
     <script>
       // Starts loading now instead of after the login code, which matters on a slow connection

@@ -111,6 +111,17 @@ export function getDataParam(mode: StorageMode): SharedDataURL | SharedDataLocal
     return null;
   }
 }
+
+/** The album name inside a share link, read on the server for link previews. Null when the link is broken. */
+export const getSharedAlbumName = (data: string | null): string | null => {
+  try {
+    const { sessionName } = JSON.parse(decryptString(decodeURIComponent(data ?? '')) || '{}');
+    return typeof sessionName === 'string' ? sessionName.trim() || null : null;
+  } catch {
+    return null;
+  }
+};
+
 export function updateLocalSessionData(update: Partial<SharedDataLocal>) {
   const localStorageData: SharedDataLocal = getDataParam('useLocalStorage') || {};
 

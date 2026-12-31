@@ -583,6 +583,7 @@ export const es: Record<string, string> = {
   'to see the albums in your account.': 'para ver los álbumes de tu cuenta.',
   'Paste an album link': 'Pega el enlace de un álbum',
   'Album link': 'Enlace del álbum',
+  'How the link looks in a chat': 'Así se ve el enlace en un chat',
   'Continue|editor': 'Continuar',
   'Loading your albums...': 'Cargando tus álbumes...',
   'Your albums couldn\'t be reached.': 'No se pudo acceder a tus álbumes.',
