@@ -246,6 +246,8 @@ interface SliderProps {
   extra?: ReactNode;
   /** It's a moment in the video, which people look for on a bar as long as the video. */
   isMoment?: boolean;
+  /** For under the timeline on phones, where there is little room below each other. */
+  isLow?: boolean;
   /** Says why it can't be more, after someone typed too much. */
   why?: string;
 }
@@ -323,7 +325,7 @@ const TypedNumber = ({ label, value, min, max, format, onChange, onDone, onTooMu
 };
 
 /** A value with its name and its number. Everything that moves here can also be typed. */
-export const Slider = ({ label, value, min, max, step, usual, format, onChange, onDone, extra, isMoment, why }: SliderProps) => {
+export const Slider = ({ label, value, min, max, step, usual, format, onChange, onDone, extra, isMoment, isLow, why }: SliderProps) => {
   const { t } = usePageText();
   const [wasTooMuch, setWasTooMuch] = useState(false);
   const change = (next: number) => {
@@ -337,7 +339,7 @@ export const Slider = ({ label, value, min, max, step, usual, format, onChange, 
   };
   return (
     <div className="text-sm">
-      <div className="flex min-h-7 items-center gap-1">
+      <div className="flex min-h-7 flex-wrap items-center gap-1">
         <span className="min-w-0 flex-1">{label}</span>
         {!isMoment && format(value) !== format(usual) && (
           <button
@@ -355,12 +357,12 @@ export const Slider = ({ label, value, min, max, step, usual, format, onChange, 
         ) : (
           <TypedNumber label={label} value={value} min={min} max={max} format={format} onChange={onChange} onDone={finish} onTooMuch={setWasTooMuch} />
         )}
-        {extra && <span className="-mr-1.5 shrink-0">{extra}</span>}
+        {extra}
       </div>
       {isMoment ? (
         <Range aria-label={label} aria-valuetext={format(value)} min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} onPointerUp={onDone} onKeyUp={onDone} onDoubleClick={reset} className="mt-1 h-6 w-full" />
       ) : (
-        <Dial label={label} text={format(value)} value={value} min={min} max={max} step={step} usual={usual} onChange={change} onDone={onDone} />
+        <Dial label={label} text={format(value)} value={value} min={min} max={max} step={step} usual={usual} onChange={change} onDone={onDone} className={cn(isLow && '[@media(pointer:coarse)]:h-7')} />
       )}
       {why && (
         <p role="status" className="text-xs text-slate-600 dark:text-slate-400">

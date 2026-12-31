@@ -45,7 +45,7 @@ export const USUAL_EDGE = 0.02;
 const toSigned = (value: number): string => `${value > 0 ? '+' : ''}${Math.round(value * 100)}`;
 const toLight = (value: number): string => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
 const SLIDERS = [
-  { name: 'exposure', label: 'Exposure', reach: 3, step: 0.05, format: toLight },
+  { name: 'exposure', label: 'Exposure', reach: 5, step: 0.05, format: toLight },
   { name: 'contrast', label: 'Contrast', reach: 1, step: 0.01, format: toSigned },
   { name: 'highlights', label: 'Highlights', reach: 1, step: 0.01, format: toSigned },
   { name: 'shadows', label: 'Shadows', reach: 1, step: 0.01, format: toSigned },

@@ -9,6 +9,12 @@ export interface LayerSize {
 
 const FRAME = 720;
 
+/** The middle can go this far out of the frame, so something can come in from outside. In parts of the frame. */
+export const FURTHEST: [number, number] = [-0.5, 1.5];
+export const SMALLEST_LAYER = 0.05;
+/** Letters are drawn as large as the video and get soft when they're larger than that. Pictures have pixels of their own. */
+export const getLargestLayer = ({ text }: Pick<Clip, 'text'>): number => (text ? 3 : 5);
+
 /** How large a title or a layer is, before it's turned. */
 export const getLayerSize = ({ text, place }: Clip, media: Media | undefined, ratio: number): LayerSize | null => {
   if (!place) {

@@ -6,6 +6,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { $preview, PREVIEWS, setPreview, type Preview } from '@/lib/videoEditor/lightPreview';
+import { FURTHEST, getLargestLayer, SMALLEST_LAYER } from '@/lib/videoEditor/layerBox';
 import { cleanView, getSmallestView, LARGEST_VIEW, MOST_TURN, setFit, USUAL_VIEW, type View } from '@/lib/videoEditor/framing';
 import { USUAL_STRENGTH } from '@/lib/videoEditor/effects';
 import { USUAL_TRANSITION } from '@/lib/videoEditor/transitions';
@@ -25,7 +26,7 @@ import { getPartUnder } from '@/lib/videoEditor/behind';
 import { CLOSEST_KEEP, isKeptThroughout } from '@/lib/videoEditor/keepInPlace';
 import ColorPanel from './ColorPanel';
 import { KeyButton } from './KeyPoints';
-import { Chips, NumberField, Section, Slider, toPercent } from './controls';
+import { Chips, Section, Slider, toPercent } from './controls';
 import type { ColorTools } from './useColorTools';
 import { TimeSlider } from './TimeSlider';
 import SpeedCurve, { RampChips, type ChangeRamp } from './SpeedCurve';
@@ -207,7 +208,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       {shows('speed') && isMoving && !clip.isFrozen && (
         <Section part="speed" title={t('Speed')}>
           <Chips<number | null> label={t('Speed')} items={speeds} value={clip.ramp ? null : speed} onChange={(value) => value !== null && onChange((current) => setSpeed(current, id, value))} />
-          {!clip.ramp && slide('Exact speed', speed, [0.1, 8, 0.05], 1, (value) => `${value.toFixed(2)}x`, (value) => onChange((current) => setSpeed(current, id, value), `speed-${id}`))}
+          {!clip.ramp && slide('Exact speed', speed, [0.05, 16, 0.05], 1, (value) => `${value.toFixed(2)}x`, (value) => onChange((current) => setSpeed(current, id, value), `speed-${id}`))}
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Speed ramps')}</p>
           <RampChips hasOwn clip={clip} onChange={changeRamp} />
           {clip.ramp && <SpeedCurve key={id} clip={clip} ramp={clip.ramp} onChange={changeRamp} onDone={onDone} getTime={getTime} onBeat={onBeatRamp} />}
@@ -239,8 +240,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       )}
       {shows('freeze') && clip.isFrozen && (
         <Section part="freeze" title={t('Freeze')}>
-          {slide('How long it stays', toSeconds(clip.duration), [0.1, 20, 0.1], 2, toTime, (seconds) => onChange((current) => trimEnd(current, id, clip.start + toTicks(seconds), NO_END), `length-${id}`))}
-          <NumberField label={t('Exact length')} value={toSeconds(clip.duration)} min={0.1} max={LONGEST_FREEZE} unit={t('seconds')} onChange={(seconds) => onChange((current) => trimEnd(current, id, clip.start + toTicks(seconds), NO_END))} />
+          {slide('How long it stays', toSeconds(clip.duration), [0.1, LONGEST_FREEZE, 0.1], 2, toTime, (seconds) => onChange((current) => trimEnd(current, id, clip.start + toTicks(seconds), NO_END), `length-${id}`))}
         </Section>
       )}
       {shows('moment') && isMoving && media && (clip.isFrozen || toSeconds(media.duration - getSpan(clip)) > 0.1) && (
@@ -283,9 +283,9 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       )}
       {shows('place') && place && (
         <Section part="place" title={t('Place')}>
-          {slide('Left and right', place.x, [0, 1, 0.005], 0.5, toPercent, (x) => setPlace({ x }), 'x')}
-          {slide('Up and down', place.y, [0, 1, 0.005], 0.5, toPercent, (y) => setPlace({ y }), 'y')}
-          {slide('Size', place.size, [0.05, 2, 0.01], 1, toPercent, (size) => setPlace({ size }), 'size')}
+          {slide('Left and right', place.x, [...FURTHEST, 0.005], 0.5, toPercent, (x) => setPlace({ x }), 'x')}
+          {slide('Up and down', place.y, [...FURTHEST, 0.005], 0.5, toPercent, (y) => setPlace({ y }), 'y')}
+          {slide('Size', place.size, [SMALLEST_LAYER, getLargestLayer(clip), 0.01], 1, toPercent, (size) => setPlace({ size }), 'size')}
           {slide('Turn', place.turn, [-180, 180, 1], 0, (value) => `${Math.round(value)}°`, (turn) => setPlace({ turn }), 'turn')}
           {text && opacitySlider}
         </Section>
@@ -311,8 +311,8 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
             <SlowMoves onChoose={(move) => changeNow((now) => makeSlowMove(now, move, ratio, SHAPE_RATIOS[timeline.shape]))} />
           ) : (
             <>
-              {slide('At the start', zoom?.from ?? 1, [1, 2, 0.01], 1, toPercent, (from) => update({ zoom: { to: 1, ...zoom, from } }, 'zoom'))}
-              {slide('At the end', zoom?.to ?? 1, [1, 2, 0.01], 1, toPercent, (to) => update({ zoom: { from: 1, ...zoom, to } }, 'zoom'))}
+              {slide('At the start', zoom?.from ?? 1, [1, 4, 0.01], 1, toPercent, (from) => update({ zoom: { to: 1, ...zoom, from } }, 'zoom'))}
+              {slide('At the end', zoom?.to ?? 1, [1, 4, 0.01], 1, toPercent, (to) => update({ zoom: { from: 1, ...zoom, to } }, 'zoom'))}
               <Chips<number>
                 label={t('Slow move')}
                 items={[
@@ -414,7 +414,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       )}
       {shows('sound') && !text && media?.hasSound && !clip.isFrozen && (!changesSound(clip) || clip.hasSpeedSound) && (
         <Section part="sound" title={t('Sound')}>
-          {slide('Volume', clip.volume ?? 1, [0, 2, 0.01], 1, toPercent, (volume) => update({ volume: volume === 1 ? undefined : volume }, 'volume'), 'volume')}
+          {slide('Volume', clip.volume ?? 1, [0, 4, 0.01], 1, toPercent, (volume) => update({ volume: volume === 1 ? undefined : volume }, 'volume'), 'volume')}
           {isSongFile(media) && (
             <Button variant="secondary-cta" className="h-10 w-full" onClick={onPickPart}>
               {t('Choose the part')}

@@ -26,12 +26,26 @@ const drag = async (page: Page, dial: Locator, across: number, isFlick = false):
   const { x, y, width, height } = (await dial.boundingBox())!;
   const [from, middle] = [x + width / 2, y + height / 2];
   await page.mouse.move(from, middle);
-  await page.mouse.down();
-  // Like a hand, which sends many small moves
-  await page.mouse.move(from + across, middle, { steps: isFlick ? 4 : 8 });
-  if (!isFlick) {
-    await page.waitForTimeout(150);
+  if (isFlick) {
+    // In one go inside the page, or a busy computer turns it into a slow drag
+    await dial.evaluate((input, [startX, y, far]) => {
+      const send = (type: string, x: number) =>
+        input.parentElement!.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+      const wait = (time: number) => {
+        for (const until = performance.now() + time; performance.now() < until; );
+      };
+      send('pointerdown', startX);
+      for (let step = 1; step <= 8; step += 1) {
+        wait(6);
+        send('pointermove', startX + (far * step) / 8);
+      }
+      send('pointerup', startX + far);
+    }, [from, middle, across]);
+    return;
   }
+  await page.mouse.down();
+  await page.mouse.move(from + across, middle, { steps: 8 });
+  await page.waitForTimeout(150);
   await page.mouse.up();
 };
 
@@ -83,9 +97,10 @@ test('the number of a dial can be typed, but not past its end', async ({ page })
   await type('42');
   await expect(dial).toHaveValue('0.42');
   await type('999');
-  await expect(dial).toHaveValue('2');
+  const most = (await dial.getAttribute('max'))!;
+  await expect(dial).toHaveValue(most);
   await type('7', 'Escape');
-  await expect(dial).toHaveValue('2');
+  await expect(dial).toHaveValue(most);
   await type('abc');
-  await expect(dial).toHaveValue('2');
+  await expect(dial).toHaveValue(most);
 });

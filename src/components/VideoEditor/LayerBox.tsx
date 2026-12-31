@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type Ref } from 'react';
 import { clamp } from 'lodash-es';
 import { usePageText } from '@/i18n/usePageText';
-import { getLayerSize, NO_LINES, stickToLines } from '@/lib/videoEditor/layerBox';
+import { FURTHEST, getLargestLayer, getLayerSize, NO_LINES, SMALLEST_LAYER, stickToLines } from '@/lib/videoEditor/layerBox';
 import { getFont } from '@/lib/videoEditor/fonts';
 import { getBackingOf, getDesignOf, hasTitleFonts, loadTitleFonts } from '@/lib/videoEditor/titles';
 import type { Clip, Media, Place, TitleText } from '@/lib/videoEditor/types';
@@ -27,8 +27,6 @@ const TAP = 10;
 const WIDEST = 0.88;
 /** The room around the letters of a title, as parts of the frame's short side. */
 const PADDING = { box: 0.032, other: 0.05 };
-const SMALLEST = 0.05;
-const LARGEST = 3;
 /** It snaps to straight within these degrees. */
 const STRAIGHT = 4;
 
@@ -149,7 +147,7 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
         navigator.vibrate?.(8);
       }
       setChanging('shape');
-      onChange({ ...from.place, size: clamp((from.place.size * now.distance) / from.distance, SMALLEST, LARGEST), turn });
+      onChange({ ...from.place, size: clamp((from.place.size * now.distance) / from.distance, SMALLEST_LAYER, getLargestLayer(clip)), turn });
       return;
     }
     if (!drag) {
@@ -163,11 +161,11 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
     const point = getPoint(event);
     setChanging(drag.kind === 'size' ? 'shape' : 'place');
     if (drag.kind === 'size') {
-      onChange({ ...place, size: clamp((drag.place.size * getDistance(point, place)) / drag.distance, SMALLEST, LARGEST) });
+      onChange({ ...place, size: clamp((drag.place.size * getDistance(point, place)) / drag.distance, SMALLEST_LAYER, getLargestLayer(clip)) });
       return;
     }
-    const x = clamp(drag.place.x + point.x - drag.x, 0, 1);
-    const y = clamp(drag.place.y + point.y - drag.y, 0, 1);
+    const x = clamp(drag.place.x + point.x - drag.x, ...FURTHEST);
+    const y = clamp(drag.place.y + point.y - drag.y, ...FURTHEST);
     const next = stickToLines({ ...place, x, y }, size, ratio);
     if ((next.lines.x !== null && next.lines.x !== lines.x) || (next.lines.y !== null && next.lines.y !== lines.y)) {
       navigator.vibrate?.(8);

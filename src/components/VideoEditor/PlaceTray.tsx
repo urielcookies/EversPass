@@ -4,10 +4,9 @@ import { RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { cleanView, getSmallestView, LARGEST_VIEW, setFit, USUAL_VIEW } from '@/lib/videoEditor/framing';
+import { getLargestLayer, SMALLEST_LAYER } from '@/lib/videoEditor/layerBox';
 import type { Clip } from '@/lib/videoEditor/types';
-import { cn } from '@/lib/utils';
-import { Chips, toPercent } from './controls';
-import Dial from './Dial';
+import { Chips, Slider, toPercent } from './controls';
 
 interface PlaceTrayProps {
   clip: Clip;
@@ -24,40 +23,31 @@ const PlaceTray = ({ clip, onChange, onDone, moves }: PlaceTrayProps) => {
   const size = place?.size ?? view.size;
   const setSize = (next: number) => onChange(place ? { place: { ...place, size: next } } : { view: cleanView({ ...view, size: next }) }, `size-${clip.id}`);
   return (
-    <div className="flex items-center gap-3">
-      {!place && (
-        <div className="min-w-0">
-          <Chips<Clip['fit'] | 'blur'>
-            isRow
-            label={t('Shape')}
-            items={[
-              { value: 'fill', name: t('Fill') },
-              { value: 'fit', name: t('Show all') },
-              { value: 'blur', name: t('Blurred edges') },
-            ]}
-            value={fit === 'fit' && clip.backdrop ? 'blur' : fit}
-            onChange={(next) => onChange({ ...setFit(clip, next === 'fill' ? 'fill' : 'fit'), backdrop: next === 'blur' ? next : undefined }, null)}
-          />
-        </div>
-      )}
-      <Dial
-        label={t('Size')}
-        text={toPercent(size)}
-        usual={1}
-        min={place ? 0.05 : getSmallestView(fit)}
-        max={place ? 2 : LARGEST_VIEW}
-        step={0.01}
-        value={size}
-        onChange={setSize}
-        onDone={onDone}
-        className={cn('h-9 min-w-24 sm:max-w-xs', moves ? 'w-24 shrink-0 sm:w-48' : 'flex-1')}
-      />
-      {moves && <div className="min-w-0 flex-1">{moves}</div>}
-      {!place && (
-        <Button variant="ghost" size="icon" className="h-11 w-10 shrink-0" disabled={isEmpty(clip.view)} onClick={() => onChange({ view: undefined }, null)} aria-label={t('Back to the middle')} title={t('Back to the middle')}>
-          <RotateCcw className="!size-5" />
-        </Button>
-      )}
+    <div data-two-rows>
+      <div className="flex items-center gap-3">
+        {!place && (
+          <div className="min-w-0 flex-1">
+            <Chips<Clip['fit'] | 'blur'>
+              isRow
+              label={t('Shape')}
+              items={[
+                { value: 'fill', name: t('Fill') },
+                { value: 'fit', name: t('Show all') },
+                { value: 'blur', name: t('Blurred edges') },
+              ]}
+              value={fit === 'fit' && clip.backdrop ? 'blur' : fit}
+              onChange={(next) => onChange({ ...setFit(clip, next === 'fill' ? 'fill' : 'fit'), backdrop: next === 'blur' ? next : undefined }, null)}
+            />
+          </div>
+        )}
+        {moves && <div className="min-w-0 flex-1">{moves}</div>}
+        {!place && (
+          <Button variant="ghost" size="icon" className="h-9 w-10 shrink-0" disabled={isEmpty(clip.view)} onClick={() => onChange({ view: undefined }, null)} aria-label={t('Back to the middle')} title={t('Back to the middle')}>
+            <RotateCcw className="!size-5" />
+          </Button>
+        )}
+      </div>
+      <Slider isLow label={t('Size')} value={size} min={place ? SMALLEST_LAYER : getSmallestView(fit)} max={place ? getLargestLayer(clip) : LARGEST_VIEW} step={0.01} usual={1} format={toPercent} onChange={setSize} onDone={onDone} />
     </div>
   );
 };

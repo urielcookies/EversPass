@@ -102,7 +102,8 @@ const FrameBox = ({ clip, media, ratio, getZoomNow, onStart, onChange, onDone, o
     if (count > 1 && before > 0) {
       setChanging('shape');
       if (!onSpot && Math.abs(gesture.turnedBy) >= STRAIGHT) {
-        const turn = clamp(Math.round(gesture.turn + gesture.turnedBy), -MOST_TURN, MOST_TURN);
+        const around = MOST_TURN * 2;
+        const turn = ((((Math.round(gesture.turn + gesture.turnedBy) + MOST_TURN) % around) + around) % around) - MOST_TURN;
         viewRef.current = { ...viewRef.current, turn: Math.abs(turn) < STRAIGHT ? 0 : turn };
       }
       resize(spread() / before);

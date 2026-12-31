@@ -8,15 +8,15 @@ export interface View {
   /** Where it goes, from -1 to 1. It's a part of the room there is, so black edges never show and it works in every shape. */
   x: number;
   y: number;
-  /** In degrees, to make a crooked horizon straight. */
+  /** In degrees, from a crooked horizon to upside down. */
   turn: number;
 }
 
 export const USUAL_VIEW: View = { size: 1, x: 0, y: 0, turn: 0 };
-export const LARGEST_VIEW = 4;
+export const LARGEST_VIEW = 10;
 /** A picture that fills the frame can't be smaller than that. */
 export const getSmallestView = (fit: Clip['fit']): number => (fit === 'fill' ? 1 : 0.3);
-export const MOST_TURN = 45;
+export const MOST_TURN = 180;
 
 interface Framed {
   /** How wide and high the picture is, where the frame is 1 high. */

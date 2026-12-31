@@ -121,7 +121,7 @@ const ToolTabs = ({ page, heading, tools, tray, onClear, canExport, onTab }: Too
 
   return (
     <>
-      <div className={cn('shrink-0 border-t border-slate-200 px-3 dark:border-slate-800 [&:has([data-tall])]:h-[12.75rem] [@media(max-height:639px)]:flex [@media(max-height:639px)]:h-16 [@media(max-height:639px)]:items-center', !tray && tools.length <= 5 ? 'h-[6.25rem]' : 'h-[8.75rem]')}>
+      <div className={cn('shrink-0 border-t border-slate-200 px-3 dark:border-slate-800 [&:has([data-tall])]:h-[12.75rem] [@media(max-height:639px)]:flex [@media(max-height:639px)]:h-16 [@media(max-height:639px)]:items-center [@media(max-height:639px)]:[&:has([data-two-rows])]:h-[6.25rem]', !tray && tools.length <= 5 ? 'h-[6.25rem]' : 'h-[8.75rem]')}>
         <ToolHeading heading={heading} tray={tray} onClear={onClear} className="[@media(max-height:639px)]:[&>h2]:hidden" />
         {tray ? (
           <div ref={toolsRef} className="min-w-0 flex-1 pt-1.5 [@media(max-height:639px)]:pt-0">
