@@ -1,19 +1,22 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
-import { Bookmark, CaseSensitive, Equal, LayoutTemplate, Palette, Wand } from 'lucide-react';
+import { Bookmark, Equal, Palette, Wand } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { readFilmedTime } from '@/lib/videoEditor/fileInfo';
 import type { OpenMedia } from '@/lib/videoEditor/media';
+import { changeAt, holdAt } from '@/lib/videoEditor/moves';
 import type { Player } from '@/lib/videoEditor/player';
+import { applyToAll, getOtherTitles, getUsedFonts } from '@/lib/videoEditor/textStyle';
 import { $titleTemplates, addFromTemplate, fillWords, getSameTemplate, hasField, matchTitles, saveTemplate, type Filmed, type TitleTemplate } from '@/lib/videoEditor/titleTemplates';
-import { getLength, getMediaTime, getVideoClipAt, updateClip } from '@/lib/videoEditor/timeline';
-import { loadTitleFonts } from '@/lib/videoEditor/titles';
+import { changeClip, getLength, getMediaTime, getVideoClipAt, updateClip } from '@/lib/videoEditor/timeline';
+import { getLook, getTitleDesign, loadTitleFonts } from '@/lib/videoEditor/titles';
 import { toSeconds, toTicks, type Clip, type Media, type Timeline } from '@/lib/videoEditor/types';
 import type { Tool } from './controls';
 import TemplateDialog from './TemplateDialog';
-import { ColorDots } from './TitleDialog';
-import { BehindLetters, ComesAndGoes, DesignPicker, TitleFont, type TitleLookChange } from './TitleLook';
-import type { ToolTray } from './ToolTabs';
+import TextSheet, { SheetTabs } from './TextSheet';
+import TextStylePanel, { STYLE_TABS, useStyleTab } from './TextStylePanel';
+import { DesignPicker, MOVE_TABS, TitleMoves, type MoveTab, type TitleLookChange } from './TitleLook';
+import type { HintedTool } from './ToolTabs';
 import type { TitleSpot } from './useEditTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
@@ -24,35 +27,90 @@ interface TitleToolsOptions {
   getOpen: (id: string) => OpenMedia | undefined;
   player: Player | null;
   isPro: boolean;
-  /** What was open the last time. */
-  startTray?: string;
+  isPlaying: boolean;
+  subscribeTime: (onTime: (time: number) => void) => () => void;
   change: ChangeTimeline;
+  endStep: () => void;
+  undo: () => void;
   onSelect: (id: string | null) => void;
   onMessage: (message: string) => void;
 }
 
-const TITLE_TRAYS = ['design', 'font', 'color', 'comes'] as const;
-type TitleTray = (typeof TITLE_TRAYS)[number];
-/** Tells them from the trays of the other tools. */
-const PREFIX = 'title-';
-
-/** The look of a title next to the video, for where no window should cover it, and the templates. */
-export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro, startTray, change, onSelect, onMessage }: TitleToolsOptions) => {
+/** The look of a title, under or next to the video, and the templates. */
+export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro, isPlaying, subscribeTime, change, endStep, undo, onSelect, onMessage }: TitleToolsOptions) => {
   const { t, lang } = usePageText();
   const templates = useStore($titleTemplates);
   /** Reading the clip and its fonts takes a moment, and the video can change until then. */
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
-  const [openTray, setOpenTray] = useState<TitleTray | null>(() => TITLE_TRAYS.find((name) => `${PREFIX}${name}` === startTray) ?? null);
+  /** The title whose look is open. It closes when another one is selected. */
+  const [open, setOpen] = useState<{ sheet: 'style' | 'comes'; id: string; before: Clip; timeline: Timeline } | null>(null);
+  const [tab, setTab] = useStyleTab();
+  const [moveTab, setMoveTab] = useState<MoveTab>('At the start');
+  /** The videos that came from here, to know if anything else changed in between. */
+  const madeRef = useRef(new WeakSet<Timeline>());
+  const isAloneRef = useRef(true);
   const [filmed, setFilmed] = useState<Filmed | null>(null);
   const text = selected?.text && !selected.text.sticker ? selected.text : undefined;
 
-  const setLook = (look: TitleLookChange) => {
-    if (selected && text) {
-      const next = { ...text, ...look };
-      void loadTitleFonts(next);
-      change((current) => updateClip(current, selected.id, { text: next }), look.color && !look.design ? `title-color-${selected.id}` : null);
+  const isOpen = open !== null && selected?.id === open.id && text !== undefined;
+  const group = `title-look-${selected?.id}`;
+
+  useEffect(() => {
+    if (open && !isOpen) {
+      setOpen(null);
+      endStep();
     }
+  }, [endStep, isOpen, open]);
+  useEffect(() => {
+    if (open && timeline !== open.timeline && !madeRef.current.has(timeline)) {
+      isAloneRef.current = false;
+    }
+  }, [open, timeline]);
+
+  const openSheet = (sheet: 'style' | 'comes') => {
+    if (selected) {
+      player?.pause();
+      endStep();
+      isAloneRef.current = true;
+      setOpen({ sheet, id: selected.id, before: selected, timeline });
+    }
+  };
+  /** Everything until someone is done is one step. */
+  const changeOpen = (update: (current: Timeline) => Timeline) =>
+    change((current) => {
+      const next = update(current);
+      madeRef.current.add(next);
+      return next;
+    }, group);
+  const setLook = ({ size, ...look }: TitleLookChange & { size?: number }) => {
+    if (!selected || !text) {
+      return;
+    }
+    void loadTitleFonts({ ...text, ...look });
+    const time = player?.getTime() ?? selected.start;
+    changeOpen((current) =>
+      changeClip(current, selected.id, (clip) => ({
+        ...(clip.text && { text: { ...clip.text, ...look } }),
+        ...(size !== undefined && clip.place && changeAt(clip, time, { place: { ...(holdAt(clip, time).place ?? clip.place), size } })),
+      })),
+    );
+  };
+  const cancel = () => {
+    if (open && timeline !== open.timeline) {
+      if (isAloneRef.current) {
+        undo();
+      } else {
+        const { text: words, place, points, keys } = open.before;
+        change((current) => updateClip(current, open.id, { text: words, place, points, keys }));
+      }
+    }
+    setOpen(null);
+    endStep();
+  };
+  const finish = () => {
+    setOpen(null);
+    endStep();
   };
 
   /** The clip under a moment, and when that very moment was filmed. */
@@ -106,49 +164,48 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
             : []),
         ]
       : [];
-  const lookTools: Tool[] = text
+  const lookTools: HintedTool[] = text
     ? [
-        { label: 'Design', icon: LayoutTemplate, onClick: () => setOpenTray('design') },
-        { label: 'Font', icon: CaseSensitive, onClick: () => setOpenTray('font') },
-        { label: 'Text color', icon: Palette, onClick: () => setOpenTray('color') },
-        { label: 'In and out', icon: Wand, onClick: () => setOpenTray('comes') },
+        { label: 'Style', icon: Palette, hint: 'Letters, colors and what is around them', onClick: () => openSheet('style') },
+        { label: 'In and out', icon: Wand, hint: 'How it comes and goes', onClick: () => openSheet('comes') },
       ]
     : [];
 
-  const getTray = (): { title: string; content: ReactNode } | null => {
-    if (!text) {
-      return null;
-    }
-    switch (openTray) {
-      case 'design':
-        return { title: t('Design'), content: <DesignPicker text={text} onChange={setLook} isWrapped /> };
-      case 'font':
-        return { title: t('Font'), content: <TitleFont text={text} canAdd={isPro} onChange={setLook} /> };
-      case 'color':
-        return {
-          title: t('Text color'),
-          content: (
-            <div className="space-y-3">
-              <ColorDots color={text.color} onChange={(color) => setLook({ color })} />
-              <BehindLetters text={text} onChange={setLook} />
-            </div>
-          ),
-        };
-      case 'comes':
-        return {
-          title: t('In and out'),
-          content: (
-            <div className="space-y-3">
-              <ComesAndGoes text={text} onChange={setLook} />
-            </div>
-          ),
-        };
-      default:
-        return null;
-    }
-  };
-  const shown = getTray();
-  const tray: ToolTray | null = shown && { ...shown, onClose: () => setOpenTray(null) };
+  const others = selected && text ? getOtherTitles(timeline, selected).length : 0;
+  const shared = { player, isPlaying, length: getLength(timeline), subscribeTime, onCancel: cancel, onDone: finish };
+  const sheet = isOpen && selected && text && (
+    open.sheet === 'style' ? (
+      <TextSheet
+        title={t('Style')}
+        tabs={<SheetTabs tabs={STYLE_TABS} tab={tab} onChange={setTab} />}
+        onApplyToAll={
+          others > 0
+            ? () => {
+                changeOpen((current) => {
+                  const now = current.clips.find(({ id }) => id === selected.id);
+                  return now ? applyToAll(current, now) : current;
+                });
+                onMessage(t(others === 1 ? 'The other title looks the same now.' : 'The {count} other titles look the same now.', { count: others }));
+              }
+            : undefined
+        }
+        {...shared}
+      >
+        <TextStylePanel
+          style={{ ...getLook(text), font: text.font, usualFont: getTitleDesign(text.design).title.font, color: text.color, size: holdAt(selected, player?.getTime() ?? selected.start).place?.size ?? 1 }}
+          usedFonts={getUsedFonts(timeline)}
+          canAddFonts={isPro}
+          tab={tab}
+          designs={<DesignPicker text={text} onChange={setLook} />}
+          onChange={setLook}
+        />
+      </TextSheet>
+    ) : (
+      <TextSheet title={t('In and out')} tabs={<SheetTabs tabs={MOVE_TABS} tab={moveTab} onChange={setMoveTab} />} {...shared}>
+        <TitleMoves text={text} tab={moveTab} duration={toSeconds(selected.duration)} onChange={setLook} />
+      </TextSheet>
+    )
+  );
 
   const from = templates.find(({ id }) => id === text?.template);
   const dialogs = filmed && selected && text && (
@@ -168,5 +225,5 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
     />
   );
 
-  return { lookTools, templateTools, useTemplate, tray, trayName: tray ? `${PREFIX}${openTray}` : undefined, closeTray: () => setOpenTray(null), dialogs };
+  return { lookTools, templateTools, useTemplate, isOpen, close: finish, dialogs: <>{sheet}{dialogs}</> };
 };

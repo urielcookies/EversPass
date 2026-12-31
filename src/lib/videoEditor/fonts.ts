@@ -77,13 +77,26 @@ export const findFont = (id: string | undefined): FontId | null => (id && (isRea
 
 const getFamily = (id: FontId): string => (isOwn(id) ? `Editor ${id.replace(':', ' ')}` : FONTS[id].family);
 
-/** The closest weight a font has. With any other, browsers would make up a thicker one. */
-const getWeight = (id: FontId, weight: number): number => {
+/** From here on, letters look bold. */
+export const BOLD = 700;
+
+/** The closest weight a font has. With any other, browsers would make up a thicker one, which is only right where someone wants it bold. */
+const getWeight = (id: FontId, weight: number, isBold = false): number => {
   const [least, most = least] = isOwn(id) ? [400] : FONTS[id].weight.split(' ').map(Number);
-  return clamp(weight, least, most);
+  return isBold && most < BOLD ? BOLD : clamp(weight, least, most);
 };
 
-export const getFont = ({ font, weight }: { font: FontId; weight: number }, size: number): string => `${getWeight(font, weight)} ${size}px "${getFamily(font)}", Archivo, "Helvetica Neue", Arial, sans-serif`;
+export interface Letters {
+  font: FontId;
+  weight: number;
+  isBold?: boolean;
+  isItalic?: boolean;
+}
+
+/** With a size in any unit. */
+export const getFontAt = ({ font, weight, isBold, isItalic }: Letters, size: string): string =>
+  `${isItalic ? 'italic ' : ''}${getWeight(font, weight, isBold)} ${size} "${getFamily(font)}", Archivo, "Helvetica Neue", Arial, sans-serif`;
+export const getFont = (letters: Letters, size: number): string => getFontAt(letters, `${size}px`);
 
 const loading = new Map<FontId, Promise<void>>();
 const loaded = new Map<FontId, FontFace>();

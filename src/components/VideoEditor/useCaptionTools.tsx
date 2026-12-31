@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils';
 import CaptionsDialog from './CaptionsDialog';
 import CaptionWords from './CaptionWords';
 import FontPicker from './FontPicker';
-import { ColorDots, TITLE_COLORS } from './TitleDialog';
+import { ColorDots, TITLE_COLORS } from './ColorDots';
 import { Chips, Slider, toPercent, type Tool } from './controls';
 import type { ToolTray } from './ToolTabs';
 import type { ChangeTimeline } from './useTimelineHistory';

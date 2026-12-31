@@ -217,7 +217,7 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
       const motion = sources.isStill ? 'none' : getMotionOf(clip.text);
       const title = art.getTitle(clip, countShown(clip.text, motion, toSeconds(time - start), toSeconds(duration)), getApart(motion, toSeconds(time - start), toSeconds(duration)));
       if (title) {
-        const { opacity, zoom, down, across, soft } = getTitleMotion(motion, toSeconds(time - start), toSeconds(duration), sources.isStill ? 'cut' : getAwayOf(clip.text));
+        const { opacity, zoom, down, across, soft } = getTitleMotion(clip.text, motion, sources.isStill ? 'cut' : getAwayOf(clip.text), toSeconds(time - start), toSeconds(duration));
         const loop = getLoop(sources.isStill ? undefined : clip.text.loop, toSeconds(time - start));
         const zoomed = zoom * loop.zoom * place.size;
         items.push({ ...title.picture, place: { ...place, x: place.x + across, y: place.y + down + loop.down, size: title.width * zoomed, turn: place.turn + loop.turn }, opacity, soft: getSoft(clip, soft) });

@@ -40,7 +40,42 @@ export interface Place {
   opacity: number;
 }
 
-export interface TitleText {
+export type TextAlign = 'left' | 'middle' | 'right';
+
+/** The box behind words. */
+export interface TextBackground {
+  /** Like #ffffff. */
+  color: string;
+  opacity: number;
+  /** How round its corners are, as a part of the frame's short side. */
+  round: number;
+}
+
+export interface TextOutline {
+  color: string;
+  opacity: number;
+  /** As a part of how large the letters are. */
+  width: number;
+}
+
+export interface TextShadow {
+  color: string;
+  opacity: number;
+  kind: 'soft' | 'hard' | 'glow';
+}
+
+/** What someone chose for their words. Whatever is missing is up to the design, and null means that there is none. */
+export interface TextLook {
+  background?: TextBackground | null;
+  outline?: TextOutline | null;
+  shadow?: TextShadow | null;
+  isBold?: boolean;
+  isItalic?: boolean;
+  isUnderlined?: boolean;
+  align?: TextAlign;
+}
+
+export interface TitleText extends TextLook {
   title: string;
   subtitle: string;
   design: string;
@@ -52,6 +87,10 @@ export interface TitleText {
   motion?: TitleMotion;
   /** How it goes away, where that's not how the design does it. */
   away?: TitleAway;
+  /** How many seconds it takes to come in, where someone chose that. */
+  comeTime?: number;
+  /** How many seconds it takes to go away, where someone chose that. */
+  awayTime?: number;
   /** What helps to read it on a bright or busy picture, where that's not what the design has. */
   backing?: TitleBacking;
   /** The one it was made from, by its id. */

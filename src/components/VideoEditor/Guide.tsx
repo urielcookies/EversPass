@@ -17,7 +17,7 @@ import { Slider } from './controls';
 import { formatTime } from './formatTime';
 import GuideClips from './GuideClips';
 import SongPartFrame from './SongPartFrame';
-import { ColorDots } from './TitleDialog';
+import { ColorDots } from './ColorDots';
 import { DesignButton } from './TitleLook';
 import { SwitchRow, useGuideCaptions, type GuideCaptions } from './useCaptionTools';
 import { PictureCards } from './useColorTools';

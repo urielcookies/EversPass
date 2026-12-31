@@ -11,6 +11,7 @@ import { isBehindThroughout } from '@/lib/videoEditor/behind';
 import type { LastView } from '@/lib/videoEditor/lastView';
 import type { Player } from '@/lib/videoEditor/player';
 import { getLayerSize, getTitlePlace } from '@/lib/videoEditor/layerBox';
+import { getUsedFonts } from '@/lib/videoEditor/textStyle';
 import { loadTitleFonts } from '@/lib/videoEditor/titles';
 import { getBeatMarks } from '@/lib/videoEditor/beatCuts';
 import { getSongPieces } from '@/lib/videoEditor/songCuts';
@@ -22,7 +23,7 @@ import { changeAt, followPath, holdAt, makeMove } from '@/lib/videoEditor/moves'
 import { $hiddenTools } from '@/lib/videoEditor/toolChoice';
 import { addTitle, changeClip, changesSound, createId, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, isEffectBlock, NO_END, resetClip, setMoment, setRamp, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
-import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type RampPoint, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
+import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type Place, type RampPoint, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, TRAY_ROW, type Tool } from './controls';
 import Inspector, { getShownParts, VALUE_PAGES, type ValuePart } from './Inspector';
 import ShortenDialog from './ShortenDialog';
@@ -30,7 +31,7 @@ import SongPartDialog from './SongPartDialog';
 import StickerDialog from './StickerDialog';
 import StyleDialog from './StyleDialog';
 import TemplateRow from './TemplateRow';
-import TitleDialog from './TitleDialog';
+import TextStage from './TextStage';
 import TitleWriter from './TitleWriter';
 import { ToolList, type HintedTool, type ToolPage, type ToolTray } from './ToolTabs';
 import { useCaptionTools } from './useCaptionTools';
@@ -177,6 +178,8 @@ export const useEditTools = (options: EditToolsOptions) => {
   const [isWriting, setIsWriting] = useState<'new' | 'edit' | null>(null);
   /** Where someone let go of a new title. Otherwise it goes to the red line. */
   const titleSpotRef = useRef<TitleSpot | null>(null);
+  /** Where the red line was when someone began to write. */
+  const writtenAtRef = useRef<number | null>(null);
   const [isSticking, setIsSticking] = useState<'new' | 'edit' | null>(null);
   const [isShortening, setIsShortening] = useState(false);
   /** The rest of the tools, in the simple mode. */
@@ -234,7 +237,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     isFollowingAway: options.isFollowingAway,
   });
 
-  const titles = useTitleTools({ timeline, selected, byId, getOpen, player, isPro: options.isPro, startTray: options.start?.tray, change, onSelect, onMessage });
+  const titles = useTitleTools({ timeline, selected, byId, getOpen, player, isPro: options.isPro, isPlaying: options.isPlaying, subscribeTime: options.subscribeTime, change, endStep, undo, onSelect, onMessage });
 
   const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
 
@@ -349,7 +352,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     isShown: page === 'edit' && (hasValues || tray === 'zoom'),
     onSave: showMove,
   });
-  const editTitle = () => (selected?.text?.sticker ? setIsSticking('edit') : setIsWriting('edit'));
+  const editTitle = () => (selected?.text?.sticker ? setIsSticking('edit') : openWriter('edit'));
   const behindTools: HintedTool[] = options.onBehind
     ? [{ label: 'Behind something', icon: SendToBack, hint: selected?.behind && !isBehindThroughout(timeline, selected) ? 'A part is in front again' : 'Someone stays in front', onClick: options.onBehind, isOn: selected?.behind ? true : undefined, needsInternet: options.isFollowingAway }]
     : [];
@@ -427,14 +430,39 @@ export const useEditTools = (options: EditToolsOptions) => {
     }
   };
 
+  const placeTitle = (now: Timeline, text: TitleText) => {
+    const spot = titleSpotRef.current;
+    const length = getLength(now);
+    const start = Math.min(spot?.start ?? writtenAtRef.current ?? player?.getTime() ?? 0, Math.max(0, length - toTicks(1)));
+    return addTitle(now, text, start, length > 0 ? Math.min(toTicks(4), Math.max(toTicks(1), length - start)) : undefined, getTitlePlace(text, now.shape), spot?.trackId);
+  };
+  const openWriter = (what: 'new' | 'edit') => {
+    player?.pause();
+    writtenAtRef.current = player?.getTime() ?? 0;
+    setIsWriting(what);
+  };
+  /** The preview shows the words while someone writes them, and the video only changes when they're done. */
+  const showDraft = (text: TitleText): Place => {
+    const now = timelineRef.current;
+    const { timeline: draft, newId } = isWriting === 'edit' && selected ? { timeline: updateClip(now, selected.id, { text }), newId: selected.id } : placeTitle(now, text);
+    const clip = draft.clips.find(({ id }) => id === newId)!;
+    const time = player?.getTime() ?? 0;
+    if (time < clip.start || time >= clip.start + clip.duration) {
+      player?.seek(clip.start + Math.min(clip.duration / 2, toTicks(1)));
+    }
+    // One that comes in softly could not be read where it starts
+    player?.setTimeline(updateClip(draft, clip.id, { fadeIn: 0, fadeOut: 0 }));
+    return holdAt(clip, player?.getTime() ?? clip.start).place ?? getTitlePlace(text, now.shape);
+  };
   const closeTitle = () => {
     titleSpotRef.current = null;
     setIsWriting(null);
+    player?.setTimeline(timelineRef.current);
+    player?.seek(writtenAtRef.current ?? 0);
+    writtenAtRef.current = null;
   };
   const writeTitle = async (text: TitleText) => {
     const isChange = isWriting === 'edit' || isSticking === 'edit';
-    const spot = titleSpotRef.current;
-    titleSpotRef.current = null;
     setIsWriting(null);
     setIsSticking(null);
     if (!text.sticker) {
@@ -443,16 +471,16 @@ export const useEditTools = (options: EditToolsOptions) => {
     if (isChange && selected) {
       update(selected, { text });
     } else {
-      const now = timelineRef.current;
-      const length = getLength(now);
-      const start = Math.min(spot?.start ?? player?.getTime() ?? 0, Math.max(0, length - toTicks(1)));
-      const result = addTitle(now, text, start, length > 0 ? Math.min(toTicks(4), Math.max(toTicks(1), length - start)) : undefined, getTitlePlace(text, now.shape), spot?.trackId);
+      const spot = titleSpotRef.current;
+      const result = placeTitle(timelineRef.current, text);
       change(() => result.timeline);
       onSelect(result.newId);
       if (spot) {
-        player?.seek(start);
+        player?.seek(spot.start);
       }
     }
+    titleSpotRef.current = null;
+    writtenAtRef.current = null;
   };
 
   const openStyles = () => {
@@ -464,7 +492,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     setTray(null);
     color.closeTray();
     captions.closeTray();
-    titles.closeTray();
+    titles.close();
     improve.closeTray();
     options.onCompare(false);
   };
@@ -573,7 +601,7 @@ export const useEditTools = (options: EditToolsOptions) => {
         main: [
           { label: 'Style', icon: Sparkles, hint: usedStyle?.name ?? 'Puts your clips together', onClick: openStyles, isDisabled: isEmpty },
           { label: 'Song', icon: Music, hint: song ? song.name.replace(/\.[^.]+$/, '') : 'Add music', onClick: () => (songClip ? onSelect(songClip.id) : options.onAddSong()) },
-          { label: 'Title', icon: Type, hint: 'Add words on the video', onClick: () => setIsWriting('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
+          { label: 'Title', icon: Type, hint: 'Add words on the video', onClick: () => openWriter('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
           ...(captions.isShown ? [{ ...captions.tool, hint: 'Write what people say' }] : []),
           { ...moreTool, hint: 'Stickers, effects, voice, sort clips', isDisabled: isEmpty },
         ],
@@ -591,9 +619,11 @@ export const useEditTools = (options: EditToolsOptions) => {
     if (selected.text) {
       return {
         main: [
-          { label: selected.text.sticker ? 'Another sticker' : 'Edit words', icon: Pencil, hint: selected.text.sticker ? 'Choose a different one' : 'Letters and colors too', onClick: editTitle },
+          { label: selected.text.sticker ? 'Another sticker' : 'Edit words', icon: Pencil, hint: selected.text.sticker ? 'Choose a different one' : 'Write it on the video', onClick: editTitle },
+          ...(selected.text.sticker ? [] : titles.lookTools),
           { label: 'Movement', icon: Route, hint: 'How it comes in and moves', onClick: () => openTray('move') },
           ...behindTools,
+          { ...splitTool, hint: 'Cut it at the red line' },
           { ...duplicateTool, hint: 'Another one like it' },
           deleteTool,
         ],
@@ -649,7 +679,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     if (!selected) {
       return [
         ...inSection('Add', [
-          { label: 'Title', icon: Type, onClick: () => setIsWriting('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
+          { label: 'Title', icon: Type, onClick: () => openWriter('new'), isDisabled: isEmpty, onDrag: options.onDragTitle },
           { label: 'Stickers', icon: Sticker, onClick: () => setIsSticking('new'), isDisabled: isEmpty },
           effects.effectTool,
           { label: 'Song', icon: Music, onClick: options.onAddSong },
@@ -684,11 +714,12 @@ export const useEditTools = (options: EditToolsOptions) => {
     if (selected.text) {
       return [
         { label: selected.text.sticker ? 'Another sticker' : 'Edit words', icon: Pencil, onClick: editTitle, isShown: isPart('title') },
-        ...(options.writesOnVideo ? titles.lookTools : []),
+        ...titles.lookTools,
         ...behindTools,
         ...pro({ label: 'Place', icon: SlidersHorizontal, onClick: () => openTray('exact'), isShown: isPart('place') }, { label: 'Blur', icon: Droplets, onClick: () => openTray('blur'), isShown: isPart('blur') }),
         { label: 'Movement', icon: Route, onClick: () => openTray('move'), isShown: isPart('movement') },
         ...titles.templateTools,
+        splitTool,
         duplicateTool,
         deleteTool,
       ];
@@ -955,7 +986,7 @@ export const useEditTools = (options: EditToolsOptions) => {
             label={byId[selected.mediaId]?.name.replace(/\.[^.]+$/, '') ?? t('Volume')}
             value={holdAt(selected, player?.getTime() ?? 0).volume ?? 1}
             min={0}
-            max={2}
+            max={4}
             step={0.01}
             usual={1}
             format={toPercent}
@@ -1029,7 +1060,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     };
   };
   const opened = getOpened();
-  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : page === 'color' ? color.tray : page === 'edit' ? (titles.tray ?? captions.tray ?? improve.tray) : null;
+  const activeTray: ToolTray | null = opened ? { ...opened, onClose: () => setTray(null) } : page === 'color' ? color.tray : page === 'edit' ? (captions.tray ?? improve.tray) : null;
 
   const written = isWriting === 'edit' ? (selected?.text ?? null) : null;
   const templateRow = isWriting === 'new' && (
@@ -1057,9 +1088,9 @@ export const useEditTools = (options: EditToolsOptions) => {
             {templateRow}
           </TitleWriter>
         ) : (
-          <TitleDialog text={written} picture={isPro ? null : options.getCanvas()} isSimple={!isPro} onSave={(text) => void writeTitle(text)} onClose={closeTitle}>
+          <TextStage text={written} ratio={SHAPE_RATIOS[timeline.shape]} usedFonts={getUsedFonts(timeline)} getCanvas={options.getCanvas} onDraft={showDraft} onSave={(text) => void writeTitle(text)} onClose={closeTitle}>
             {templateRow}
-          </TitleDialog>
+          </TextStage>
         ))}
       {isMoreOpen && simple.more.length > 0 && (
         <EditorDialog title={t(selected ? 'More for this clip' : 'More')} description={t(selected ? 'What fewer videos need.' : 'More to put on your video.')} onClose={() => setIsMoreOpen(false)}>
@@ -1177,7 +1208,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     allTools: page === 'edit' && !isPro ? [...allSimple.main, ...allSimple.more] : tools[page],
     tray: activeTray,
     /** What is open, to open it again the next time. */
-    trayName: hasValues ? (shownPart.part ?? undefined) : opened ? (tray ?? undefined) : page === 'color' ? color.trayName : page === 'edit' ? titles.trayName : undefined,
+    trayName: hasValues ? (shownPart.part ?? undefined) : opened ? (tray ?? undefined) : page === 'color' ? color.trayName : undefined,
     dialogs,
     onValuesScroll: shownPart.onScroll,
     showPart: (part: ValuePart) => shownPart.show([part]),
@@ -1189,11 +1220,11 @@ export const useEditTools = (options: EditToolsOptions) => {
       showTray('length');
     },
     editTitle,
-    addTitle: () => setIsWriting('new'),
+    addTitle: () => openWriter('new'),
     addTitleAt: (spot: TitleSpot) => {
       player?.pause();
       titleSpotRef.current = spot;
-      setIsWriting('new');
+      openWriter('new');
     },
     /** Lies over the preview while someone chooses the frames of a zoom. */
     zoomFrames: zoomFrames.onVideo,

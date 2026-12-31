@@ -4,7 +4,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { drawSticker, EMOJIS, getShape, SHAPES } from '@/lib/videoEditor/stickers';
 import type { TitleText } from '@/lib/videoEditor/types';
 import { Chips } from './controls';
-import { ColorDots } from './TitleDialog';
+import { ColorDots } from './ColorDots';
 
 const SIDE = 96;
 

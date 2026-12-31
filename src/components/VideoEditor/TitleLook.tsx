@@ -1,15 +1,15 @@
 import { useMemo } from 'react';
 import { usePageText } from '@/i18n/usePageText';
-import { getAwayOf, getBackingOf, getMotionOf, getTitleDesign, TITLE_DESIGNS } from '@/lib/videoEditor/titles';
-import { TITLE_AWAYS, TITLE_BACKINGS, TITLE_MOTIONS, type TitleAway, type TitleBacking, type TitleMotion, type TitleText } from '@/lib/videoEditor/types';
+import { getAwayOf, getAwayTime, getComeTime, getMotionOf, getTitleDesign, MOST_COMING, MOST_GOING, MOVE_TIMES, TITLE_DESIGNS } from '@/lib/videoEditor/titles';
+import { TITLE_AWAYS, TITLE_MOTIONS, type TitleAway, type TitleMotion, type TitleText } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
-import { Chips } from './controls';
-import FontPicker from './FontPicker';
+import { Slider } from './controls';
 import TitlePreview from './TitlePreview';
 
 const MOTION_NAMES: Record<TitleMotion, string> = { rise: 'Rises', open: 'Opens', pop: 'Pops', slam: 'Slams in', soft: 'Fades in', slow: 'Slow fade', focus: 'Out of the blur', slide: 'From the side', words: 'Word after word', type: 'Letter by letter', fast: 'Fast letters', letters: 'Letters fade in', drift: 'Drifts apart', none: 'Just there' };
 const AWAY_NAMES: Record<TitleAway, string> = { soft: 'Fades out', cut: 'Hard cut', blur: 'Into the blur' };
-const BACKING_NAMES: Record<TitleBacking, string> = { shadow: 'Shadow', outline: 'Outline', glow: 'Glow', box: 'Box', none: 'Nothing' };
+
+const MOVES = 'grid grid-cols-[repeat(auto-fill,minmax(6rem,1fr))] gap-x-2 gap-y-3';
 
 interface DesignButtonProps {
   id: string;
@@ -29,7 +29,7 @@ export const DesignButton = ({ id, name, color, isChosen, onChoose }: DesignButt
       aria-pressed={isChosen}
       onClick={onChoose}
       className={cn(
-        'w-28 shrink-0 rounded-md border border-slate-700 bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500',
+        'min-w-28 shrink-0 rounded-md border border-slate-700 bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500',
         isChosen && 'border-amber-400 ring-1 ring-inset ring-amber-400',
       )}
     >
@@ -52,10 +52,10 @@ export const chooseDesign = ({ design: before, color }: TitleText, design: strin
   color: color === getTitleDesign(before).color ? getTitleDesign(design).color : color,
 });
 
-export const DesignPicker = ({ text, onChange, isWrapped, className }: LookProps & { isWrapped?: boolean; className?: string }) => {
+export const DesignPicker = ({ text, onChange }: LookProps) => {
   const { t } = usePageText();
   return (
-    <div role="group" aria-label={t('Design')} className={cn('gap-1.5', isWrapped ? 'flex flex-wrap' : 'grid grid-flow-col grid-rows-2 justify-start overflow-x-auto [scrollbar-width:none]', className)}>
+    <div role="group" aria-label={t('Design')} className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
       {TITLE_DESIGNS.map(({ id, name, color }) => (
         <DesignButton key={id} id={id} name={t(name)} color={color} isChosen={text.design === id} onChoose={() => onChange(chooseDesign(text, id))} />
       ))}
@@ -63,45 +63,73 @@ export const DesignPicker = ({ text, onChange, isWrapped, className }: LookProps
   );
 };
 
-export const TitleFont = ({ text, onChange, canAdd }: LookProps & { canAdd: boolean }) => (
-  <FontPicker value={text.font} usual={getTitleDesign(text.design).title.font} canAdd={canAdd} onChange={(font) => onChange({ font })} />
-);
+interface MoveButtonProps {
+  text: TitleText;
+  moves: 'start' | 'end';
+  name: string;
+  /** The one that comes with the design. */
+  isUsual: boolean;
+  isChosen: boolean;
+  onChoose: () => void;
+}
 
-/** Chips that say which one comes with the design. Choosing that one lets the design decide again. */
-const useDefaults = () => {
+/** A title that shows how it moves, instead of only saying it. */
+const MoveButton = ({ text, moves, name, isUsual, isChosen, onChoose }: MoveButtonProps) => {
   const { t } = usePageText();
-  return {
-    t,
-    name: <T extends string>(names: Record<T, string>, value: T, usual: T) => (value === usual ? t('{name} (default)', { name: t(names[value]) }) : t(names[value])),
-    choose: <T extends string>(value: T, usual: T): T | undefined => (value === usual ? undefined : value),
-  };
-};
-
-export const ComesAndGoes = ({ text, onChange }: LookProps) => {
-  const { t, name, choose } = useDefaults();
-  const usualMotion = getMotionOf({ ...text, motion: undefined });
-  const usualAway = getAwayOf({ ...text, away: undefined });
+  const { design, font, color, motion, away } = text;
+  const words = t('Your title');
+  // Only what can be seen, or the pictures would begin again with every change
+  const sample = useMemo<TitleText>(() => ({ title: words, subtitle: '', design, font, color, motion, away }), [away, color, design, font, motion, words]);
   return (
-    <>
-      <div className="space-y-1.5">
-        <p className="text-sm">{t('How it comes in')}</p>
-        <Chips<TitleMotion> isRow label={t('How it comes in')} items={TITLE_MOTIONS.map((value) => ({ value, name: name(MOTION_NAMES, value, usualMotion) }))} value={getMotionOf(text)} onChange={(motion) => onChange({ motion: choose(motion, usualMotion) })} />
-      </div>
-      <div className="space-y-1.5">
-        <p className="text-sm">{t('How it goes away')}</p>
-        <Chips<TitleAway> isRow label={t('How it goes away')} items={TITLE_AWAYS.map((value) => ({ value, name: name(AWAY_NAMES, value, usualAway) }))} value={getAwayOf(text)} onChange={(away) => onChange({ away: choose(away, usualAway) })} />
-      </div>
-    </>
+    <button type="button" aria-label={isUsual ? t('{name} (default)', { name }) : name} aria-pressed={isChosen} onClick={onChoose} className="group min-w-0 space-y-1 focus-visible:outline-none">
+      <span className={cn('block overflow-hidden rounded-md border border-slate-700 bg-slate-800 group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-sky-500', isChosen && 'border-amber-400 ring-1 ring-inset ring-amber-400')}>
+        <TitlePreview text={sample} moves={moves} className="h-14" />
+      </span>
+      <span className={cn('block truncate text-center text-xs', isChosen ? 'font-semibold' : 'text-slate-600 dark:text-slate-400')}>{name}</span>
+    </button>
   );
 };
 
-export const BehindLetters = ({ text, onChange }: LookProps) => {
-  const { t, name, choose } = useDefaults();
-  const usual = getBackingOf({ ...text, backing: undefined });
+export const MOVE_TABS = ['At the start', 'At the end'] as const;
+export type MoveTab = (typeof MOVE_TABS)[number];
+
+interface TitleMovesProps extends LookProps {
+  tab: MoveTab;
+  /** How long the title is there, in seconds. */
+  duration: number;
+}
+
+/** How a title comes in and goes away, and how long that takes. */
+export const TitleMoves = ({ text, tab, duration, onChange }: TitleMovesProps) => {
+  const { t } = usePageText();
+  const time = (value: number, usual: number, most: number, change: (seconds: number) => void) => (
+    <Slider label={t('How long it takes')} value={value} min={MOVE_TIMES.min} max={Math.max(MOVE_TIMES.min * 2, Math.min(MOVE_TIMES.max, duration * most))} step={0.1} usual={usual} format={(seconds) => t('{count} s', { count: seconds.toFixed(1) })} onChange={change} onDone={() => undefined} />
+  );
+  // Another way to move has its own time, and choosing the one of the design lets the design decide again
+  if (tab === 'At the start') {
+    const motion = getMotionOf(text);
+    const usual = getMotionOf({ ...text, motion: undefined });
+    return (
+      <div className="space-y-4">
+        {motion !== 'none' && time(getComeTime(text, motion, duration), getComeTime({ ...text, comeTime: undefined }, motion, duration), MOST_COMING, (comeTime) => onChange({ comeTime }))}
+        <div role="group" aria-label={t('How it comes in')} className={MOVES}>
+          {TITLE_MOTIONS.map((value) => (
+            <MoveButton key={value} text={{ ...text, motion: value }} moves="start" name={t(MOTION_NAMES[value])} isUsual={value === usual} isChosen={value === motion} onChoose={() => onChange({ motion: value === usual ? undefined : value, comeTime: undefined })} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  const away = getAwayOf(text);
+  const usual = getAwayOf({ ...text, away: undefined });
   return (
-    <div className="space-y-1.5">
-      <p className="text-sm">{t('Behind the letters')}</p>
-      <Chips<TitleBacking> isRow label={t('Behind the letters')} items={TITLE_BACKINGS.map((value) => ({ value, name: name(BACKING_NAMES, value, usual) }))} value={getBackingOf(text)} onChange={(backing) => onChange({ backing: choose(backing, usual) })} />
+    <div className="space-y-4">
+      {away !== 'cut' && time(getAwayTime(text, duration), getAwayTime({ ...text, awayTime: undefined }, duration), MOST_GOING, (awayTime) => onChange({ awayTime }))}
+      <div role="group" aria-label={t('How it goes away')} className={MOVES}>
+        {TITLE_AWAYS.map((value) => (
+          <MoveButton key={value} text={{ ...text, away: value }} moves="end" name={t(AWAY_NAMES[value])} isUsual={value === usual} isChosen={value === away} onChoose={() => onChange({ away: value === usual ? undefined : value, awayTime: undefined })} />
+        ))}
+      </div>
     </div>
   );
 };

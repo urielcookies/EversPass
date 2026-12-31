@@ -1,4 +1,4 @@
-import type { ColorStep, ProjectProblem, Timeline, VideoProject } from './types';
+import type { ColorStep, ProjectProblem, TextLook, Timeline, VideoProject } from './types';
 
 type ConvertStep = (timeline: Timeline) => Timeline;
 
@@ -14,14 +14,23 @@ export const STEPS: ConvertStep[] = [
   (timeline) => timeline,
   // One color can turn into another. Nothing in older videos changes
   (timeline) => timeline,
+  // Titles can have an outline, a shadow and more of their own. Nothing in older videos changes
+  (timeline) => timeline,
+  // How long a title takes to come and go can be chosen. Nothing in older videos changes
+  (timeline) => timeline,
 ];
 
 const hasSwap = ({ steps }: { steps?: ColorStep[] }): boolean => steps?.some(({ kind }) => kind === 'swap') === true;
+
+const LOOK_KEYS: Record<keyof TextLook, true> = { background: true, outline: true, shadow: true, isBold: true, isItalic: true, isUnderlined: true, align: true };
+const hasOwnLook = ({ text }: { text?: TextLook }): boolean => text !== undefined && (Object.keys(LOOK_KEYS) as (keyof TextLook)[]).some((key) => text[key] !== undefined);
 
 /** For versions that only added something: whether a video has it. One without it is saved the way it was before, so an older EversPass still opens it. */
 const ADDED: Partial<Record<number, (timeline: Timeline) => boolean>> = {
   2: ({ tracks }) => tracks.some(({ kind }) => kind === 'effect'),
   3: (timeline) => [timeline, ...timeline.clips, ...(timeline.cameraSteps ?? []), ...(timeline.styledFrom ?? [])].some(hasSwap),
+  4: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(hasOwnLook),
+  5: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(({ text }) => text?.comeTime !== undefined || text?.awayTime !== undefined),
 };
 
 /** Goes up when an older EversPass couldn't open the video or file anymore. */

@@ -1,10 +1,13 @@
 import { clamp } from 'lodash-es';
-import { findFont, getFont, isFontKnown, isFontLoaded, loadFont, loadOwnFonts, type FontId } from './fonts';
+import { BOLD, findFont, getFont, isFontKnown, isFontLoaded, loadFont, loadOwnFonts, type FontId } from './fonts';
 import { drawSticker } from './stickers';
-import type { TitleAway, TitleBacking, TitleMotion, TitleText } from './types';
+import type { TextAlign, TextBackground, TextOutline, TextShadow, TitleAway, TitleBacking, TitleMotion, TitleText } from './types';
 
 export const DARK_BOX = 'rgb(12 14 12 / 0.72)';
-const LIGHT_BOX = 'rgb(255 255 255 / 0.86)';
+const DARK_BACKGROUND = { color: '#0c0e0c', opacity: 0.72 };
+const LIGHT_BACKGROUND = { color: '#ffffff', opacity: 0.86 };
+const USUAL_ROUND = 0.014;
+const USUAL_OUTLINE = 0.13;
 
 interface Line {
   font: FontId;
@@ -14,6 +17,8 @@ interface Line {
   /** Extra room between letters, as a part of the size. */
   spacing: number;
   isUpper?: boolean;
+  isBold?: boolean;
+  isItalic?: boolean;
 }
 
 export interface TitleDesign {
@@ -151,13 +156,31 @@ const USUAL_DESIGN = 'wide';
 
 export const getTitleDesign = (id: string): TitleDesign => (TITLE_DESIGNS.find((design) => design.id === id) ?? TITLE_DESIGNS.find((design) => design.id === USUAL_DESIGN))!;
 
-type Lettered = Pick<TitleText, 'design' | 'font'>;
+type Lettered = Pick<TitleText, 'design' | 'font' | 'isBold' | 'isItalic'>;
+
+const REGULAR = 400;
+const THICKEST = 800;
 
 /** The design of a title, with the font someone chose instead of its own. */
-export const getDesignOf = ({ design: id, font }: Lettered): TitleDesign => {
+export const getDesignOf = ({ design: id, font, isBold, isItalic }: Lettered): TitleDesign => {
   const design = getTitleDesign(id);
   const own = findFont(font);
-  return own ? { ...design, title: { ...design.title, font: own }, subtitle: { ...design.subtitle, font: own } } : design;
+  if (!own && isBold === undefined && !isItalic) {
+    return design;
+  }
+  const change = (line: Line): Line => {
+    const chosen = own ?? line.font;
+    // This one has letters that were drawn for it
+    const isDrawnItalic = isItalic && (chosen === 'playfair' || chosen === 'playfairItalic');
+    return {
+      ...line,
+      font: isDrawnItalic ? 'playfairItalic' : chosen,
+      weight: isBold === undefined ? line.weight : isBold ? THICKEST : Math.min(line.weight, REGULAR),
+      isBold,
+      isItalic: isItalic && !isDrawnItalic,
+    };
+  };
+  return { ...design, title: change(design.title), subtitle: change(design.subtitle) };
 };
 
 /** Gets a title's letters ready. Without a connection, it shows in the device's own letters. */
@@ -216,6 +239,8 @@ export interface DrawnTitle {
   /** As a part of the frame's width and height. */
   width: number;
   height: number;
+  /** Where the words begin, for writing in them. Everything is a part of the frame's short side, and pictures have none. */
+  words?: { rows: { isTitle: boolean; top: number; size: number }[]; padding: number };
 }
 
 export const getMotionOf = ({ design, motion }: TitleText): TitleMotion => motion ?? getTitleDesign(design).motion;
@@ -231,6 +256,42 @@ export const isDark = (color: string): boolean => {
   return red * 0.3 + green * 0.59 + blue * 0.11 < 110;
 };
 
+const toPaint = (color: string, opacity: number): string => `rgb(${[1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16) || 0).join(' ')} / ${opacity})`;
+
+export interface ShownLook {
+  background: TextBackground | null;
+  outline: TextOutline | null;
+  shadow: TextShadow | null;
+  isBold: boolean;
+  isItalic: boolean;
+  isUnderlined: boolean;
+  align: TextAlign;
+}
+
+/** How a title looks right now, with what the design decides where nobody chose anything. */
+export const getLook = (text: TitleText): ShownLook => {
+  const design = getTitleDesign(text.design);
+  const backing = getBackingOf(text);
+  const isOnLight = isDark(text.color);
+  const usualBox = !isOnLight ? DARK_BACKGROUND : design.box ? { color: design.box, opacity: 1 } : LIGHT_BACKGROUND;
+  const getUsualShadow = (): TextShadow | null => {
+    if (backing === 'glow') {
+      return { color: text.color, opacity: 1, kind: 'glow' };
+    }
+    return backing === 'shadow' ? { color: isOnLight ? '#ffffff' : '#000000', opacity: isOnLight ? 0.5 : 0.45, kind: 'soft' } : null;
+  };
+  const choose = <T>(chosen: T | undefined, usual: T): T => (chosen === undefined ? usual : chosen);
+  return {
+    background: choose(text.background, backing === 'box' ? { ...usualBox, round: USUAL_ROUND } : null),
+    outline: choose(text.outline, backing === 'outline' ? { color: isOnLight ? '#ffffff' : '#000000', opacity: isOnLight ? 1 : 0.88, width: USUAL_OUTLINE } : null),
+    shadow: choose(text.shadow, getUsualShadow()),
+    isBold: text.isBold ?? design.title.weight >= BOLD,
+    isItalic: text.isItalic ?? false,
+    isUnderlined: text.isUnderlined ?? false,
+    align: text.align ?? design.align,
+  };
+};
+
 /** Short words between long ones would get too large otherwise. */
 const LARGEST_EVEN = 2.2;
 /** Capital letters under each other need less room. */
@@ -242,6 +303,22 @@ const makeMetal = (context: CanvasRenderingContext2D, color: string, width: numb
   light.addColorStop(0.45, mixDark(color, 0.8));
   light.addColorStop(1, mixDark(color, 0.34));
   return light;
+};
+
+/** How far a hard shadow goes to the right and down, as a part of the letters. */
+const HARD_SHADOW = 0.05;
+/** A line under the words, as parts of the letters. */
+const UNDERLINE = { down: 0.1, height: 0.06 };
+
+const makeSame = ({ width, height }: HTMLCanvasElement): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D | null } => {
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas, { width, height });
+  const context = canvas.getContext('2d');
+  if (context) {
+    context.textBaseline = 'alphabetic';
+    context.lineJoin = 'round';
+  }
+  return { canvas, context };
 };
 
 /** How far the letters drift apart, as a part of their size. */
@@ -262,8 +339,10 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
     return null;
   }
   const unit = Math.min(frameWidth, frameHeight);
-  const backing = getBackingOf(text);
-  const padding = Math.ceil(unit * (backing === 'box' ? 0.032 : 0.05));
+  const { background, outline, shadow, isUnderlined, align } = getLook(text);
+  const largest = design.title.size * (design.isEven ? LARGEST_EVEN : 1);
+  const reach = largest * ((text.outline ? text.outline.width / 2 : 0) + (shadow?.kind === 'hard' ? HARD_SHADOW : 0));
+  const padding = Math.ceil(unit * Math.max(background ? 0.032 : 0.05, reach));
   const widest = frameWidth * 0.88;
   const motion = getMotionOf(text);
   // There has to be room for the letters where they are the farthest apart
@@ -311,68 +390,130 @@ export const drawTitle = (text: TitleText, frameWidth: number, frameHeight: numb
   canvas.width = Math.ceil(width + padding * 2);
   canvas.height = Math.ceil(height + padding * 2);
 
+  const tops = blocks.reduce<number[]>((all, { lines, leading, gap }) => [...all, all[all.length - 1] + lines.length * leading + gap], [padding]);
+  const drawn: DrawnTitle = {
+    canvas,
+    width: canvas.width / frameWidth,
+    height: canvas.height / frameHeight,
+    words: { rows: blocks.map(({ size }, order) => ({ isTitle: texts[order].line === design.title, top: tops[order] / unit, size: size / unit })), padding: padding / unit },
+  };
   if (shown <= 0) {
-    return { canvas, width: canvas.width / frameWidth, height: canvas.height / frameHeight };
+    return drawn;
   }
-  if (backing === 'box') {
-    context.fillStyle = isDark(color) ? (design.box ?? LIGHT_BOX) : DARK_BOX;
+  if (background) {
+    context.fillStyle = toPaint(background.color, background.opacity);
     context.beginPath();
-    context.roundRect(0, 0, canvas.width, canvas.height, unit * 0.014);
+    context.roundRect(0, 0, canvas.width, canvas.height, unit * background.round);
     context.fill();
   }
   context.textBaseline = 'alphabetic';
   context.lineJoin = 'round';
-  let y = padding;
   let left = shown;
   const paint = design.isMetal ? makeMetal(context, color, canvas.width, canvas.height) : color;
-  blocks.forEach(({ line, size, room, lines, leading, gap }) => {
+  // The tube of a neon light is almost white
+  const fillPaint = shadow?.kind === 'glow' ? `color-mix(in srgb, ${color} 35%, white)` : paint;
+  const written = blocks.map(({ line, size, room, lines, leading }, order) => {
     context.font = getFont(line, size);
     const placed: { letter: string; x: number; y: number; part: number }[] = [];
-    lines.forEach((letters) => {
-      let x = padding + (design.align === 'left' ? 0 : (width - measure(context, letters, room)) / 2);
+    const underlines: { x: number; y: number; width: number; height: number }[] = [];
+    lines.forEach((letters, row) => {
+      const spare = width - measure(context, letters, room);
+      let x = padding + (align === 'left' ? 0 : align === 'right' ? spare : spare / 2);
+      const start = x;
+      let end = x;
+      const down = tops[order] + row * leading + leading * 0.5 + size * 0.36;
       letters.forEach((letter) => {
+        const letterWidth = context.measureText(letter).width;
         if (left > 0) {
-          placed.push({ letter, x, y: y + leading * 0.5 + size * 0.36, part: motion === 'letters' ? clamp(left / FADING, 0, 1) : 1 });
+          placed.push({ letter, x, y: down, part: motion === 'letters' ? clamp(left / FADING, 0, 1) : 1 });
+          end = x + letterWidth;
         }
         left -= letter.trim() ? 1 : 0;
-        x += context.measureText(letter).width + room;
+        x += letterWidth + room;
       });
-      y += leading;
+      if (isUnderlined && end > start) {
+        underlines.push({ x: start, y: down + size * UNDERLINE.down, width: end - start, height: Math.max(1, size * UNDERLINE.height) });
+      }
     });
-    const fill = () =>
-      placed.forEach(({ letter, x, y: down, part }) => {
-        context.globalAlpha = part;
-        context.fillText(letter, x, down);
+    const each = (target: CanvasRenderingContext2D, write: (letter: string, x: number, y: number) => void) => {
+      target.font = getFont(line, size);
+      placed.forEach(({ letter, x, y, part }) => {
+        target.globalAlpha = part;
+        write(letter, x, y);
       });
-    context.fillStyle = paint;
-    if (backing === 'shadow') {
-      context.shadowColor = isDark(color) ? 'rgb(255 255 255 / 0.5)' : 'rgb(0 0 0 / 0.45)';
-      context.shadowBlur = Math.max(2, unit * 0.014);
-      context.shadowOffsetY = unit * 0.003;
-    }
-    if (backing === 'outline') {
-      context.strokeStyle = isDark(color) ? '#ffffff' : 'rgb(0 0 0 / 0.88)';
-      context.lineWidth = Math.max(2, size * 0.13);
-      placed.forEach(({ letter, x, y: down, part }) => {
-        context.globalAlpha = part;
-        context.strokeText(letter, x, down);
-      });
-    }
-    if (backing === 'glow') {
-      context.shadowColor = color;
-      [0.045, 0.02].forEach((reach) => {
-        context.shadowBlur = unit * reach;
-        fill();
-      });
-      // The tube itself is almost white
-      context.shadowBlur = unit * 0.006;
-      context.fillStyle = `color-mix(in srgb, ${color} 35%, white)`;
-    }
-    fill();
-    context.globalAlpha = 1;
-    y += gap;
+      target.globalAlpha = 1;
+    };
+    return {
+      size,
+      fill: (target: CanvasRenderingContext2D) => {
+        each(target, (...letter) => target.fillText(...letter));
+        underlines.forEach((under) => target.fillRect(under.x, under.y, under.width, under.height));
+      },
+      stroke: (target: CanvasRenderingContext2D) => {
+        each(target, (...letter) => target.strokeText(...letter));
+        underlines.forEach((under) => target.strokeRect(under.x, under.y, under.width, under.height));
+      },
+    };
   });
-  return { canvas, width: canvas.width / frameWidth, height: canvas.height / frameHeight };
+  const setShadow = (blur: number, across = 0, down = 0) => {
+    context.shadowColor = shadow ? toPaint(shadow.color, shadow.opacity) : 'transparent';
+    Object.assign(context, { shadowBlur: blur, shadowOffsetX: across, shadowOffsetY: down });
+  };
+  /** Draws the same several times, once for each part of the shadow. */
+  const drawLit = (draw: (isLast: boolean) => void) => {
+    if (shadow?.kind === 'glow') {
+      [0.045, 0.02, 0.006].forEach((part, index) => {
+        setShadow(unit * part);
+        draw(index === 2);
+      });
+      return;
+    }
+    if (shadow?.kind === 'hard') {
+      const away = unit * largest * HARD_SHADOW;
+      setShadow(0, away, away);
+    } else if (shadow) {
+      setShadow(Math.max(2, unit * 0.014), 0, unit * 0.003);
+    }
+    draw(true);
+  };
+
+  if (!text.outline && !text.shadow) {
+    written.forEach(({ size, fill, stroke }) => {
+      if (outline) {
+        context.strokeStyle = toPaint(outline.color, outline.opacity);
+        context.lineWidth = Math.max(2, size * outline.width);
+        setShadow(0);
+        stroke(context);
+      }
+      drawLit((isLast) => {
+        context.fillStyle = isLast ? fillPaint : paint;
+        fill(context);
+      });
+    });
+    return drawn;
+  }
+  // As one picture, so letters next to each other don't throw their shadow or outline on each other
+  const words = makeSame(canvas);
+  const around = outline && makeSame(canvas);
+  if (!words.context) {
+    return drawn;
+  }
+  if (outline && around?.context) {
+    const target = around.context;
+    target.strokeStyle = outline.color;
+    target.fillStyle = outline.color;
+    written.forEach(({ size, stroke }) => {
+      target.lineWidth = Math.max(2, size * outline.width);
+      stroke(target);
+    });
+    words.context.globalAlpha = outline.opacity;
+    words.context.drawImage(around.canvas, 0, 0);
+    words.context.globalAlpha = 1;
+  }
+  words.context.fillStyle = fillPaint;
+  written.forEach(({ fill }) => fill(words.context!));
+  drawLit(() => context.drawImage(words.canvas, 0, 0));
+  return drawn;
 };
 
 const COME_IN = 0.7;
@@ -389,16 +530,41 @@ const WORDS = 4;
 
 const countLetters = (text: string): number => [...text.replace(/\s/g, '')].length;
 
+const isWritten = (motion: TitleMotion): boolean => motion === 'type' || motion === 'words' || motion === 'fast' || motion === 'letters';
+
+/** What someone can choose for the time, in seconds. */
+export const MOVE_TIMES = { min: 0.1, max: 3 };
+/** How much of a title these can take at most, so it's never on its way in and out at once. */
+export const MOST_COMING = 0.6;
+export const MOST_GOING = 0.4;
+
+const getUsualComeTime = ({ title, subtitle }: TitleText, motion: TitleMotion, duration: number): number => {
+  if (isWritten(motion)) {
+    const words = `${title.trim()} ${subtitle.trim()}`.trim().split(/\s+/);
+    // Everyone needs some time to read it once it's all there
+    return Math.min(duration * 0.5, motion === 'words' ? words.length / WORDS : countLetters(words.join('')) / (motion === 'fast' ? FAST_LETTERS : LETTERS));
+  }
+  if (motion === 'slam') {
+    return Math.min(SLAM, duration / 4);
+  }
+  return Math.min(motion === 'slow' || motion === 'drift' ? 1.8 : motion === 'focus' ? 1.1 : COME_IN, duration / 3);
+};
+
+/** How long a title takes to come in, in seconds. */
+export const getComeTime = (text: TitleText, motion: TitleMotion, duration: number): number =>
+  text.comeTime === undefined ? getUsualComeTime(text, motion, duration) : Math.min(text.comeTime, duration * MOST_COMING);
+
+/** How long a title takes to go away, in seconds. */
+export const getAwayTime = ({ awayTime }: TitleText, duration: number): number => (awayTime === undefined ? Math.min(GO_AWAY, duration / 3) : Math.min(awayTime, duration * MOST_GOING));
+
 /** How many letters a title shows already, or undefined when all of them come together. */
-export const countShown = ({ title, subtitle }: TitleText, motion: TitleMotion, seconds: number, duration: number): number | undefined => {
-  if (motion !== 'type' && motion !== 'words' && motion !== 'fast' && motion !== 'letters') {
+export const countShown = (text: TitleText, motion: TitleMotion, seconds: number, duration: number): number | undefined => {
+  if (!isWritten(motion)) {
     return undefined;
   }
-  const words = `${title.trim()} ${subtitle.trim()}`.trim().split(/\s+/);
+  const words = `${text.title.trim()} ${text.subtitle.trim()}`.trim().split(/\s+/);
   const letters = countLetters(words.join(''));
-  // Everyone needs some time to read it once it's all there
-  const time = Math.min(duration * 0.5, motion === 'words' ? words.length / WORDS : letters / (motion === 'fast' ? FAST_LETTERS : LETTERS));
-  const part = clamp(seconds / Math.max(time, 0.01), 0, 1);
+  const part = clamp(seconds / Math.max(getComeTime(text, motion, duration), 0.01), 0, 1);
   if (part === 1) {
     return undefined;
   }
@@ -422,15 +588,14 @@ export interface TitleMoment {
 }
 
 /** How a title looks at a moment. Times are in seconds. */
-export const getTitleMotion = (motion: TitleMotion, seconds: number, duration: number, away: TitleAway = 'soft'): TitleMoment => {
-  const isSlow = motion === 'slow' || motion === 'drift';
-  const comes = ease(seconds / Math.min(isSlow ? 1.8 : motion === 'focus' ? 1.1 : COME_IN, duration / 3));
-  const goes = away === 'cut' ? 1 : clamp((duration - seconds) / Math.min(GO_AWAY, duration / 3), 0, 1);
-  const isWritten = motion === 'type' || motion === 'words' || motion === 'fast' || motion === 'letters';
+export const getTitleMotion = (text: TitleText, motion: TitleMotion, away: TitleAway, seconds: number, duration: number): TitleMoment => {
+  const comeTime = getComeTime(text, motion, duration);
+  const comes = ease(seconds / comeTime);
+  const goes = away === 'cut' ? 1 : clamp((duration - seconds) / getAwayTime(text, duration), 0, 1);
   const through = seconds / duration;
   // It falls faster and faster, and goes on growing a little once it's there
-  const slam = clamp(seconds / Math.min(SLAM, duration / 4), 0, 1) ** 2;
-  const getComing = (): number => (motion === 'none' || isWritten ? 1 : motion === 'slam' ? 0.25 + 0.75 * slam : comes);
+  const slam = clamp(seconds / comeTime, 0, 1) ** 2;
+  const getComing = (): number => (motion === 'none' || isWritten(motion) ? 1 : motion === 'slam' ? 0.25 + 0.75 * slam : comes);
   const getZoom = (): number => {
     switch (motion) {
       case 'open':

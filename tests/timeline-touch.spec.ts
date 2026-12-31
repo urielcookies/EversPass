@@ -34,8 +34,8 @@ const addTitles = async (page: Page, ...titles: string[]) => {
   await openTab(page, 'Edit');
   for (const words of titles) {
     await page.getByRole('button', { name: /^Title/ }).first().click();
-    await page.getByRole('dialog').getByRole('textbox', { name: 'Title', exact: true }).fill(words);
-    await page.getByRole('dialog').getByRole('button', { name: /^(Add it|Done)$/ }).click();
+    await page.getByRole('textbox', { name: /^(Title|Write your title)$/ }).fill(words);
+    await page.getByRole('button', { name: /^(Add it|Done)$/ }).click();
     await expect(getClips(page, words)).toHaveCount(1);
     await page.getByRole('button', { name: 'Select nothing' }).click();
   }

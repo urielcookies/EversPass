@@ -5,8 +5,10 @@ import { usePageText } from '@/i18n/usePageText';
 import { DATE_KINDS, FIELD_NAMES, FIELD_WORDS, fillWords, formatDate, hasField, type DateKind, type FieldName, type Filmed, type HourKind, type TemplateFormat } from '@/lib/videoEditor/titleTemplates';
 import type { TitleText } from '@/lib/videoEditor/types';
 import { Chips } from './controls';
-import { FIELD_CLASS } from './TitleDialog';
 import TitlePreview from './TitlePreview';
+
+const FIELD_CLASS =
+  'w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950';
 
 const FIELD_LABELS: Record<FieldName, string> = { date: 'Date', time: 'Time', zone: 'Time zone', camera: 'Camera' };
 type Line = 'title' | 'subtitle';
