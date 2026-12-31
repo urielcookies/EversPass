@@ -76,6 +76,27 @@ const EDIT_PARTS = ['title', 'speed', 'freeze', 'moment', 'transition', 'positio
 export type ValuePart = (typeof COLOR_PARTS)[number] | (typeof EDIT_PARTS)[number];
 export const VALUE_PAGES: Record<'edit' | 'color', readonly ValuePart[]> = { edit: EDIT_PARTS, color: COLOR_PARTS };
 
+/** The values of tools that can be turned off, and whether a clip uses them. */
+const PART_TOOLS: Partial<Record<ValuePart, { tool: string; isUsed: (clip: Clip) => boolean }>> = {
+  moment: { tool: 'Other moment', isUsed: () => false },
+  crop: { tool: 'Crop', isUsed: ({ crop, keys }) => crop !== undefined || ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some((name) => name in (keys ?? {})) },
+  blur: { tool: 'Blur', isUsed: ({ blur, keys }) => Boolean(blur) || keys?.blur !== undefined },
+  zoom: { tool: 'Zoom', isUsed: ({ zoom }) => zoom !== undefined },
+  effect: { tool: 'Effects', isUsed: ({ effect }) => effect !== undefined },
+  steady: { tool: 'Shaky video', isUsed: ({ steady }) => steady !== undefined },
+  keep: { tool: 'Keep in place', isUsed: ({ keep }) => keep !== undefined },
+  graph: { tool: 'Light graph', isUsed: () => false },
+  copy: { tool: 'Copy color', isUsed: () => false },
+  grain: { tool: 'Less grain', isUsed: ({ grade }) => Boolean(grade?.clean) },
+};
+
+/** Without the ones of tools that are turned off. What a clip uses still shows, so it can be changed. */
+export const getShownParts = (parts: readonly ValuePart[], clip: Clip | undefined, hiddenTools: readonly string[]): ValuePart[] =>
+  parts.filter((part) => {
+    const owner = PART_TOOLS[part];
+    return !owner || !hiddenTools.includes(owner.tool) || (clip !== undefined && owner.isUsed(clip));
+  });
+
 const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Lighter copies', full: 'Originals' };
 
 const toTime = (value: number): string => `${value.toFixed(1)}s`;

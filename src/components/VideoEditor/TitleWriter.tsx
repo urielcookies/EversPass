@@ -30,7 +30,7 @@ const ENOUGH_HEIGHT = 135;
 const ROW = { min: 28, max: 44 };
 
 /** What the keyboard leaves of the screen. Only the browser knows where that is. */
-const useFreeScreen = (): { place: CSSProperties; row: number; isTight: boolean } => {
+export const useFreeScreen = (): { place: CSSProperties; row: number; isTight: boolean } => {
   const [free, setFree] = useState<{ top: number; height: number } | null>(null);
   useEffect(() => {
     const view = window.visualViewport;

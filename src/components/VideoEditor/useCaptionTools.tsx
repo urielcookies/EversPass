@@ -229,7 +229,7 @@ const NEARLY = 0.05;
 
 interface SwitchRowProps {
   name: string;
-  hint: string;
+  hint?: string;
   icon: LucideIcon;
   isChecked: boolean;
   isDisabled?: boolean;
@@ -251,7 +251,7 @@ export const SwitchRow = ({ name, hint, icon: Icon, isChecked, isDisabled, needs
     <Icon className="h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden />
     <span className="min-w-0 flex-1">
       <span className="block font-semibold leading-tight">{name}</span>
-      <span className="block text-sm text-slate-600 dark:text-slate-400">{hint}</span>
+      {hint && <span className="block text-sm text-slate-600 dark:text-slate-400">{hint}</span>}
     </span>
     <span aria-hidden className="flex h-7 w-12 shrink-0 rounded-full bg-slate-300 p-0.5 transition-colors group-aria-checked:bg-sky-600 dark:bg-slate-700 dark:group-aria-checked:bg-sky-600">
       <span className="h-6 w-6 rounded-full bg-white transition-transform group-aria-checked:translate-x-5" />

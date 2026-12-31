@@ -1,3 +1,4 @@
+import { useStore } from '@nanostores/react';
 import { useRef, useState, type ReactNode } from 'react';
 import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
@@ -16,11 +17,12 @@ import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { findUsedStyle, VIDEO_STYLES, type StyledVideo } from '@/lib/videoEditor/styles';
 import { changeAt, followPath, holdAt, makeMove } from '@/lib/videoEditor/moves';
+import { $hiddenTools } from '@/lib/videoEditor/toolChoice';
 import { addTitle, changeClip, changesSound, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, NO_END, resetClip, setMoment, setRamp, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
 import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type RampPoint, type StickerLoop, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, TRAY_ROW, type Tool } from './controls';
-import Inspector, { VALUE_PAGES, type ValuePart } from './Inspector';
+import Inspector, { getShownParts, VALUE_PAGES, type ValuePart } from './Inspector';
 import ShortenDialog from './ShortenDialog';
 import SongPartDialog from './SongPartDialog';
 import StickerDialog from './StickerDialog';
@@ -514,6 +516,9 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
 
   const { isPro } = options;
+  const hiddenTools = useStore($hiddenTools);
+  /** Without the ones someone turned off. */
+  const withoutHidden = <T extends Tool>(items: T[]): T[] => items.filter(({ label }) => !hiddenTools.includes(label));
   const reset = (clip: Clip) => {
     change((current) => resetClip(current, clip.id));
     onMessage(clip.camera?.id ? 'This clip is back to normal. Its cuts and its camera LUT stayed. Undo brings your changes back.' : 'This clip is back to normal. Its cuts stayed. Undo brings your changes back.');
@@ -598,7 +603,8 @@ export const useEditTools = (options: EditToolsOptions) => {
       ],
     };
   };
-  const simple = getSimpleTools();
+  const allSimple = getSimpleTools();
+  const simple = { main: withoutHidden(allSimple.main), more: withoutHidden(allSimple.more) };
   /** Next to the video there's room for all of a clip's tools. */
   const simpleTools = options.hasList && selected ? [...simple.main.filter((tool) => tool !== moreTool && tool !== deleteTool), ...simple.more, ...(simple.main.includes(deleteTool) ? [deleteTool] : [])] : simple.main;
 
@@ -1094,7 +1100,9 @@ export const useEditTools = (options: EditToolsOptions) => {
           onSelect(null);
         }
       : null,
-    tools: tools[page],
+    tools: withoutHidden(tools[page]),
+    /** Also the ones that are turned off or in More. */
+    allTools: page === 'edit' && !isPro ? [...allSimple.main, ...allSimple.more] : tools[page],
     tray: activeTray,
     /** What is open, to open it again the next time. */
     trayName: hasValues ? (shownPart.part ?? undefined) : opened ? (tray ?? undefined) : page === 'color' ? color.trayName : page === 'edit' ? titles.trayName : undefined,
@@ -1103,7 +1111,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     showPart: (part: ValuePart) => shownPart.show([part]),
     chooseMoment,
     finishMoment,
-    values: hasValues ? showValues(VALUE_PAGES[page === 'color' ? 'color' : 'edit']) : null,
+    values: hasValues ? showValues(getShownParts(VALUE_PAGES[page === 'color' ? 'color' : 'edit'], selected, hiddenTools)) : null,
     openLength: () => {
       setTab('edit');
       showTray('length');

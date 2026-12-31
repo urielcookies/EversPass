@@ -18,6 +18,7 @@ import {
   Play,
   Plus,
   Redo2,
+  Search,
   SquareSplitHorizontal,
   Timer,
   Trash2,
@@ -138,6 +139,7 @@ import TapCuts from './TapCuts';
 import TimelineView, { type TimelineHandle } from './Timeline';
 import TitleLength from './TitleLength';
 import ToolTabs, { type ToolTab } from './ToolTabs';
+import { useToolSearch } from './useToolSearch';
 import TurnNote from './TurnNote';
 import { $chosenStep, USUAL_EDGE } from './ColorSteps';
 import type { ValuePart } from './Inspector';
@@ -1815,10 +1817,34 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   useEffect(() => {
     if (askedTool && editTools.page === 'edit') {
       setAskedTool(null);
-      editTools.tools.find(({ label }) => label === askedTool)?.onClick();
+      editTools.allTools.find(({ label }) => label === askedTool)?.onClick();
     }
   }, [askedTool, editTools.page, editTools.tools]);
   const tabs = { page: editTools.page, canExport: length > 0 && progress === null, onTab: pressTab };
+  const { openSearch, searchDialog } = useToolSearch({
+    timeline,
+    byId,
+    selected,
+    isSimple,
+    isCompact,
+    page: editTools.page,
+    // In the simple mode it's only above the timeline
+    tools: [...editTools.allTools, { label: 'Split', icon: SquareSplitHorizontal, onClick: split, isDisabled: isEmpty }],
+    canExport: tabs.canExport,
+    getTime,
+    onSeek: (time) => player?.seek(time),
+    onSelect: select,
+    onTab: (tab) => {
+      if (tab === 'export') {
+        openExport();
+      } else {
+        editTools.setTab(tab);
+        setWantsMoreRoom(false);
+      }
+    },
+    onPro: () => void chooseMode('pro'),
+    onMessage: setMessage,
+  });
 
   const mediaList = {
     media,
@@ -2000,6 +2026,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     <>
       {iconButton('Undo', Undo2, undoStep, { isDisabled: !canUndo && !canPutBack })}
       {iconButton('Redo', Redo2, redo, { isDisabled: !canRedo })}
+      {iconButton('Find a tool', Search, openSearch)}
     </>
   );
   const splitButton = barButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: isCompact ? undefined : 'S' });
@@ -2521,6 +2548,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
         />
       )}
       {editTools.dialogs}
+      {searchDialog}
       {isBeatOpen && (
         <BeatDialog
           song={song}
