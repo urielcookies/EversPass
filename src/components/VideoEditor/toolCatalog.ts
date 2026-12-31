@@ -55,7 +55,7 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Crop', icon: Crop, page: 'edit', ...pro('clip'), isOptional: true, words: 'cut edges trim recortar recorte bordes' },
   { name: 'Opacity and fades', icon: Moon, page: 'edit', ...pro('clip'), words: 'keyframe point fotograma clave transparent transparency fade in out transparencia desvanecer opacidad' },
   { name: 'Blur', icon: Droplets, page: 'edit', ...pro('clip', 'title'), isOptional: true, words: 'soft out of focus hide desenfoque borroso difuminar' },
-  { name: 'Zoom', icon: ZoomIn, page: 'edit', ...pro('clip'), isOptional: true, words: 'closer ken burns pan acercar alejar' },
+  { name: 'Zoom', icon: ZoomIn, page: 'edit', ...pro('clip'), isOptional: true, words: 'closer ken burns pan dynamic frame start end acercar alejar dinamico cuadro inicio final' },
   { name: 'Movement', icon: Route, page: 'edit', needs: ['clip', 'title'], pro: ['clip'], words: 'keyframe point fotograma clave animate animation path movimiento animar animacion puntos clave' },
   { name: 'Effects', icon: WandSparkles, page: 'edit', ...pro('clip'), isOptional: true, words: 'effect shake flash efectos' },
   { name: 'Keep in place', icon: Crosshair, page: 'edit', ...pro('clip'), isOptional: true, words: 'track follow object center seguir objeto centrar mantener' },

@@ -42,6 +42,7 @@ import { useSpeeds } from './useSpeeds';
 import { useAlignTool } from './useAlignTool';
 import { useImproveTools } from './useImproveTools';
 import { useTitleTools } from './useTitleTools';
+import { useZoomFrames } from './useZoomFrames';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 /** The track is null for a new one above the others, and missing where any with room will do. */
@@ -332,6 +333,14 @@ export const useEditTools = (options: EditToolsOptions) => {
     player?.seek(clip.start);
     void player?.play();
   };
+  const zoomFrames = useZoomFrames({
+    timeline,
+    clip: target,
+    media: target && byId[target.mediaId],
+    player,
+    isShown: page === 'edit' && (hasValues || tray === 'zoom'),
+    onSave: showMove,
+  });
   const editTitle = () => (selected?.text?.sticker ? setIsSticking('edit') : setIsWriting('edit'));
   const behindTools: HintedTool[] = options.onBehind
     ? [{ label: 'Behind something', icon: SendToBack, hint: selected?.behind && !isBehindThroughout(timeline, selected) ? 'A part is in front again' : 'Someone stays in front', onClick: options.onBehind, isOn: selected?.behind ? true : undefined, needsInternet: options.isFollowingAway }]
@@ -473,6 +482,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           onSeek={(to) => player?.seek(to)}
           onMove={chooseMove}
           onLoop={setLoop}
+          zoomFrames={zoomFrames}
           media={selected && byId[selected.mediaId]}
           isMain={selected?.trackId === VIDEO_TRACK_ID}
           onChange={change}
@@ -952,7 +962,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       return rowTrays[tray]();
     }
     const isWholeFade = tray === 'fades' && !selected;
-    const ready = (tray === 'zoom' || isWholeFade) && rowTrays[tray]();
+    const ready = ((tray === 'zoom' && !zoomFrames.isOpen) || isWholeFade) && rowTrays[tray]();
     const hasNoOpacity = tray === 'fades' && (!selected || isHeardOnly(selected));
     return {
       title: t(hasNoOpacity ? 'Fades' : VALUE_TRAYS[tray].title),
@@ -1129,6 +1139,8 @@ export const useEditTools = (options: EditToolsOptions) => {
       titleSpotRef.current = spot;
       setIsWriting('new');
     },
+    /** Lies over the preview while someone chooses the frames of a zoom. */
+    zoomFrames: zoomFrames.onVideo,
     /** What to do with a path, while someone should draw one. */
     onPath: pathId ? drawPath : null,
     cancelPath: () => setPathId(null),

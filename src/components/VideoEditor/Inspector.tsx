@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { isEqual, round } from 'lodash-es';
 import { Diamond } from 'lucide-react';
 import { useStore } from '@nanostores/react';
@@ -63,6 +63,8 @@ interface InspectorProps {
   onSeek: (time: number) => void;
   onMove: (clip: Clip, move: MoveId | null) => void;
   onLoop: (clip: Clip, loop: StickerLoop | null) => void;
+  /** Zooms from one part of the picture to another. While that is open, nothing else shows with it. */
+  zoomFrames: { isOpen: boolean; panel: ReactNode };
   /** Where the video shows, to draw a graph of its light. */
   getCanvas: () => HTMLCanvasElement | null;
   parts: readonly ValuePart[];
@@ -107,7 +109,7 @@ const LONGER_THAN_CLIP = "It can't be longer than the clip, {count} seconds.";
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, isFollowingAway, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, getCanvas, parts }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, isFollowingAway, color, improve, onSeparate, onPickPart, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, onLoop, zoomFrames, getCanvas, parts }: InspectorProps) => {
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
@@ -302,7 +304,8 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       )}
       {shows('zoom') && hasPicture && (
         <Section part="zoom" title={t('Zoom')}>
-          {hasPointZoom ? (
+          {zoomFrames.panel}
+          {zoomFrames.isOpen ? null : hasPointZoom ? (
             <SlowMoves onChoose={(move) => changeNow((now) => makeSlowMove(now, move, ratio, SHAPE_RATIOS[timeline.shape]))} />
           ) : (
             <>

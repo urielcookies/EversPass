@@ -911,3 +911,57 @@ test('the full screen button hides the browser in the pro mode and brings it bac
   await page.getByRole('button', { name: 'All projects', exact: true }).click();
   await expect.poll(isFull).toBe(false);
 });
+
+test('a zoom goes from one frame of the picture to another', async ({ page }, info) => {
+  // Zoom is one of the tools of the pro mode, which upright screens don't have
+  test.skip(['phone', 'tablet'].includes(info.project.name));
+  await makeVideo(page, 'clip.mp4');
+  const pro = page.getByRole('button', { name: 'Pro', exact: true });
+  if ((await pro.getAttribute('aria-pressed')) !== 'true') {
+    await pro.click();
+  }
+  await getClips(page, 'clip.mp4').first().click();
+  const openZoom = async () => {
+    await page.getByRole('button', { name: 'Find a tool' }).click();
+    await page.getByRole('textbox', { name: 'Find a tool' }).fill('dynamic zoom');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'From one frame to another' }).click();
+  };
+  const frames = page.locator('[data-zoom-frames]');
+  const end = frames.getByRole('group', { name: 'Frame: At the end' });
+  const getPlace = async () => {
+    const [all, box] = [await frames.boundingBox(), await end.boundingBox()];
+    return { left: (box!.x - all!.x) / all!.width, top: (box!.y - all!.y) / all!.height, width: box!.width / all!.width };
+  };
+
+  // Escape forgets the frames, but not the clip
+  await openZoom();
+  await expect(frames).toBeVisible();
+  await expect(page.locator('[data-frames-panel]').getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 0.9 });
+  await page.keyboard.press('Escape');
+  await expect(frames).toBeHidden();
+  await page.getByRole('button', { name: 'From one frame to another' }).click();
+
+  // Far past the corner, where it has to stop at the edge
+  const box = (await end.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 2, box.y + box.height * 2, { steps: 6 });
+  await page.mouse.up();
+  const chosen = await getPlace();
+  expect(chosen.left + chosen.width).toBeCloseTo(1, 1);
+  expect(chosen.width).toBeCloseTo(1 / 1.4, 1);
+  await page.locator('[data-frames-panel]').getByRole('button', { name: 'Done' }).click();
+  await expect(frames).toBeHidden();
+
+  // They are kept as keyframes, so they are the same after a reload
+  await waitForSave(page);
+  await page.reload();
+  await getClips(page, 'clip.mp4').first().click();
+  await openZoom();
+  await expect(page.getByText('This replaces the zoom and movement this clip has now.')).toBeVisible();
+  const kept = await getPlace();
+  expect(kept.left).toBeCloseTo(chosen.left, 2);
+  expect(kept.top).toBeCloseTo(chosen.top, 2);
+  expect(kept.width).toBeCloseTo(chosen.width, 2);
+});

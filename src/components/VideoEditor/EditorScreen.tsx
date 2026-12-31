@@ -2259,6 +2259,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
                 <LayerBox clip={guide.titleClip} media={undefined} ratio={ratio} onChange={guide.moveTitle} onDone={endStep} onEdit={null} written={guide.written} />
               )}
               {guide.cover}
+              {!isPlaying && !hidesTools && editTools.zoomFrames}
               {editTools.onPath && !hidesTools && <PathDrawer onDone={editTools.onPath} onCancel={editTools.cancelPath} />}
             </div>
           </div>

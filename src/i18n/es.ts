@@ -2089,4 +2089,9 @@ export const es: Record<string, string> = {
   'Main menu': 'Menú principal',
   'Full screen': 'Pantalla completa',
   'Leave full screen': 'Salir de pantalla completa',
+  'From one frame to another': 'De un cuadro a otro',
+  'Drag the two frames on the video. The clip moves softly from one to the other.': 'Arrastra los dos cuadros en el video. El clip se mueve suavemente de uno al otro.',
+  'Frame: {name}': 'Cuadro: {name}',
+  'Swap': 'Intercambiar',
+  'This replaces the zoom and movement this clip has now.': 'Esto reemplaza el zoom y el movimiento que tiene este clip ahora.',
 };
