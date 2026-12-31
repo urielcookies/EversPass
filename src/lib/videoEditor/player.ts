@@ -489,6 +489,8 @@ export class Player {
     const mediaTime = toSeconds(getMediaTime(clip, this.time));
     const picture = this.reel?.take(mediaTime, now);
     const photo = this.art.getPhoto(this.getMedia(clip.mediaId));
+    // Before anything is drawn, or a transition would begin with one picture of only the new clip
+    this.layers.play(this.timeline, clip, this.time, now);
     if (needsScene(this.timeline, clip, this.time, this.getMedia(clip.mediaId))) {
       const { current = null } = this.reel ?? {};
       this.showScene(clip, photo ?? (current && fromCopy(current)), now);
@@ -497,7 +499,6 @@ export class Player {
     } else if (!this.reel) {
       this.painter.clear();
     }
-    this.layers.play(this.timeline, clip, this.time, now);
     if (this.reel && this.reel.getDelay(mediaTime) / getSpeedAt(clip, this.time) > MAX_DELAY) {
       this.reel.close();
       // It would be waiting for the decoder in front of this one
@@ -521,15 +522,15 @@ export class Player {
 
   /** Everything at once: the video, what's on top of it, looks and titles. */
   private showScene(clip: Clip | undefined, main: ScenePicture | null, now: number): void {
+    if (!clip) {
+      this.layers.play(this.timeline, clip, this.time, now);
+    }
     const before = clip && getDissolve(this.timeline, clip)?.before;
     this.compose(this.timeline, clip, this.time, {
       main,
       tail: (before && this.art.getPhoto(this.getMedia(before.mediaId))) ?? this.layers.getPlayingTail(clip),
       getLayer: ({ id, mediaId }) => this.art.getPhoto(this.getMedia(mediaId)) ?? this.layers.getPlaying(id),
     });
-    if (!clip) {
-      this.layers.play(this.timeline, clip, this.time, now);
-    }
   }
 
   private compose(timeline: Timeline, main: Clip | undefined, time: number, sources: Omit<SceneSources, 'getMedia'>): void {
