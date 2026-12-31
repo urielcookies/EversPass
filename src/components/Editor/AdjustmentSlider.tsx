@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { clamp } from 'lodash-es';
 import { useFingerSlide } from '@/components/VideoEditor/controls';
+import Dial from '@/components/VideoEditor/Dial';
 import { usePageText } from '@/i18n/usePageText';
 import type { SliderConfig } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
@@ -84,10 +85,15 @@ const smallThumbClass =
 const largeThumbClass =
   '[&::-moz-range-thumb]:h-7 [&::-moz-range-thumb]:w-7 [&::-webkit-slider-thumb]:h-7 [&::-webkit-slider-thumb]:w-7';
 
-const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: AdjustmentSliderProps) => {
+interface ColorBarProps extends AdjustmentSliderProps {
+  inputId: string;
+  /** Its colors show what someone gets there, which a dial can't. */
+  track: string;
+}
+
+const ColorBar = ({ config, value, name, onChange, isBare = false, inputId, track }: ColorBarProps) => {
   const { t } = usePageText('editor');
-  const { key, label, min, max, step, track } = config;
-  const inputId = useId();
+  const { key, label, min, max, step } = config;
 
   const isShiftHeldRef = useRef(false);
   const rawRef = useRef(value);
@@ -116,27 +122,20 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
   const finger = useFingerSlide(value, handleSlide);
 
   const zero = ((0 - min) / (max - min)) * 100;
-  const position = ((value - min) / (max - min)) * 100;
 
-  const slider = (
+  return (
     <div className={cn('relative', isBare ? 'h-11' : 'h-8 lg:[@media(pointer:coarse)]:h-10')}>
       {/* Inset by half the thumb, so the fill always ends under its center. */}
       <div
         className={cn('pointer-events-none absolute top-1/2 -translate-y-1/2', isBare ? 'inset-x-3.5' : 'inset-x-2 lg:[@media(pointer:coarse)]:inset-x-3')}
       >
         <div
-          className={cn('-mx-2 rounded-full', track ? 'h-[5px]' : 'h-[3px] bg-slate-300 dark:bg-slate-700')}
+          className="-mx-2 h-[5px] rounded-full"
           style={{ background: track }}
         />
-        {!track && (
-          <div
-            className="absolute inset-y-0 bg-sky-500"
-            style={{ left: `${Math.min(zero, position)}%`, width: `${Math.abs(position - zero)}%` }}
-          />
-        )}
         {min < 0 && (
           <div
-            className={cn('absolute -inset-y-1 w-px -translate-x-1/2', track ? 'bg-slate-500' : 'bg-slate-400 dark:bg-slate-500')}
+            className="absolute -inset-y-1 w-px -translate-x-1/2 bg-slate-500"
             style={{ left: `${zero}%` }}
           />
         )}
@@ -176,6 +175,34 @@ const AdjustmentSlider = ({ config, value, name, onChange, isBare = false }: Adj
         )}
       />
     </div>
+  );
+};
+
+/** The undo step begins when it's pressed, so nothing has to happen when it stops. */
+const noStep = () => undefined;
+
+const AdjustmentSlider = (props: AdjustmentSliderProps) => {
+  const { config, value, name, onChange, isBare = false } = props;
+  const { t } = usePageText('editor');
+  const { label, min, max, step, track } = config;
+  const inputId = useId();
+
+  const slider = track ? (
+    <ColorBar {...props} inputId={inputId} track={track} />
+  ) : (
+    <Dial
+      id={inputId}
+      label={name ?? t(label)}
+      text={formatValue(value, config)}
+      value={value}
+      min={min}
+      max={max}
+      step={step}
+      usual={0}
+      onChange={onChange}
+      onDone={noStep}
+      className={cn('h-8 lg:[@media(pointer:coarse)]:h-10', isBare && 'h-11 [@media(pointer:coarse)]:h-11')}
+    />
   );
 
   if (isBare) {

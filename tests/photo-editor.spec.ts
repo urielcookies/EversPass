@@ -183,6 +183,38 @@ test('an edit can be undone and done again', async ({ page }) => {
   await expect(exposure).toHaveValue('1');
 });
 
+test('a dial changes the photo in one undo step, and a double click takes it back', async ({ page }) => {
+  await openPhoto(page);
+  await openTool(page, 'Light');
+  const contrast = getSlider(page, 'Contrast');
+  const pick = page.getByRole('button', { name: 'Contrast', exact: true });
+  if (await pick.isVisible()) {
+    await pick.click();
+  }
+  await expect(contrast).toBeVisible();
+  await page.waitForTimeout(400);
+  const { x, y, width, height } = (await contrast.boundingBox())!;
+  const [middle, down] = [x + width / 2, y + height / 2];
+  await page.mouse.move(middle, down);
+  await page.mouse.down();
+  await page.mouse.move(middle - 60, down, { steps: 6 });
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  const value = Number(await contrast.inputValue());
+  expect(value).toBeGreaterThanOrEqual(6);
+  expect(value).toBeLessThanOrEqual(9);
+  if (process.env.LOOK) {
+    await page.screenshot({ path: `${process.env.LOOK}/photo-dial-${page.viewportSize()!.width}.png` });
+  }
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(contrast).toHaveValue('0');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(contrast).toHaveValue(String(value));
+  await page.waitForTimeout(500);
+  await page.mouse.dblclick(middle, down);
+  await expect(contrast).toHaveValue('0');
+});
+
 test('the photo and its edits are still there after a reload', async ({ page }) => {
   await openPhoto(page);
   await openTool(page, 'Light');

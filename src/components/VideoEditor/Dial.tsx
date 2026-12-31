@@ -4,6 +4,8 @@ import { prefersLessMotion } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 
 export interface DialProps {
+  /** For a label that belongs to it. */
+  id?: string;
   label: string;
   value: number;
   min: number;
@@ -63,7 +65,7 @@ export const useDone = (onDone: () => void): (() => void) => {
 const toTicks = (color: string): string => `linear-gradient(to right, ${color} 1.5px, transparent 1.5px)`;
 
 /** A ruler that moves under a line. It's a slider for keys and screen readers. */
-const Dial = ({ label, value, min, max, step, usual, text, onChange, onDone, className }: DialProps) => {
+const Dial = ({ id, label, value, min, max, step, usual, text, onChange, onDone, className }: DialProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const turnRef = useRef<Turn | null>(null);
   const rollRef = useRef<number | null>(null);
@@ -266,6 +268,7 @@ const Dial = ({ label, value, min, max, step, usual, text, onChange, onDone, cla
       <span aria-hidden className="absolute left-1/2 top-1/2 h-[22px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-950 dark:bg-white" />
       <input
         ref={inputRef}
+        id={id}
         type="range"
         aria-label={label}
         aria-valuetext={text}

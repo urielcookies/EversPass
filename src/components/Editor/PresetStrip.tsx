@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { isEqual } from 'lodash-es';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useFingerSlide } from '@/components/VideoEditor/controls';
+import Dial from '@/components/VideoEditor/Dial';
 import { usePageText } from '@/i18n/usePageText';
 import { renderLooks } from '@/lib/editor/exportImage';
 import { applyStrength, BASIC_PRESETS, FILM_PRESETS, findStrength, type Preset } from '@/lib/editor/presets';
@@ -74,12 +74,12 @@ const PresetStrip = ({
     adjustable && !isUnedited ? (findStrength(adjustable.adjustments, adjustments) ?? 0) : 0;
   const canAdjust = adjustable !== undefined && !isEqual(adjustable.adjustments, DEFAULT_ADJUSTMENTS);
 
-  const finger = useFingerSlide(strength, (event) => {
+  const changeStrength = (next: number) => {
     if (adjustable) {
       setLastUsedId(adjustable.id);
-      onStrengthChange(applyStrength(adjustable.adjustments, event.target.valueAsNumber));
+      onStrengthChange(applyStrength(adjustable.adjustments, next));
     }
-  });
+  };
 
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
@@ -91,28 +91,21 @@ const PresetStrip = ({
   };
 
   const strengthSlider = canAdjust && (
-    <label className="flex w-full items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-      <span className="lg:hidden">{t('Strength')}</span>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        value={strength}
-        aria-label={t('Preset strength')}
-        {...finger}
-        onPointerDown={(event) => {
-          onStepEnd();
-          finger.onPointerDown(event);
-        }}
-        onKeyDown={(event) => {
+    <div className="flex w-full items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+      <span aria-hidden className="lg:hidden">{t('Strength')}</span>
+      <div
+        className="min-w-0 flex-1"
+        onPointerDownCapture={onStepEnd}
+        onKeyDownCapture={(event) => {
           if (!event.repeat) {
             onStepEnd();
           }
         }}
-        className="h-6 min-w-0 flex-1 cursor-pointer touch-pan-y accent-sky-600 dark:[color-scheme:dark]"
-      />
+      >
+        <Dial label={t('Preset strength')} text={`${strength}%`} value={strength} min={0} max={100} step={1} usual={100} onChange={changeStrength} onDone={onStepEnd} />
+      </div>
       <span className="w-8 text-right tabular-nums">{strength}%</span>
-    </label>
+    </div>
   );
 
   return (
