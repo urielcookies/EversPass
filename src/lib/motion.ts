@@ -6,6 +6,9 @@ import { prefersLessMotion } from '@/lib/preferences';
 export const ARRIVE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 /** For things that go from one place to another. */
 export const GLIDE = 'cubic-bezier(0.3, 0, 0.1, 1)';
+/** Like something that is pushed up with a finger: it starts right away, and slows down for a long time. */
+export const RISE = 'cubic-bezier(0.32, 0.72, 0, 1)';
+export const RISE_MS = 440;
 const GLIDE_MS = 420;
 const SHRINK_MS = 200;
 /** The others start moving just before what was removed is gone. */
@@ -21,18 +24,30 @@ const isScreenMoving = (): boolean => document.documentElement.matches(`[${CLOSI
 interface Timing {
   duration?: number;
   delay?: number;
+  easing?: string;
 }
 
 /** Brings something in from how it is described to how it looks normally. */
-export const arrive = (element: Element | null | undefined, from: Keyframe, { duration = 320, delay = 0 }: Timing = {}): void => {
+export const arrive = (element: Element | null | undefined, from: Keyframe, { duration = 320, delay = 0, easing = ARRIVE }: Timing = {}): void => {
   if (element && !prefersLessMotion()) {
-    element.animate([from, {}], { duration, delay, easing: ARRIVE, fill: 'backwards' });
+    element.animate([from, {}], { duration, delay, easing, fill: 'backwards' });
   }
 };
 
 /** The buttons of a row come in one after another, from the side they are on. */
-export const arriveInTurn = (elements: Iterable<Element>, from: Keyframe): void => {
-  [...elements].forEach((element, index) => arrive(element, from, { delay: Math.min(index, 10) * 16 }));
+export const arriveInTurn = (elements: Iterable<Element>, from: Keyframe, timing: Omit<Timing, 'delay'> = {}): void => {
+  [...elements].forEach((element, index) => arrive(element, from, { ...timing, delay: Math.min(index, 10) * 16 }));
+};
+
+/** Lets something glide up into its place whenever it shows something else. */
+export const useRise = (ref: RefObject<HTMLElement | null>, shown: string): void => {
+  const lastRef = useRef(shown);
+  useLayoutEffect(() => {
+    if (lastRef.current !== shown) {
+      lastRef.current = shown;
+      arrive(ref.current, { opacity: 0, transform: 'translateY(20px)' }, { duration: RISE_MS, easing: RISE });
+    }
+  }, [ref, shown]);
 };
 
 interface LeaveOptions {

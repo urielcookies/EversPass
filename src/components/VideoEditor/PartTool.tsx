@@ -1,8 +1,9 @@
-import { useEffect, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { SquareDashedMousePointer, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import type { Point } from '@/lib/videoEditor/behind';
+import { arrive, RISE, RISE_MS, useRise } from '@/lib/motion';
 import { Chips } from './controls';
 import { ToolList, type HintedTool } from './ToolTabs';
 
@@ -106,8 +107,12 @@ interface PartValuesProps {
 /** The light and the color of what was tapped. */
 export const PartValues = ({ title, side, onSide, onAgain, onRemove, children }: PartValuesProps) => {
   const { t } = usePageText();
+  const ref = useRef<HTMLDivElement>(null);
+  const valuesRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => arrive(ref.current, { opacity: 0, transform: 'translateY(20px)' }, { duration: RISE_MS, easing: RISE }), []);
+  useRise(valuesRef, side ?? '');
   return (
-    <div className="space-y-2.5 pb-3">
+    <div ref={ref} className="space-y-2.5 pb-3">
       <div className="flex h-11 items-center gap-1 border-b border-slate-200 dark:border-slate-800">
         <h2 className="min-w-0 flex-1 truncate text-sm font-bold">{t(title)}</h2>
         <Button variant="icon-ghost" size="icon" className="h-11 w-11" aria-label={t('Remove these changes')} title={t('Remove these changes')} onClick={onRemove}>
@@ -118,7 +123,9 @@ export const PartValues = ({ title, side, onSide, onAgain, onRemove, children }:
         </Button>
       </div>
       {side && <Chips<PartSide> label={t('What changes')} items={[{ value: 'light', name: t('Light') }, { value: 'color', name: t('New color') }]} value={side} onChange={onSide} />}
-      {children}
+      <div ref={valuesRef} className="space-y-2.5">
+        {children}
+      </div>
     </div>
   );
 };

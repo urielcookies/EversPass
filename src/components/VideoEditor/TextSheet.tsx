@@ -123,7 +123,7 @@ const TextSheet = ({ title, player, isPlaying, length, subscribeTime, tabs, chil
         }
       }}
       style={place}
-      className={cn('fixed z-[45] flex flex-col bg-white text-slate-900 focus:outline-none dark:bg-slate-950 dark:text-slate-100', !isBeside && 'pb-[env(safe-area-inset-bottom)] duration-200 motion-safe:animate-in motion-safe:slide-in-from-bottom-8')}
+      className={cn('fixed z-[45] flex flex-col bg-white text-slate-900 focus:outline-none dark:bg-slate-950 dark:text-slate-100', !isBeside && 'pb-[env(safe-area-inset-bottom)] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-16')}
     >
       {!isBeside && (
         <div className="relative flex h-11 shrink-0 items-center px-4">

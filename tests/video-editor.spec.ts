@@ -148,6 +148,9 @@ test('a dragged title sticks to the same margin in every corner, and to the midd
   await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
   const title = page.getByRole('group', { name: 'Drag to move it' });
   const lines = page.locator('[data-guide-line]');
+  await expect(title).toBeVisible();
+  // The video glides to its new place first
+  await page.waitForTimeout(600);
   const frame = (await title.locator('..').boundingBox())!;
   const margin = Math.min(frame.width, frame.height) * 0.05;
   const getRoom = async () => {

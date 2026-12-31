@@ -5,6 +5,7 @@ import { clamp, isEqual, omit, pick } from 'lodash-es';
 import { ArrowDown, ArrowUp, Bookmark, Camera, Copy, Ellipsis, Eye, EyeOff, FileUp, GripVertical, PaintRoller, Palette, Pencil, Plus, SlidersHorizontal, SquareDashedMousePointer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
+import { useRise } from '@/lib/motion';
 import { isFollowedThroughout } from '@/lib/videoEditor/behind';
 import type { CameraKind } from '@/lib/videoEditor/cameraName';
 import { getCameraSteps, getWholeSteps, isOwn, placeSteps, readStep, showBefore, startSteps } from '@/lib/videoEditor/colorSteps';
@@ -148,6 +149,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
   const workflows = useStore($workflows);
   const saved = workflows.filter(({ projectId }) => !projectId || projectId === tools.projectId);
   const [scope, setScope] = useState(isForWhole ? WHOLE : CLIP);
+  const valuesRef = useRef<HTMLDivElement>(null);
   const chosenId = useStore($chosenStep);
   const setChosenId = (id: string) => $chosenStep.set(id);
   const [namedId, setNamedId] = useState<string | null>(null);
@@ -371,8 +373,9 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       </>
     );
   };
+  useRise(valuesRef, `${scope}-${chosen?.id}`);
   const chosenValues = chosen && (
-    <div key={`${scope}-${chosen.id}`} className={cn('space-y-3 pt-1', chosen.isOff && 'opacity-50')}>
+    <div key={`${scope}-${chosen.id}`} ref={valuesRef} className={cn('space-y-3 pt-1', chosen.isOff && 'opacity-50')}>
       <p className="text-sm font-bold">{chosen.name ?? t(KINDS[chosen.kind].name)}</p>
       {areaChoice(chosen)}
       {(chosen.kind === 'adjust' || chosen.kind === 'swap') && isClip && getCameraSteps(timeline, clip.mediaId).length > 0 && (

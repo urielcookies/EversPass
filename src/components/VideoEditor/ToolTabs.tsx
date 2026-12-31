@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Images, Palette, Scissors, Upload, X, type L
 import { SlidingMarker } from '@/components/Editor/MotionParts';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
-import { arriveInTurn } from '@/lib/motion';
+import { arriveInTurn, RISE, RISE_MS } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { getDragProps, ToolButton, type Tool } from './controls';
 import { getToolColors } from './toolColors';
@@ -104,17 +104,17 @@ const ToolTabs = ({ page, heading, tools, tray, onClear, canExport, onTab }: Too
   const { t } = usePageText();
   const toolsRef = useRef<HTMLDivElement>(null);
   const shown = `${page}-${tray?.title ?? heading}`;
-  /** How far to the right it is. What opens from a tool is further than all of them. */
-  const position = tray?.onClose ? TABS.length : TABS.indexOf(page);
-  const lastRef = useRef({ shown, position });
+  /** Whether it was opened from a tool, and leads back to all of them. */
+  const isInside = Boolean(tray?.onClose);
+  const lastRef = useRef({ shown, isInside });
 
-  // The tools come from the side their tab is on
+  // The tools glide up from their tab, and come back down from what someone leaves
   useLayoutEffect(() => {
     const last = lastRef.current;
-    lastRef.current = { shown, position };
+    lastRef.current = { shown, isInside };
     if (last.shown !== shown && toolsRef.current) {
-      const side = position >= last.position ? 28 : -28;
-      arriveInTurn(toolsRef.current.children, { opacity: 0, transform: `translateX(${side}px)` });
+      const isLeaving = last.isInside && !isInside;
+      arriveInTurn(toolsRef.current.children, { opacity: 0, transform: `translateY(${isLeaving ? -20 : 32}px)` }, { duration: RISE_MS, easing: RISE });
       toolsRef.current.scrollLeft = 0;
     }
   });
@@ -122,6 +122,7 @@ const ToolTabs = ({ page, heading, tools, tray, onClear, canExport, onTab }: Too
   return (
     <>
       <div
+        data-comes-up
         className={cn(
           'shrink-0 border-t border-slate-200 px-3 dark:border-slate-800 [&:has([data-tall])]:h-[12.75rem] [@media(max-height:639px)]:flex [@media(max-height:639px)]:h-16 [@media(max-height:639px)]:items-center [@media(max-height:639px)]:[&:has([data-two-rows])]:h-[6.25rem]',
           !tray && tools.length <= 5 ? 'h-[6.25rem]' : 'h-[8.75rem]',
@@ -151,7 +152,7 @@ const ToolTabs = ({ page, heading, tools, tray, onClear, canExport, onTab }: Too
           </div>
         )}
       </div>
-      <nav aria-label={t('Editing tools')} className="relative flex shrink-0 border-t border-slate-200 dark:border-slate-800">
+      <nav aria-label={t('Editing tools')} className="relative flex shrink-0 border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
         <SlidingMarker className="top-0 h-0.5 w-[calc(var(--marker-width)-2.5rem)] translate-x-[calc(var(--marker-x)+1.25rem)] bg-slate-950 dark:bg-white" />
         <TabButtons page={page} canExport={canExport} onTab={onTab} className="h-14 flex-1" />
       </nav>

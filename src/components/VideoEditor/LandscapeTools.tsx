@@ -17,7 +17,7 @@ interface SideTabsProps {
 export const SideTabs = ({ ref, page, canExport, onTab }: SideTabsProps) => {
   const { t } = usePageText();
   return (
-    <nav ref={ref} aria-label={t('Editing tools')} className="relative col-start-1 row-span-2 row-start-2 flex min-h-0 flex-col overflow-y-auto border-r border-slate-200 [scrollbar-width:none] dark:border-slate-800">
+    <nav ref={ref} aria-label={t('Editing tools')} className="relative col-start-1 row-span-2 row-start-2 flex min-h-0 flex-col overflow-y-auto border-r border-slate-200 bg-white [scrollbar-width:none] dark:border-slate-800 dark:bg-slate-950">
       <SlidingMarker className="left-0 h-[calc(var(--marker-height)-1.25rem)] w-0.5 translate-y-[calc(var(--marker-y)+0.625rem)] bg-slate-950 dark:bg-white" />
       <TabButtons page={page} canExport={canExport} onTab={onTab} className="min-h-12 w-full flex-1 lg:h-[4.5rem] lg:flex-none" />
     </nav>

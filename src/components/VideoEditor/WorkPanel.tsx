@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { SlidingMarker } from '@/components/Editor/MotionParts';
 import { usePageText } from '@/i18n/usePageText';
-import { arriveInTurn } from '@/lib/motion';
+import { arriveInTurn, RISE, RISE_MS } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { ToolButton, type Tool } from './controls';
 
@@ -91,7 +91,7 @@ const WorkPanel = ({ scope, onScope, groups, group, onGroup, isNumbered, actions
     if (lastRef.current !== shown) {
       lastRef.current = shown;
       contentRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-      arriveInTurn(toolsRef.current?.children ?? [], { opacity: 0, transform: 'translateY(6px)' });
+      arriveInTurn((toolsRef.current ?? contentRef.current)?.children ?? [], { opacity: 0, transform: 'translateY(20px)' }, { duration: RISE_MS, easing: RISE });
     }
   }, [shown]);
 

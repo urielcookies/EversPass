@@ -145,6 +145,7 @@ import BehindTool from './BehindTool';
 import RecordVoice from './RecordVoice';
 import SpaceDialog from './SpaceDialog';
 import TapCuts from './TapCuts';
+import { useLayoutMotion } from './layoutMotion';
 import TimelineView, { type TimelineHandle } from './Timeline';
 import TitleLength from './TitleLength';
 import ToolTabs, { type ToolTab } from './ToolTabs';
@@ -346,9 +347,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const [wantsMoreRoom, setWantsMoreRoom] = useState(false);
   /** On a phone that is held sideways, the tools and the video get the room of the tabs. */
   const [wantsNoTabs, setWantsNoTabs] = useState(false);
-  /** Where the video was before the tabs next to it went away or came back. */
-  const frameBeforeRef = useRef<DOMRect | null>(null);
   const sideTabsRef = useRef<HTMLElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
   const makeRoom = (wantsRoom: boolean) => {
     setWantsMoreRoom(wantsRoom);
   };
@@ -356,7 +356,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     if (isHiding && sideTabsRef.current) {
       leaveCopy(sideTabsRef.current, { to: { transform: 'translateX(-100%)' }, duration: 240 });
     }
-    frameBeforeRef.current = frameRef.current?.getBoundingClientRect() ?? null;
     setWantsNoTabs(isHiding);
   };
   /** How to hold the phone for what someone chose, when the screen doesn't turn by itself. */
@@ -693,6 +692,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     return () => window.clearTimeout(timer);
   }, [isCovered, isLoading]);
 
+  useLayoutMotion(layoutRef, frameRef);
   const fromRef = useRef(from);
   useLayoutEffect(() => {
     if (frameRef.current) {
@@ -1832,28 +1832,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const isPanelHidden = wantsMoreRoom && canHidePanel && !isSideways;
   const areTabsHidden = wantsNoTabs && canHidePanel && isSideways;
   const isBare = hidesTools || isWatching;
-  const wereTabsHiddenRef = useRef(areTabsHidden);
-  useLayoutEffect(() => {
-    const [frame, before] = [frameRef.current, frameBeforeRef.current];
-    if (wereTabsHiddenRef.current === areTabsHidden || !isSideways || !frame || !before) {
-      wereTabsHiddenRef.current = areTabsHidden;
-      return;
-    }
-    wereTabsHiddenRef.current = areTabsHidden;
-    if (!areTabsHidden) {
-      arrive(sideTabsRef.current, { transform: 'translateX(-100%)' });
-    }
-    // The video only gets its new size once its place was measured
-    const observer = new ResizeObserver(() => {
-      observer.disconnect();
-      const after = frame.getBoundingClientRect();
-      if (after.width > 0) {
-        arrive(frame, { transform: `translate(${before.left - after.left}px, ${before.top - after.top}px) scale(${before.width / after.width})`, transformOrigin: '0 0' });
-      }
-    });
-    observer.observe(frame);
-    return () => observer.disconnect();
-  }, [areTabsHidden, isSideways]);
   /** With room for it, the list takes the place of the video. The timeline stays, to drag files to it. */
   const isWideMedia = !isCompact && !isSimple && !hidesTools && !isPanelHidden && editTools.page === 'media' && media.length > 0;
   const watched = isWideMedia ? media.find(({ id }) => id === pickedId) : undefined;
@@ -2271,6 +2249,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           event.preventDefault();
         }
       }}
+      ref={layoutRef}
       data-sideways={isSideways || undefined}
       data-guide-wide={isGuideWide || undefined}
       className={cn(
@@ -2331,6 +2310,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {(!isBare || isGuideOpen) && isUpright && loadingNotice}
 
       <div
+        data-video-area
         data-video-main
         className={cn(
           'grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]',
