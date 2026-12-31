@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { addHeard, editCaption, getCaptionLines, getUnheard, moveCaption, placeCaption, splitCaption, toggleLit } from '../src/lib/videoEditor/captions';
+import { getCaptionMoment, getShownCaption } from '../src/lib/videoEditor/captionArt';
+import { addHeard, CAPTION_STYLES, editCaption, getCaptionLines, getLookOf, getUnheard, moveCaption, placeCaption, setCaptionLook, setLookOfAll, splitCaption, toggleLit } from '../src/lib/videoEditor/captions';
 import { getVersionFor } from '../src/lib/videoEditor/convertProject';
 import { moveVideoClips, setSpeed, splitClip } from '../src/lib/videoEditor/timeline';
 import { toSeconds, toTicks, type Media, type Timeline } from '../src/lib/videoEditor/types';
@@ -74,6 +75,39 @@ test.describe('sentences', () => {
     expect(getVersionFor(editCaption(timeline, line, 'Something else'))).toBe(1);
     expect(getVersionFor(toggleLit(timeline, line, 0))).toBe(6);
     expect(getVersionFor(placeCaption(timeline, line, toTicks(1), 'start'))).toBe(6);
+  });
+
+  test('one caption can look different, until all of them get the same look', () => {
+    const own = setCaptionLook(timeline, find(timeline, 'and'), { style: 'boxed' });
+    expect(getText(own)).toEqual(getText(timeline));
+    expect(getCaptionLines(own).map(({ look }) => look?.style)).toEqual([undefined, 'boxed']);
+    expect(getVersionFor(own)).toBe(6);
+    // A style of its own takes no letters or colors from the others
+    const loud = { ...own.captions!, font: 'bangers', color: '#c94b3b', size: 1.5 };
+    expect(getLookOf(loud, { style: 'boxed' })).toMatchObject({ style: 'boxed', font: undefined, color: undefined, size: 1.5 });
+    expect(getLookOf(loud, undefined)).toBe(loud);
+
+    for (const look of [{ style: 'paper' }, { style: 'simple', moves: 'pop' as const }, { style: 'simple', background: null }]) {
+      expect(getVersionFor(setCaptionLook(timeline, find(timeline, 'and'), look))).toBe(8);
+      expect(getVersionFor(setLookOfAll(timeline, look))).toBe(8);
+    }
+    const same = setLookOfAll(own, { style: 'poster' });
+    expect(same.captions?.style).toBe('poster');
+    expect(getCaptionLines(same).every(({ look }) => look === undefined)).toBe(true);
+    expect(getVersionFor(same)).toBe(getVersionFor(timeline));
+  });
+
+  test('words come the way someone chose', () => {
+    const [{ words }] = getCaptionLines(timeline);
+    const at = (moves: 'whole' | 'words' | 'typed' | 'pop', later: number) => getCaptionMoment({ style: 'simple', moves }, words, 1, words[1].start + toTicks(later));
+    expect(at('whole', 0)).toEqual({ active: 1 });
+    expect(at('words', 0)).toEqual({ active: 1, shown: 2 });
+    expect([at('typed', 0).letters, at('typed', 1).letters]).toEqual([1, words[1].text.length]);
+    expect(at('pop', 0).grow).toBeLessThan(0.7);
+    expect(at('pop', 0.3).grow).toBe(1);
+    expect(CAPTION_STYLES).toHaveLength(12);
+    expect(getShownCaption({ style: 'typewriter' }).moves).toBe('typed');
+    expect(getShownCaption({ style: 'boxed', background: null }).background).toBeNull();
   });
 
   test('listening to one clip leaves the others for later', () => {
@@ -219,4 +253,45 @@ test('a tapped clip can have captions alone', async ({ page }) => {
   await expect(dialog.getByRole('radio', { name: /^Only this clip/ })).toBeChecked();
   await dialog.getByRole('radio', { name: /^The whole video/ }).check();
   await expect(dialog.getByRole('radio', { name: /^Only this clip/ })).not.toBeChecked();
+});
+
+test('a style for one caption, or for all of them', async ({ page }) => {
+  await openSample(page);
+  const style = page.getByRole('dialog', { name: 'Style' });
+  const openStyle = async () => {
+    await getTool(page, 'Style').click();
+    await style.getByRole('button', { name: 'Ready made', exact: true }).click();
+  };
+  await getBlocks(page).last().click({ position: { x: 50, y: 10 } });
+  await openStyle();
+  await style.getByRole('button', { name: 'White label' }).click();
+  await expect(style.getByRole('button', { name: 'White label' })).toHaveAttribute('aria-pressed', 'true');
+  await style.getByRole('button', { name: 'Color', exact: true }).click();
+  await style.getByRole('group', { name: 'Highlighted word' }).getByRole('button', { name: '#f08a6b' }).click();
+  await style.getByRole('button', { name: 'Moves', exact: true }).click();
+  await style.getByRole('button', { name: 'Pops' }).click();
+  await style.getByRole('button', { name: 'Only this' }).click();
+  await expect(style).toHaveCount(0);
+
+  // The other one looks the way it did, and says that this one is different
+  await getBlocks(page).first().click({ position: { x: 50, y: 10 } });
+  await openStyle();
+  await expect(style.getByRole('button', { name: 'White label' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(style.getByText('One caption has a look of its own. All captions replaces it.')).toBeVisible();
+  await style.getByRole('button', { name: 'Typewriter' }).click();
+  await style.getByRole('button', { name: 'All captions' }).click();
+  await getBlocks(page).last().click({ position: { x: 50, y: 10 } });
+  await openStyle();
+  await expect(style.getByRole('button', { name: 'Typewriter' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(style.getByText(/of its own/)).toHaveCount(0);
+  await style.getByRole('button', { name: 'Cancel' }).click();
+
+  // Each of them was one step
+  await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+  await openStyle();
+  await expect(style.getByRole('button', { name: 'White label' })).toHaveAttribute('aria-pressed', 'true');
+  await style.getByRole('button', { name: 'Poster' }).click();
+  await style.getByRole('button', { name: 'Cancel' }).click();
+  await openStyle();
+  await expect(style.getByRole('button', { name: 'White label' })).toHaveAttribute('aria-pressed', 'true');
 });

@@ -221,7 +221,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const songClip = selected && kindOf(selected) === 'music' ? selected : timeline.clips.find((clip) => kindOf(clip) === 'music');
   const song = songClip && byId[songClip.mediaId];
   const videoTrack = getTrack(timeline, VIDEO_TRACK_ID);
-  const captions = useCaptionTools({ timeline, name: options.name, byId, getOpen, player, isPro: options.isPro, change, endStep, onMessage, selected: selected?.trackId === VIDEO_TRACK_ID ? selected : undefined, line: options.captionLine, onSelectLine: options.onSelectCaption });
+  const captions = useCaptionTools({ timeline, name: options.name, byId, getOpen, player, isPro: options.isPro, isPlaying: options.isPlaying, subscribeTime: options.subscribeTime, change, endStep, undo, onMessage, selected: selected?.trackId === VIDEO_TRACK_ID ? selected : undefined, line: options.captionLine, onSelectLine: options.onSelectCaption });
   const color = useColorTools({
     projectId: options.projectId,
     startTray: options.start?.tray,

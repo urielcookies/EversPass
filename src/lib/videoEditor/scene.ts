@@ -1,7 +1,7 @@
-import { clamp, partition } from 'lodash-es';
+import { clamp, omit, partition } from 'lodash-es';
 import { DRAFT_ID, findMask, hasDraft, type Mask, type Point } from './behind';
-import { drawCaption } from './captionArt';
-import { getCaptionAt, getCaptionPlace, getCaptionStyle, getStyleOf, type CaptionLine } from './captions';
+import { drawCaption, getCaptionMoment, isWhole, type CaptionMoment } from './captionArt';
+import { getCaptionAt, getCaptionPlace, getCaptionStyle, getLookOf, getStyleOf, type CaptionLine } from './captions';
 import { findInPicture, type ItemColor, type ItemMotion, type SceneItem } from './compositor';
 import { addMotions, getEffect, joinMotions } from './effects';
 import { isFontKnown, isFontLoaded, loadFont, loadOwnFonts } from './fonts';
@@ -236,12 +236,14 @@ export const buildScene = (timeline: Timeline, main: Clip | undefined, time: num
     }
   });
   const caption = getCaptionAt(timeline, time);
-  const captions = timeline.captions && { ...timeline.captions, ...caption?.line.look };
-  const written = caption && captions && art.getCaption(captions, caption.line, caption.active);
-  if (caption && written) {
-    const { active } = getCaptionStyle(captions?.style ?? '');
+  const captions = timeline.captions && getLookOf(timeline.captions, caption?.line.look);
+  // A paused video shows all of it, like titles
+  const moment = caption && captions && (sources.isStill ? { active: caption.active } : getCaptionMoment(captions, caption.line.words, caption.active, time));
+  const written = caption && captions && moment && art.getCaption(captions, caption.line, moment);
+  if (caption && captions && written) {
+    const { active } = getCaptionStyle(captions.style);
     const since = toSeconds(time - (active === 'only' ? caption.line.words[caption.active].start : caption.line.start));
-    const zoom = sources.isStill || active === 'none' ? 1 : 0.9 + 0.1 * clamp(since / POP, 0, 1);
+    const zoom = sources.isStill || active === 'none' || !isWhole(captions) ? 1 : 0.9 + 0.1 * clamp(since / POP, 0, 1);
     items.push({ ...written.picture, place: { x: 0.5, y: getCaptionPlace({ ...timeline, captions }), size: written.width * zoom, turn: 0, opacity: 1 } });
   }
   return items;
@@ -295,21 +297,22 @@ export class SceneArt {
     return title;
   }
 
-  getCaption(captions: Captions, line: CaptionLine, active: number): TitlePicture | null {
-    const style = getStyleOf(captions);
+  getCaption(captions: Captions, line: CaptionLine, moment: CaptionMoment): TitlePicture | null {
+    const look = omit(captions, 'words', 'heard', 'y');
+    const style = getStyleOf(look);
     const { width, height } = this.painter.getSize();
-    const isReady = isFontKnown(captions.font) && isFontLoaded(style.font);
+    const isReady = isFontKnown(look.font) && isFontLoaded(style.font);
     if (!isReady) {
-      void loadOwnFonts().then(() => loadFont(getStyleOf(captions).font)).then(this.onReady, () => undefined);
+      void loadOwnFonts().then(() => loadFont(getStyleOf(look).font)).then(this.onReady, () => undefined);
     }
     const texts = line.words.map(({ text }) => text);
     const lit = line.words.flatMap(({ isLit }, index) => (isLit ? [index] : []));
-    const key = JSON.stringify([texts, style.active === 'none' ? 0 : active, style.id, style.font, captions.color, captions.activeColor, captions.size, width, height, isReady, lit]);
+    const key = JSON.stringify([texts, style.active === 'none' && moment.shown === undefined ? 0 : moment, style.font, look, width, height, isReady, lit]);
     const known = this.captions.get(key);
     if (known && this.painter.holds(known.copy)) {
       return known;
     }
-    const drawn = drawCaption(texts, active, style, captions.color ?? style.color, captions.size ?? 1, width, height, captions.activeColor, lit);
+    const drawn = drawCaption(texts, moment, look, width, height, lit);
     if (!drawn) {
       return null;
     }

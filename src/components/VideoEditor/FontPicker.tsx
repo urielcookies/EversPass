@@ -231,30 +231,3 @@ export const FontGrid = ({ value, usual, used, canAdd = false, onChange }: AllFo
     </div>
   );
 };
-
-/** All fonts, in groups, so only a few have to load at once. */
-const FontPicker = ({ value, usual, canAdd = false, onChange }: FontPickerProps) => {
-  const { t } = usePageText();
-  const { own, chosen, chosenOwn, input, addButton, notes } = useOwnFonts(value, onChange);
-  const [chosenGroup, setChosenGroup] = useState<Group | null>(null);
-  const group = chosenGroup ?? (chosenOwn ? 'own' : (getFontGroup(chosen ?? usual) ?? 'basic'));
-  const fonts = group === 'own' ? own : getFontsOf(group);
-
-  return (
-    <div className="space-y-1.5">
-      <Chips<Group> isRow label={t('Kind of font')} items={[...FONT_GROUPS, ...(canAdd || own.length > 0 ? (['own'] as const) : [])].map((item) => ({ value: item, name: t(GROUP_NAMES[item]) }))} value={group} onChange={setChosenGroup} />
-      <div role="group" aria-label={t('Font')} className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [[data-tool-panel]_&]:flex-wrap">
-        <FontButton id={usual} name={t('Default')} isChosen={chosen === null} onChoose={() => onChange(undefined)} />
-        {fonts.map(({ id, name }) => (
-          <FontButton key={id} id={id} name={name} isChosen={chosen === id} onChoose={() => onChange(id)} />
-        ))}
-        {group === 'own' && canAdd && addButton}
-      </div>
-      {group === 'own' && notes}
-      {group === 'own' && <p className="text-xs text-slate-600 dark:text-slate-400">{t('Your fonts stay in this browser, for all of your projects.')}</p>}
-      {input}
-    </div>
-  );
-};
-
-export default FontPicker;

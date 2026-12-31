@@ -1,6 +1,6 @@
 import { clamp, compact, findLast, uniq } from 'lodash-es';
 import { VideoSampleSink, type InputVideoTrack } from 'mediabunny';
-import { getStyleOf } from './captions';
+import { getLookOf, getStyleOf } from './captions';
 import { loadFont, loadOwnFonts } from './fonts';
 import { findFileRate } from './frameRates';
 import { getViewZoom } from './framing';
@@ -180,7 +180,7 @@ export class FrameComposer {
     const { captions } = this.timeline;
     if (captions) {
       await loadOwnFonts();
-      const looks = Object.values(captions.words).flatMap((words) => words.flatMap(({ look }) => (look ? [{ ...captions, ...look }] : [])));
+      const looks = Object.values(captions.words).flatMap((words) => words.flatMap(({ look }) => (look ? [getLookOf(captions, look)] : [])));
       const fonts = uniq([captions, ...looks].map((look) => getStyleOf(look).font));
       await Promise.all(fonts.map((font) => loadFont(font).catch(() => undefined)));
     }

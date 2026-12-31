@@ -1,3 +1,4 @@
+import { hasNewLook } from './captions';
 import { isReadyTitle } from './readyTitles';
 import type { ColorStep, ProjectProblem, TextLook, Timeline, VideoProject } from './types';
 
@@ -23,6 +24,8 @@ export const STEPS: ConvertStep[] = [
   (timeline) => timeline,
   // There are finished titles. Nothing in older videos changes
   (timeline) => timeline,
+  // Captions can have a background, an outline, a shadow and movement of their own, and there are more styles. Nothing in older videos changes
+  (timeline) => timeline,
 ];
 
 const hasSwap = ({ steps }: { steps?: ColorStep[] }): boolean => steps?.some(({ kind }) => kind === 'swap') === true;
@@ -38,6 +41,8 @@ const ADDED: Partial<Record<number, (timeline: Timeline) => boolean>> = {
   5: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(({ text }) => text?.comeTime !== undefined || text?.awayTime !== undefined),
   6: ({ captions }) => Object.values(captions?.words ?? {}).some((words) => words.some(({ isLit, block, look }) => isLit || block || look)),
   7: ({ clips, styledFrom = [] }) => [...clips, ...styledFrom].some(({ text }) => text !== undefined && (text.accent !== undefined || isReadyTitle(text.design))),
+  // Captions need fonts, which need this file, so it can't be read before it's used
+  8: (timeline) => hasNewLook(timeline),
 };
 
 /** Goes up when an older EversPass couldn't open the video or file anymore. */

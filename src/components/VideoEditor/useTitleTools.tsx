@@ -19,6 +19,7 @@ import TextStylePanel, { STYLE_TABS, useStyleTab } from './TextStylePanel';
 import { DesignPicker, MOVE_TABS, TitleMoves, type MoveTab } from './TitleLook';
 import type { HintedTool } from './ToolTabs';
 import type { TitleSpot } from './useEditTools';
+import { useOneStep } from './useOneStep';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 interface TitleToolsOptions {
@@ -45,13 +46,11 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
   /** The title whose look is open. It closes when another one is selected. */
-  const [open, setOpen] = useState<{ sheet: 'style' | 'comes'; id: string; before: Clip; timeline: Timeline } | null>(null);
-  const [tab, setTab] = useStyleTab();
+  const [open, setOpen] = useState<{ sheet: 'style' | 'comes'; id: string; before: Clip } | null>(null);
+  const [tab, setTab] = useStyleTab<(typeof STYLE_TABS)[number]>();
   const getSample = useSample();
   const [moveTab, setMoveTab] = useState<MoveTab>('At the start');
-  /** The videos that came from here, to know if anything else changed in between. */
-  const madeRef = useRef(new WeakSet<Timeline>());
-  const isAloneRef = useRef(true);
+  const step = useOneStep({ timeline, change, endStep, undo });
   const [filmed, setFilmed] = useState<Filmed | null>(null);
   const text = selected?.text && !selected.text.sticker ? selected.text : undefined;
 
@@ -61,30 +60,18 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
   useEffect(() => {
     if (open && !isOpen) {
       setOpen(null);
-      endStep();
+      step.finish();
     }
-  }, [endStep, isOpen, open]);
-  useEffect(() => {
-    if (open && timeline !== open.timeline && !madeRef.current.has(timeline)) {
-      isAloneRef.current = false;
-    }
-  }, [open, timeline]);
+  }, [isOpen, open, step]);
 
   const openSheet = (sheet: 'style' | 'comes') => {
     if (selected) {
       player?.pause();
-      endStep();
-      isAloneRef.current = true;
-      setOpen({ sheet, id: selected.id, before: selected, timeline });
+      step.begin();
+      setOpen({ sheet, id: selected.id, before: selected });
     }
   };
-  /** Everything until someone is done is one step. */
-  const changeOpen = (update: (current: Timeline) => Timeline) =>
-    change((current) => {
-      const next = update(current);
-      madeRef.current.add(next);
-      return next;
-    }, group);
+  const changeOpen = (update: (current: Timeline) => Timeline) => step.changeStep(update, group);
   const setLook = ({ size, ...look }: Partial<TitleText> & { size?: number }) => {
     if (!selected || !text) {
       return;
@@ -99,20 +86,15 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
     );
   };
   const cancel = () => {
-    if (open && timeline !== open.timeline) {
-      if (isAloneRef.current) {
-        undo();
-      } else {
-        const { text: words, place, points, keys } = open.before;
-        change((current) => updateClip(current, open.id, { text: words, place, points, keys }));
-      }
+    if (open) {
+      const { text: words, place, points, keys } = open.before;
+      step.cancel(() => change((current) => updateClip(current, open.id, { text: words, place, points, keys })));
     }
     setOpen(null);
-    endStep();
   };
   const finish = () => {
     setOpen(null);
-    endStep();
+    step.finish();
   };
 
   /** The clip under a moment, and when that very moment was filmed. */
@@ -180,14 +162,17 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
       <TextSheet
         title={t('Style')}
         tabs={<SheetTabs tabs={STYLE_TABS} tab={tab} onChange={setTab} />}
-        onApplyToAll={
+        other={
           others > 0
-            ? () => {
-                changeOpen((current) => {
-                  const now = current.clips.find(({ id }) => id === selected.id);
-                  return now ? applyToAll(current, now) : current;
-                });
-                onMessage(t(others === 1 ? 'The other title looks the same now.' : 'The {count} other titles look the same now.', { count: others }));
+            ? {
+                name: t('Apply to all'),
+                onClick: () => {
+                  changeOpen((current) => {
+                    const now = current.clips.find(({ id }) => id === selected.id);
+                    return now ? applyToAll(current, now) : current;
+                  });
+                  onMessage(t(others === 1 ? 'The other title looks the same now.' : 'The {count} other titles look the same now.', { count: others }));
+                },
               }
             : undefined
         }

@@ -81,13 +81,16 @@ interface TextSheetProps {
   tabs?: ReactNode;
   children: ReactNode;
   onCancel: () => void;
-  /** Missing where there is nothing else to apply it to. */
-  onApplyToAll?: () => void;
+  /** Something else to do with the changes. */
+  other?: { name: string; onClick: () => void };
+  /** What to know before that, or before being done. */
+  note?: string;
+  doneName?: string;
   onDone: () => void;
 }
 
 /** Choices for something on the video, which always stays in sight. */
-const TextSheet = ({ title, player, isPlaying, length, subscribeTime, tabs, children, onCancel, onApplyToAll, onDone }: TextSheetProps) => {
+const TextSheet = ({ title, player, isPlaying, length, subscribeTime, tabs, children, onCancel, other, note, doneName, onDone }: TextSheetProps) => {
   const { t } = usePageText();
   const { place, isBeside } = useSheetPlace();
   const clockRef = useRef<HTMLSpanElement>(null);
@@ -140,17 +143,18 @@ const TextSheet = ({ title, player, isPlaying, length, subscribeTime, tabs, chil
       <div className={cn('flex min-h-0 flex-1 flex-col', !isBeside && 'rounded-t-2xl border-t border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900')}>
         {tabs}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 [scrollbar-width:thin]">{children}</div>
-        <div className="flex shrink-0 items-center gap-2 px-3 py-2.5">
+        {note && <p className="shrink-0 px-4 pt-2 text-sm text-slate-600 dark:text-slate-400">{note}</p>}
+        <div className={cn('flex shrink-0 items-center py-2.5', isBeside ? 'gap-1.5 px-2 [&>button]:px-2.5 [&>button]:text-[13px]' : 'gap-2 px-3')}>
           <Button type="button" variant="ghost" className="mr-auto h-10 rounded-full bg-slate-200 px-4 dark:bg-slate-800" onClick={onCancel}>
             {t('Cancel')}
           </Button>
-          {onApplyToAll && (
-            <Button type="button" variant="ghost" className={cn('h-10 rounded-full border border-slate-300 dark:border-slate-600', isBeside ? 'px-2.5' : 'px-4')} onClick={onApplyToAll}>
-              {t('Apply to all')}
+          {other && (
+            <Button type="button" variant="ghost" className="h-10 rounded-full border border-slate-300 px-4 dark:border-slate-600" onClick={other.onClick}>
+              {other.name}
             </Button>
           )}
           <Button type="button" variant="ghost" className="h-10 rounded-full bg-slate-900 px-4 text-white hover:bg-slate-700 hover:text-white dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white dark:hover:text-slate-950" onClick={onDone}>
-            {t('Done')}
+            {doneName ?? t('Done')}
           </Button>
         </div>
       </div>

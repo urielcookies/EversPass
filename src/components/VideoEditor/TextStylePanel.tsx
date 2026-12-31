@@ -31,12 +31,19 @@ interface TextStylePanelProps {
   /** Finished ones, with words. */
   ready?: ReactNode;
   /** The plain ones. */
-  designs: ReactNode;
+  designs?: ReactNode;
+  /** How large it is and where. */
+  place?: ReactNode;
+  /** How the words come. */
+  moves?: ReactNode;
+  /** What the other color is for. */
+  accentName?: string;
   onChange: (change: TextStyleChange) => void;
 }
 
 export const STYLE_TABS = ['Ready made', 'Designs', 'Size', 'Font', 'Color', 'Background', 'Format', 'Outline', 'Shadow'] as const;
-export type StyleTab = (typeof STYLE_TABS)[number];
+export const CAPTION_TABS = ['Ready made', 'Font', 'Color', 'Background', 'Outline', 'Shadow', 'Size and place', 'Moves'] as const;
+export type StyleTab = (typeof STYLE_TABS)[number] | (typeof CAPTION_TABS)[number];
 
 const COLORS = [TITLE_COLORS[0], TITLE_COLORS[1], '#c94b3b', ...TITLE_COLORS.slice(2)];
 const SIZES = { min: 0.2, max: 3 };
@@ -94,7 +101,7 @@ const ALIGNS: { value: TextAlign; name: string; icon: LucideIcon }[] = [
 ];
 
 /** The look of any words on a video. It only says what changed, so titles and captions can both use it. */
-const TextStylePanel = ({ style, usedFonts, canAddFonts, tab, ready, designs, onChange }: TextStylePanelProps) => {
+const TextStylePanel = ({ style, usedFonts, canAddFonts, tab, ready, designs, place, moves, accentName = 'Second color', onChange }: TextStylePanelProps) => {
   const { t } = usePageText();
   const { background, outline, shadow } = style;
   const strength = (value: number, change: (opacity: number) => void) => (
@@ -104,12 +111,19 @@ const TextStylePanel = ({ style, usedFonts, canAddFonts, tab, ready, designs, on
   const topics: Record<StyleTab, () => ReactNode> = {
     'Ready made': () => ready,
     Designs: () => designs,
+    'Size and place': () => place,
+    Moves: () => moves,
     Size: () => <Slider label={t('Size')} value={style.size} {...SIZES} step={0.01} usual={1} format={toPercent} onChange={(size) => onChange({ size })} onDone={goOn} />,
     Font: () => <FontGrid value={style.font} usual={style.usualFont} used={usedFonts} canAdd={canAddFonts} onChange={(font) => onChange({ font })} />,
     Color: () => (
       <>
         <ColorRow color={style.color} onChange={(color) => onChange({ color })} />
-        {style.accent !== undefined && <ColorRow label="Second color" color={style.accent} onChange={(accent) => onChange({ accent })} />}
+        {style.accent !== undefined && (
+          <div className="space-y-1">
+            <p className="text-sm text-slate-600 dark:text-slate-400">{t(accentName)}</p>
+            <ColorRow label={accentName} color={style.accent} onChange={(accent) => onChange({ accent })} />
+          </div>
+        )}
       </>
     ),
     Background: () => (
@@ -164,6 +178,6 @@ const TextStylePanel = ({ style, usedFonts, canAddFonts, tab, ready, designs, on
 };
 
 /** Which topic is open. It stays while someone goes from title to title. */
-export const useStyleTab = () => useState<StyleTab>('Ready made');
+export const useStyleTab = <T extends StyleTab>() => useState<T | 'Ready made'>('Ready made');
 
 export default TextStylePanel;

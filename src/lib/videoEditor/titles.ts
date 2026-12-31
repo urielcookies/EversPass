@@ -276,7 +276,7 @@ export const isDark = (color: string): boolean => {
   return red * 0.3 + green * 0.59 + blue * 0.11 < 110;
 };
 
-const toPaint = (color: string, opacity: number): string => `rgb(${[1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16) || 0).join(' ')} / ${opacity})`;
+export const toPaint = (color: string, opacity: number): string => `rgb(${[1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16) || 0).join(' ')} / ${opacity})`;
 
 export interface ShownLook {
   background: TextBackground | null;

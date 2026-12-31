@@ -45,4 +45,4 @@ export const applyToAll = (timeline: Timeline, from: Clip): Timeline => {
 
 /** The fonts that show somewhere in this video. */
 export const getUsedFonts = ({ clips, captions }: Timeline): string[] =>
-  uniq([...clips.flatMap((clip) => (clip.text && isWritten(clip) ? [getDesignOf(clip.text).title.font] : [])), ...(captions?.font ? [captions.font] : [])]);
+  uniq([...clips.flatMap((clip) => (clip.text && isWritten(clip) ? [getDesignOf(clip.text).title.font] : [])), ...[captions, ...Object.values(captions?.words ?? {}).flatMap((words) => words.map(({ look }) => look))].flatMap((look) => (look?.font ? [look.font] : []))]);

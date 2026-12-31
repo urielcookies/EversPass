@@ -363,10 +363,13 @@ export interface CaptionWord {
   look?: CaptionLook;
 }
 
-export type CaptionLook = Partial<Pick<Captions, 'style' | 'y' | 'size' | 'font' | 'color' | 'activeColor'>>;
+export type CaptionLook = Partial<Pick<Captions, 'style' | 'y' | 'size' | 'font' | 'color' | 'activeColor' | 'background' | 'outline' | 'shadow' | 'moves'>>;
+
+/** How the words of a caption come: all at once, each when it's said, letter by letter, or popping up. */
+export type CaptionMoves = 'whole' | 'words' | 'typed' | 'pop';
 
 /** What people say in a video, written on it. */
-export interface Captions {
+export interface Captions extends Pick<TextLook, 'background' | 'outline' | 'shadow'> {
   style: string;
   /** For every file that was listened to, also when nobody talks in it. */
   words: Record<string, CaptionWord[]>;
@@ -381,6 +384,8 @@ export interface Captions {
   color?: string;
   /** For the word that is being said, when the style lights it up. */
   activeColor?: string;
+  /** Where that's not how the style does it. */
+  moves?: CaptionMoves;
 }
 
 /** Where a person or a thing is in every picture of a part of a file, so a title can go behind it. */

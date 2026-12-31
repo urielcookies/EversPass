@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pickBy } from 'lodash-es';
-import { Captions, Highlighter, MicVocal, Pencil, PencilLine, RefreshCw, Sparkles, SquareSplitHorizontal, Trash2, type LucideIcon } from 'lucide-react';
+import { Captions, Highlighter, MicVocal, Palette, Pencil, PencilLine, RefreshCw, SquareSplitHorizontal, Trash2, type LucideIcon } from 'lucide-react';
 import ReportLink from '@/components/Report/ReportLink';
 import { useAwake } from '@/hooks/useAwake';
 import { useReadiness } from '@/hooks/useReadiness';
 import { usePageText } from '@/i18n/usePageText';
 import { FIRST_TIME, mustStopOffline } from '@/lib/offline';
-import { addHeard, CAPTION_STYLES, getCaptionAt, getCaptionLines, getCaptionPlace, getCaptionStyle, getUnheard, splitCaption, toggleLit, editCaption, type CaptionLine } from '@/lib/videoEditor/captions';
-import { getHighlight } from '@/lib/videoEditor/captionArt';
+import { addHeard, CAPTION_STYLES, getCaptionAt, getCaptionLines, getCaptionPlace, getCaptionStyle, getLookOf, getUnheard, setCaptionLook, splitCaption, toggleLit, editCaption, type CaptionLine } from '@/lib/videoEditor/captions';
+import { getShownCaption } from '@/lib/videoEditor/captionArt';
 import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { LANGUAGES, listenTo, type Language, type ListenProgress, type SpokenPart } from '@/lib/videoEditor/listen';
 import type { OpenMedia } from '@/lib/videoEditor/media';
@@ -18,25 +18,17 @@ import type { CaptionWord, Clip, Media, Timeline } from '@/lib/videoEditor/types
 import { cn } from '@/lib/utils';
 import CaptionsDialog, { type CaptionsDialogProps } from './CaptionsDialog';
 import CaptionWords from './CaptionWords';
-import FontPicker from './FontPicker';
 import { ColorDots, TITLE_COLORS } from './ColorDots';
 import { Chips, Slider, toPercent, type Tool } from './controls';
 import type { HintedTool, ToolTray } from './ToolTabs';
+import { useCaptionStyle, type CaptionStyleOptions } from './useCaptionStyle';
 import type { ChangeTimeline } from './useTimelineHistory';
 
-interface CaptionToolsOptions {
-  timeline: Timeline;
+interface CaptionToolsOptions extends CaptionStyleOptions {
   name: string;
   byId: Record<string, Media | undefined>;
   getOpen: (id: string) => OpenMedia | undefined;
-  player: Player | null;
-  isPro: boolean;
-  change: ChangeTimeline;
-  endStep: () => void;
-  onMessage: (message: string) => void;
   selected: Clip | undefined;
-  /** The selected sentence. */
-  line: CaptionLine | undefined;
   onSelectLine: (id: string | null) => void;
 }
 
@@ -57,14 +49,16 @@ const ColorRow = ({ label, value, onChange }: { label: string; value: string; on
 );
 
 /** Everything about what people say, written on the video. */
-export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, change, endStep, onMessage, selected, line, onSelectLine }: CaptionToolsOptions) => {
+export const useCaptionTools = ({ name, byId, getOpen, selected, onSelectLine, ...options }: CaptionToolsOptions) => {
+  const { timeline, line, player, isPro, change, endStep, onMessage } = options;
   const { t } = usePageText();
-  const [openTray, setOpenTray] = useState<'style' | 'highlight' | null>(null);
+  const [openTray, setOpenTray] = useState<'captions' | 'highlight' | null>(null);
   const [toHear, setToHear] = useState<Pick<CaptionsDialogProps, 'whole' | 'clip'> | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const readiness = useReadiness(getCaptionReadiness);
   const isLater = readiness === 'later';
   const { captions } = timeline;
+  const { openStyle, sheet, close: closeStyle } = useCaptionStyle(options);
 
   const findParts = (current: Timeline, clipId?: string): SpokenPart[] =>
     getUnheard(current, (id) => byId[id], false, clipId).flatMap((part) => {
@@ -88,7 +82,7 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
   };
   const open = () => {
     if (captions && !(selected && findParts(timeline, selected.id).length > 0)) {
-      setOpenTray('style');
+      setOpenTray('captions');
     } else {
       listen(timeline);
     }
@@ -97,11 +91,17 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
     setToHear(null);
     change((current) => ({ ...current, captions: addHeard(current.captions, heard, parts) }));
     endStep();
-    setOpenTray('style');
+    setOpenTray('captions');
     onMessage('Your captions are ready. Tap Edit words to fix what it misheard.');
   };
-  const update = (changes: Partial<NonNullable<Timeline['captions']>>, group: string) =>
-    change((current) => (current.captions ? { ...current, captions: { ...current.captions, ...changes } } : current), group);
+  /** Captions with a look of their own have their own color for this, too. */
+  const lightUp = (activeColor: string) =>
+    change((current) => {
+      if (line?.look) {
+        return setCaptionLook(current, line, { ...line.look, activeColor });
+      }
+      return current.captions ? { ...current, captions: { ...current.captions, activeColor } } : current;
+    }, 'caption-lit');
 
   const actionClass = 'flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:hover:bg-slate-800';
   const isLineGone = line === undefined;
@@ -110,7 +110,10 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
       setOpenTray((current) => (current === 'highlight' ? null : current));
     }
   }, [isLineGone]);
-  const closeTray = () => setOpenTray(null);
+  const closeTray = () => {
+    setOpenTray(null);
+    closeStyle();
+  };
   const highlightTray: ToolTray | null =
     openTray === 'highlight' && captions && line
       ? {
@@ -135,19 +138,23 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
                 ))}
               </div>
               <div className="overflow-x-auto [scrollbar-width:none]">
-                <ColorRow label={t('Highlighted word')} value={getHighlight(getCaptionStyle(captions.style), captions.activeColor)} onChange={(activeColor) => update({ activeColor }, 'caption-lit')} />
+                <ColorRow label={t('Highlighted word')} value={getShownCaption(getLookOf(captions, line.look)).activeColor} onChange={lightUp} />
               </div>
             </div>
           ),
         }
       : null;
   const tray: ToolTray | null =
-    openTray === 'style' && captions
+    openTray === 'captions' && captions
       ? {
           title: t('Captions'),
           onClose: closeTray,
           content: (
             <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [[data-tool-panel]_&]:flex-wrap">
+              <button type="button" className={actionClass} onClick={openStyle}>
+                <Palette className="h-4 w-4" aria-hidden />
+                {t('Style')}
+              </button>
               <button type="button" className={actionClass} onClick={() => setIsEditing(true)}>
                 <PencilLine className="h-4 w-4" aria-hidden />
                 {t('Edit words')}
@@ -157,38 +164,6 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
                   <RefreshCw className="h-4 w-4" aria-hidden />
                   {t('Add new clips')}
                 </button>
-              )}
-              <div className="shrink-0 [[data-tool-panel]_&]:w-full">
-                <Chips<string> isRow label={t('Captions')} items={CAPTION_STYLES.map((style) => ({ value: style.id, name: t(style.name) }))} value={captions.style} onChange={(style) => update({ style }, 'caption-style')} />
-              </div>
-              <div className="max-w-[26rem] shrink-0 [[data-tool-panel]_&]:w-full [[data-tool-panel]_&]:max-w-none">
-                <FontPicker value={captions.font} usual={getCaptionStyle(captions.style).font} canAdd={isPro} onChange={(font) => update({ font }, 'caption-font')} />
-              </div>
-              <ColorRow label={t('Color')} value={captions.color ?? '#ffffff'} onChange={(value) => update({ color: value === '#ffffff' ? undefined : value }, 'caption-color')} />
-              {!isPro && (
-                <div className="shrink-0">
-                  <Chips<number>
-                    isRow
-                    label={t('Size')}
-                    items={[
-                      { value: 0.8, name: 'S' },
-                      { value: 1, name: 'M' },
-                      { value: 1.3, name: 'L' },
-                    ]}
-                    value={captions.size ?? 1}
-                    onChange={(size) => update({ size: size === 1 ? undefined : size }, 'caption-size')}
-                  />
-                </div>
-              )}
-              {isPro && (
-                <div className="w-44 shrink-0 space-y-3 [[data-tool-panel]_&]:w-full">
-                  <label className="flex items-center justify-between gap-3 text-sm">
-                    {t('Any color')}
-                    <input type="color" value={captions.color ?? getCaptionStyle(captions.style).color} onChange={(event) => update({ color: event.target.value }, 'caption-color')} onBlur={endStep} className="h-9 w-14 cursor-pointer rounded border border-slate-300 bg-transparent dark:border-slate-700" />
-                  </label>
-                  <Slider label={t('Size')} value={captions.size ?? 1} min={0.5} max={2} step={0.01} usual={1} format={toPercent} onChange={(size) => update({ size: size === 1 ? undefined : size }, 'caption-size')} onDone={endStep} />
-                  <Slider label={t('Up and down')} value={getCaptionPlace(timeline)} min={0.08} max={0.94} step={0.005} usual={0.86} format={toPercent} onChange={(y) => update({ y }, 'caption-place')} onDone={endStep} />
-                </div>
               )}
               <button
                 type="button"
@@ -243,12 +218,13 @@ export const useCaptionTools = ({ timeline, name, byId, getOpen, player, isPro, 
     { label: 'Split', icon: SquareSplitHorizontal, hint: 'Two captions, at the word on the red line', onClick: splitLine, isDisabled: (line?.words.length ?? 0) < 2 },
     { label: 'Edit words', icon: Pencil, hint: 'Fix what it misheard', onClick: editWords },
     { label: 'Highlight', icon: Highlighter, hint: 'Give words another color', onClick: () => setOpenTray('highlight') },
-    { label: 'Style', icon: Sparkles, hint: 'Letters, colors and size of all captions', onClick: () => setOpenTray('style') },
+    { label: 'Style', icon: Palette, hint: 'Letters, colors and how the words come', onClick: openStyle },
     { label: 'Delete', icon: Trash2, onClick: removeLine, isRed: true },
   ];
 
   const dialogs = (
     <>
+      {sheet}
       {toHear && <CaptionsDialog {...toHear} onDone={finish} onClose={() => setToHear(null)} />}
       {isEditing && getCaptionLines(timeline).length > 0 && (
         <CaptionWords

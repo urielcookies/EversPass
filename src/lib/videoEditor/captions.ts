@@ -1,8 +1,8 @@
-import { minBy, range, sortBy } from 'lodash-es';
+import { minBy, omit, range, sortBy } from 'lodash-es';
 import { findFont, type FontId } from './fonts';
 import { isAudible } from './levels';
 import { getLength, getSpan, getSpeed, getTrack, getVideoClips } from './timeline';
-import { toSeconds, toTicks, type CaptionLook, type Captions, type CaptionWord, type Clip, type Media, type Timeline } from './types';
+import { toSeconds, toTicks, type CaptionLook, type CaptionMoves, type Captions, type CaptionWord, type Clip, type Media, type TextShadow, type Timeline } from './types';
 
 export interface CaptionStyle {
   id: string;
@@ -22,18 +22,33 @@ export interface CaptionStyle {
   /** Behind the word that is being said. */
   activeBox?: string;
   /** Behind all of it. */
-  box?: string;
+  box?: { color: string; opacity: number };
+  /** How round the box is, as a part of the letters. */
+  corners?: number;
   /** Around the letters, as a part of their size. */
   outline?: number;
+  shadow?: TextShadow;
+  /** From one row to the next, as a part of the letters. */
+  leading?: number;
+  moves?: CaptionMoves;
+  /** The first version that knows it, where that isn't the first one with captions. */
+  since?: number;
 }
+
+const DARK_BOX = { color: '#0c0e0c', opacity: 0.74 };
 
 export const CAPTION_STYLES: CaptionStyle[] = [
   { id: 'lively', name: 'Word by word', font: 'montserrat', weight: 800, size: 0.072, isUpper: true, longest: 26, mostWords: 5, color: '#ffffff', active: 'color', activeColor: '#ffd84a', outline: 0.16 },
-  { id: 'simple', name: 'Simple', font: 'montserrat', weight: 600, size: 0.046, longest: 64, mostWords: 14, color: '#ffffff', active: 'none', outline: 0.12 },
-  { id: 'boxed', name: 'In a box', font: 'montserrat', weight: 600, size: 0.044, longest: 60, mostWords: 13, color: '#ffffff', active: 'none', box: 'rgb(12 14 12 / 0.74)' },
+  { id: 'marked', name: 'Marker', font: 'montserrat', weight: 800, size: 0.056, longest: 36, mostWords: 6, color: '#ffffff', active: 'box', activeColor: '#ffffff', activeBox: '#c94b3b', box: { color: '#111411', opacity: 0.88 }, since: 8 },
+  { id: 'shout', name: 'Shout', font: 'bangers', weight: 400, size: 0.15, isUpper: true, longest: 30, mostWords: 1, color: '#ffd84a', active: 'only', outline: 0.16, moves: 'pop', since: 8 },
+  { id: 'typewriter', name: 'Typewriter', font: 'elite', weight: 400, size: 0.052, longest: 46, mostWords: 9, color: '#2b2a26', active: 'none', activeColor: '#c94b3b', box: { color: '#f4ead5', opacity: 1 }, corners: 0.06, moves: 'typed', since: 8 },
+  { id: 'script', name: 'Handwritten', font: 'pacifico', weight: 400, size: 0.07, longest: 30, mostWords: 5, color: '#ffffff', active: 'color', activeColor: '#ffa794', outline: 0.12, shadow: { color: '#000000', opacity: 0.7, kind: 'soft' }, leading: 1.5, moves: 'words', since: 8 },
+  { id: 'paper', name: 'White label', font: 'montserrat', weight: 800, size: 0.052, longest: 40, mostWords: 7, color: '#111411', active: 'none', activeColor: '#c94b3b', box: { color: '#ffffff', opacity: 1 }, corners: 0.08, since: 8 },
   { id: 'highlight', name: 'Highlighter', font: 'montserrat', weight: 800, size: 0.066, longest: 28, mostWords: 5, color: '#ffffff', active: 'box', activeColor: '#111411', activeBox: '#ffd84a', outline: 0.14 },
   { id: 'poster', name: 'Poster', font: 'bebas', weight: 400, size: 0.095, isUpper: true, longest: 30, mostWords: 5, color: '#ffffff', active: 'color', activeColor: '#ff8a5c', outline: 0.1 },
-  { id: 'typed', name: 'Typed', font: 'mono', weight: 700, size: 0.04, longest: 52, mostWords: 11, color: '#ffffff', active: 'none', box: 'rgb(12 14 12 / 0.74)' },
+  { id: 'simple', name: 'Simple', font: 'montserrat', weight: 600, size: 0.046, longest: 64, mostWords: 14, color: '#ffffff', active: 'none', outline: 0.12 },
+  { id: 'boxed', name: 'In a box', font: 'montserrat', weight: 600, size: 0.044, longest: 60, mostWords: 13, color: '#ffffff', active: 'none', box: DARK_BOX },
+  { id: 'typed', name: 'Typed', font: 'mono', weight: 700, size: 0.04, longest: 52, mostWords: 11, color: '#ffffff', active: 'none', box: DARK_BOX },
   { id: 'single', name: 'One word', font: 'anton', weight: 400, size: 0.13, isUpper: true, longest: 30, mostWords: 1, color: '#ffffff', active: 'only', outline: 0.1 },
 ];
 
@@ -44,6 +59,23 @@ export const getStyleOf = ({ style: id, font }: Pick<Captions, 'style' | 'font'>
   const style = getCaptionStyle(id);
   return { ...style, font: findFont(font) ?? style.font };
 };
+
+/** How a caption looks, with what it has of its own. A look with a style doesn't take letters, colors or movement from the others. */
+export const getLookOf = <T extends CaptionLook>(captions: T, look: CaptionLook | undefined): T => {
+  if (!look) {
+    return captions;
+  }
+  return { ...(look.style === undefined ? captions : { ...captions, ...PLAIN_LOOK }), ...look, y: look.y ?? captions.y, size: look.size ?? captions.size };
+};
+
+/** What a style decides itself, until someone chooses something else. */
+export const PLAIN_LOOK = { font: undefined, color: undefined, activeColor: undefined, background: undefined, outline: undefined, shadow: undefined, moves: undefined } satisfies CaptionLook;
+
+/** Whether an EversPass from before version 8 would draw this differently. */
+const isNewLook = ({ style, background, outline, shadow, moves }: CaptionLook): boolean =>
+  [background, outline, shadow, moves].some((part) => part !== undefined) || (style !== undefined && getCaptionStyle(style).since !== undefined);
+export const hasNewLook = ({ captions }: Timeline): boolean =>
+  captions !== undefined && (isNewLook(captions) || Object.values(captions.words).some((words) => words.some(({ look }) => look !== undefined && isNewLook(look))));
 
 /** A pause this long, in seconds, starts another caption. */
 const PAUSE = 0.55;
@@ -282,6 +314,20 @@ const detach = (words: CaptionWord[], first: number, last: number): CaptionWord[
     return { ...word, startsLine: true, ...(block && { block }), ...(look && { look }) };
   };
   return words.map((word, index) => (index === first || index === last + 1 ? begin(word, owners[index]) : word));
+};
+
+/** Gives one caption a look of its own, or takes it away. */
+export const setCaptionLook = (timeline: Timeline, { mediaId, first, last }: CaptionLine, look: CaptionLook | undefined): Timeline =>
+  changeWords(timeline, mediaId, (all) => detach(all, first, last).map((word, index) => (index === first ? { ...word, look } : word)));
+
+/** Gives all captions the same look, also the ones that had one of their own. */
+export const setLookOfAll = (timeline: Timeline, look: CaptionLook): Timeline => {
+  const { captions } = timeline;
+  if (!captions) {
+    return timeline;
+  }
+  const words = Object.fromEntries(Object.entries(captions.words).map(([id, all]) => [id, all.some((word) => word.look) ? all.map((word) => (word.look ? omit(word, 'look') : word)) : all]));
+  return { ...timeline, captions: { ...captions, ...look, words } };
 };
 
 const getLetters = (text: string): string => text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
