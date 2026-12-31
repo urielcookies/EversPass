@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { union } from 'lodash-es';
+import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Blend, CalendarDays, Ellipsis, Copy, Crop, Crosshair, Droplets, Drum, Ear, GalleryHorizontal, Gauge, Layers, ListMusic, Mic, MonitorPlay, Moon, Move, Music, Pencil, Rewind, RotateCcw, Route, Scissors, SendToBack, SlidersHorizontal, Snowflake, Sparkles, SquareSplitHorizontal, Trash2, Type, Unlink, WandSparkles, Volume2, VolumeX, Zap, ZoomIn, RectangleVertical } from 'lucide-react';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -21,9 +22,9 @@ import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { findUsedStyle, VIDEO_STYLES, type StyledVideo } from '@/lib/videoEditor/styles';
 import { changeAt, followPath, holdAt, makeMove } from '@/lib/videoEditor/moves';
 import { $hiddenTools } from '@/lib/videoEditor/toolChoice';
-import { addTitle, changeClip, changesSound, createId, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, isEffectBlock, NO_END, resetClip, setMoment, setRamp, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder } from '@/lib/videoEditor/timeline';
+import { addTitle, changeClip, changesSound, createId, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, isEffectBlock, NO_END, resetClip, setMoment, setRamp, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder, setShape } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
-import { SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type Place, type RampPoint, type Timeline, type TitleText } from '@/lib/videoEditor/types';
+import { OFFERED_SHAPES, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type Place, type RampPoint, type Shape, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, TRAY_ROW, type Tool } from './controls';
 import Inspector, { getShownParts, VALUE_PAGES, type ValuePart } from './Inspector';
 import ShortenDialog from './ShortenDialog';
@@ -126,7 +127,7 @@ interface EditToolsOptions {
 export type ObjectPurpose = 'color' | 'keep';
 
 /** What a tool opens where only the most important choices show. */
-type RowTray = 'length' | 'move' | 'under' | 'place' | 'speed' | 'zoom' | 'blend' | 'fades' | 'volume';
+type RowTray = 'length' | 'move' | 'under' | 'place' | 'speed' | 'zoom' | 'blend' | 'fades' | 'volume' | 'shape';
 
 /** What a tool opens in the pro mode, with every value it has. */
 const VALUE_TRAYS = {
@@ -151,7 +152,10 @@ const VALUE_TRAYS = {
 } as const satisfies Record<string, { title: string; part: ValuePart }>;
 type ValueTray = keyof typeof VALUE_TRAYS;
 type Tray = RowTray | ValueTray;
-const TRAYS: Tray[] = [...(Object.keys(VALUE_TRAYS) as ValueTray[]), 'under'];
+const TRAYS: Tray[] = [...(Object.keys(VALUE_TRAYS) as ValueTray[]), 'under', 'shape'];
+/** They have no values next to the video, so they always open here. */
+const isAlwaysHere = (name: Tray): name is 'under' | 'shape' => name === 'under' || name === 'shape';
+const SHAPE_NAMES: Record<Shape, string> = { landscape: 'Landscape', portrait: 'Portrait', square: 'Square' };
 const TOOL_PAGES: ToolPage[] = ['media', 'edit', 'color'];
 type ZoomKind = 'none' | 'closer' | 'away' | 'quick' | 'left' | 'right';
 
@@ -259,7 +263,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     }
   }, [behindId, onBehind, selected?.id]);
 
-  const titles = useTitleTools({ timeline, selected, byId, getOpen, player, isPro: options.isPro, isPlaying: options.isPlaying, subscribeTime: options.subscribeTime, change, endStep, undo, onSelect, onMessage, onWrite: () => openWriter('new') });
+  const titles = useTitleTools({ projectId: options.projectId, timeline, selected, byId, getOpen, player, isPro: options.isPro, isPlaying: options.isPlaying, subscribeTime: options.subscribeTime, change, endStep, undo, onSelect, onMessage, onWrite: () => openWriter('new') });
 
   const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
 
@@ -273,10 +277,10 @@ export const useEditTools = (options: EditToolsOptions) => {
   const isPart = (part: ValuePart) => shownPart.part === part;
 
   /** What belongs to the whole video and not to one clip. */
-  const isWholeTray = (name: Tray) => name === 'under' || name === 'preview' || (name === 'fades' && !selected);
+  const isWholeTray = (name: Tray) => isAlwaysHere(name) || name === 'preview' || (name === 'fades' && !selected);
   /** On a computer the values are there already, so the tool only shows where. */
   const showTray = (next: Tray) => {
-    if (!options.hasValues || next === 'under' || isWholeTray(next)) {
+    if (!options.hasValues || isAlwaysHere(next) || isWholeTray(next)) {
       setTray(next);
       return;
     }
@@ -605,6 +609,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const duplicateTool: Tool = { label: 'Duplicate', icon: Copy, onClick: options.onDuplicate };
   const volumeTool: Tool = { label: 'Volume', icon: Volume2, onClick: () => openTray('volume'), isShown: isPart('sound') };
   const fadesTool: Tool = { label: 'Fades', icon: Moon, onClick: () => openTray('fades'), isDisabled: isEmpty, isShown: isPart('fades') };
+  const shapeTool: HintedTool = { label: 'Shape', icon: RectangleVertical, hint: 'Landscape or portrait', onClick: () => openTray('shape') };
   const hearTool: Tool = { label: 'Hear this clip', icon: Ear, isOn: voice?.isHeard === true, onClick: openHeard };
 
   const moreTool: HintedTool = { label: 'More', icon: Ellipsis, onClick: () => setIsMoreOpen(true) };
@@ -630,6 +635,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           { ...moreTool, hint: 'Effects, voice, sort clips', isDisabled: isEmpty },
         ],
         more: [
+          shapeTool,
           effects.effectTool,
           { label: 'Voice', icon: Mic, hint: 'Talk while your video plays', onClick: options.onRecord },
           { label: 'Sort clips', icon: ArrowDownWideNarrow, hint: 'By date, by name or reversed', onClick: () => setIsSorting(true), isDisabled: getVideoClips(timeline).length < 2 },
@@ -717,6 +723,7 @@ export const useEditTools = (options: EditToolsOptions) => {
         { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
         silenceTool,
         sortTool,
+        shapeTool,
         { label: 'Preview plays', icon: MonitorPlay, onClick: () => openTray('preview') },
       ],
     },
@@ -952,6 +959,18 @@ export const useEditTools = (options: EditToolsOptions) => {
   );
 
   const rowTrays: Record<RowTray, () => { title: string; content: ReactNode } | null | undefined | false> = {
+    shape: () => ({
+      title: t('Shape'),
+      content: (
+        <Chips<Shape>
+          isRow
+          label={t('Shape')}
+          items={union(OFFERED_SHAPES, [timeline.shape]).map((value) => ({ value, name: t(SHAPE_NAMES[value]) }))}
+          value={timeline.shape}
+          onChange={(shape) => shape !== timeline.shape && change((current) => setShape(current, shape))}
+        />
+      ),
+    }),
     under: () => ({
       title: t('Hear this clip'),
       content: (
@@ -1114,6 +1133,7 @@ export const useEditTools = (options: EditToolsOptions) => {
         return voice?.isHeard === true;
       case 'preview':
       case 'fades':
+      case 'shape':
         return true;
       case 'move':
         return selected !== undefined && !isHeardOnly(selected);
@@ -1141,12 +1161,12 @@ export const useEditTools = (options: EditToolsOptions) => {
     return name === 'place' ? ['position', 'place'] : [VALUE_TRAYS[name].part];
   };
   const getOpened = () => {
-    if (!tray || !canShow(tray) || (hasValues && tray !== 'under')) {
+    if (!tray || !canShow(tray) || (hasValues && !isAlwaysHere(tray))) {
       return null;
     }
     // A clip that is silent at its speed has no other values for its sound
     const isSilent = tray === 'volume' && selected && changesSound(selected) && !selected.hasSpeedSound;
-    if (isRowTray(tray) && (!isPro || isSilent || tray === 'under')) {
+    if (isRowTray(tray) && (!isPro || isSilent || isAlwaysHere(tray))) {
       return rowTrays[tray]();
     }
     const isWholeFade = tray === 'fades' && !selected;
@@ -1168,6 +1188,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const written = isWriting === 'edit' ? (selected?.text ?? null) : null;
   const templateRow = isWriting === 'new' && (
     <TemplateRow
+      projectId={options.projectId}
       onUse={(template) => {
         const spot = titleSpotRef.current;
         closeTitle();

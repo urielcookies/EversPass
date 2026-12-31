@@ -147,6 +147,7 @@ test('the window shows what goes, cuts it in one step, and undo brings it back',
   await input.setInputFiles(makeVoice());
   await expect(getClips(page, 'voice.wav')).toHaveCount(1);
   await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('[data-tool-panel]').getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name: 'Cut', exact: true }).click();
   await page.getByRole('button', { name: 'Cut silences', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Cut silences' });
   await dialog.getByRole('button', { name: 'voice', exact: true }).click();

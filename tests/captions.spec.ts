@@ -240,13 +240,15 @@ test('a tapped clip can have captions alone', async ({ page }) => {
   const box = (await page.locator('[data-clip]').first().boundingBox())!;
   await page.mouse.click(Math.max(box.x, 0) + 20, box.y + box.height / 2);
   const more = page.getByRole('button', { name: /^More/ });
+  const sound = page.locator('[data-tool-panel]').getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name: 'Sound', exact: true });
   const tool = page.getByRole('button', { name: /^Captions/ });
   if (page.viewportSize()!.width >= 1000) {
     await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Edit', exact: true }).click();
   }
   await page.waitForTimeout(300);
   if ((await tool.count()) === 0) {
-    await more.last().click();
+    // The simple mode has it in More, and Pro with the sound
+    await ((await sound.count()) > 0 ? sound : more.last()).click();
   }
   await tool.last().click();
   const dialog = page.getByRole('dialog', { name: 'Captions' });

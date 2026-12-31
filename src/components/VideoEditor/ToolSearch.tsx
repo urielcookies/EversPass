@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { useSoftly } from '@/lib/motion';
 import { cn } from '@/lib/utils';
+import { $savePlaces, setSavePlace, type SavePlace } from '@/lib/videoEditor/savePlace';
 import { $hiddenTools, showTool } from '@/lib/videoEditor/toolChoice';
+import { Chips } from './controls';
 import { findTools, type CatalogTool, type ToolNeed } from './toolCatalog';
 import { getToolColors } from './toolColors';
 import { useFreeScreen } from './TitleWriter';
@@ -38,6 +40,30 @@ interface GroupsProps {
   tools: readonly CatalogTool[];
   children: (tool: CatalogTool) => ReactNode;
 }
+
+/** Where text templates and LUTs go when someone saves them. */
+const SavePlaceRows = () => {
+  const { t } = usePageText();
+  const places = useStore($savePlaces);
+  const items = [
+    { value: 'all' as const, name: t('All projects') },
+    { value: 'project' as const, name: t('Only this project') },
+  ];
+  return (
+    <section aria-label={t('Where to save')} className="mb-3 px-2">
+      <h3 className="pb-1 text-xs font-semibold text-slate-600 dark:text-slate-400">{t('Where to save')}</h3>
+      <div className="space-y-3 py-1">
+        {([['templates', 'New text templates'], ['cameraLuts', 'New camera LUTs'], ['lookLuts', 'New creative LUTs']] as const).map(([what, label]) => (
+          <div key={what} className="space-y-1.5">
+            <p className="text-sm">{t(label)}</p>
+            <Chips<SavePlace> label={t(label)} items={items} value={places[what]} onChange={(place) => setSavePlace(what, place)} />
+          </div>
+        ))}
+        <p className="text-[13px] leading-tight text-slate-600 dark:text-slate-400">{t('What you saved before stays where it is.')}</p>
+      </div>
+    </section>
+  );
+};
 
 const Groups = ({ tools, children }: GroupsProps) => {
   const { t } = usePageText();
@@ -140,6 +166,7 @@ const SearchWindow = ({ tools, isSimple, isCompact, startsWithChoice, onOpen }: 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-width:thin]">
         {isChoosing ? (
           <>
+            <SavePlaceRows />
             <p className="px-2 pb-3 pt-1 text-sm text-slate-600 dark:text-slate-400">{t('Turn off what you never use. The search still finds it, and your videos stay the same.')}</p>
             <Groups tools={tools.filter(({ isOptional }) => isOptional)}>
               {({ name, icon }) => (

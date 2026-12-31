@@ -2,6 +2,7 @@ import { compact, omit } from 'lodash-es';
 import { atom } from 'nanostores';
 import type { Lut, LutTable } from './cube';
 import { readCube } from './cube';
+import { $savePlaces } from './savePlace';
 import { deleteLut, listLuts, saveLut } from './storage';
 import { createId } from './timeline';
 import type { Look, Timeline } from './types';
@@ -87,8 +88,9 @@ export const adoptLut = async (name: string, { size, values, from, to }: LutTabl
 };
 
 /** Adds .cube files, and says which ones couldn't be read. The same table twice stays one. */
-export const addLuts = async (files: readonly File[], projectId: string): Promise<{ added: Lut[]; failed: string[] }> => {
+export const addLuts = async (files: readonly File[], projectId: string, kind: 'cameraLuts' | 'lookLuts' = 'lookLuts'): Promise<{ added: Lut[]; failed: string[] }> => {
   await loadLuts();
+  const isForAll = $savePlaces.get()[kind] === 'all';
   const added: Lut[] = [];
   const failed: string[] = [];
   for (const file of files) {
@@ -97,7 +99,11 @@ export const addLuts = async (files: readonly File[], projectId: string): Promis
       failed.push(file.name);
       continue;
     }
-    added.push(await adoptLut(file.name.replace(/\.cube$/i, ''), table, projectId));
+    const lut = await adoptLut(file.name.replace(/\.cube$/i, ''), table, projectId);
+    if (isForAll) {
+      await shareLut(lut.id);
+    }
+    added.push(lut);
   }
   return { added, failed };
 };

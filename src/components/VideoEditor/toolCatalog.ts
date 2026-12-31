@@ -1,5 +1,5 @@
 import {
-  ArrowDownWideNarrow, Blend, Bookmark, Camera, Captions, CaseSensitive, ChartSpline, ClipboardCopy, Copy, Crop, Crosshair, Drum, Droplets, Ear, Equal, Eye, FolderOpen, GalleryHorizontal, Gauge, Images, Layers, LayoutTemplate, ListMusic, ListOrdered, Mic, MicVocal, MonitorPlay, Moon, Move, Music, PaintRoller, Palette, Pencil, RotateCcw, Route, Scissors, ScissorsLineDashed, SendToBack, SlidersHorizontal, Snowflake, Sparkles, Spline, SquareDashedMousePointer, SquareSplitHorizontal, Trash2, Type, Unlink, Upload, Vibrate, Volume2, VolumeX, Wand, WandSparkles, Zap, ZoomIn, type LucideIcon, AudioLines,
+  ArrowDownWideNarrow, Blend, Bookmark, Camera, Captions, CaseSensitive, ChartSpline, ClipboardCopy, Copy, Crop, Crosshair, Drum, Droplets, Ear, Equal, Eye, FolderOpen, GalleryHorizontal, Gauge, Images, Layers, LayoutTemplate, ListMusic, ListOrdered, Mic, MicVocal, MonitorPlay, Moon, Move, Music, PaintRoller, Palette, Pencil, RotateCcw, Route, Scissors, ScissorsLineDashed, SendToBack, SlidersHorizontal, Snowflake, Sparkles, Spline, SquareDashedMousePointer, SquareSplitHorizontal, Trash2, Type, Unlink, Upload, Vibrate, Volume2, VolumeX, Wand, WandSparkles, Zap, ZoomIn, type LucideIcon, AudioLines, RectangleVertical,
 } from 'lucide-react';
 import { deburr } from 'lodash-es';
 import type { ToolTab } from './ToolTabs';
@@ -44,6 +44,7 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Stabilize', icon: Vibrate, page: 'edit', ...pro('clip', 'whole'), isOptional: true, words: 'shaky video steady smooth gyro estabilizar estable temblor movido' },
   { name: 'Sort clips', icon: ArrowDownWideNarrow, page: 'edit', needs: ['whole'], isOptional: true, words: 'order date name reversed arrange ordenar fecha nombre al reves' },
   { name: 'Mute clips', icon: VolumeX, page: 'edit', ...pro('whole'), isOptional: true, words: 'silence sound off silenciar sin sonido' },
+  { name: 'Shape', icon: RectangleVertical, page: 'edit', needs: ['whole'], words: 'landscape portrait vertical horizontal format aspect ratio rotate tiktok reels forma formato' },
   { name: 'Preview plays', icon: MonitorPlay, page: 'edit', ...pro('whole'), isOptional: true, words: 'proxy lighter copies choppy quality vista previa calidad trabado copias' },
   { name: 'Duplicate', icon: Copy, page: 'edit', needs: ['clip', 'title', 'song', 'sound', 'effect'], pro: ['clip', 'song', 'sound'], mustChoose: true, words: 'copy double duplicar copiar' },
   { name: 'Delete', icon: Trash2, page: 'edit', needs: ['clip', 'title', 'song', 'sound', 'effect'], mustChoose: true, words: 'remove trash borrar eliminar quitar' },

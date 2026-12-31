@@ -112,6 +112,12 @@ const readTop = (page: Page, base64: string): Promise<number> =>
 
 const readPreview = async (page: Page): Promise<number> => readTop(page, (await page.getByLabel('Video preview').first().screenshot()).toString('base64'));
 
+/** In Pro, the tools are in groups. */
+const openEffects = async (page: Page): Promise<void> => {
+  await page.locator('[data-tool-panel]').getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name: 'Effects', exact: true }).click();
+  await page.locator('[data-tool-panel]').getByRole('button', { name: 'Effect', exact: true }).click();
+};
+
 /** Phones and tablets held upright only have Simple, where it's in More. */
 const addAtLine = async (page: Page, name: string): Promise<void> => {
   const { width, height } = page.viewportSize()!;
@@ -119,7 +125,7 @@ const addAtLine = async (page: Page, name: string): Promise<void> => {
     await page.getByRole('button', { name: /^More/ }).last().click();
     await page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: /^Effects/ }).click();
   } else {
-    await page.getByRole('button', { name: 'Effects', exact: true }).first().click();
+    await openEffects(page);
   }
   await page.getByRole('dialog', { name: 'Add an effect' }).getByRole('button', { name, exact: true }).click();
 };
@@ -195,7 +201,7 @@ test.describe('the editor', () => {
     test.skip(isMobile && viewport !== null && viewport.height > viewport.width, 'Pro needs a phone or tablet held sideways');
     await makeVideo(page);
     await getBlocks(page, 'clip.mp4').click({ position: { x: 20, y: 20 } });
-    await page.getByRole('button', { name: 'Effects', exact: true }).first().click();
+    await openEffects(page);
     await page.getByRole('button', { name: 'Add one at the red line' }).click();
     await page.getByRole('dialog', { name: 'Add an effect' }).getByRole('button', { name: 'Glitch' }).click();
     const block = getBlocks(page, 'Glitch');

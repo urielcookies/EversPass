@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { useStore } from '@nanostores/react';
 import { X } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
-import { $titleTemplates, removeTemplate, type TitleTemplate } from '@/lib/videoEditor/titleTemplates';
+import { $titleTemplates, isTemplateFor, removeTemplate, type TitleTemplate } from '@/lib/videoEditor/titleTemplates';
 import TitlePreview from './TitlePreview';
 
 /** The templates someone made. One tap adds a title like it, and nothing shows without any. */
-const TemplateRow = ({ onUse }: { onUse: (template: TitleTemplate) => void }) => {
+const TemplateRow = ({ projectId, onUse }: { projectId: string; onUse: (template: TitleTemplate) => void }) => {
   const { t } = usePageText();
-  const templates = useStore($titleTemplates);
+  const templates = useStore($titleTemplates).filter((template) => isTemplateFor(template, projectId));
   const [leavingId, setLeavingId] = useState<string | null>(null);
   if (templates.length === 0) {
     return null;

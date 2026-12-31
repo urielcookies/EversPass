@@ -1,6 +1,7 @@
 import { omit, pick } from 'lodash-es';
 import { atom } from 'nanostores';
 import { getLayerSize, type LayerSize } from './layerBox';
+import { $savePlaces } from './savePlace';
 import { addTitle, createId, getLength, updateClip } from './timeline';
 import { SHAPE_RATIOS, toTicks, type Clip, type Place, type Timeline, type TitleText } from './types';
 
@@ -28,6 +29,8 @@ export interface TitleTemplate {
   /** How large it was at that place, so another one can end at the same edge. */
   size: LayerSize;
   others: Pick<Clip, (typeof KEPT)[number]>;
+  /** Without one, it is there in all projects. */
+  projectId?: string;
 }
 
 const KEY = 'everspass-video-title-templates';
@@ -41,8 +44,10 @@ const readSaved = (): TitleTemplate[] => {
   }
 };
 
-/** They belong to the person, for all of their videos. */
+/** They belong to the person. Some are only for one of their videos. */
 export const $titleTemplates = atom<TitleTemplate[]>(typeof localStorage === 'undefined' ? [] : readSaved());
+
+export const isTemplateFor = (template: TitleTemplate, projectId: string): boolean => !template.projectId || template.projectId === projectId;
 
 /** Says whether this browser kept them. */
 const keep = (templates: TitleTemplate[]): boolean => {
@@ -116,15 +121,23 @@ export const fillWords = (text: TitleText, filmed: Filmed, format: TemplateForma
 };
 
 /** Another one with the same name takes the place of the old one. */
-export const saveTemplate = (name: string, clip: Clip, words: Pick<TitleText, 'title' | 'subtitle'>, format: TemplateFormat, timeline: Timeline): { id: string; isKept: boolean } | null => {
+export const saveTemplate = (name: string, clip: Clip, words: Pick<TitleText, 'title' | 'subtitle'>, format: TemplateFormat, timeline: Timeline, projectId: string): { id: string; isKept: boolean } | null => {
   const size = getLayerSize(clip, undefined, SHAPE_RATIOS[timeline.shape]);
   if (!clip.text || !clip.place || !size) {
     return null;
   }
   const templates = $titleTemplates.get();
-  const id = templates.find((template) => template.name === name)?.id ?? createId();
-  const template: TitleTemplate = { id, name, text: { ...clip.text, ...words, template: undefined }, format, duration: clip.duration, place: clip.place, size, others: pick(clip, KEPT) };
+  const id = templates.find((template) => template.name === name && isTemplateFor(template, projectId))?.id ?? createId();
+  const template: TitleTemplate = { id, name, text: { ...clip.text, ...words, template: undefined }, format, duration: clip.duration, place: clip.place, size, others: pick(clip, KEPT), ...($savePlaces.get().templates === 'project' && { projectId }) };
   return { id, isKept: keep([...templates.filter((other) => other.id !== id), template]) };
+};
+
+/** Nobody could reach them anymore. */
+export const removeTemplatesOf = (deletedId: string): void => {
+  const rest = $titleTemplates.get().filter(({ projectId }) => projectId !== deletedId);
+  if (rest.length < $titleTemplates.get().length) {
+    keep(rest);
+  }
 };
 
 export const removeTemplate = (id: string): boolean => keep($titleTemplates.get().filter((template) => template.id !== id));

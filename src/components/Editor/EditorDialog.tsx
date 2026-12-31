@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { GLIDE, useSoftly } from '@/lib/motion';
 import { prefersLessMotion } from '@/lib/preferences';
+import { useKeyboardRoom } from '@/lib/useKeyboardRoom';
 
 interface EditorDialogProps {
   title: string;
@@ -56,9 +57,11 @@ const useWindowMotion = (ref: RefObject<HTMLDivElement | null>) => {
 const DialogWindow = ({ children }: { children: ReactNode }) => {
   const ref = useRef<HTMLDivElement>(null);
   useWindowMotion(ref);
+  const keyboardRoom = useKeyboardRoom();
   return (
     <DialogPrimitive.Content
       ref={ref}
+      style={keyboardRoom}
       // Focus starts on the dialog, so the close button doesn't look selected.
       onOpenAutoFocus={(event) => {
         event.preventDefault();

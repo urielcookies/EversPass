@@ -7,6 +7,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { getFont } from '@/lib/videoEditor/fonts';
 import { getDesignOf, isDark, loadTitleFonts, type TitleDesign } from '@/lib/videoEditor/titles';
 import type { TitleText } from '@/lib/videoEditor/types';
+import { glideWithKeyboard } from '@/lib/useKeyboardRoom';
 import { cn } from '@/lib/utils';
 
 interface TitleWriterProps {
@@ -47,7 +48,8 @@ export const useFreeScreen = (): { place: CSSProperties; row: number; isTight: b
     };
   }, []);
   const row = clamp(free?.height ?? ROW.max, ROW.min, ROW.max);
-  return { place: free ? { top: free.top, height: Math.max(free.height, row) } : { top: 0, height: '100dvh' }, row, isTight: free !== null && free.height < ENOUGH_HEIGHT };
+  const place = free ? { top: free.top, height: Math.max(free.height, row) } : { top: 0, height: '100dvh' };
+  return { place: { ...place, ...glideWithKeyboard('top', 'height') }, row, isTight: free !== null && free.height < ENOUGH_HEIGHT };
 };
 
 const getLineStyle = ({ font, weight, spacing, isUpper }: TitleDesign['title'], size: number): CSSProperties => ({

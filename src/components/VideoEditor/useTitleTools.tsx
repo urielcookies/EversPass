@@ -7,7 +7,7 @@ import type { OpenMedia } from '@/lib/videoEditor/media';
 import { changeAt, holdAt } from '@/lib/videoEditor/moves';
 import type { Player } from '@/lib/videoEditor/player';
 import { applyToAll, chooseReady, FRESH_LOOK, getOtherTitles, getUsedFonts } from '@/lib/videoEditor/textStyle';
-import { $titleTemplates, addFromTemplate, fillWords, getSameTemplate, hasField, matchTitles, saveTemplate, type Filmed, type TitleTemplate } from '@/lib/videoEditor/titleTemplates';
+import { $titleTemplates, addFromTemplate, fillWords, getSameTemplate, hasField, isTemplateFor, matchTitles, saveTemplate, type Filmed, type TitleTemplate } from '@/lib/videoEditor/titleTemplates';
 import { changeClip, getLength, getMediaTime, getVideoClipAt, updateClip } from '@/lib/videoEditor/timeline';
 import { getLook, getTitleDesign, loadTitleFonts } from '@/lib/videoEditor/titles';
 import { toSeconds, toTicks, type Clip, type Media, type Timeline, type TitleText } from '@/lib/videoEditor/types';
@@ -23,6 +23,7 @@ import { useOneStep } from './useOneStep';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 interface TitleToolsOptions {
+  projectId: string;
   timeline: Timeline;
   selected: Clip | undefined;
   byId: Record<string, Media | undefined>;
@@ -41,9 +42,9 @@ interface TitleToolsOptions {
 }
 
 /** The look of a title, under or next to the video, and the templates. */
-export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro, isPlaying, subscribeTime, change, endStep, undo, onSelect, onMessage, onWrite }: TitleToolsOptions) => {
+export const useTitleTools = ({ projectId, timeline, selected, byId, getOpen, player, isPro, isPlaying, subscribeTime, change, endStep, undo, onSelect, onMessage, onWrite }: TitleToolsOptions) => {
   const { t, lang } = usePageText();
-  const templates = useStore($titleTemplates);
+  const templates = useStore($titleTemplates).filter((template) => isTemplateFor(template, projectId));
   /** Reading the clip and its fonts takes a moment, and the video can change until then. */
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
@@ -232,7 +233,7 @@ export const useTitleTools = ({ timeline, selected, byId, getOpen, player, isPro
       from={from}
       filmed={filmed}
       onSave={(name, words, format) => {
-        const saved = saveTemplate(name, selected, words, format, timeline);
+        const saved = saveTemplate(name, selected, words, format, timeline, projectId);
         setFilmed(null);
         if (saved) {
           change((current) => updateClip(current, selected.id, { text: { ...text, template: saved.id } }));

@@ -327,7 +327,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
   /** Our own colors for log are only for clips that say how they were filmed. */
   const getCameraItems = (isForLog: boolean) => [{ value: '', name: t('No change') }, ...(isForLog ? [{ value: STANDARD, name: t('Automatic') }] : []), ...lutItems];
   const addItem = { value: ADD, name: t('Add a LUT') };
-  const pickLut = (onAdded: (id: string) => void) => pick((lut) => onAdded(toLookId(lut)));
+  const pickLut = (onAdded: (id: string) => void, isCamera = false) => pick((lut) => onAdded(toLookId(lut)), isCamera);
 
   const withStrength = (chips: ReactNode, look: Look | undefined, save: (look: Look) => void) => (
     <div data-two-rows={(look?.id && look !== MIXED) || undefined}>
@@ -381,7 +381,7 @@ export const useColorTools = ({ projectId, startTray, timeline, byId, target, ge
               label={t('Camera')}
               items={[...getCameraItems(camera?.id === STANDARD || forCamera.some(isLog)), addItem]}
               value={camera?.id ?? ''}
-              onChange={(id) => (id === ADD ? pickLut(chooseCamera) : chooseCamera(id))}
+              onChange={(id) => (id === ADD ? pickLut(chooseCamera, true) : chooseCamera(id))}
             />
           </div>
         </div>,

@@ -2696,7 +2696,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           byId={byId}
           getMedia={getOpen}
           isSimple={isSimple}
-          onShape={(shape) => shape !== timeline.shape && change((current) => setShape(current, shape))}
           onSaveProject={() => {
             setIsExportOpen(false);
             setToSave({ project: { ...project, name, timeline }, media });

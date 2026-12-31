@@ -18,6 +18,7 @@ import { ProjectError } from '@/lib/videoEditor/convertProject';
 import { needsReload } from '@/lib/videoEditor/ownParts';
 import { forgetView } from '@/lib/videoEditor/lastView';
 import { reloadLuts } from '@/lib/videoEditor/luts';
+import { removeTemplatesOf } from '@/lib/videoEditor/titleTemplates';
 import { forgetWorkflows } from '@/lib/videoEditor/workflows';
 import { deleteProject, listProjects, removeCopies, saveProject, updateProject } from '@/lib/videoEditor/storage';
 import { createId, createTimeline } from '@/lib/videoEditor/timeline';
@@ -327,7 +328,7 @@ const VideoEditor = () => {
   const remove = async ({ id }: VideoProject) => {
     setProjects((current) => current.filter((item) => item.id !== id));
     // One that couldn't be deleted comes back
-    await deleteProject(id).catch(() => undefined);
+    await deleteProject(id).then(() => removeTemplatesOf(id)).catch(() => undefined);
     await reloadLuts();
     forgetView(id);
     forgetWorkflows(id);

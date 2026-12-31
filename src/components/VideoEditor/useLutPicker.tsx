@@ -9,12 +9,13 @@ export const useLutPicker = (projectId: string, onFailed: (names: string[]) => v
   const all = useStore($luts);
   const luts = useMemo(() => all.filter((lut) => isForProject(lut, projectId)), [all, projectId]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const isCameraRef = useRef(false);
   const onAddedRef = useRef<(lut: Lut) => void>(() => undefined);
 
   useEffect(() => void loadLuts(), []);
 
-  const add = async (files: readonly File[]): Promise<Lut[]> => {
-    const { added, failed } = await addLuts(files, projectId);
+  const add = async (files: readonly File[], isCamera = false): Promise<Lut[]> => {
+    const { added, failed } = await addLuts(files, projectId, isCamera ? 'cameraLuts' : 'lookLuts');
     if (failed.length > 0) {
       onFailed(failed);
     }
@@ -22,8 +23,9 @@ export const useLutPicker = (projectId: string, onFailed: (names: string[]) => v
   };
 
   /** What was added first is used right away. */
-  const pick = (onAdded: (lut: Lut) => void = () => undefined) => {
+  const pick = (onAdded: (lut: Lut) => void = () => undefined, isCamera = false) => {
     onAddedRef.current = onAdded;
+    isCameraRef.current = isCamera;
     inputRef.current?.click();
   };
 
@@ -37,7 +39,7 @@ export const useLutPicker = (projectId: string, onFailed: (names: string[]) => v
       onChange={(event) => {
         const files = [...(event.target.files ?? [])];
         event.target.value = '';
-        void add(files).then(([first]) => first && onAddedRef.current(first));
+        void add(files, isCameraRef.current).then(([first]) => first && onAddedRef.current(first));
       }}
       className="hidden"
     />

@@ -305,7 +305,7 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
     return (
       <>
         <Chips<string> label={t(KINDS[step.kind].name)} items={items} value={look?.id ?? ''} onChange={choose} />
-        <button type="button" onClick={() => tools.pickLut(choose)} className="flex h-9 items-center gap-1.5 text-sm font-semibold text-sky-700 dark:text-sky-300">
+        <button type="button" onClick={() => tools.pickLut(choose, step.kind === 'camera')} className="flex h-9 items-center gap-1.5 text-sm font-semibold text-sky-700 dark:text-sky-300">
           <FileUp className="h-4 w-4" aria-hidden />
           {t('Add a LUT')}
         </button>
