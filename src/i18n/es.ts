@@ -1958,7 +1958,6 @@ export const es: Record<string, string> = {
   'Your video is {time} long.': 'Tu video dura {time}.',
   'Custom': 'Otra',
   'Video length': 'Duración del video',
-  'Or type it': 'O escríbela',
   'Same length': 'Misma duración',
   Add: 'Agregar',
   Blank: 'En blanco',
@@ -2144,4 +2143,8 @@ export const es: Record<string, string> = {
   "To show the photos on a TV, open this in the TV's browser:": 'Para mostrar las fotos en una TV, abre esto en el navegador de la TV:',
   '{name}: type a number': '{name}: escribir un número',
   '{name}: back to {value}': '{name}: volver a {value}',
+  'X position': 'Posición X',
+  'Y position': 'Posición Y',
+  'Center': 'Centro',
+  'Rotation': 'Rotación',
 };

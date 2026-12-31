@@ -6,6 +6,7 @@ import { getFont } from '@/lib/videoEditor/fonts';
 import { getBackingOf, getDesignOf, hasTitleFonts, loadTitleFonts } from '@/lib/videoEditor/titles';
 import type { Clip, Media, Place, TitleText } from '@/lib/videoEditor/types';
 import type { WrittenTitle } from './Guide';
+import MoveStage, { useStageNumbers } from './MoveStage';
 
 interface LayerBoxProps {
   clip: Clip;
@@ -28,6 +29,8 @@ const WIDEST = 0.88;
 const PADDING = { box: 0.032, other: 0.05 };
 const SMALLEST = 0.05;
 const LARGEST = 3;
+/** It snaps to straight within these degrees. */
+const STRAIGHT = 4;
 
 /** The canvas draws the letters. This one is invisible over them, so the cursor is where the next letter goes. */
 const TitleField = ({ ref, written, text, scale, ratio }: { ref: Ref<HTMLTextAreaElement>; written: WrittenTitle; text: TitleText; scale: number; ratio: number }) => {
@@ -82,6 +85,9 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
   /** Two fingers change its size and turn it. */
   const pinchRef = useRef<{ points: Map<number, { x: number; y: number }>; from: { distance: number; angle: number; place: Place } | null }>({ points: new Map(), from: null });
   const [isMoving, setIsMoving] = useState(false);
+  /** What changes right now. A tap changes nothing. */
+  const [changing, setChanging] = useState<'place' | 'shape' | null>(null);
+  const { getPlace, getShape } = useStageNumbers();
   const [lines, setLines] = useState(NO_LINES);
   const [hasFonts, setHasFonts] = useState(false);
   const { place, text } = clip;
@@ -138,7 +144,12 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
     if (from && points.size === 2) {
       const now = getPinch();
       const turned = ((((from.place.turn + now.angle - from.angle + 180) % 360) + 360) % 360) - 180;
-      onChange({ ...from.place, size: clamp((from.place.size * now.distance) / from.distance, SMALLEST, LARGEST), turn: Math.abs(turned) < 4 ? 0 : Math.round(turned) });
+      const turn = Math.abs(turned) < STRAIGHT ? 0 : Math.round(turned);
+      if (turn === 0 && place.turn !== 0) {
+        navigator.vibrate?.(8);
+      }
+      setChanging('shape');
+      onChange({ ...from.place, size: clamp((from.place.size * now.distance) / from.distance, SMALLEST, LARGEST), turn });
       return;
     }
     if (!drag) {
@@ -150,6 +161,7 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
     }
     pressedRef.current = null;
     const point = getPoint(event);
+    setChanging(drag.kind === 'size' ? 'shape' : 'place');
     if (drag.kind === 'size') {
       onChange({ ...place, size: clamp((drag.place.size * getDistance(point, place)) / drag.distance, SMALLEST, LARGEST) });
       return;
@@ -172,6 +184,7 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
     if (pinchRef.current.points.size === 0) {
       pinchRef.current.from = null;
       setIsMoving(false);
+      setChanging(null);
     }
     if (dragRef.current || (wasPinching && pinchRef.current.points.size === 0)) {
       dragRef.current = null;
@@ -180,8 +193,18 @@ const LayerBox = ({ clip, media, ratio, onChange, onDone, onEdit, written }: Lay
     }
   };
 
+  const getCorners = () => {
+    const angle = (place.turn * Math.PI) / 180;
+    const [across, down] = [(size.width * ratio) / 2, size.height / 2];
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([toX, toY]) => ({
+      x: place.x + (toX * across * Math.cos(angle) - toY * down * Math.sin(angle)) / ratio,
+      y: place.y + toX * across * Math.sin(angle) + toY * down * Math.cos(angle),
+    }));
+  };
+
   return (
     <div ref={frameRef} className="pointer-events-none absolute inset-0 [container-type:size]">
+      <MoveStage isOn={changing !== null} frameRef={frameRef} corners={getCorners()} numbers={changing === 'shape' ? getShape(place.size, place.turn) : getPlace(place.x - 0.5, place.y - 0.5)} />
       {isMoving && ratio < 0.7 && (
         <>
           {/* Where Reels, TikTok and Shorts put their own names and buttons */}

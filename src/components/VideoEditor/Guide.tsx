@@ -13,7 +13,7 @@ import { getLength, getVideoClips, removeClips, setShape, updateClip, type Video
 import { getTitleDesign, loadTitleFonts, TITLE_DESIGNS } from '@/lib/videoEditor/titles';
 import { isSongFile, toSeconds, toTicks, type Media, type Place, type Shape, type Timeline } from '@/lib/videoEditor/types';
 import { cn } from '@/lib/utils';
-import { NumberField, Slider } from './controls';
+import { Slider } from './controls';
 import { formatTime } from './formatTime';
 import GuideClips from './GuideClips';
 import SongPartFrame from './SongPartFrame';
@@ -85,8 +85,7 @@ const CustomLength = ({ value, max, onChange }: { value: number; max: number; on
   };
   return (
     <div className="space-y-2 rounded-lg border border-slate-300 px-3 py-2.5 dark:border-slate-700">
-      <Slider label={t('Video length')} value={seconds} min={SHORTEST_LENGTH} max={max} step={0.5} usual={value} format={(count) => formatTime(toTicks(count), count % 1 !== 0)} onChange={setSeconds} onDone={() => save(seconds)} />
-      <NumberField label={t('Or type it')} value={seconds} min={SHORTEST_LENGTH} max={max} unit={t('seconds')} onChange={(count) => save(toHalf(count))} />
+      <Slider label={t('Video length')} value={seconds} min={SHORTEST_LENGTH} max={max} step={0.5} usual={value} format={(count) => formatTime(toTicks(count), count % 1 !== 0)} onChange={setSeconds} onDone={() => save(toHalf(seconds))} />
     </div>
   );
 };
