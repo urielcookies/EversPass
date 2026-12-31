@@ -59,7 +59,7 @@ const { lang = getLang(Astro.url.pathname) } = Astro.props;
   .page-loading-slow {
     position: fixed;
     inset-inline: 0.875rem;
-    bottom: calc(1.5rem + env(safe-area-inset-bottom));
+    bottom: calc(1.5rem + var(--safe-bottom) + var(--tabs-height));
     display: flex;
     flex-direction: column;
     align-items: center;

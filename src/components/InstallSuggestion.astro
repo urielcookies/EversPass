@@ -15,7 +15,7 @@ const closeClasses =
   'flex h-11 w-11 shrink-0 items-center justify-center rounded-md opacity-70 hover:bg-white/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:hover:bg-black/5';
 ---
 {/* The bottom of the albums page: photos shared from the gallery, or a suggestion to install */}
-<div class="pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-center px-4">
+<div class="pointer-events-none fixed inset-x-0 bottom-[calc(1rem+var(--safe-bottom)+var(--tabs-height))] z-40 flex flex-col items-center px-4">
   <div
     data-shared-photos
     data-one={t('1 file to add')}

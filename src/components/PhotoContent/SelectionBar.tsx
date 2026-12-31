@@ -205,7 +205,7 @@ export const SaveMessage = ({ saving, ready, savedCount, isPhone, onCancel, onHi
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-3.5 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-50 flex justify-center"
+      className="pointer-events-none fixed inset-x-3.5 bottom-[calc(5.75rem+var(--safe-bottom)+var(--tabs-height))] z-50 flex justify-center"
     >
       <div
         data-save-message
@@ -275,7 +275,7 @@ const SelectionBar = ({ count, canDelete, isSaving, onCancel, onSelectAll, onSav
         <button type="button" onClick={onSelectAll} className={textButtonClasses}>{t('All')}</button>
       </div>
 
-      <div className="pointer-events-none sticky bottom-0 z-40 flex justify-center px-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-6 max-md:bg-gradient-to-t max-md:from-white max-md:from-60% max-md:to-transparent max-md:dark:from-slate-950 md:pb-6">
+      <div className="pointer-events-none sticky bottom-[var(--tabs-height)] z-40 flex justify-center px-3.5 pb-[max(0.875rem,var(--safe-bottom))] pt-6 max-md:bg-gradient-to-t max-md:from-white max-md:from-60% max-md:to-transparent max-md:dark:from-slate-950 md:pb-6">
         <div data-selection-bar className="pointer-events-auto flex w-full items-center gap-2.5 md:w-auto md:rounded-lg md:border md:border-slate-200 md:bg-white md:p-2 md:shadow-[0_10px_30px_rgb(0_0_0/0.25)] md:dark:border-slate-700 md:dark:bg-slate-900">
           <button
             type="button"

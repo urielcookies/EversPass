@@ -2132,9 +2132,12 @@ const PhotoEditor = () => {
       data-editor-full={!isStart || undefined}
       className={cn(
         'flex flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100',
-        !isStart && 'fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)]',
+        !isStart && 'fixed inset-x-0 z-40',
         // The nav bar stays visible above, and makes room while a photo is open.
-        !isStart && (photo ? 'top-0' : 'top-16'),
+        !isStart &&
+          (photo
+            ? 'bottom-0 top-0 pb-[env(safe-area-inset-bottom)]'
+            : 'bottom-[var(--tabs-height)] top-16 pb-[var(--safe-bottom)]'),
       )}
     >
       <input

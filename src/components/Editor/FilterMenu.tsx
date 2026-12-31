@@ -42,10 +42,10 @@ const BarPanel = ({ title, icon: Icon, count = 0, isDisabled, children }: BarPan
             event.preventDefault();
             (event.currentTarget as HTMLElement).focus();
           }}
-          className="group/panel z-30 focus:outline-none max-sm:fixed max-sm:inset-0 max-sm:flex max-sm:flex-col max-sm:justify-end sm:absolute sm:right-0 sm:top-full sm:mt-1.5"
+          className="group/panel z-30 focus:outline-none max-sm:fixed max-sm:inset-0 max-sm:bottom-[var(--tabs-height)] max-sm:flex max-sm:flex-col max-sm:justify-end sm:absolute sm:right-0 sm:top-full sm:mt-1.5"
         >
           <DialogPrimitive.Close aria-hidden tabIndex={-1} className="absolute inset-0 bg-black/60 sm:hidden" />
-          <div className="relative max-h-[85%] overflow-y-auto border-slate-200 bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 max-sm:rounded-t-xl max-sm:border-t sm:w-80 sm:rounded-lg sm:border sm:p-4">
+          <div className="relative max-h-[85%] overflow-y-auto border-slate-200 bg-white p-5 pb-[calc(1.25rem+var(--safe-bottom))] text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 max-sm:rounded-t-xl max-sm:border-t sm:w-80 sm:rounded-lg sm:border sm:p-4">
             <div className="mb-4 flex items-center justify-between sm:hidden">
               <DialogPrimitive.Title className="text-lg font-semibold">{title}</DialogPrimitive.Title>
               <DialogPrimitive.Close className="-mr-2 h-10 px-2 text-sm font-semibold">{t('Done')}</DialogPrimitive.Close>

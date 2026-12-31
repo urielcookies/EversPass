@@ -246,7 +246,7 @@ const AlbumMessage = ({ albumId, onShare, newPhotos = [], onShowNew, isRaised }:
       role="status"
       className={cn(
         'pointer-events-none fixed inset-x-3.5 z-50 md:inset-x-auto md:bottom-7 md:right-7 md:w-[23.5rem]',
-        isRaised ? 'bottom-[calc(9.5rem+env(safe-area-inset-bottom))] md:bottom-24' : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))]',
+        isRaised ? 'bottom-[calc(9.5rem+var(--safe-bottom)+var(--tabs-height))] md:bottom-24' : 'bottom-[calc(5.25rem+var(--safe-bottom)+var(--tabs-height))]',
       )}
     >
       {content && (

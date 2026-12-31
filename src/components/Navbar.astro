@@ -1,4 +1,5 @@
 ---
+import AppTabs from '@/components/AppTabs.astro';
 import InstallHelp from '@/components/InstallHelp.astro';
 import { SignInButton, SignUpButton, UserButton } from "@clerk/astro/components";
 import Logo from '@/components/Logo.astro';
@@ -49,6 +50,9 @@ const links = isEditor || isSettings
   : [
       { href: localizePath('/how-to-use', lang), label: t('How to Use'), isActive: currentPage === '/how-to-use' },
       { href: localizePath('/pricing', lang), label: t('Pricing', 'nav'), isActive: currentPage === '/pricing' },
+      // The editors have a router of their own, so they need a full page load.
+      { href: localizePath('/editor', lang), label: t('Photo Editor'), isActive: false, isFullLoad: true },
+      { href: localizePath('/video-editor', lang), label: t('Video Editor'), isActive: false, isFullLoad: true },
     ];
 
 const focusClasses = "focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500";
@@ -216,11 +220,25 @@ const userButtonAppearanceConfig = {
       return;
     }
     window.loginStateReady = true;
+    const ACCOUNT_KEY = 'everspass-had-account';
+    // The tabs are for people who use this like an app: with an account, now or before on this device, or installed.
+    const usesTabs = (isSignedIn) => {
+      const isInstalled = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+      try {
+        if (isSignedIn) {
+          localStorage.setItem(ACCOUNT_KEY, '1');
+        }
+        return isSignedIn || isInstalled || localStorage.getItem(ACCOUNT_KEY) === '1';
+      } catch {
+        return isSignedIn || isInstalled;
+      }
+    };
     const showLoginState = () => {
       const isSignedIn = window.Clerk?.loaded
         ? Boolean(window.Clerk.user)
         : /(?:^|; )__client_uat(?:_[^=]*)?=[1-9]/.test(document.cookie);
       document.documentElement.toggleAttribute('data-signed-in', isSignedIn);
+      document.documentElement.toggleAttribute('data-tabs', usesTabs(isSignedIn));
     };
     window.showLoginState = showLoginState;
     document.addEventListener('astro:after-swap', showLoginState);
@@ -267,13 +285,13 @@ const userButtonAppearanceConfig = {
       <Logo />
     </a>
 
-    <div class="ml-6 hidden items-center gap-1 lg:flex">
+    <div class:list={["ml-6 hidden items-center gap-1 lg:flex", !isApp && 'max-xl:ml-2 max-xl:gap-0 max-xl:[&_a]:px-2']}>
       {links.map(({ href, label, isActive, isFullLoad, when }) => (
         <a href={href} data-when={when} data-astro-reload={isFullLoad} aria-current={isActive ? 'page' : undefined} class:list={[linkClasses, isActive ? activeLinkClasses : inactiveLinkClasses]}>{label}</a>
       ))}
     </div>
 
-    <div class="ml-auto flex items-center gap-2">
+    <div class:list={["ml-auto flex items-center gap-2", !isApp && 'lg:max-xl:gap-1']}>
       {languageSwitch && (
         <a href={languageSwitch.href} hreflang={otherLang} lang={otherLang} aria-label={languageSwitch.label} data-lang-switch={otherLang} data-astro-reload={isSwitchFullLoad} class:list={["hidden lg:flex", iconButtonClasses]}>{otherLang.toUpperCase()}</a>
       )}
@@ -349,6 +367,8 @@ const userButtonAppearanceConfig = {
   <!-- Dims the page behind the open menu. Tapping it closes the menu -->
   <div aria-hidden="true" class="fixed inset-x-0 bottom-0 top-16 bg-black/60 peer-[[hidden]]:hidden lg:hidden"></div>
 </nav>
+
+<AppTabs lang={lang} />
 
 <!-- iPhones and iPads only let people install from the Share menu -->
 <InstallHelp lang={lang} buttonClasses={mainButtonClasses} />

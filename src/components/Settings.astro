@@ -48,6 +48,8 @@ const saved = [
 ];
 const help = [
   { href: localizePath('/how-to-use', lang), label: t('How to Use') },
+  // With the tabs, there is no menu to find it in
+  { href: localizePath('/pricing', lang), label: t('Pricing', 'nav'), isTabsOnly: true },
   { href: localizePath('/faq', lang), label: t('FAQ') },
   { href: '/privacy', label: t('Privacy Policy') },
   { href: '/terms', label: t('Terms of Use') },
@@ -189,8 +191,8 @@ const notes = [
 
   <section class="mt-10" aria-labelledby="settings-help">
     <h2 id="settings-help" class={`${heading} mb-4`}>{t('Help and about')}</h2>
-    {help.map(({ href, label }) => (
-      <a href={href} class:list={['flex min-h-14 items-center justify-between gap-6 border-t border-slate-200 py-3 transition-colors hover:text-sky-700 dark:border-slate-800 dark:hover:text-sky-300', rowTitle, linkFocus]}>
+    {help.map(({ href, label, isTabsOnly }) => (
+      <a href={href} class:list={[isTabsOnly ? 'tabs-only' : 'flex', 'min-h-14 items-center justify-between gap-6 border-t border-slate-200 py-3 transition-colors hover:text-sky-700 dark:border-slate-800 dark:hover:text-sky-300', rowTitle, linkFocus]}>
         {label}
         <svg class="h-5 w-5 shrink-0 text-slate-500 dark:text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </a>

@@ -80,7 +80,7 @@ export const BottomActions = ({ onAdd, onShare, isFeed }: ActionProps & { isFeed
   return (
     <div
       className={cn(
-        'pointer-events-none sticky bottom-0 z-30 flex gap-2.5 bg-gradient-to-t from-white from-60% to-transparent px-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-6 transition-transform duration-300 dark:from-slate-950 md:hidden',
+        'pointer-events-none sticky bottom-[var(--tabs-height)] z-30 flex gap-2.5 bg-gradient-to-t from-white from-60% to-transparent px-3.5 pb-[max(0.875rem,var(--safe-bottom))] pt-6 transition-transform duration-300 dark:from-slate-950 md:hidden',
         isHidden && 'translate-y-full',
       )}
       inert={isHidden}

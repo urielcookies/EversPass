@@ -408,3 +408,16 @@ test('someone who can only look at an album has no Edit', async ({ page }, { pro
   await expect(page.getByRole('menuitem', { name: 'Open original' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toHaveCount(0);
 });
+
+test('the buttons of an album stay above the tabs, which guests never see', async ({ page }, { project }) => {
+  test.skip(project.name !== 'phone', 'Only phones have tabs');
+  await openAlbum(page, { isMine: false });
+  await expect(page.locator('#app-tabs')).toBeHidden();
+  await page.evaluate(() => localStorage.setItem('everspass-had-account', '1'));
+  await page.reload();
+  const tabs = page.locator('#app-tabs');
+  await expect(tabs).toBeVisible();
+  const add = page.getByRole('button', { name: 'Add your photos' }).filter({ visible: true });
+  await expect(add).toBeVisible();
+  expect((await add.boundingBox())!.y + (await add.boundingBox())!.height).toBeLessThanOrEqual((await tabs.boundingBox())!.y);
+});

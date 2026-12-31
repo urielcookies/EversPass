@@ -2085,4 +2085,6 @@ export const es: Record<string, string> = {
   "It can't be longer than half of the shorter clip, {count} seconds.": 'No puede durar más que la mitad del clip más corto, {count} segundos.',
   "It can't be longer than the video, {count} seconds.": 'No puede durar más que el video, {count} segundos.',
   "It can't be longer than the clip, {count} seconds.": 'No puede durar más que el clip, {count} segundos.',
+  'Photo|tab': 'Foto',
+  'Main menu': 'Menú principal',
 };

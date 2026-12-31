@@ -1009,7 +1009,7 @@ const PhotoSession = ({
       )}
 
       {waitingFiles.length > 0 && (
-        <div role="status" className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
+        <div role="status" className="fixed inset-x-0 bottom-[calc(6rem+var(--tabs-height))] z-50 flex justify-center px-4">
           <p className="flex items-center gap-3 rounded-full bg-slate-950 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.35)] dark:bg-white dark:text-slate-950">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             {t('Adding your photos...')}
