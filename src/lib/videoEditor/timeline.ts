@@ -585,6 +585,12 @@ export const moveMusicClip = (timeline: Timeline, id: string, start: number): Ti
   return replaceClip(timeline, { ...clip, start: Math.round(clamp(start, from, to - clip.duration)) });
 };
 
+/** Moves what can only be heard to this time, on another track where its own has no room. */
+export const moveSound = (timeline: Timeline, id: string, start: number): Timeline => {
+  const clip = timeline.clips.find((current) => current.id === id);
+  return clip ? placeFree(removeClips(timeline, [id]), { ...clip, start: Math.round(start) }, 'music', clip.trackId) : timeline;
+};
+
 /** Moves everything that isn't in the main video by the same time, as far as all of it has room. */
 export const moveTogether = (timeline: Timeline, ids: string[], change: number): Timeline => {
   const moving = timeline.clips.filter((clip) => ids.includes(clip.id) && clip.trackId !== VIDEO_TRACK_ID && !getTrack(timeline, clip.trackId)?.isLocked);

@@ -28,6 +28,7 @@ export type Step =
   | 'changed the colors'
   | 'made clips steady'
   | 'cleaned a voice'
+  | 'aligned clips by their sound'
   | 'recorded a voice'
   | 'matched two cameras'
   | 'opened Quick Pick'

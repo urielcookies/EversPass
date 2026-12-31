@@ -1,5 +1,5 @@
 import {
-  ArrowDownWideNarrow, Blend, Bookmark, Camera, Captions, CaseSensitive, ChartSpline, ClipboardCopy, Copy, Crop, Crosshair, Drum, Droplets, Ear, Equal, Eye, FolderOpen, GalleryHorizontal, Gauge, Images, Layers, LayoutTemplate, ListMusic, ListOrdered, Mic, MicVocal, MonitorPlay, Moon, Move, Music, Palette, Pencil, RotateCcw, Route, Scissors, SendToBack, Snowflake, Sparkle, Sparkles, SquareDashedMousePointer, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, Upload, Vibrate, Volume2, VolumeX, Wand, Wand2, WandSparkles, Zap, ZoomIn, type LucideIcon,
+  ArrowDownWideNarrow, Blend, Bookmark, Camera, Captions, CaseSensitive, ChartSpline, ClipboardCopy, Copy, Crop, Crosshair, Drum, Droplets, Ear, Equal, Eye, FolderOpen, GalleryHorizontal, Gauge, Images, Layers, LayoutTemplate, ListMusic, ListOrdered, Mic, MicVocal, MonitorPlay, Moon, Move, Music, Palette, Pencil, RotateCcw, Route, Scissors, SendToBack, Snowflake, Sparkle, Sparkles, SquareDashedMousePointer, SquareSplitHorizontal, Sticker, Trash2, Type, Unlink, Upload, Vibrate, Volume2, VolumeX, Wand, Wand2, WandSparkles, Zap, ZoomIn, type LucideIcon, AudioLines,
 } from 'lucide-react';
 import { deburr } from 'lodash-es';
 import type { ToolTab } from './ToolTabs';
@@ -65,6 +65,7 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Hear this clip', icon: Ear, page: 'edit', ...pro('clip', 'sound'), isOptional: true, words: 'duck solo listen oir escuchar' },
   { name: 'Song under it', icon: ArrowDownWideNarrow, page: 'edit', ...pro('clip', 'song', 'sound'), isOptional: true, words: 'duck ducking quieter music background cancion fondo bajar' },
   { name: 'Separate sound', icon: Unlink, page: 'edit', ...pro('clip'), isOptional: true, mustChoose: true, words: 'detach unlink audio extract separar sonido quitar' },
+  { name: 'Auto align', icon: AudioLines, page: 'edit', ...pro('sound', 'song'), isOptional: true, words: 'sync synchronize microphone recorder two cameras multicam match sincronizar alinear microfono grabadora camaras' },
   { name: 'Choose the part', icon: ListMusic, page: 'edit', needs: ['song'], words: 'song start begin parte cancion empezar inicio' },
   { name: 'Make it shorter', icon: Scissors, page: 'edit', needs: ['song'], words: 'song end length cancion corta acortar final' },
   { name: 'Edit words', labels: ['Edit words', 'Another sticker'], icon: Pencil, page: 'edit', needs: ['title'], words: 'text change write texto cambiar escribir palabras' },

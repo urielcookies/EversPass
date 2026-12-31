@@ -48,6 +48,7 @@ export const splitSound = (real: Float32Array, imaginary: Float32Array): void =>
     other ^= bit;
     if (index < other) {
       [real[index], real[other]] = [real[other], real[index]];
+      [imaginary[index], imaginary[other]] = [imaginary[other], imaginary[index]];
     }
   }
   for (let size = 2; size <= length; size *= 2) {

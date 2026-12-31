@@ -39,6 +39,7 @@ import PlaceTray from './PlaceTray';
 import { RampChips } from './SpeedCurve';
 import { useShownPart } from './useShownPart';
 import { useSpeeds } from './useSpeeds';
+import { useAlignTool } from './useAlignTool';
 import { useImproveTools } from './useImproveTools';
 import { useTitleTools } from './useTitleTools';
 import type { ChangeTimeline } from './useTimelineHistory';
@@ -76,6 +77,7 @@ interface EditToolsOptions {
   onResult: () => void;
   /** How many clips are selected. With more than one, none of them is the selected one. */
   selectedCount: number;
+  selectedIds: string[];
   onAddSong: () => void;
   /** Another song instead of the one there is. */
   onChangeSong: () => void;
@@ -227,6 +229,8 @@ export const useEditTools = (options: EditToolsOptions) => {
   const titles = useTitleTools({ timeline, selected, byId, getOpen, player, isPro: options.isPro, startTray: options.start?.tray, change, onSelect, onMessage });
 
   const improve = useImproveTools({ timeline, byId, getOpen, target, voice, getVoice, player, keep: options.improve, onWorkingChange: options.onWorkingChange, change, endStep, onSelect, onMessage });
+
+  const { alignTool, alignDialog } = useAlignTool({ timeline, selectedIds: options.selectedIds, byId, getOpen, player, change, onWorkingChange: options.onWorkingChange, onMessage });
 
   const page = tab === 'media' && !options.hasList ? 'edit' : tab;
   /** Titles and songs have no colors, so there would be nothing to show. */
@@ -613,7 +617,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   /** What can be done with the selected thing, or what can be added when nothing is selected. */
   const getEditTools = (): Tool[] => {
     if (options.selectedCount > 1) {
-      return [duplicateTool, deleteTool];
+      return [duplicateTool, alignTool, deleteTool];
     }
     if (!selected) {
       return [
@@ -672,6 +676,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           : []),
         volumeTool,
         ...(isSong ? [] : pro(improve.voiceTool, hearTool)),
+        ...pro(alignTool),
         ...underTools,
         ...pro(fadesTool),
       ];
@@ -709,7 +714,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           ...(isMain && isVideo && (options.onObject || selected.keep) ? [{ label: 'Keep in place', icon: Crosshair, onClick: openKeep, isShown: isPart('keep'), needsInternet: options.isFollowingAway && !selected.keep }] : []),
         ),
       ]),
-      ...(hasSound ? inSection('Sound', [volumeTool, ...pro(improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate })]) : []),
+      ...(hasSound ? inSection('Sound', [volumeTool, ...pro(improve.voiceTool, hearTool, ...underTools, { label: 'Separate sound', icon: Unlink, onClick: separate }, alignTool)]) : []),
       { label: 'Reset', icon: RotateCcw, onClick: () => reset(selected), isDisabled: resetClip(timeline, selected.id) === timeline },
     ];
   };
@@ -977,6 +982,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       {color.dialogs}
       {captions.dialogs}
       {improve.dialogs}
+      {alignDialog}
       {isSticking && <StickerDialog text={isSticking === 'edit' ? (selected?.text ?? null) : null} onChoose={(text) => void writeTitle(text)} onClose={() => setIsSticking(null)} />}
       {titles.dialogs}
       {isWriting &&
