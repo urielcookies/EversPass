@@ -852,3 +852,38 @@ test('Reset in Color takes the look, the LUT and every color off one clip', asyn
   await page.getByRole('button', { name: 'Undo' }).first().click();
   await expect(reset).toBeEnabled();
 });
+
+test('a transition starts at 1 second, keeps its time and can be typed', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 1200, 'the values are next to the video there');
+  await makeVideo(page, 'clip.mp4', 'photo.jpg');
+  await getClips(page, 'photo.jpg').click();
+  await openTab(page, 'Edit');
+  const transition = page.locator('[data-part="transition"]');
+  await transition.getByRole('button', { name: 'Blend', exact: true }).click();
+  const takes = transition.getByRole('group', { name: 'Takes' });
+  const typed = takes.getByRole('textbox');
+  await expect(typed).toHaveValue('1');
+
+  await typed.fill('0.7');
+  await typed.press('Enter');
+  await transition.getByRole('button', { name: 'Glitch', exact: true }).click();
+  await expect(typed).toHaveValue('0.7');
+
+  // Only half of the shorter clip fits
+  await typed.fill('30');
+  await typed.press('Enter');
+  await expect(takes.getByText(/half of the shorter clip/)).toBeVisible();
+  await expect(typed).toHaveValue('1.5');
+
+  await page.getByRole('button', { name: 'Select nothing' }).click();
+  const black = page.getByRole('group', { name: 'Goes to black' });
+  if (await black.isHidden()) {
+    await page.getByRole('button', { name: 'Fades', exact: true }).click();
+  }
+  await black.getByRole('textbox').fill('3,5');
+  await black.getByRole('textbox').press('Enter');
+  await expect(black.getByRole('textbox')).toHaveValue('3.5');
+  await black.getByRole('textbox').fill('99');
+  await black.getByRole('textbox').press('Enter');
+  await expect(black.getByText(/longer than the video/)).toBeVisible();
+});

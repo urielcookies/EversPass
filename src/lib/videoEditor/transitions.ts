@@ -5,25 +5,24 @@ import type { TransitionId } from './types';
 interface TransitionKind {
   id: TransitionId;
   name: string;
-  /** How long it takes at first, in seconds. */
-  seconds: number;
 }
 
 export const TRANSITIONS: TransitionKind[] = [
-  { id: 'blend', name: 'Blend', seconds: 0.6 },
-  { id: 'black', name: 'Through black', seconds: 0.8 },
-  { id: 'flash', name: 'Flash', seconds: 0.4 },
-  { id: 'whip', name: 'Whip', seconds: 0.4 },
-  { id: 'zoom', name: 'Zoom through', seconds: 0.5 },
-  { id: 'slide', name: 'Slide', seconds: 0.5 },
-  { id: 'lift', name: 'Slide up', seconds: 0.5 },
-  { id: 'blur', name: 'Blur', seconds: 0.7 },
-  { id: 'wipe', name: 'Wipe', seconds: 0.6 },
-  { id: 'circle', name: 'Circle', seconds: 0.7 },
-  { id: 'glitch', name: 'Glitch', seconds: 0.4 },
+  { id: 'blend', name: 'Blend' },
+  { id: 'black', name: 'Through black' },
+  { id: 'flash', name: 'Flash' },
+  { id: 'whip', name: 'Whip' },
+  { id: 'zoom', name: 'Zoom through' },
+  { id: 'slide', name: 'Slide' },
+  { id: 'lift', name: 'Slide up' },
+  { id: 'blur', name: 'Blur' },
+  { id: 'wipe', name: 'Wipe' },
+  { id: 'circle', name: 'Circle' },
+  { id: 'glitch', name: 'Glitch' },
 ];
 
-export const getTransitionSeconds = (id: TransitionId): number => TRANSITIONS.find((kind) => kind.id === id)?.seconds ?? 0.6;
+/** How long every transition takes at first, in seconds. */
+export const USUAL_TRANSITION = 1;
 
 const smooth = (part: number): number => part * part * (3 - 2 * part);
 /** From nothing to the most in the middle, and back. */

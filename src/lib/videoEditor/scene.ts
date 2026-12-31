@@ -36,14 +36,20 @@ export const fromCopy = ({ texture, width, height, timestamp }: PictureCopy): Sc
 const steadyClip = (clip: Clip, media: OpenMedia | undefined, picture: ScenePicture, time: number) =>
   getSteady(media?.motion, clip.steady, picture.seconds ?? toSeconds(getMediaTime(clip, time)));
 
+const getClipBefore = (timeline: Timeline, clip: Clip): Clip | undefined => {
+  const clips = getVideoClips(timeline);
+  return clips[clips.findIndex(({ id }) => id === clip.id) - 1];
+};
+
 /** A dissolve can't be longer than half of either clip. */
+export const getLongestDissolve = (timeline: Timeline, clip: Clip): number => Math.min(clip.duration, getClipBefore(timeline, clip)?.duration ?? 0) / 2;
+
 export const getDissolve = (timeline: Timeline, clip: Clip): { before: Clip; duration: number } | null => {
   if (!clip.dissolve || clip.trackId !== VIDEO_TRACK_ID) {
     return null;
   }
-  const clips = getVideoClips(timeline);
-  const before = clips[clips.findIndex(({ id }) => id === clip.id) - 1];
-  return before ? { before, duration: Math.min(clip.dissolve, before.duration / 2, clip.duration / 2) } : null;
+  const before = getClipBefore(timeline, clip);
+  return before ? { before, duration: Math.min(clip.dissolve, getLongestDissolve(timeline, clip)) } : null;
 };
 
 /** What is on top of the video at a time, from the bottom to the top. */

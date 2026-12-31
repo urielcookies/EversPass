@@ -282,13 +282,16 @@ interface NumberFieldProps {
   min: number;
   max: number;
   unit: string;
+  /** Shows when someone types more than the most there can be. */
+  why?: string;
   onChange: (value: number) => void;
 }
 
 /** For an exact number. It counts when someone presses Enter or leaves the field. */
-export const NumberField = ({ label, value, min, max, unit, onChange }: NumberFieldProps) => {
+export const NumberField = ({ label, value, min, max, unit, why, onChange }: NumberFieldProps) => {
   const shown = String(Number(value.toFixed(2)));
   const [text, setText] = useState(shown);
+  const [wasTooMuch, setWasTooMuch] = useState(false);
   useEffect(() => setText(shown), [shown]);
 
   const save = () => {
@@ -296,12 +299,13 @@ export const NumberField = ({ label, value, min, max, unit, onChange }: NumberFi
     const typed = Number.parseFloat(text.replace(',', '.'));
     const next = Number.isFinite(typed) ? clamp(typed, min, max) : value;
     setText(String(Number(next.toFixed(2))));
+    setWasTooMuch(typed > max + 0.005);
     if (Math.abs(next - value) >= 0.005) {
       onChange(next);
     }
   };
 
-  return (
+  const field = (
     <label className="flex items-center justify-between gap-3 text-sm">
       <span>{label}</span>
       <span className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
@@ -319,6 +323,16 @@ export const NumberField = ({ label, value, min, max, unit, onChange }: NumberFi
         {unit}
       </span>
     </label>
+  );
+  return why ? (
+    <div>
+      {field}
+      <p role="status" className="text-xs text-slate-600 dark:text-slate-400">
+        {wasTooMuch && why}
+      </p>
+    </div>
+  ) : (
+    field
   );
 };
 

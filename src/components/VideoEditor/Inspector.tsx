@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { $preview, PREVIEWS, setPreview, type Preview } from '@/lib/videoEditor/lightPreview';
 import { cleanView, getSmallestView, LARGEST_VIEW, MOST_TURN, setFit, USUAL_VIEW, type View } from '@/lib/videoEditor/framing';
 import { USUAL_STRENGTH } from '@/lib/videoEditor/effects';
-import { getTransitionSeconds } from '@/lib/videoEditor/transitions';
+import { USUAL_TRANSITION } from '@/lib/videoEditor/transitions';
 import { FadeButtons, SlowMoves } from './FadeTools';
 import { LoopChips, MoveChips, MovePoints } from './MoveTools';
 import { EffectChips, PAN_ZOOM, setEveryTransition, TransitionChips } from './MotionChips';
@@ -16,16 +16,18 @@ import MomentPicker from './MomentPicker';
 import { UNDER_VOICE } from '@/lib/videoEditor/levels';
 import { canSoundAt } from '@/lib/videoEditor/stretch';
 import { changeAt, hasMovePoints, removePoint, setPoint, stopMoving } from '@/lib/videoEditor/moves';
-import { changeClip, changesSound, getSpan, getSpeed, getVideoClips, NO_END, setRamp, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
+import { changeClip, changesSound, getLength, getSpan, getSpeed, getVideoClips, NO_END, setRamp, setReversed, setSpeed, trimEnd, updateClip } from '@/lib/videoEditor/timeline';
 import { isSongFile, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Crop, type KeepInPlace, type KeyName, type Media, type MoveId, type Place, type StickerLoop, type Timeline } from '@/lib/videoEditor/types';
 import { NO_CROP, withoutKeys } from '@/lib/videoEditor/keyPoints';
 import { makeSlowMove, pointFades, pointZoom, toggleFade, type FadeName } from '@/lib/videoEditor/fades';
+import { getLongestDissolve } from '@/lib/videoEditor/scene';
 import { getPartUnder } from '@/lib/videoEditor/behind';
 import { CLOSEST_KEEP, isKeptThroughout } from '@/lib/videoEditor/keepInPlace';
 import ColorPanel from './ColorPanel';
 import { KeyButton } from './KeyPoints';
 import { Chips, NumberField, Section, Slider, toPercent } from './controls';
 import type { ColorTools } from './useColorTools';
+import { TimeSlider } from './TimeSlider';
 import SpeedCurve, { RampChips, type ChangeRamp } from './SpeedCurve';
 import type { ImproveTools } from './useImproveTools';
 import type { ChangeTimeline } from './useTimelineHistory';
@@ -99,6 +101,9 @@ export const getShownParts = (parts: readonly ValuePart[], clip: Clip | undefine
 
 const PREVIEW_NAMES: Record<Preview, string> = { auto: 'Automatic', light: 'Lighter copies', full: 'Originals' };
 
+const LONGER_THAN_VIDEO = "It can't be longer than the video, {count} seconds.";
+const LONGER_THAN_CLIP = "It can't be longer than the clip, {count} seconds.";
+
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
@@ -116,8 +121,8 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       <>
         {shows('video-fades') && (
           <Section part="video-fades" title={t('Fades')}>
-            <Slider label={t('Comes in from black')} value={toSeconds(timeline.fadeIn ?? 0)} min={0} max={4} step={0.1} usual={0} format={toTime} onChange={(seconds) => onChange((current) => ({ ...current, fadeIn: toTicks(seconds) || undefined }), 'video-in')} onDone={onDone} />
-            <Slider label={t('Goes to black')} value={toSeconds(timeline.fadeOut ?? 0)} min={0} max={6} step={0.1} usual={0} format={toTime} onChange={(seconds) => onChange((current) => ({ ...current, fadeOut: toTicks(seconds) || undefined }), 'video-out')} onDone={onDone} />
+            <TimeSlider label="Comes in from black" value={toSeconds(timeline.fadeIn ?? 0)} min={0} reach={4} longest={toSeconds(getLength(timeline))} why={LONGER_THAN_VIDEO} step={0.1} usual={0} onChange={(seconds) => onChange((current) => ({ ...current, fadeIn: toTicks(seconds) || undefined }), 'video-in')} onDone={onDone} />
+            <TimeSlider label="Goes to black" value={toSeconds(timeline.fadeOut ?? 0)} min={0} reach={6} longest={toSeconds(getLength(timeline))} why={LONGER_THAN_VIDEO} step={0.1} usual={0} onChange={(seconds) => onChange((current) => ({ ...current, fadeOut: toTicks(seconds) || undefined }), 'video-out')} onDone={onDone} />
           </Section>
         )}
         {shows('preview') && (
@@ -245,7 +250,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
           <TransitionChips clip={clip} onChange={(changes) => update(changes, 'transition')} />
           {clip.dissolve !== undefined && (
             <>
-              {slide('Takes', toSeconds(clip.dissolve), [0.1, 2, 0.05], getTransitionSeconds(clip.transition ?? 'blend'), toTime, (seconds) => update({ dissolve: toTicks(seconds) }, 'dissolve'))}
+              <TimeSlider label="Takes" value={toSeconds(clip.dissolve)} min={0.1} reach={2} longest={toSeconds(getLongestDissolve(timeline, clip))} why="It can't be longer than half of the shorter clip, {count} seconds." step={0.05} usual={USUAL_TRANSITION} onChange={(seconds) => update({ dissolve: toTicks(seconds) }, 'dissolve')} onDone={onDone} />
               <Button variant="secondary-cta" className="h-10 w-full" onClick={() => onChange((current) => setEveryTransition(current, clip))}>
                 {t('Use it on every cut')}
               </Button>
@@ -313,7 +318,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
                 value={zoom?.across ?? 0}
                 onChange={(across) => update({ zoom: across ? { from: Math.max(zoom?.from ?? 1, PAN_ZOOM), to: Math.max(zoom?.to ?? 1, PAN_ZOOM), across } : zoom && zoom.from === zoom.to ? undefined : zoom && { ...zoom, across: undefined } }, 'move')}
               />
-              {zoom && slide('Takes', toSeconds(zoom.over ?? clip.duration), [0.1, Math.max(0.2, toSeconds(clip.duration)), 0.05], toSeconds(clip.duration), toTime, (over) => update({ zoom: { ...zoom, over: over >= toSeconds(clip.duration) - 0.03 ? undefined : toTicks(over) } }, 'zoom'))}
+              {zoom && <TimeSlider label="Takes" value={toSeconds(zoom.over ?? clip.duration)} min={0.1} reach={Infinity} longest={toSeconds(clip.duration)} why={LONGER_THAN_CLIP} step={0.05} usual={toSeconds(clip.duration)} onChange={(over) => update({ zoom: { ...zoom, over: over >= toSeconds(clip.duration) - 0.03 ? undefined : toTicks(over) } }, 'zoom')} onDone={onDone} />}
               {isMain && zoom && !hasMovePoints(clip) && (
                 <Button variant="secondary-cta" className="h-10 w-full" onClick={() => changeNow((now) => pointZoom(now, ratio, SHAPE_RATIOS[timeline.shape]))}>
                   <Diamond />
@@ -377,7 +382,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
               {slide('Left and right', keep.x, [0, 1, 0.005], 0.5, toPercent, (x) => setKeep({ x }))}
               {slide('Up and down', keep.y, [0, 1, 0.005], 0.5, toPercent, (y) => setKeep({ y }))}
               {slide('How close', keep.zoom, [1, CLOSEST_KEEP, 0.01], 1, toPercent, (closer) => setKeep({ zoom: closer }))}
-              {slide('How softly it follows', keep.softness, [0, 2, 0.05], 0.4, toTime, (softness) => setKeep({ softness }))}
+              <TimeSlider label="How softly it follows" value={keep.softness} min={0} reach={2} longest={toSeconds(clip.duration)} why={LONGER_THAN_CLIP} step={0.05} usual={0.4} onChange={(softness) => setKeep({ softness })} onDone={onDone} />
               <p className="text-xs text-slate-600 dark:text-slate-400">{t("You can also drag the picture. If it can't get all the way to its place, make it closer.")}</p>
               {!isKeptThroughout(keep, part.from, part.to) && <p className="text-xs text-amber-800 dark:text-amber-200">{t('In a part of this clip nobody was followed or can be seen, so the picture stays still there.')}</p>}
               <div className="grid grid-cols-2 gap-1.5">

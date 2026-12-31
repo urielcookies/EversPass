@@ -2082,4 +2082,7 @@ export const es: Record<string, string> = {
   'Add a title first.': 'Primero agrega un título.',
   'Add a song first.': 'Primero agrega una canción.',
   'That tool can\'t be used here.': 'Esa herramienta no se puede usar aquí.',
+  "It can't be longer than half of the shorter clip, {count} seconds.": 'No puede durar más que la mitad del clip más corto, {count} segundos.',
+  "It can't be longer than the video, {count} seconds.": 'No puede durar más que el video, {count} segundos.',
+  "It can't be longer than the clip, {count} seconds.": 'No puede durar más que el clip, {count} segundos.',
 };

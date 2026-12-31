@@ -1,7 +1,7 @@
 import { usePageText } from '@/i18n/usePageText';
 import { EFFECTS, USUAL_STRENGTH } from '@/lib/videoEditor/effects';
 import { getVideoClips, updateClip } from '@/lib/videoEditor/timeline';
-import { getTransitionSeconds, TRANSITIONS } from '@/lib/videoEditor/transitions';
+import { TRANSITIONS, USUAL_TRANSITION } from '@/lib/videoEditor/transitions';
 import { toTicks, type Clip, type EffectId, type Timeline, type TransitionId } from '@/lib/videoEditor/types';
 import { Chips } from './controls';
 
@@ -22,7 +22,7 @@ export const TransitionChips = ({ clip, onChange, isRow }: MotionChipsProps) => 
       label={t('Transition from the clip before')}
       items={[{ value: 'none', name: t('Hard cut') }, ...TRANSITIONS.map(({ id, name }) => ({ value: id, name: t(name) }))]}
       value={clip.dissolve ? (clip.transition ?? 'blend') : 'none'}
-      onChange={(id) => onChange(id === 'none' ? { dissolve: undefined, transition: undefined } : { dissolve: toTicks(getTransitionSeconds(id)), transition: id === 'blend' ? undefined : id })}
+      onChange={(id) => onChange(id === 'none' ? { dissolve: undefined, transition: undefined } : { dissolve: clip.dissolve ?? toTicks(USUAL_TRANSITION), transition: id === 'blend' ? undefined : id })}
     />
   );
 };
