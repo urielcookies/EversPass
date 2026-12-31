@@ -8,7 +8,7 @@ import { ToolButton, type Tool } from './controls';
 /** What the tools change: every clip, one clip, or a person, a thing or a color in it. */
 export const SCOPES = ['whole', 'clip', 'part'] as const;
 export type WorkScope = (typeof SCOPES)[number];
-const SCOPE_NAMES: Record<WorkScope, string> = { whole: 'Whole video', clip: 'This clip', part: 'A part' };
+const SCOPE_NAMES: Record<WorkScope, string> = { whole: 'Whole video', clip: 'This clip', part: 'Pick a thing' };
 
 export interface WorkGroup {
   name: string;

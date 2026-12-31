@@ -449,6 +449,34 @@ test('a phone that is held sideways writes titles without a window', async ({ pa
   await expect(page.getByRole('dialog', { name: 'Edit the title' }).getByRole('textbox', { name: 'Title' })).toHaveValue('Hello');
 });
 
+test('a text template writes the time that the clock of the camera showed', async ({ page }, { project }) => {
+  test.skip(project.name === 'phone' || project.name === 'tablet', 'Only Pro has it');
+  // Like a Sony camera, with the right clock and the wrong time zone
+  const note = Buffer.from('<NonRealTimeMeta><CreationDate value="2026-11-23T17:10:42+00:00"/></NonRealTimeMeta>');
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(note.length + 8);
+  head.write('free', 4);
+  await page.goto('/video-editor');
+  await page.getByRole('button', { name: /^Make a video/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Landscape' }).click();
+  await page.locator('.video-layout input[type="file"]').first().setInputFiles({ name: 'sony.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([await readFile(getFile('clip.mp4')), head, note]) });
+  await expect(getClips(page, 'sony.mp4')).toHaveCount(1);
+  await openTab(page, 'Edit');
+  await writeTitle(page, 'Hello');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Save as text template' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Save as text template' });
+  await dialog.getByRole('textbox', { name: 'Name of the text template' }).fill('Clock');
+  await dialog.getByRole('textbox', { name: 'Title' }).fill('');
+  await dialog.getByRole('button', { name: '+ Time filmed' }).click();
+  await dialog.getByRole('button', { name: '24 hours' }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Title/ }).first().click();
+  await page.getByRole('button', { name: 'Add Clock' }).click();
+  await expect(page.getByRole('region', { name: 'Timeline' }).locator('[aria-label]').filter({ hasText: '17:10' }).first()).toBeVisible();
+});
+
 test('a title becomes a template that fills in the date and time', async ({ page }, { project }) => {
   test.skip(project.name === 'phone' || project.name === 'tablet', 'Only Pro has it');
   await makeVideo(page, 'clip.mp4');
@@ -459,7 +487,7 @@ test('a title becomes a template that fills in the date and time', async ({ page
   const dialog = page.getByRole('dialog', { name: 'Save as text template' });
   await dialog.getByRole('textbox', { name: 'Name of the text template' }).fill('When');
   await dialog.getByRole('textbox', { name: 'Title' }).fill('');
-  await dialog.getByRole('button', { name: '+ Time', exact: true }).click();
+  await dialog.getByRole('button', { name: '+ Time filmed' }).click();
   await dialog.getByRole('button', { name: '+ Date' }).click();
   await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('{time} {date}');
   await dialog.getByRole('button', { name: '24 hours' }).click();

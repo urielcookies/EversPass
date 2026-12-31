@@ -103,11 +103,22 @@ const readPhotoDate = async (file: Blob): Promise<number | null> => {
   return dates.length > 0 ? Math.min(...dates) : null;
 };
 
+/** Sony cameras also write what their clock showed, near the end of the file. */
+const CLOCK_BYTES = 128 * 1024;
+
+/** What the camera's clock showed. Its time zone is often left wrong, so only the clock counts. */
+const readClock = async (file: Blob): Promise<number | null> => {
+  const text = new TextDecoder('latin1').decode(await file.slice(Math.max(0, file.size - CLOCK_BYTES)).arrayBuffer());
+  const [, year, month, day, hour, minute, second] = (/<CreationDate\s+value="(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)/.exec(text) ?? []).map(Number);
+  const time = new Date(year, month - 1, day, hour, minute, second).getTime();
+  return isDate(time) ? time : null;
+};
+
 const getSavedAt = (file: Blob): number | null => (file instanceof File && isDate(file.lastModified) ? file.lastModified : null);
 
 /** When it was filmed, in milliseconds, or null when the file doesn't say. */
 export const readFilmedAt = async ({ input, video, original, picture }: OpenMedia, file: Blob): Promise<number | null> => {
-  const reading = picture ? readPhotoDate(file) : (video || original) && input instanceof Input ? readVideoDate(input, getSavedAt(file)) : null;
+  const reading = picture ? readPhotoDate(file) : (video || original) && input instanceof Input ? readClock(file).then((time) => time ?? readVideoDate(input, getSavedAt(file))) : null;
   return (await reading?.catch(() => null)) ?? null;
 };
 

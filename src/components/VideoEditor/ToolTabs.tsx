@@ -121,10 +121,17 @@ const ToolTabs = ({ page, heading, tools, tray, onClear, canExport, onTab }: Too
 
   return (
     <>
-      <div className={cn('shrink-0 border-t border-slate-200 px-3 dark:border-slate-800 [&:has([data-tall])]:h-[12.75rem] [@media(max-height:639px)]:flex [@media(max-height:639px)]:h-16 [@media(max-height:639px)]:items-center [@media(max-height:639px)]:[&:has([data-two-rows])]:h-[6.25rem]', !tray && tools.length <= 5 ? 'h-[6.25rem]' : 'h-[8.75rem]')}>
+      <div
+        className={cn(
+          'shrink-0 border-t border-slate-200 px-3 dark:border-slate-800 [&:has([data-tall])]:h-[12.75rem] [@media(max-height:639px)]:flex [@media(max-height:639px)]:h-16 [@media(max-height:639px)]:items-center [@media(max-height:639px)]:[&:has([data-two-rows])]:h-[6.25rem]',
+          !tray && tools.length <= 5 ? 'h-[6.25rem]' : 'h-[8.75rem]',
+          // What opens from a tool can be longer than the room above the tabs, so it scrolls
+          tray?.onClose && '[@media(min-height:640px)]:flex [@media(min-height:640px)]:h-auto [@media(min-height:640px)]:max-h-[42dvh] [@media(min-height:640px)]:min-h-[8.75rem] [@media(min-height:640px)]:flex-col',
+        )}
+      >
         <ToolHeading heading={heading} tray={tray} onClear={onClear} className="[@media(max-height:639px)]:[&>h2]:hidden" />
         {tray ? (
-          <div ref={toolsRef} className="min-w-0 flex-1 pt-1.5 [@media(max-height:639px)]:pt-0">
+          <div ref={toolsRef} className={cn('min-w-0 flex-1 pt-1.5 [@media(max-height:639px)]:pt-0', tray.onClose && '-mx-3 max-h-full min-h-0 overflow-y-auto overscroll-contain px-3 pb-2 [scrollbar-width:none] [@media(max-height:639px)]:pb-0')}>
             <div role="group" aria-label={tray.title} data-tall={(page === 'color' && !tray.onClose) || undefined}>
               {tray.content}
             </div>

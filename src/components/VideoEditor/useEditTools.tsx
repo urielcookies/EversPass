@@ -6,7 +6,8 @@ import EditorDialog from '@/components/Editor/EditorDialog';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { noteStep } from '@/lib/report/lastSteps';
-import { addSwap, showBefore } from '@/lib/videoEditor/colorSteps';
+import { addSwap, changeThingStep, isSameThing, showBefore } from '@/lib/videoEditor/colorSteps';
+import { getInsideSwap } from '@/lib/videoEditor/colorSwap';
 import { getCamera } from '@/lib/videoEditor/looks';
 import { isBehindThroughout } from '@/lib/videoEditor/behind';
 import type { LastView } from '@/lib/videoEditor/lastView';
@@ -24,7 +25,7 @@ import { changeAt, followPath, holdAt, makeMove } from '@/lib/videoEditor/moves'
 import { $hiddenTools } from '@/lib/videoEditor/toolChoice';
 import { addTitle, changeClip, changesSound, createId, getLength, getSpan, getSpeed, getTrack, getVideoClipAt, getVideoClips, isEffectBlock, NO_END, resetClip, setMoment, setRamp, setReversed, setSpeed, sortClips, takeOutSound, trimEnd, updateClip, updateTrack, VIDEO_TRACK_ID, type ClipOrder, setShape } from '@/lib/videoEditor/timeline';
 import type { OpenMedia } from '@/lib/videoEditor/media';
-import { OFFERED_SHAPES, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type Place, type RampPoint, type Shape, type Timeline, type TitleText } from '@/lib/videoEditor/types';
+import { OFFERED_SHAPES, SHAPE_RATIOS, toSeconds, toTicks, type Clip, type Media, type MoveId, type Place, type RampPoint, type Shape, type StepArea, type Timeline, type TitleText } from '@/lib/videoEditor/types';
 import { Chips, Slider, toPercent, TRAY_ROW, type Tool } from './controls';
 import Inspector, { getShownParts, VALUE_PAGES, type ValuePart } from './Inspector';
 import ShortenDialog from './ShortenDialog';
@@ -852,7 +853,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     }
   };
   /** Someone taps the color first, and nothing is added without one. */
-  const changeColor = (tap?: PartTap) => {
+  const changeColor = (tap?: PartTap, isPart = false) => {
     const clip = target ?? getVideoClipAt(timeline, player?.getTime() ?? 0);
     if (!clip) {
       return;
@@ -868,14 +869,28 @@ export const useEditTools = (options: EditToolsOptions) => {
         change((current) => addSwap(current, clip.id, stepId, from, camera));
         noteStep('changed the colors');
         $chosenStep.set(stepId);
-        showColor('steps');
+        if (!isPart) {
+          showColor('steps');
+        }
       },
+    });
+  };
+  /** A new color for only one thing, from the color it has where someone taps. */
+  const pickThingColor = (clip: Clip, only: StepArea, tap?: PartTap) => {
+    const camera = getCamera(timeline, clip, byId[clip.mediaId]?.log);
+    const old = clip.steps?.find((step) => step.kind === 'swap' && isSameThing(step.only, only));
+    const id = createId();
+    $colorPick.set({
+      timeline: showBefore(timeline, clip.id, old?.id ?? null, camera),
+      clip,
+      at: tap,
+      onPick: (from) => change((current) => changeThingStep(current, clip.id, only, { id, kind: 'swap' }, { swap: { ...getInsideSwap(from), ...(old?.swap?.to && { to: old.swap.to }) } })),
     });
   };
   const changeThing = (tap?: PartTap) => {
     const clip = target ?? getVideoClipAt(timeline, player?.getTime() ?? 0);
     if (clip) {
-      if (!options.isFollowingAway) {
+      if (!options.isFollowingAway && !tap) {
         showColor('steps');
       }
       chooseObject(clip, 'color', tap);
@@ -921,6 +936,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     onThing: options.onObject && changeThing,
     onKeep: options.onObject || target?.keep ? openKeep : undefined,
     onColor: changeColor,
+    onThingColor: pickThingColor,
     onBehind: options.onBehind && ((title, tap) => {
       $firstTap.set(tap);
       setBehindId(title.id);
@@ -1337,7 +1353,13 @@ export const useEditTools = (options: EditToolsOptions) => {
     dialogs,
     captions,
     onValuesScroll: shownPart.onScroll,
-    showPart: (part: ValuePart) => shownPart.show([part]),
+    isPart: menu.isPart,
+    showPart: (part: ValuePart) => {
+      // What was tapped has its values in the menu already
+      if (part !== 'steps' || !menu.isPart) {
+        shownPart.show([part]);
+      }
+    },
     chooseMoment,
     finishMoment,
     values: hasValues ? showValues(getShownParts(VALUE_PAGES[page === 'color' ? 'color' : 'edit'], selected, hiddenTools).filter((part) => part !== 'keep' || selected?.keep || menu.isPart)) : null,

@@ -1,16 +1,20 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useStore } from '@nanostores/react';
+import { uniqWith } from 'lodash-es';
 import { ChartSpline, Crosshair, FolderOpen, Images, ListOrdered, PaintRoller, Palette, SendToBack, SlidersHorizontal, Spline, SquareDashedMousePointer } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
+import { changeSteps, changeThingStep, isSameThing } from '@/lib/videoEditor/colorSteps';
+import { cleanGrade } from '@/lib/videoEditor/grade';
 import { changeClipGrade, changeWholeGrade, readClipGrade, readWholeGrade } from '@/lib/videoEditor/quickGrade';
-import { changeClip, getVideoClips, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
+import { changeClip, createId, getVideoClips, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
 import { $hiddenTools } from '@/lib/videoEditor/toolChoice';
-import type { Clip, Grade, Media, Timeline } from '@/lib/videoEditor/types';
+import type { Clip, ColorStep, Grade, Media, StepArea, Timeline } from '@/lib/videoEditor/types';
 import { GradeCurves, GradeDials, GradeWheels, MoreButton, MoreRow } from './AdjustPanel';
-import ColorSteps from './ColorSteps';
+import ColorChange, { $colorPick } from './ColorChange';
+import ColorSteps, { $chosenStep } from './ColorSteps';
 import type { Tool } from './controls';
 import { AtRedLine } from './MoveTools';
-import { PartOverlay, PartPanel, type PartTap } from './PartTool';
+import { PartOverlay, PartPanel, PartValues, type PartSide, type PartTap } from './PartTool';
 import Scope from './Scope';
 import type { HintedTool, ToolPage, ToolTray } from './ToolTabs';
 import type { ColorTools } from './useColorTools';
@@ -53,7 +57,9 @@ interface WorkMenuOptions {
   /** Missing where this device can't follow anything. */
   onThing?: (tap?: PartTap) => void;
   onKeep?: (tap?: PartTap) => void;
-  onColor: (tap?: PartTap) => void;
+  onColor: (tap?: PartTap, isPart?: boolean) => void;
+  /** Without a tap, someone is asked for one. */
+  onThingColor: (clip: Clip, only: StepArea, tap?: PartTap) => void;
   /** Puts a title behind what was tapped. */
   onBehind?: (title: Clip, tap: PartTap) => void;
   isFollowingAway: boolean;
@@ -71,6 +77,8 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
   const isPart = part !== null && part.clipId === target?.id;
   const scope: WorkScope = isPart ? 'part' : target ? 'clip' : 'whole';
   const tap = isPart ? part.tap : null;
+  const [side, setSide] = useState<PartSide>('light');
+  const chosenId = useStore($chosenStep);
   // It begins again when someone comes back to the clip
   useEffect(() => {
     if (part && !isPart) {
@@ -94,6 +102,7 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
       return;
     }
     const clip = target ?? onClip();
+    $chosenStep.set(null);
     setPart(next === 'part' && clip ? { clipId: clip.id, tap: null } : null);
   };
 
@@ -185,9 +194,95 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
         ...(isMain && title && onBehind ? [{ label: 'Text behind', name: 'Behind something', icon: SendToBack, hint: 'It stays in front of the title', needsInternet: isFollowingAway, onClick: withTap((at) => onBehind(title, at)) }] : []),
         { label: 'Change color', name: 'Change a color', icon: PaintRoller, hint: 'Of a thing, or one color everywhere', onClick: () => options.onTab('color') },
       ]
-    : [...(isMain && onThing ? [{ ...thingTool, onClick: withTap(onThing) }] : []), { ...colorTool, onClick: withTap(options.onColor) }];
+    : [];
+  const canPickThing = isMain && onThing !== undefined && !hidden.includes(thingTool.name);
+  /** One tap is enough. It selects the thing, or takes the color where nothing can be selected. */
+  const tapPart = (at: PartTap | null) => {
+    setPart(target ? { clipId: target.id, tap: at } : null);
+    if (isEdit || !at) {
+      return;
+    }
+    $chosenStep.set(null);
+    setSide('light');
+    if (canPickThing) {
+      onThing?.(at);
+    } else {
+      options.onColor(at, true);
+    }
+  };
+  const partSteps = (!isEdit && target?.steps?.filter((step) => step.only || step.kind === 'swap')) || [];
+  const chosenStep = partSteps.find(({ id }) => id === chosenId);
+  const things = uniqWith(partSteps.filter(({ only }) => only), (first, second) => isSameThing(first.only, second.only));
+  const pickAgain = () => {
+    $chosenStep.set(null);
+    tapPart(null);
+  };
+  const changePart = (step: ColorStep, values: Partial<ColorStep>, group: string) =>
+    target && change((current) => changeSteps(current, target.id, (steps) => steps.map((item) => (item.id === step.id ? { ...item, ...values } : item))), `part-${group}-${step.id}`);
+  const getColorValues = (step: ColorStep | undefined, onPick: () => void) => (
+    <ColorChange
+      isInside={step?.only !== undefined || undefined}
+      swap={step?.swap}
+      strength={step?.strength ?? 1}
+      onPick={onPick}
+      onChange={(swap, group) => step && changePart(step, { swap }, `swap-${group}`)}
+      onStrength={(strength) => step && changePart(step, { strength: strength === 1 ? undefined : strength }, 'strength')}
+      onDone={endStep}
+    />
+  );
+  const getPartValues = (clip: Clip, step: ColorStep) => {
+    const { only } = step;
+    const ofThing = only ? partSteps.filter((item) => isSameThing(item.only, only)) : [step];
+    const light = ofThing.find(({ kind }) => kind === 'adjust');
+    const swap = ofThing.find(({ kind }) => kind === 'swap');
+    const remove = () => {
+      const ids = ofThing.map(({ id }) => id);
+      change((current) => changeSteps(current, clip.id, (steps) => steps.filter(({ id }) => !ids.includes(id))));
+      pickAgain();
+    };
+    const pickColor = (at?: PartTap) => {
+      if (!only) {
+        $colorPick.set(null);
+        pickAgain();
+        return;
+      }
+      if (at) {
+        options.onSeek(at.time);
+      }
+      options.onThingColor(clip, only, at);
+    };
+    const chooseSide = (next: PartSide) => {
+      setSide(next);
+      if (next === 'color' && !swap) {
+        pickColor(tap ?? undefined);
+      }
+    };
+    return (
+      <PartValues title={only ? 'This thing' : 'This color'} side={only && side} onSide={chooseSide} onAgain={pickAgain} onRemove={remove}>
+        {only && side === 'light' ? (
+          <GradeDials
+            grade={light?.grade ?? {}}
+            onChange={(values, group) => {
+              const id = createId();
+              change((current) => changeThingStep(current, clip.id, only, { id, kind: 'adjust' }, { grade: cleanGrade({ ...light?.grade, ...values }) }), `part-${group}-${only.cutouts.join()}`);
+            }}
+            onDone={endStep}
+          />
+        ) : (
+          getColorValues(swap, () => pickColor())
+        )}
+      </PartValues>
+    );
+  };
   /** What was chosen before can be changed without another tap. */
-  const chosenTools: HintedTool[] = isEdit && target?.keep && onKeep ? [{ ...keepTool, onClick: () => onKeep() }] : [];
+  const chosenTools: HintedTool[] = isEdit
+    ? target?.keep && onKeep
+      ? [{ ...keepTool, onClick: () => onKeep() }]
+      : []
+    : [
+        ...things.map((step, index) => ({ label: t('Thing {number}', { number: index + 1 }), icon: SquareDashedMousePointer, hint: 'Change its light or color again', onClick: () => $chosenStep.set(step.id) })),
+        ...(canPickThing && !hidden.includes(colorTool.name) ? [{ ...colorTool, label: 'One color everywhere', onClick: () => options.onColor(undefined, true) }] : []),
+      ];
 
   const panel = (
     <WorkPanel
@@ -199,7 +294,7 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
       isNumbered={!isEdit}
       actions={isEdit ? (hasBar ? [] : [splitTool, ...(target ? [deleteTool] : [])]) : [beforeTool, resetTool]}
     >
-      {isPart && <PartPanel isTapped={tap !== null} onAgain={() => setPart({ clipId: part.clipId, tap: null })} tools={partTools.filter(isShown)} chosen={chosenTools} />}
+      {isPart && (chosenStep ? getPartValues(target, chosenStep) : <PartPanel isTapped={isEdit && tap !== null} onAgain={() => setPart({ clipId: part.clipId, tap: null })} tools={partTools.filter(isShown)} chosen={chosenTools} />)}
     </WorkPanel>
   );
   const isUsed = isPro && page !== 'media' && !(isEdit && isOther);
@@ -234,7 +329,7 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
     tray,
     closeTray: () => setSheet(null),
     /** Lies over the video, so a tap doesn't play it. */
-    overlay: isUsed && isPart && !isSheetOpen ? <PartOverlay tapped={tap} getTime={getTime} subscribeTime={subscribeTime} onTap={(next) => setPart({ clipId: part.clipId, tap: next })} /> : null,
+    overlay: isUsed && isPart && !isSheetOpen ? <PartOverlay tapped={isEdit ? tap : null} getTime={getTime} subscribeTime={subscribeTime} onTap={tapPart} hint={isEdit ? 'Tap a person, a thing or a color' : chosenStep ? undefined : 'Tap what you want to change'} /> : null,
     allTools: isUsed ? getAllTools() : null,
   };
 };

@@ -122,3 +122,26 @@ test('the tabs of a phone held sideways slide away, so the video and the tools g
   expect(await getWidth(video)).toBe(videoBefore);
   expect(await getWidth(panel)).toBe(panelBefore);
 });
+
+test('a long panel stays above the tabs after the phone is turned upright', async ({ page }, { project }) => {
+  test.skip(project.name !== 'phone-sideways', 'Only a phone can be turned');
+  await page.goto('/video-editor');
+  await page.getByRole('button', { name: /^Make a video/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Landscape' }).click();
+  await page.locator('.video-layout input[type="file"]').first().setInputFiles(getFile('clip.mp4'));
+  const clip = page.locator('[data-clip][aria-label^="clip.mp4,"]');
+  await expect(clip).toHaveCount(1);
+  const tabs = page.getByRole('navigation', { name: 'Editing tools' });
+  await tabs.getByRole('button', { name: 'Color', exact: true }).click();
+  await clip.click({ position: { x: 20, y: 15 } });
+  await page.locator('[data-tool-panel]').getByRole('button', { name: /Adjust$/ }).first().click();
+  await page.getByRole('button', { name: 'All steps', exact: true }).click({ timeout: 8000 });
+  const steps = page.getByRole('group', { name: 'Color steps' });
+  await expect(steps).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(steps).toBeVisible();
+  const [panel, bar] = await Promise.all([steps.locator('..').boundingBox(), tabs.boundingBox()]);
+  expect(panel!.y + panel!.height).toBeLessThanOrEqual(bar!.y + 1);
+  expect(await steps.locator('..').evaluate((element) => element.scrollHeight >= element.clientHeight && getComputedStyle(element).overflowY)).toBe('auto');
+});

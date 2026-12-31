@@ -637,12 +637,13 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     }
   }, [missing, player]);
 
-  // Every layout has a clock of its own, which starts at zero
+  // Every layout has a clock of its own, which starts at zero. It also comes back after a tool that hid it
   useLayoutEffect(() => {
-    if (clockRef.current && player) {
-      clockRef.current.textContent = formatClockRef.current(player.getTime());
+    const now = player && formatClockRef.current(player.getTime());
+    if (clockRef.current && now && clockRef.current.textContent !== now) {
+      clockRef.current.textContent = now;
     }
-  }, [isCompact, isSideways, isSimple, player, videoRate]);
+  });
 
   useEffect(() => {
     if (!isLoading && needsAccess) {
@@ -1484,7 +1485,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   };
   /** The values that belong to what was chosen. They come back once the tool is closed. */
   const nextPartRef = useRef<ValuePart | null>(null);
-  const finishObject = (next: Timeline, message: string, time: number, part: ValuePart) => {
+  const finishObject = (next: Timeline, message: string | null, time: number, part: ValuePart) => {
     nextPartRef.current = part;
     timelineRef.current = next;
     change(() => next);
@@ -1504,7 +1505,8 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       return { ...pick(started, ['grade', 'keys']), steps };
     });
     $chosenStep.set(stepId);
-    finishObject(next, 'Now change its light and color. The rest of the picture stays as it is.', player?.getTime() ?? 0, 'steps');
+    // A notice would cover the thing, and its values are right there
+    finishObject(next, editTools.isPart ? null : 'Now change its light and color. The rest of the picture stays as it is.', player?.getTime() ?? 0, 'steps');
   };
   const keepObject = (clip: Clip, cutout: Cutout) => {
     const keep = startKeep(cutout, clip, SHAPE_RATIOS[timeline.shape]);
@@ -2139,6 +2141,11 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     }
   };
 
+  /** Next to the play button, because on the picture it would lie over titles. */
+  const watchButton = iconButton('See only the video', Maximize2, () => {
+    watchFull();
+    setMenu(null);
+  }, { isDisabled: isEmpty });
   const playButton = (
     <Button
       variant="ghost"
@@ -2296,7 +2303,10 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           {isSideways && (
             <>
               {clock}
-              <div className="mx-auto">{playButton}</div>
+              <div className="mx-auto flex items-center">
+                {playButton}
+                {watchButton}
+              </div>
             </>
           )}
           <div className={cn('flex items-center', !isSideways && 'ml-auto')}>
@@ -2449,20 +2459,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
               </Button>
             </div>
           )}
-          {!isBare && !isEmpty && !isWideMedia && (
-            <button
-              type="button"
-              aria-label={t('See only the video')}
-              title={t('See only the video')}
-              onClick={() => {
-                watchFull();
-                setMenu(null);
-              }}
-              className="absolute bottom-1.5 right-1.5 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-slate-950/60 text-white transition-colors hover:bg-slate-950/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-            >
-              <Maximize2 aria-hidden className="size-4" />
-            </button>
-          )}
           {(isGuideWide || (isPanelHidden && !isBare)) && <div className="absolute inset-x-0 top-0 z-10 bg-white dark:bg-slate-950">{loadingNotice}</div>}
           <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', isWideMedia ? 'bottom-4' : 'top-4')}>
             {progress && (
@@ -2587,6 +2583,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
               </div>
               {playButton}
               <div className="flex items-center justify-end">
+                {watchButton}
                 {splitButton}
                 {!isSimple && (
                   <>

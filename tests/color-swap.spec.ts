@@ -41,6 +41,13 @@ test.describe('one color turns into another', () => {
     expect([getRisk(fromHex('#dcdad6')), getRisk(fromHex('#d9a98a')), getRisk(fromHex(WALL))]).toEqual(['gray', 'skin', null]);
   });
 
+  test('dark gray turns green without the rest of a gray street', () => {
+    const hat = makeSwap({ from: fromHex('#2b2b2b'), to: fromHex('#5f8a5a'), ...USUAL_SWAP });
+    const [, green, blue] = hat(fromHex('#2b2b2b'));
+    expect(green).toBeGreaterThan(blue + 0.1);
+    ['#8a8a8a', '#a8a6a2', '#d0d0d0'].forEach((color) => expect(toHex(hat(fromHex(color)))).toBe(color));
+  });
+
   test('more similar colors change with a larger reach, and nothing without a new color', () => {
     const cyan = '#3f97a8';
     expect(toHex(makeSwap({ ...swap, reach: 0 })(fromHex(cyan)))).toBe(cyan);
@@ -101,7 +108,7 @@ test('someone taps a color in the picture, chooses the new one, and can undo it'
   await expect(page.getByRole('region', { name: 'Timeline' }).locator('[aria-label^="clip.mp4,"]')).toHaveCount(1);
   await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Color', exact: true }).click();
   const panel = page.locator('[data-tool-panel]');
-  await panel.getByRole('button', { name: 'A part', exact: true }).click();
+  await panel.getByRole('button', { name: 'Pick a thing', exact: true }).click();
   const picker = page.locator('[data-part-picker]');
   await expect(picker).toBeVisible();
   // The green bar, below the line that goes across
@@ -110,15 +117,15 @@ test('someone taps a color in the picture, chooses the new one, and can undo it'
   expect(greenBefore[1]).toBeGreaterThan(greenBefore[2] + 80);
   const box = (await picker.boundingBox())!;
   await page.mouse.click(box.x + box.width * green[0], box.y + box.height * green[1]);
-  // One tap is enough, so nobody is asked for the color again
-  await panel.getByRole('button', { name: /^This color/ }).click();
+  // One tap is enough. Nothing can be selected here, so it is about the color
+  await expect(panel.getByRole('heading', { name: 'This color' })).toBeVisible();
   await expect(page.locator('[data-color-picker]')).toHaveCount(0);
-  const purple = page.getByRole('button', { name: 'Purple', exact: true });
+  const purple = panel.getByRole('button', { name: 'Purple', exact: true });
   await expect(purple).toBeInViewport();
   await purple.click();
   await expect.poll(async () => { const [r, g, b] = await readPreview(page, ...green); return b > g && r > g; }).toBe(true);
   // Every value makes a new table, and old ones go away
-  const similar = page.getByRole('slider', { name: /^Similar colors too/ });
+  const similar = panel.getByRole('slider', { name: /^Similar colors too/ });
   for (let step = 1; step <= 12; step += 1) {
     await similar.fill(String(step / 40));
   }

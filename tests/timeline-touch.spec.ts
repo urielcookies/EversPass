@@ -230,3 +230,33 @@ test('the time of an edge shows while someone drags it', async ({ page }) => {
     await page.mouse.up();
   }
 });
+
+test('a swipe on the button for a song slides the timeline, and a press still opens it', async ({ page }, { project }) => {
+  test.skip(project.name !== 'phone', 'Only an upright phone has the button there');
+  // Chrome has two ways to choose files, and only one of them tells the tests
+  await page.addInitScript(() => Object.assign(window, { opened: 0, showOpenFilePicker: async () => { Object.assign(window, { opened: 1 }); return []; } }));
+  await makeVideo(page, 'clip.mp4');
+  const isOpened = () => page.evaluate(() => (window as unknown as { opened: number }).opened === 1);
+  const song = page.getByRole('button', { name: 'Add a song', exact: true });
+  await expect(song).toBeVisible();
+  const clip = getSection(page).locator('[data-clip]').first();
+  const { x, y, height } = (await song.boundingBox())!;
+  const before = (await clip.boundingBox())!.x;
+  const fingers = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number }[]) => fingers.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const at = { x: x + 220, y: y + Math.min(height / 2, 12) };
+  await touch('touchStart', [at]);
+  for (let step = 1; step <= 10; step += 1) {
+    await touch('touchMove', [{ x: at.x - step * 18, y: at.y }]);
+  }
+  await touch('touchEnd', []);
+  await expect.poll(async () => (await clip.boundingBox())!.x).toBeLessThan(before - 50);
+  // The name of the clip stays in sight
+  await expect.poll(async () => (await clip.locator('[data-label-from]').boundingBox())!.x).toBeGreaterThanOrEqual(0);
+  if (process.env.LOOK) {
+    await page.screenshot({ path: `${process.env.LOOK}/slide-${page.viewportSize()!.width}.png` });
+  }
+  expect(await isOpened()).toBe(false);
+  await song.tap();
+  await expect.poll(isOpened).toBe(true);
+});

@@ -128,6 +128,8 @@ const TimelineClip = memo(
           {!isMissing && width > 34 && (
             <span
               aria-hidden
+              data-label-from={clip.start}
+              data-label-to={clip.start + clip.duration}
               className={cn(
                 'pointer-events-none absolute left-1.5 right-1 top-1 flex gap-1 overflow-hidden whitespace-nowrap text-[11px] font-semibold leading-4',
                 !isMusic && !text && !isBlock && 'text-white [&>span]:rounded-[3px] [&>span]:bg-slate-950/70 [&>span]:px-1',

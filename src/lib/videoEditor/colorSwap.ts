@@ -66,7 +66,8 @@ const getDistance = (color: Lab, from: Lab): number => {
   // Gray things next to a wall with a soft color are not a part of it
   const missing = hasColorIn(from) * (-chroma / Math.max(Math.hypot(red, yellow), 0.001)) * GRAY_AWAY;
   const paler = chroma < 0 ? Math.max(-chroma * 0.8, missing) : chroma * 0.35;
-  const lighter = (color[0] - from[0]) * 0.2;
+  // Without a color, only its brightness tells a gray thing from the rest of the picture
+  const lighter = (color[0] - from[0]) * (0.2 + 0.6 * (1 - hasColorIn(from)));
   return Math.sqrt(hue + paler ** 2 + lighter ** 2);
 };
 
@@ -131,6 +132,9 @@ export const getRisk = (from: Rgb): 'gray' | 'skin' | null => {
   const [chroma, hue] = [getChroma(lab), (Math.atan2(lab[2], lab[1]) * 180) / Math.PI];
   return chroma < PALE ? 'gray' : hue > 25 && hue < 85 && chroma < 0.15 && lab[0] > 0.3 ? 'skin' : null;
 };
+
+/** For a color inside one thing, where nothing else can change along with it. */
+export const getInsideSwap = (from: Rgb): ColorSwap => ({ ...USUAL_SWAP, from, reach: getRisk(from) === 'gray' ? 1 : 0.5 });
 
 export const toHex = (rgb: Rgb): string => `#${rgb.map((value) => Math.round(value * 255).toString(16).padStart(2, '0')).join('')}`;
 export const fromHex = (hex: string): Rgb => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as unknown as Rgb;

@@ -128,6 +128,9 @@ interface TimelineProps {
   onCancel: () => void;
 }
 
+/** Between the edge of the screen and the name of a clip that goes past it. */
+const LABEL_SPACE = 6;
+
 interface Gesture {
   type: 'scrub' | 'pan' | 'move' | 'start' | 'end' | 'pinch' | 'key';
   clipId: string | null;
@@ -290,7 +293,7 @@ const Timeline = ({
   const edgeTimeRef = useRef<HTMLSpanElement>(null);
   /** What moves many times a second, kept out of React so it stays smooth. */
   // While a clip is dragged, `held` keeps the timeline still, also when the video gets shorter than the red line's time
-  const viewRef = useRef({ time: startView?.time ?? 0, scroll: startView?.scroll ?? 0, nudge: 0, zoom, width: 0, guide: null as number | null, edge: null as number | null, edgeLength: null as number | null, held: null as number | null });
+  const viewRef = useRef({ time: startView?.time ?? player?.getTime() ?? 0, scroll: startView?.scroll ?? 0, nudge: 0, zoom, width: 0, guide: null as number | null, edge: null as number | null, edgeLength: null as number | null, held: null as number | null });
   const pointersRef = useRef(new Map<number, number>());
   const gestureRef = useRef<Gesture | null>(null);
   const glideRef = useRef(0);
@@ -315,10 +318,17 @@ const Timeline = ({
   const emptyRow = newRow?.kind ?? offeredRow;
   const topIndex = emptyRow ? getRowIndex(tracks, emptyRow, newRow?.isBelow === true) : 0;
   const rows: Track[] = emptyRow ? [...tracks.slice(0, topIndex), { id: NEW_ROW, kind: emptyRow }, ...tracks.slice(topIndex)] : tracks;
+  /** Whether the last touch slid the timeline, so its button isn't pressed too. */
+  const hasSlidRef = useRef(false);
   const offerButton = (label: string, onClick: () => void) => (
     <button
       type="button"
-      onClick={onClick}
+      data-slides
+      onClick={({ detail }) => {
+        if (detail === 0 || !hasSlidRef.current) {
+          onClick();
+        }
+      }}
       style={{ height: OFFER_HEIGHT, marginBottom: TRACK_GAP }}
       className="relative z-[17] mx-3 flex items-center gap-2.5 rounded-md border border-dashed border-slate-400 bg-slate-100 px-3 text-left text-sm font-medium text-slate-700 transition-colors hover:border-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-[#0f120f] dark:text-slate-300 dark:hover:border-slate-500 dark:hover:text-white"
     >
@@ -343,6 +353,14 @@ const Timeline = ({
     const toX = (time: number) => left + toSeconds(time) * view.zoom;
     if (contentRef.current) {
       contentRef.current.style.transform = `translate3d(${left}px, 0, 0)`;
+      // A name stays in sight for as long as its clip does
+      contentRef.current.querySelectorAll<HTMLElement>('[data-label-from]').forEach((label) => {
+        const [from, to] = [toX(Number(label.dataset.labelFrom)), toX(Number(label.dataset.labelTo))];
+        const isCut = from < 0 && to > 0;
+        if (isCut || label.style.left) {
+          label.style.left = isCut ? `${LABEL_SPACE - from}px` : '';
+        }
+      });
     }
     if (headRef.current) {
       headRef.current.style.transform = `translate3d(${latestRef.current.isCentered ? view.width / 2 : toX(view.time)}px, 0, 0)`;
@@ -487,7 +505,7 @@ const Timeline = ({
     wasCenteredRef.current = isCentered;
   }, [isCentered, setScroll]);
 
-  useLayoutEffect(place, [beatMarks, isCentered, place, timeline, zoom]);
+  useLayoutEffect(place, [beatMarks, isCentered, place, timeline, visibleFrom, zoom]);
 
   // The page must not scroll or zoom instead, which only a listener of its own can stop
   useEffect(() => {
@@ -889,13 +907,18 @@ const Timeline = ({
     const target = event.target instanceof Element ? event.target : null;
     window.clearTimeout(holdRef.current);
     // On a Mac, Control and a click is a right click
-    if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || !player || target?.closest('button')) {
+    if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith('Mac')) || !player || target?.closest('button:not([data-slides])')) {
       return;
     }
+    const isOnButton = Boolean(target?.closest('[data-slides]'));
+    hasSlidRef.current = false;
     cancelAnimationFrame(glideRef.current);
     const x = getX(event);
     pointersRef.current.set(event.pointerId, x);
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // The button would never be pressed otherwise
+    if (!isOnButton) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
     if (pointersRef.current.size === 2) {
       const [first, second] = [...pointersRef.current.values()];
       const current = gestureRef.current;
@@ -906,7 +929,9 @@ const Timeline = ({
       return;
     }
 
-    player.pause();
+    if (!isOnButton) {
+      player.pause();
+    }
     const clipId = target?.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? null;
     const caption = target?.closest<HTMLElement>('[data-caption]')?.dataset.caption ?? null;
     const handle = target?.closest<HTMLElement>('[data-handle]')?.dataset.handle;
@@ -914,6 +939,9 @@ const Timeline = ({
     const keyAt = getKeyAt(target);
     const isLocked = clip !== undefined && getTrack(timeline, clip.trackId)?.isLocked === true;
     const getType = (): Gesture['type'] => {
+      if (isOnButton) {
+        return 'pan';
+      }
       if (caption) {
         return handle === 'start' || handle === 'end' ? handle : !isCentered || caption === captionId ? 'move' : 'pan';
       }
@@ -949,7 +977,7 @@ const Timeline = ({
       origin: timeline,
       group: `drag-${event.timeStamp}`,
       gap: isWithOthers ? -1 : getVideoClips(timeline).findIndex(({ id }) => id === clipId),
-      startY: event.pointerType === 'mouse' ? event.clientY : null,
+      startY: event.pointerType === 'mouse' && !isOnButton ? event.clientY : null,
       fingerY: event.pointerType !== 'mouse' && getType() === 'move' && isOverVideo && isEqual(selectedIds, [clipId]) ? event.clientY : null,
       canLift: clip !== undefined && !isLocked && !handle && getTrack(timeline, clip.trackId)?.kind !== 'music',
       lastY: null,
@@ -958,7 +986,7 @@ const Timeline = ({
       drop: null,
     };
     gestureRef.current = gesture;
-    if (event.pointerType !== 'mouse') {
+    if (event.pointerType !== 'mouse' && !isOnButton) {
       const { clientX, clientY } = event;
       holdRef.current = window.setTimeout(() => {
         if (gestureRef.current !== gesture || gesture.hasMoved) {
@@ -1023,6 +1051,11 @@ const Timeline = ({
         return;
       }
       gesture.hasMoved = true;
+      if (event.target instanceof Element && event.target.closest('[data-slides]')) {
+        hasSlidRef.current = true;
+        player?.pause();
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
       if (gesture.type === 'pan' && down > across) {
         // Sideways the timeline slides, but a clip that is pulled up or down comes along
         gesture.type = 'move';
@@ -1157,7 +1190,8 @@ const Timeline = ({
       return;
     }
     if (!gesture.hasMoved) {
-      if (event.type === 'pointerup') {
+      const isPress = event.target instanceof Element && event.target.closest('[data-slides]') !== null;
+      if (event.type === 'pointerup' && !isPress) {
         const keyClip = gesture.type === 'key' ? timeline.clips.find(({ id }) => id === gesture.clipId) : undefined;
         if (keyClip && gesture.keyAt !== null) {
           // The very end of a clip shows the next one already

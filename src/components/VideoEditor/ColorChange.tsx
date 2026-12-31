@@ -150,10 +150,12 @@ interface ColorChangeProps {
   onChange: (swap: ColorSwap, group: string) => void;
   onStrength: (strength: number) => void;
   onDone: () => void;
+  /** It only changes one thing, so nothing else can change along with it. */
+  isInside?: boolean;
 }
 
 /** The values of a step that turns one color into another. */
-const ColorChange = ({ swap, strength, onPick, onChange, onStrength, onDone }: ColorChangeProps) => {
+const ColorChange = ({ swap, strength, onPick, onChange, onStrength, onDone, isInside }: ColorChangeProps) => {
   const { t } = usePageText();
   const paintsRef = useRef<HTMLDivElement>(null);
   const isWaiting = swap !== undefined && !swap.to;
@@ -172,7 +174,7 @@ const ColorChange = ({ swap, strength, onPick, onChange, onStrength, onDone }: C
     );
   }
   const { from, to, reach, softness } = swap;
-  const risk = getRisk(from);
+  const risk = isInside ? null : getRisk(from);
   const set = (change: Partial<ColorSwap>, group: string) => onChange({ ...swap, ...change }, group);
   const own = to && !PAINTS.some(({ color }) => color === toHex(to));
   return (

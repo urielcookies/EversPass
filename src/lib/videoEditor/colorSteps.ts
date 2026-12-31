@@ -1,4 +1,4 @@
-import { compact, isEmpty, mapValues, omit, pick } from 'lodash-es';
+import { compact, isEmpty, isEqual, mapValues, omit, pick } from 'lodash-es';
 import type { ColorStage } from './compositor';
 import type { Lut, LutTable } from './cube';
 import { getSwapTable, USUAL_SWAP } from './colorSwap';
@@ -201,6 +201,31 @@ export const addSwap = (timeline: Timeline, id: string, stepId: string, from: Rg
     const isAfter = getCameraSteps(timeline, clip.mediaId).length > 0 || undefined;
     return { ...started, steps: [...started.steps, { id: stepId, kind: 'swap', isAfter, swap: { from, ...USUAL_SWAP } }] };
   }),
+});
+
+export const isSameThing = (first: StepArea | undefined, second: StepArea | undefined): boolean =>
+  first !== undefined && second !== undefined && !first.isAround === !second.isAround && isEqual(first.cutouts, second.cutouts);
+
+/** Changes the step of a kind that a thing has, or gives it one. */
+export const changeThingStep = (timeline: Timeline, id: string, only: StepArea, step: Pick<ColorStep, 'id' | 'kind'>, change: Partial<ColorStep>): Timeline => ({
+  ...timeline,
+  clips: timeline.clips.map((clip) => {
+    if (clip.id !== id) {
+      return clip;
+    }
+    const steps = clip.steps ?? [];
+    const old = steps.find((item) => item.kind === step.kind && isSameThing(item.only, only));
+    if (old) {
+      return { ...clip, steps: steps.map((item) => (item === old ? { ...item, ...change } : item)) };
+    }
+    const isAfter = (step.kind === 'swap' && getCameraSteps(timeline, clip.mediaId).length > 0) || undefined;
+    return { ...clip, steps: [...steps, { ...step, only, ...(isAfter && { isAfter }), ...change }] };
+  }),
+});
+
+export const changeSteps = (timeline: Timeline, id: string, getSteps: (steps: ColorStep[]) => ColorStep[]): Timeline => ({
+  ...timeline,
+  clips: timeline.clips.map((clip) => (clip.id === id ? { ...clip, steps: getSteps(clip.steps ?? []) } : clip)),
 });
 
 export const mapStepLooks = (steps: ColorStep[], change: (look: Look) => Look): ColorStep[] => steps.map((step) => (step.look ? { ...step, look: change(step.look) } : step));

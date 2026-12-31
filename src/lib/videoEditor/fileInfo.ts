@@ -103,8 +103,8 @@ const findFile = async ({ id, size }: Media): Promise<Blob | null> => {
 export const readFilmedTime = async (media: Media, open: OpenMedia | undefined): Promise<Pick<FileInfo, 'time' | 'isFilmed'>> => {
   const file = (await orNothing(findFile(media))) ?? null;
   const filmedAt = open && file && media.kind !== 'music' ? await readFilmedAt(open, file) : null;
-  // The list goes by the time it already knows, so this shows the same
-  return { time: media.filmedAt ?? filmedAt ?? undefined, isFilmed: filmedAt !== null };
+  // What was saved with an older project can be wrong by some hours
+  return { time: filmedAt ?? media.filmedAt ?? undefined, isFilmed: filmedAt !== null };
 };
 
 /** Reads it on this device. Nothing of it is sent or saved. */
