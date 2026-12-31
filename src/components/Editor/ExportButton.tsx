@@ -10,7 +10,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { usePageText } from '@/i18n/usePageText';
+import { usePageText, type Translate } from '@/i18n/usePageText';
 import {
   $downloadSettings,
   changeDownloadSettings,
@@ -95,30 +95,33 @@ export const DownloadChoices = () => {
   );
 };
 
-const ExportButton = ({ file, name, edits, takenAt, isDisabled, onMessage }: ExportButtonProps) => {
+export const downloadPhoto = async ({ file, name, edits, takenAt, onMessage }: Omit<ExportButtonProps, 'isDisabled'>, t: Translate): Promise<void> => {
+  onMessage(null);
+  try {
+    const settings = $downloadSettings.get();
+    const result = await exportDownload(file, edits, settings, takenAt);
+    downloadBlob(result.blob, getEditedName(name, settings.type));
+    if (result.wasDownscaled) {
+      onMessage(
+        t('This photo was too large for this device at full size, so it was saved at {width} × {height}.', {
+          width: result.width,
+          height: result.height,
+        }),
+      );
+    }
+  } catch (error) {
+    onMessage(error instanceof Error ? error.message : 'The photo could not be exported.');
+  }
+};
+
+const ExportButton = ({ isDisabled, ...photo }: ExportButtonProps) => {
   const { t } = usePageText('editor');
   const [isExporting, setIsExporting] = useState(false);
 
   const handleExport = async () => {
     setIsExporting(true);
-    onMessage(null);
-    try {
-      const settings = $downloadSettings.get();
-      const result = await exportDownload(file, edits, settings, takenAt);
-      downloadBlob(result.blob, getEditedName(name, settings.type));
-      if (result.wasDownscaled) {
-        onMessage(
-          t('This photo was too large for this device at full size, so it was saved at {width} × {height}.', {
-            width: result.width,
-            height: result.height,
-          }),
-        );
-      }
-    } catch (error) {
-      onMessage(error instanceof Error ? error.message : 'The photo could not be exported.');
-    } finally {
-      setIsExporting(false);
-    }
+    await downloadPhoto(photo, t);
+    setIsExporting(false);
   };
 
   return (

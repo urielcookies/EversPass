@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, Columns2, Ellipsis, Eye, ImagePlus, Layers2, Redo2, RotateCcw, Send, Undo2 } from 'lucide-react';
+import { ArrowLeft, Columns2, Download, Ellipsis, Eye, ImagePlus, Layers2, Redo2, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -13,6 +13,8 @@ import { cn } from '@/lib/utils';
 
 interface EditorToolbarProps {
   photoName: string;
+  /** The album it came from, which the edited photo goes back to. */
+  albumName?: string;
   isOpening: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -28,6 +30,7 @@ interface EditorToolbarProps {
   onRedo: () => void;
   onReset: () => void;
   onSend: () => void;
+  onDownload: () => void;
   onShowVersions: () => void;
   /** Set once the photo has more than one. */
   versionNumber: number | null;
@@ -38,6 +41,7 @@ interface EditorToolbarProps {
 
 const EditorToolbar = ({
   photoName,
+  albumName,
   isOpening,
   canUndo,
   canRedo,
@@ -52,6 +56,7 @@ const EditorToolbar = ({
   onRedo,
   onReset,
   onSend,
+  onDownload,
   onShowVersions,
   versionNumber,
   onToggleCompare,
@@ -61,6 +66,7 @@ const EditorToolbar = ({
   const { t } = usePageText('editor');
   const isAway = useOffline();
   const versionName = versionNumber === null ? t('Versions') : t('Version {number}', { number: versionNumber });
+  const sendLabel = t(albumName === undefined ? 'Send to album' : 'Save to album');
   const hideOriginal = () => onShowOriginal(false);
 
   return (
@@ -165,12 +171,17 @@ const EditorToolbar = ({
           aria-disabled={isAway || undefined}
           className={cn('hidden px-3 lg:inline-flex', isAway && 'opacity-50')}
           disabled={!canSend}
-          title={t('Add this photo to one of your albums')}
+          title={albumName === undefined ? t('Add this photo to one of your albums') : t('Add the edited photo to {name}', { name: albumName })}
           onClick={onSend}
         >
           <Send />
-          {t('Send to album')}
+          {sendLabel}
         </Button>
+        {albumName !== undefined && (
+          <Button variant="primary-cta" className="shrink-0 px-3 lg:hidden" disabled={!canSend} aria-label={sendLabel} title={sendLabel} onClick={onSend}>
+            {t('Save')}
+          </Button>
+        )}
         {/* Larger screens have these in the photo row and the panel. */}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
@@ -192,11 +203,18 @@ const EditorToolbar = ({
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onSend} disabled={!canSend} className={cn(isAway && 'opacity-50')}>
               <Send />
-              {t('Send to album')}
+              {sendLabel}
             </DropdownMenuItem>
+            {albumName !== undefined && (
+              <DropdownMenuItem onSelect={onDownload} disabled={!canSend} className="sm:hidden">
+                <Download />
+                {t('Download')}
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
-        {exportButton}
+        {/* Phones only have room for one of the two. */}
+        <div className={cn('contents', albumName !== undefined && 'max-sm:hidden')}>{exportButton}</div>
       </div>
     </header>
   );

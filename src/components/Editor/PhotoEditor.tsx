@@ -18,7 +18,7 @@ import CurveEditor from '@/components/Editor/CurveEditor';
 import EditorCanvas, { type BrushHandlers } from '@/components/Editor/EditorCanvas';
 import EditorDialog from '@/components/Editor/EditorDialog';
 import EditorToolbar from '@/components/Editor/EditorToolbar';
-import ExportButton from '@/components/Editor/ExportButton';
+import ExportButton, { downloadPhoto } from '@/components/Editor/ExportButton';
 import { FolderNameDialog } from '@/components/Editor/FolderMenu';
 import Histogram from '@/components/Editor/Histogram';
 import MaskPanel, { type BrushSettings } from '@/components/Editor/MaskPanel';
@@ -67,6 +67,7 @@ import { createMask, DEFAULT_SOFTNESS, hasMaskEffect, isPainted } from '@/lib/ed
 import { readTakenAt } from '@/lib/editor/photoInfo';
 import type { Preset } from '@/lib/editor/presets';
 import { canDecodeRaw, developPhoto, isRawFile, isRawImage, PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
+import { findEditedAlbum, forgetAskedEdit, getEditedAlbum, loadAskedFile, readAskedEdit, rememberEditedAlbum, type EditedAlbum } from '@/lib/albumEdit';
 import { getSessionFileName, sendToSession, type SessionChoice } from '@/lib/editor/session';
 import { findSources } from '@/lib/editor/spots';
 import {
@@ -351,7 +352,9 @@ const PhotoEditor = () => {
     setMessage(text);
   }, []);
   const [hasLoadedSaved, setHasLoadedSaved] = useState(false);
-  const [lastOpen] = useState(takeLastOpen);
+  /** Someone chose Edit on it in an album. */
+  const [askedEdit] = useState(() => readAskedEdit('photo'));
+  const [lastOpen] = useState(() => (askedEdit ? null : takeLastOpen()));
   /** Until the photo from before a reload is open again. */
   const [isReturning, setIsReturning] = useState(lastOpen !== null);
   /** What to do if they choose to leave something unfinished. */
@@ -654,7 +657,7 @@ const PhotoEditor = () => {
     void protectStorage();
   };
 
-  const openFile = (file: File) =>
+  const openFile = (file: File, album?: EditedAlbum) =>
     openWith(async () => {
       const startEdits = getStartEdits(file);
       const { preview, lensFix, width, height, thumbnail, notice, takenAt } = await decodePhoto(
@@ -662,6 +665,9 @@ const PhotoEditor = () => {
         startEdits.camera,
       );
       const id = createId();
+      if (album) {
+        rememberEditedAlbum(id, album);
+      }
       showPhoto({ id, name: file.name, file, preview, lensFix, size: { width, height } }, startEdits);
       setMessage(notice);
 
@@ -798,6 +804,37 @@ const PhotoEditor = () => {
       void returnToPhotoRef.current(lastOpen);
     }
   }, [hasLoadedSaved, lastOpen]);
+
+  const openAskedEdit = async (signal: AbortSignal) => {
+    if (!askedEdit) {
+      return;
+    }
+    setIsOpening(true);
+    try {
+      const file = await loadAskedFile(askedEdit, signal);
+      // First, so a photo that crashes the page isn't opened over and over
+      forgetAskedEdit();
+      await openFile(file, askedEdit.album);
+    } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
+      forgetAskedEdit();
+      noteError(error);
+      setIsOpening(false);
+      showProblem("That photo couldn't be downloaded from the album. Check your internet and try again.", 'open');
+    }
+  };
+  const openAskedEditRef = useRef(openAskedEdit);
+  openAskedEditRef.current = openAskedEdit;
+  useEffect(() => {
+    if (!hasLoadedSaved) {
+      return;
+    }
+    const stop = new AbortController();
+    void openAskedEditRef.current(stop.signal);
+    return () => stop.abort();
+  }, [hasLoadedSaved]);
 
   const openFilesRef = useRef(openFiles);
   openFilesRef.current = openFiles;
@@ -1225,7 +1262,8 @@ const PhotoEditor = () => {
     }
   };
 
-  const sendMany = async (targets: EditorProject[], { session, url }: SessionChoice) => {
+  /** Going back leaves for the album once it's there. */
+  const sendMany = async (targets: EditorProject[], { session, url }: SessionChoice, goesBack = false) => {
     noteStep('sent photos to an album');
     setSendTargets(null);
     isCancelledRef.current = false;
@@ -1257,6 +1295,13 @@ const PhotoEditor = () => {
     });
 
     setSelectedIds(null);
+    if (goesBack && sent + alreadyThere > 0) {
+      await flushSave();
+      isLeavingRef.current = true;
+      rememberOpen(null);
+      window.location.assign(url);
+      return;
+    }
     if (sent + alreadyThere > 0) {
       setSentNotice({ url, sessionName: session.name, sent, alreadyThere });
       // Photos can be edited while they are being sent, and those newer edits are only here
@@ -1282,6 +1327,18 @@ const PhotoEditor = () => {
         }),
         'other',
       );
+    }
+  };
+
+  const saveToItsAlbum = async (target: EditorProject, album: EditedAlbum) => {
+    setMessage(null);
+    setProgress({ label: 'Sending photos', done: 0, total: 1 });
+    const choice = await findEditedAlbum(album).catch(() => undefined);
+    setProgress(null);
+    if (choice?.canAdd) {
+      await sendMany([target], choice, true);
+    } else {
+      setMessage(choice === undefined ? "The album couldn't be reached. Try again." : 'That album no longer exists.');
     }
   };
 
@@ -1860,6 +1917,11 @@ const PhotoEditor = () => {
       return;
     }
     setSentNotice(null);
+    const album = targets.length === 1 ? getEditedAlbum(targets[0].id) : undefined;
+    if (album) {
+      void saveToItsAlbum(targets[0], album);
+      return;
+    }
     setSendTargets(targets);
   };
 
@@ -2100,6 +2162,7 @@ const PhotoEditor = () => {
               canUndo={history.canUndo}
               canRedo={history.canRedo}
               canReset={changedTools.length > 0}
+              albumName={getEditedAlbum(photo.id)?.name}
               canSend={openedProject !== undefined && cropDraft === null && progress === null}
               isComparing={isComparing}
               isShowingOriginal={isShowingOriginal}
@@ -2112,6 +2175,10 @@ const PhotoEditor = () => {
               onShowVersions={() => void flushSave().then(() => setAreVersionsShown(true))}
               versionNumber={openedProject?.versions?.find(({ id }) => id === openedProject.versionId)?.number ?? null}
               onSend={() => openedProject && startSending([openedProject])}
+              onDownload={() => {
+                setProgress({ label: 'Preparing photos', done: 0, total: 1 });
+                void downloadPhoto({ file: photo.file, name: photo.name, edits, takenAt: openedProject?.takenAt, onMessage: setMessage }, t).then(() => setProgress(null));
+              }}
               onToggleCompare={() => setIsComparing((current) => !current)}
               onShowOriginal={setIsShowingOriginal}
               exportButton={

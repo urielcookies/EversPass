@@ -9,7 +9,7 @@ import {
   type ChangeEvent,
 } from 'react';
 import { useStore } from '@nanostores/react';
-import { ChevronLeft, CircleCheck, Download, Heart, ImagePlus, Loader2, Pin, PinOff, Trash2 } from 'lucide-react';
+import { ChevronLeft, CircleCheck, Download, Heart, ImagePlus, Loader2, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { chunk, clamp, find, last, maxBy, orderBy, partition, reject, sumBy, times, uniqBy } from 'lodash-es';
 import { navigate } from 'astro:transitions/client';
 import {
@@ -31,6 +31,7 @@ import StorageMeter from '@/components/SessionContent/StorageMeter';
 import useSessionSubscription from '@/hooks/usePhotoSessionSubscription';
 import { usePageText } from '@/i18n/usePageText';
 import { getUploaderTag } from '@/lib/access';
+import { askToEdit } from '@/lib/albumEdit';
 import { getFreeStorageGB, getStorageLimitGB } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { deletePhotoById } from '@/services/deletePhotoById';
@@ -661,6 +662,12 @@ const PhotoSession = ({
   };
   const hideSaved = useCallback(() => setSavedCount(0), []);
 
+  const handleEdit = (photo: PhotoRecord) => {
+    if (!mustStopOffline(t('Editing something from an album needs internet.'))) {
+      void navigate(localize(askToEdit(photo, { id: session.id, name: session.name, roleId, userId: user?.id })));
+    }
+  };
+
   const askToDelete = (ids: string[]) => {
     if (!mustStopOffline(t('Deleting needs internet.'))) {
       setIdsToDelete(ids);
@@ -922,10 +929,12 @@ const PhotoSession = ({
                 totalPhotos={photosInAlbum}
                 selectedPhotoId={selectedPhotoId}
                 likedIds={likedIds}
+                canEdit={canEdit}
                 canDelete={canDelete}
                 pins={pins}
                 onToggleLike={handleToggleLike}
                 onDownload={(photo) => void handleSave([photo])}
+                onEdit={handleEdit}
                 onDelete={(photoId) => askToDelete([photoId])}
                 onHold={handleHold}
                 onView={(photoId) => {
@@ -1042,6 +1051,7 @@ const PhotoSession = ({
           totalPhotos={photosInAlbum}
           activePhotoId={activePhotoId}
           likedIds={likedIds}
+          canEdit={canEdit}
           canDelete={canDelete}
           pins={pins}
           onChange={setActivePhotoId}
@@ -1049,6 +1059,7 @@ const PhotoSession = ({
           onClose={closePhoto}
           onToggleLike={handleToggleLike}
           onDownload={(photo) => void handleSave([photo])}
+          onEdit={handleEdit}
           onDelete={(photoId) => askToDelete([photoId])}
           onNearEnd={() => void fetchNextPageForActiveSession()}
         />
@@ -1080,6 +1091,7 @@ const PhotoSession = ({
                   },
                 ]
               : []),
+            ...(canEdit ? [{ label: t('Edit'), Icon: Pencil, onSelect: () => handleEdit(heldPhoto) }] : []),
             ...(canDelete(heldPhoto)
               ? [{ label: t('Delete'), Icon: Trash2, isDanger: true, onSelect: () => askToDelete([heldPhoto.id]) }]
               : []),

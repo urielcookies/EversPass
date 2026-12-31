@@ -8,6 +8,7 @@ import type { GuideAnswers } from '@/components/VideoEditor/Guide';
 import StartScreen from '@/components/VideoEditor/StartScreen';
 import { localizePath } from '@/i18n';
 import { getPageLang, usePageText } from '@/i18n/usePageText';
+import { forgetAskedEdit, loadAskedFile, readAskedEdit, rememberEditedAlbum, type EditedAlbum } from '@/lib/albumEdit';
 import { findClosed } from '@/lib/report/closedEarly';
 import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { clearExports } from '@/lib/videoEditor/pickedFiles';
@@ -93,6 +94,11 @@ const VideoEditor = () => {
   const [projects, setProjects] = useState<VideoProject[]>([]);
   const [open, setOpen] = useState<VideoProject | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
+  /** Someone chose Edit on it in an album. */
+  const [askedEdit, setAskedEdit] = useState(() => readAskedEdit('video'));
+  const [askedShare, setAskedShare] = useState(0);
+  const [hasAskedFailed, setHasAskedFailed] = useState(false);
+  const askedStopRef = useRef<AbortController | null>(null);
   const [isBlocked, setIsBlocked] = useState(false);
   const [isOutdated, setIsOutdated] = useState(false);
   const [problem, setProblem] = useState<ProjectProblem | null>(null);
@@ -135,7 +141,7 @@ const VideoEditor = () => {
       .then(async (closed) => {
         const saved = await refresh();
         // The same video could close the page again
-        const last = closed !== 'video' && saved.find(({ id }) => id === readOpen());
+        const last = closed !== 'video' && !readAskedEdit('video') && saved.find(({ id }) => id === readOpen());
         if (last && last.problem) {
           showProblem(last.problem);
         } else {
@@ -243,7 +249,7 @@ const VideoEditor = () => {
   }, []);
 
   /** Without a shape, the clips decide it. */
-  const create = async (files: AddedFile[], { shape = 'portrait', isGuided = false }: { shape?: Shape; isGuided?: boolean } = {}) => {
+  const create = async (files: AddedFile[], { shape = 'portrait', isGuided = false, album }: { shape?: Shape; isGuided?: boolean; album?: EditedAlbum } = {}) => {
     const project: VideoProject = {
       id: createId(),
       name: t('My project'),
@@ -255,6 +261,9 @@ const VideoEditor = () => {
     if (isOld) {
       return;
     }
+    if (album) {
+      rememberEditedAlbum(project.id, album);
+    }
     placeRef.current = null;
     firstRef.current = { id: project.id, files };
     if (isGuided) {
@@ -263,6 +272,41 @@ const VideoEditor = () => {
       changeGuided(project.id, {});
     }
     setOpen(project);
+  };
+
+  const openAskedEdit = async (signal: AbortSignal) => {
+    if (!askedEdit) {
+      return;
+    }
+    try {
+      const file = await loadAskedFile(askedEdit, signal, setAskedShare);
+      await create([{ file }], { album: askedEdit.album });
+    } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
+      noteError(error);
+      setHasAskedFailed(true);
+    }
+    forgetAskedEdit();
+    setAskedEdit(null);
+  };
+  const openAskedEditRef = useRef(openAskedEdit);
+  openAskedEditRef.current = openAskedEdit;
+  useEffect(() => {
+    if (!hasLoaded) {
+      return;
+    }
+    const stop = new AbortController();
+    askedStopRef.current = stop;
+    void openAskedEditRef.current(stop.signal);
+    return () => stop.abort();
+  }, [hasLoaded]);
+
+  const stopAskedEdit = () => {
+    askedStopRef.current?.abort();
+    forgetAskedEdit();
+    setAskedEdit(null);
   };
 
   const rename = async ({ id }: VideoProject, name: string) => {
@@ -363,6 +407,23 @@ const VideoEditor = () => {
         onFreeUp={(project) => void freeUp(project)}
         onDelete={(project) => void remove(project)}
       />
+      {askedEdit && (
+        <EditorDialog title={t('Getting your video')} description={t('It comes from {name}. The one in the album stays as it is.', { name: askedEdit.album.name })} onClose={stopAskedEdit} canClose={false}>
+          <p className="display text-6xl tabular-nums" role="status">
+            {Math.floor(askedShare * 100)}%
+          </p>
+          <Button variant="ghost" className="h-11 w-full" onClick={stopAskedEdit}>
+            {t('Stop')}
+          </Button>
+        </EditorDialog>
+      )}
+      {hasAskedFailed && (
+        <EditorDialog title={t("That video couldn't be opened")} description={t('It could not be downloaded from the album. Check your internet and try again.')} onClose={() => setHasAskedFailed(false)}>
+          <Button variant="primary-cta" className="h-11 w-full" onClick={() => setHasAskedFailed(false)}>
+            {t('Close')}
+          </Button>
+        </EditorDialog>
+      )}
       {problem && (
         <EditorDialog title={t(REASONS[problem].title)} description={t(REASONS[problem].description)} onClose={() => setProblem(null)}>
           <Button variant="primary-cta" className="h-11 w-full" onClick={() => window.location.reload()}>

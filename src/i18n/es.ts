@@ -2031,4 +2031,13 @@ export const es: Record<string, string> = {
   'Last day': 'Último día',
   'Changing the date needs internet.': 'Para cambiar la fecha se necesita internet.',
   'The date couldn\'t be changed. Check your connection and try again.': 'No se pudo cambiar la fecha. Revisa tu conexión e inténtalo de nuevo.',
+  'Save to album': 'Guardar en el álbum',
+  'Save to {name}': 'Guardar en {name}',
+  'Add the edited photo to {name}': 'Agrega la foto editada a {name}',
+  'Editing something from an album needs internet.': 'Para editar algo de un álbum se necesita internet.',
+  "That photo couldn't be downloaded from the album. Check your internet and try again.": 'No se pudo descargar esa foto del álbum. Revisa tu internet e inténtalo de nuevo.',
+  'Getting your video': 'Descargando tu video',
+  'It comes from {name}. The one in the album stays as it is.': 'Viene de {name}. El del álbum se queda como está.',
+  "That video couldn't be opened": 'No se pudo abrir ese video',
+  'It could not be downloaded from the album. Check your internet and try again.': 'No se pudo descargar del álbum. Revisa tu internet e inténtalo de nuevo.',
 };

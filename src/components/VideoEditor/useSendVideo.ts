@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { findEditedAlbum, type EditedAlbum } from '@/lib/albumEdit';
 import { getVideoFileName, sendToSession, type SendResult, type SessionChoice } from '@/lib/editor/session';
 import { noteError, noteStep } from '@/lib/report/lastSteps';
 
@@ -45,9 +46,24 @@ export const useSendVideo = () => {
     }
   }, []);
 
+  /** To the album it came from. */
+  const sendBack = useCallback(
+    async (file: File, album: EditedAlbum) => {
+      setSending({ is: 'sending', name: album.name, done: 0 });
+      const choice = await findEditedAlbum(album).catch(() => undefined);
+      if (choice?.canAdd) {
+        await send(file, choice);
+      } else {
+        setSending({ is: 'failed', reason: choice === undefined ? REASONS.failed : REASONS['session-gone'] });
+      }
+    },
+    [send],
+  );
+
   return {
     sending,
     send,
+    sendBack,
     choose: useCallback(() => setSending({ is: 'choosing' }), []),
     stop: useCallback(() => stopRef.current?.abort(), []),
     reset: useCallback(() => setSending({ is: 'idle' }), []),

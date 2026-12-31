@@ -32,6 +32,7 @@ import { isComputer } from '@/lib/videoEditor/limits';
 import { getFreeSpace, isStorageFull } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
 import { OFFERED_SHAPES, toSeconds, type Media, type Shape, type Timeline } from '@/lib/videoEditor/types';
+import { getEditedAlbum } from '@/lib/albumEdit';
 import { useOffline } from '@/hooks/useOffline';
 import { mustStopOffline } from '@/lib/offline';
 import { cn } from '@/lib/utils';
@@ -42,6 +43,7 @@ import { useSendVideo } from './useSendVideo';
 import { celebrate } from './videoMotion';
 
 interface ExportDialogProps {
+  projectId: string;
   name: string;
   timeline: Timeline;
   byId: Record<string, Media | undefined>;
@@ -99,7 +101,7 @@ const Choices = <T extends string | number>({ label, items, value, getName, isDi
   </fieldset>
 );
 
-const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onSaveProject, onClose }: ExportDialogProps) => {
+const ExportDialog = ({ projectId, name, timeline, byId, getMedia, isSimple, onShape, onSaveProject, onClose }: ExportDialogProps) => {
   const { t } = usePageText();
   const saved = useStore($exportSettings);
   /** What someone chose here in the simple mode. It doesn't change what the other one remembers. */
@@ -162,7 +164,8 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onSav
   const resultRef = useRef<HTMLVideoElement>(null);
   const isDone = step.is === 'done';
   const isAway = useOffline();
-  const { sending, choose, send, stop: stopSending, reset } = useSendVideo();
+  const [album] = useState(() => getEditedAlbum(projectId));
+  const { sending, choose, send, sendBack, stop: stopSending, reset } = useSendVideo();
   const isBusy = isExporting || sending.is === 'sending';
   useLayoutEffect(() => {
     if (isDone && resultRef.current) {
@@ -184,6 +187,13 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onSav
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, [isBusy]);
+
+  const albumUrl = album && sending.is === 'sent' ? album.url : null;
+  useEffect(() => {
+    if (albumUrl) {
+      window.location.assign(albumUrl);
+    }
+  }, [albumUrl]);
 
   const start = async () => {
     const stop = new AbortController();
@@ -283,9 +293,9 @@ const ExportDialog = ({ name, timeline, byId, getMedia, isSimple, onShape, onSav
                 {t(sending.reason)} <ReportLink area="video" className="underline" />
               </p>
             )}
-            <Button variant="secondary-cta" aria-disabled={isAway || undefined} className={cn('h-11 w-full', isAway && 'opacity-50')} onClick={() => !mustStopOffline(t('Sending to an album needs internet.')) && choose()}>
+            <Button variant="secondary-cta" aria-disabled={isAway || undefined} className={cn('h-11 w-full', isAway && 'opacity-50')} onClick={() => !mustStopOffline(t('Sending to an album needs internet.')) && (album ? void sendBack(step.file, album) : choose())}>
               <Images />
-              {t('Send to album')}
+              {album ? t('Save to {name}', { name: album.name }) : t('Send to album')}
             </Button>
           </>
         )}

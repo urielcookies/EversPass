@@ -16,6 +16,7 @@ interface PhotoViewModalProps {
   totalPhotos: number;
   activePhotoId: string;
   likedIds: Set<string>;
+  canEdit: boolean;
   canDelete: (photo: PhotoRecord) => boolean;
   pins?: Pins;
   onChange: (photoId: string) => void;
@@ -25,6 +26,7 @@ interface PhotoViewModalProps {
   onClose: (picture: Element | null) => void;
   onToggleLike: (photoId: string) => void;
   onDownload: (photo: PhotoRecord) => void;
+  onEdit: (photo: PhotoRecord) => void;
   onDelete: (photoId: string) => void;
   onNearEnd: () => void;
 }
@@ -53,6 +55,7 @@ const PhotoViewModal = ({
   totalPhotos,
   activePhotoId,
   likedIds,
+  canEdit,
   canDelete,
   pins,
   flight,
@@ -60,6 +63,7 @@ const PhotoViewModal = ({
   onClose,
   onToggleLike,
   onDownload,
+  onEdit,
   onDelete,
   onNearEnd,
 }: PhotoViewModalProps) => {
@@ -189,7 +193,7 @@ const PhotoViewModal = ({
             <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download')} className={iconClasses}>
               <Download className="h-6 w-6" />
             </button>
-            <PhotoMenu photo={photo} label={t('Options')} canDelete={canDelete(photo)} pins={pins} onDelete={onDelete} className={iconClasses} />
+            <PhotoMenu photo={photo} label={t('Options')} canEdit={canEdit} canDelete={canDelete(photo)} pins={pins} onEdit={onEdit} onDelete={onDelete} className={iconClasses} />
           </div>
 
           <div className="relative min-h-0 flex-1 px-20">

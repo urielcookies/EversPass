@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type SyntheticEvent } from 'react';
-import { Download, ExternalLink, Heart, MoreHorizontal, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Download, ExternalLink, Heart, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { formatDistanceToNowStrict, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale/es';
 import {
@@ -23,10 +23,12 @@ interface PhotoFeedProps {
   /** The photo to open on. */
   selectedPhotoId: string | null;
   likedIds: Set<string>;
+  canEdit: boolean;
   canDelete: (photo: PhotoRecord) => boolean;
   pins?: Pins;
   onToggleLike: (photoId: string) => void;
   onDownload: (photo: PhotoRecord) => void;
+  onEdit: (photo: PhotoRecord) => void;
   onDelete: (photoId: string) => void;
   /** Told which picture a finger was held on. */
   onHold: (photoId: string, element: Element) => void;
@@ -51,13 +53,15 @@ interface PhotoMenuProps {
   photo: PhotoRecord;
   /** Read aloud, so it's clear which photo the options are for. */
   label: string;
+  canEdit: boolean;
   canDelete: boolean;
   pins?: Pins;
+  onEdit: (photo: PhotoRecord) => void;
   onDelete: (photoId: string) => void;
   className?: string;
 }
 
-export const PhotoMenu = ({ photo, label, canDelete, pins, onDelete, className }: PhotoMenuProps) => {
+export const PhotoMenu = ({ photo, label, canEdit, canDelete, pins, onEdit, onDelete, className }: PhotoMenuProps) => {
   const { t } = usePageText();
   const isPinned = pins?.ids.has(photo.id);
   return (
@@ -76,6 +80,12 @@ export const PhotoMenu = ({ photo, label, canDelete, pins, onDelete, className }
           <ExternalLink className="mr-2 h-4 w-4" />
           {t('Open original')}
         </DropdownMenuItem>
+        {canEdit && (
+          <DropdownMenuItem onSelect={() => onEdit(photo)} className="py-2.5 text-base">
+            <Pencil className="mr-2 h-4 w-4" />
+            {t('Edit')}
+          </DropdownMenuItem>
+        )}
         {pins && (
           <DropdownMenuItem onSelect={() => pins.onToggle(photo)} className="py-2.5 text-base">
             {isPinned ? <PinOff className="mr-2 h-4 w-4" /> : <Pin className="mr-2 h-4 w-4" />}
@@ -280,7 +290,7 @@ const FeedPhoto = ({ photo, name, isOpenedOn, isLiked, holdProps, onToggleLike }
 };
 
 /** One photo after another for phones, each on its own card so its buttons can't be mistaken for the next one's. */
-const PhotoFeed = ({ photos, totalPhotos, selectedPhotoId, likedIds, canDelete, pins, onToggleLike, onDownload, onDelete, onHold, onView }: PhotoFeedProps) => {
+const PhotoFeed = ({ photos, totalPhotos, selectedPhotoId, likedIds, canEdit, canDelete, pins, onToggleLike, onDownload, onEdit, onDelete, onHold, onView }: PhotoFeedProps) => {
   const { lang, t } = usePageText();
   const feedRef = useSteadyScroll(selectedPhotoId, onView);
   const holdPhoto = useLongPress(onHold);
@@ -335,7 +345,7 @@ const PhotoFeed = ({ photos, totalPhotos, selectedPhotoId, likedIds, canDelete, 
                 <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download photo {position}', { position })} className={cn(iconClasses, 'ml-auto')}>
                   <Download className="h-6 w-6" />
                 </button>
-                <PhotoMenu photo={photo} label={t('Options for photo {position}', { position })} canDelete={canDelete(photo)} pins={pins} onDelete={onDelete} className={iconClasses} />
+                <PhotoMenu photo={photo} label={t('Options for photo {position}', { position })} canEdit={canEdit} canDelete={canDelete(photo)} pins={pins} onEdit={onEdit} onDelete={onDelete} className={iconClasses} />
               </div>
             </div>
           </article>

@@ -39,6 +39,7 @@ import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace }
 import { findFrameRate } from '@/lib/videoEditor/frameRates';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
 import { $editorMode, changeEditorMode, type EditorMode } from '@/lib/videoEditor/editorMode';
+import { getEditedAlbum } from '@/lib/albumEdit';
 import { canAddFolders, opensWithoutAsking, pickFolder, pickLinkedFiles, readChosenFolder, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
 import { isSound, MEDIA_ACCEPT, SOUND_ACCEPT } from '@/lib/videoEditor/media';
 import { getLayerSize, isOnLayer } from '@/lib/videoEditor/layerBox';
@@ -1010,7 +1011,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   addFirstRef.current = () => {
     if (toAdd && !hasAddedFirstRef.current) {
       hasAddedFirstRef.current = true;
-      void addFiles(toAdd, { isFirst: true, isForList: savedMode === 'pro' && !isUpright }).finally(() => setToAdd(null));
+      void addFiles(toAdd, { isFirst: true, isForList: savedMode === 'pro' && !isUpright && !getEditedAlbum(project.id) }).finally(() => setToAdd(null));
     }
   };
   useEffect(() => {
@@ -2477,6 +2478,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {aboutId && byId[aboutId] && <FileInfo media={byId[aboutId]} getOpen={getOpen} onClose={() => setAboutId(null)} />}
       {isExportOpen && (
         <ExportDialog
+          projectId={project.id}
           name={name}
           timeline={timeline}
           byId={byId}

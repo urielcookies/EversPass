@@ -29,6 +29,10 @@ interface Album {
   keepStatus?: number;
   /** Before the server knows about the Event Pass, or who added each photo. */
   isOldServer?: boolean;
+  /** The photo someone else added is a video. */
+  hasVideo?: boolean;
+  /** Can look, but not add anything. */
+  isViewer?: boolean;
 }
 
 const fromNow = (days: number): string => new Date(Date.now() + days * DAY).toISOString();
@@ -36,9 +40,9 @@ const toDay = (iso: string): string => new Date(iso).toLocaleDateString('en-CA')
 
 /** Stands in for the server, and keeps what the page asked it to change. */
 const openAlbum = async (page: Page, album: Album = {}, language = '') => {
-  const { isMine = true, daysLeft = 1, passDays, usedBytes = 2000, storageLimit, canBuy = true, isOldServer = false, morePhotos = 0, canPin = true, account, keepStatus = 200 } = album;
-  const asked: { end?: string; keptBy?: string; deleted: string[]; pinned: string[] } = { deleted: [], pinned: album.pinned ?? [] };
-  const access = isMine ? 'OWNER' : 'EDITOR';
+  const { isMine = true, daysLeft = 1, passDays, usedBytes = 2000, storageLimit, canBuy = true, isOldServer = false, isViewer = false, morePhotos = 0, canPin = true, account, keepStatus = 200, hasVideo = false } = album;
+  const asked: { end?: string; keptBy?: string; deleted: string[]; pinned: string[]; added: string[] } = { deleted: [], added: [], pinned: album.pinned ?? [] };
+  const access = isViewer ? 'VIEWER' : isMine ? 'OWNER' : 'EDITOR';
   const record = {
     id: ALBUM, created: fromNow(0), updated: fromNow(0), device_id: isMine ? account ?? GUEST_ID : null, name: 'Wedding',
     expires_at: fromNow(daysLeft), total_photos: 2, total_photos_bytes: 2000, access, is_mine: isMine,
@@ -48,9 +52,16 @@ const openAlbum = async (page: Page, album: Album = {}, language = '') => {
     id, ...(isOldServer ? {} : { uploader_tag }), media_type: 'photo', session_id: ALBUM, originalFilename: `${id}.jpg`, size: 1000, width: 1200, height: 800,
     likes: id === 'mine' ? 2 : 0, created: fromNow(0), image_url: `/test-api/${id}/photo.jpg`, thumbnail_420_url: `/test-api/${id}/photo.jpg`,
     thumbnail_800_url: `/test-api/${id}/photo.jpg`, thumbnail_1200_url: `/test-api/${id}/photo.jpg`, video_thumbnail_url: null,
+    ...(hasVideo && id === 'theirs' && { media_type: 'video', originalFilename: 'theirs.mp4', image_url: `/test-api/${id}/clip.mp4`, video_thumbnail_url: `/test-api/${id}/photo.jpg` }),
   }));
   const answers: [RegExp, (route: Route, path: string) => Promise<void>][] = [
     [/\/photo\.jpg$/, (route) => route.fulfill({ contentType: 'image/jpeg', body: readFileSync(getFile('photo.jpg')) })],
+    [/\/clip\.mp4$/, (route) => route.fulfill({ contentType: 'video/mp4', body: readFileSync(getFile('clip.mp4')) })],
+    [/\/upload-photos\//, (route) => {
+      const [, name] = /filename="([^"]+)"/.exec(route.request().postDataBuffer()?.toString('latin1') ?? '') ?? [];
+      asked.added.push(name);
+      return route.fulfill({ json: { successful_uploads: [{ filename: name }], skipped_uploads: [], failed_uploads: [] } });
+    }],
     [/\/event-pass$/, (route) => isOldServer ? route.fulfill({ status: 404, json: {} }) : route.fulfill({ json: { is_available: canBuy, price_cents: 2500, days: 90, storage_bytes: 50 * GB } })],
     [/\/end$/, (route) => {
       asked.end = (route.request().postDataJSON() as { expires_at: string }).expires_at;
@@ -345,3 +356,55 @@ for (const { address, soon, start } of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+/** The menu of a held picture, or the one of an open photo. */
+const chooseEdit = async (page: Page, id: string, { isHeld = false, isFeed = false }): Promise<void> => {
+  if (isHeld) {
+    const { x, y, width, height } = (await page.locator(`[data-photo-id="${id}"]`).first().boundingBox())!;
+    const fingers = await page.context().newCDPSession(page);
+    await fingers.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
+    await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeVisible();
+    await fingers.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    return;
+  }
+  await selectPhoto(page, id);
+  await page.getByRole('button', { name: isFeed ? 'Options for photo 2' : 'Options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+};
+
+test('Edit opens a photo of an album in the photo editor, and saves it back as a new one', async ({ page }, { project }) => {
+  const asked = await openAlbum(page, { isMine: false });
+  const album = page.url();
+  await chooseEdit(page, 'mine', { isHeld: project.name === 'phone' });
+  await expect(page).toHaveURL(/\/editor$/);
+  await expect(page.getByRole('button', { name: 'Save to album' }).filter({ visible: true })).toBeEnabled();
+  await page.reload();
+  await page.getByRole('button', { name: 'Save to album' }).filter({ visible: true }).click({ timeout: 15_000 });
+  await expect(page).toHaveURL(album);
+  await expect(page.locator('[data-photo-id]').first()).toBeVisible();
+  expect(asked.added).toEqual([expect.stringMatching(/^mine-edited-\w+\.jpg$/)]);
+  expect(asked.deleted).toEqual([]);
+});
+
+test('Edit opens a video of an album in the video editor, and saves it back as a new one', async ({ page }, { project }) => {
+  test.setTimeout(60_000);
+  const asked = await openAlbum(page, { hasVideo: true });
+  const album = page.url();
+  await chooseEdit(page, 'theirs', { isFeed: project.name === 'phone' });
+  await expect(page).toHaveURL(/\/video-editor$/);
+  await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Export', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Make video' }).click();
+  await page.getByRole('button', { name: 'Save to Wedding' }).click({ timeout: 40_000 });
+  await expect(page).toHaveURL(album);
+  await expect(page.locator('[data-photo-id]').first()).toBeVisible();
+  expect(asked.added).toEqual([expect.stringMatching(/-\w+\.mp4$/)]);
+});
+
+test('someone who can only look at an album has no Edit', async ({ page }, { project }) => {
+  await openAlbum(page, { isMine: false, isViewer: true });
+  await selectPhoto(page, 'theirs');
+  await page.getByRole('button', { name: project.name === 'phone' ? 'Options for photo 2' : 'Options', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Open original' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toHaveCount(0);
+});
