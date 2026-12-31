@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import { ChevronLeft } from 'lucide-react';
-import { maxBy } from 'lodash-es';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
+import { getCoverPhoto } from '@/lib/albumCover';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 import GhostCountdown from './GhostCountdown';
@@ -10,6 +10,7 @@ interface AlbumCoverProps {
   ref?: Ref<HTMLElement>;
   name: string;
   photos: PhotoRecord[];
+  pinned?: PhotoRecord[];
   /** Missing until it is known. */
   totalPhotos?: number;
   /** The photos are still on their way, so there will be a cover. */
@@ -26,14 +27,9 @@ interface AlbumCoverProps {
 const getImage = ({ media_type, thumbnail_1200_url, video_thumbnail_url }: PhotoRecord): string | null | undefined =>
   media_type === 'video' ? video_thumbnail_url : thumbnail_1200_url;
 
-/** The most liked photo, or the newest one when nothing has likes. */
-const getCoverPhoto = (photos: PhotoRecord[]): PhotoRecord | undefined =>
-  // Photos arrive newest first, and maxBy keeps the first of a tie.
-  maxBy(photos.filter(getImage), 'likes');
-
-const AlbumCover = ({ ref, name, photos, totalPhotos, isWaiting, expiresAt, onBack, backLabel, menu, actions }: AlbumCoverProps) => {
+const AlbumCover = ({ ref, name, photos, pinned, totalPhotos, isWaiting, expiresAt, onBack, backLabel, menu, actions }: AlbumCoverProps) => {
   const { t } = usePageText();
-  const cover = getCoverPhoto(photos);
+  const cover = getCoverPhoto(photos, pinned);
   const image = cover && getImage(cover);
 
   return (

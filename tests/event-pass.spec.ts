@@ -19,6 +19,10 @@ interface Album {
   usedBytes?: number;
   storageLimit?: number;
   canBuy?: boolean;
+  /** How many photos of the owner are in the album, besides the first two. */
+  morePhotos?: number;
+  pinned?: string[];
+  canPin?: boolean;
   /** Before the server knows about the Event Pass, or who added each photo. */
   isOldServer?: boolean;
 }
@@ -28,18 +32,18 @@ const toDay = (iso: string): string => new Date(iso).toLocaleDateString('en-CA')
 
 /** Stands in for the server, and keeps what the page asked it to change. */
 const openAlbum = async (page: Page, album: Album = {}, language = '') => {
-  const { isMine = true, daysLeft = 1, passDays, usedBytes = 2000, storageLimit, canBuy = true, isOldServer = false } = album;
-  const asked: { end?: string; deleted: string[] } = { deleted: [] };
+  const { isMine = true, daysLeft = 1, passDays, usedBytes = 2000, storageLimit, canBuy = true, isOldServer = false, morePhotos = 0, canPin = true } = album;
+  const asked: { end?: string; deleted: string[]; pinned: string[] } = { deleted: [], pinned: album.pinned ?? [] };
   const access = isMine ? 'OWNER' : 'EDITOR';
   const record = {
     id: ALBUM, created: fromNow(0), updated: fromNow(0), device_id: isMine ? GUEST_ID : null, name: 'Wedding',
     expires_at: fromNow(daysLeft), total_photos: 2, total_photos_bytes: 2000, access, is_mine: isMine,
     editor_key: 'editor', owner_key: isMine ? 'owner' : null, pass_until: passDays ? fromNow(passDays) : null,
   };
-  const items = [{ id: 'mine', uploader_tag: MY_TAG }, { id: 'theirs', uploader_tag: SOMEONE_ELSE }].map(({ id, uploader_tag }) => ({
+  const items = [{ id: 'mine', uploader_tag: MY_TAG }, { id: 'theirs', uploader_tag: SOMEONE_ELSE }, ...Array.from({ length: morePhotos }, (_, index) => ({ id: `more${index}`, uploader_tag: MY_TAG }))].map(({ id, uploader_tag }) => ({
     id, ...(isOldServer ? {} : { uploader_tag }), media_type: 'photo', session_id: ALBUM, originalFilename: `${id}.jpg`, size: 1000, width: 1200, height: 800,
-    likes: 0, created: fromNow(0), image_url: '/test-api/photo.jpg', thumbnail_420_url: '/test-api/photo.jpg',
-    thumbnail_800_url: '/test-api/photo.jpg', thumbnail_1200_url: '/test-api/photo.jpg', video_thumbnail_url: null,
+    likes: id === 'mine' ? 2 : 0, created: fromNow(0), image_url: `/test-api/${id}/photo.jpg`, thumbnail_420_url: `/test-api/${id}/photo.jpg`,
+    thumbnail_800_url: `/test-api/${id}/photo.jpg`, thumbnail_1200_url: `/test-api/${id}/photo.jpg`, video_thumbnail_url: null,
   }));
   const answers: [RegExp, (route: Route, path: string) => Promise<void>][] = [
     [/\/photo\.jpg$/, (route) => route.fulfill({ contentType: 'image/jpeg', body: readFileSync(getFile('photo.jpg')) })],
@@ -48,12 +52,23 @@ const openAlbum = async (page: Page, album: Album = {}, language = '') => {
       asked.end = (route.request().postDataJSON() as { expires_at: string }).expires_at;
       return route.fulfill({ json: { expires_at: asked.end } });
     }],
+    [/\/load-session$/, (route) => route.fulfill({ json: { page: 1, per_page: 500, total_pages: 1, total_items: 1, items: [record] } })],
     [/\/find-session\//, (route) => route.fulfill({ json: { exists: true, record } })],
     [/\/photos$/, (route) => {
       const left = items.filter(({ id }) => !asked.deleted.includes(id));
       return route.fulfill({
-        json: { page: 1, perPage: 50, totalPages: 1, totalItems: left.length, items: left, sessionSize: 2000, totalDeviceSessionsSize: usedBytes, storageLimit },
+        json: { page: 1, perPage: 50, totalPages: 1, totalItems: left.length, items: left, sessionSize: 2000, totalDeviceSessionsSize: usedBytes, storageLimit,
+          ...(isOldServer ? {} : { pinned: asked.pinned.flatMap((id) => left.filter((photo) => photo.id === id)) }) },
       });
+    }],
+    [/\/toggle-pin\//, (route, path) => {
+      const id = path.split('/').at(-1) ?? '';
+      const { action } = route.request().postDataJSON() as { action: string };
+      if (!canPin) {
+        return route.fulfill({ status: 409, json: {} });
+      }
+      asked.pinned = [...asked.pinned.filter((other) => other !== id), ...(action === 'pin' ? [id] : [])];
+      return route.fulfill({ json: {} });
     }],
     [/\/delete-photo\//, (route, path) => {
       asked.deleted.push(path.split('/').at(-1) ?? '');
@@ -165,6 +180,77 @@ test('the owner can delete any photo', async ({ page }) => {
   await page.getByRole('button', { name: 'Select', exact: true }).first().click();
   await selectPhoto(page, 'theirs');
   await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled();
+});
+
+const getCover = (page: Page) => page.locator('.cover-photo img');
+
+/** The options of a photo: full screen on a computer, and in the large view on a phone. */
+const openOptions = async (page: Page, id: string) => {
+  await selectPhoto(page, id);
+  const largeView = page.locator('article', { has: page.locator(`img[src*="/${id}/"]`) });
+  await page.getByRole('dialog').or(largeView).getByRole('button', { name: /^Options/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'Open original' })).toBeVisible();
+};
+
+const chooseOption = async (page: Page, id: string, option: string) => {
+  await openOptions(page, id);
+  await page.getByRole('menuitem', { name: option }).click();
+};
+
+test('the owner pins a photo to the cover, and takes it off again', async ({ page }) => {
+  const asked = await openAlbum(page);
+  await expect(getCover(page)).toHaveAttribute('src', /\/mine\//);
+  await chooseOption(page, 'theirs', 'Pin to cover');
+  await expect.poll(() => asked.pinned).toEqual(['theirs']);
+  await expect(getCover(page)).toHaveAttribute('src', /\/theirs\//);
+  await page.reload();
+  await expect(getCover(page)).toHaveAttribute('src', /\/theirs\//);
+  await chooseOption(page, 'theirs', 'Unpin from cover');
+  await expect(getCover(page)).toHaveAttribute('src', /\/mine\//);
+  await expect.poll(() => asked.pinned).toEqual([]);
+});
+
+test('pinned photos have a sign for the owner, and no more than three fit', async ({ page }) => {
+  const asked = await openAlbum(page, { morePhotos: 3, pinned: ['theirs', 'more0', 'more1'] });
+  await expect(getCover(page)).toHaveAttribute('src', /\/theirs\//);
+  await expect(page.getByText('Pinned to the cover')).toHaveCount(3);
+  await chooseOption(page, 'more2', 'Pin to cover');
+  await expect(page.getByText('You can pin 3 photos. Unpin one first.')).toBeVisible();
+  expect(asked.pinned).toEqual(['theirs', 'more0', 'more1']);
+});
+
+test('a pin that cannot be saved goes back', async ({ page }) => {
+  await openAlbum(page, { canPin: false });
+  await chooseOption(page, 'theirs', 'Pin to cover');
+  await expect(page.getByText("The cover couldn't be changed.")).toBeVisible();
+  await expect(getCover(page)).toHaveAttribute('src', /\/mine\//);
+});
+
+test('guests see the pinned cover, but cannot pin', async ({ page }) => {
+  await openAlbum(page, { isMine: false, pinned: ['theirs'] });
+  await expect(getCover(page)).toHaveAttribute('src', /\/theirs\//);
+  await expect(page.getByText('Pinned to the cover')).toHaveCount(0);
+  await openOptions(page, 'mine');
+  await expect(page.getByRole('menuitem', { name: 'Pin to cover' })).toHaveCount(0);
+});
+
+test('with a server that does not know pins, owners cannot pin', async ({ page }) => {
+  await openAlbum(page, { isOldServer: true });
+  await openOptions(page, 'mine');
+  await expect(page.getByRole('menuitem', { name: 'Pin to cover' })).toHaveCount(0);
+});
+
+test('the album list shows the pinned photo first, and what a guest can store', async ({ page }) => {
+  await openAlbum(page, { morePhotos: 3, pinned: ['theirs', 'more0'] });
+  // The list only shows in a browser that made an album before
+  const known = encodeURIComponent(CryptoJS.AES.encrypt(JSON.stringify({ hasCreatedSessionBefore: true }), LINK_KEY).toString());
+  await page.evaluate((data) => localStorage.setItem('data', data), known);
+  await page.goto('/albums');
+  await expect(page.getByText('of 3 GB')).toBeVisible();
+  const pictures = page.locator('[data-album-pictures] img');
+  await expect(pictures).toHaveCount(3);
+  const sources = await pictures.evaluateAll((images) => images.map((image) => image.getAttribute('src')?.split('/').at(-2)));
+  expect(sources).toEqual(['theirs', 'more0', 'mine']);
 });
 
 test('the offer is in Spanish on the Spanish site', async ({ page }) => {

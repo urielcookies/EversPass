@@ -121,6 +121,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
     totalItems,
     totalDeviceSessionsSize,
     storageLimit,
+    pinned,
   } = useStore($activePhotoSession);
 
   const goToAlbums = () => navigate(user ? '/app' : localize('/albums'), { history: 'replace' });
@@ -331,7 +332,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
       return;
     }
     let isCurrent = true;
-    void loadFirstImages(photos).then(() => {
+    void loadFirstImages(photos, pinned).then(() => {
       if (isCurrent) {
         setIsHeld(false);
       }
@@ -400,6 +401,7 @@ const PhotoSessionContent = ({ user, sessionId }: PhotoSessionContentProps) => {
         expectedPhotos={expectedPhotos}
         allSessionsSize={totalDeviceSessionsSize}
         storageLimit={storageLimit}
+        pinned={pinned}
         roleId={effectiveRoleId}
         user={user || null}
         isCreating={isCreating}

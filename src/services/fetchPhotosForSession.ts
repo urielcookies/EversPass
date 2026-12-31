@@ -32,6 +32,8 @@ interface PagedPhotoResponse {
   totalDeviceSessionsSize: number;
   /** What the free albums of the album's owner share, in bytes. */
   storageLimit?: number;
+  /** On the cover, the first one pinned first. Missing when the server doesn't know about pins yet. */
+  pinned?: PhotoRecord[];
 }
 
 /** What is in the album right now. Fails without internet, for when an older copy would be wrong. */

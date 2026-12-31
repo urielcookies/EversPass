@@ -9,6 +9,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { getPhotoName } from './PhotoGrid';
 import { cn } from '@/lib/utils';
 import { PhotoMenu } from './PhotoFeed';
+import type { Pins } from './usePins';
 
 interface PhotoViewModalProps {
   photos: PhotoRecord[];
@@ -16,6 +17,7 @@ interface PhotoViewModalProps {
   activePhotoId: string;
   likedIds: Set<string>;
   canDelete: (photo: PhotoRecord) => boolean;
+  pins?: Pins;
   onChange: (photoId: string) => void;
   /** Its picture from the grid, on its way here. */
   flight: Flight | null;
@@ -52,6 +54,7 @@ const PhotoViewModal = ({
   activePhotoId,
   likedIds,
   canDelete,
+  pins,
   flight,
   onChange,
   onClose,
@@ -186,7 +189,7 @@ const PhotoViewModal = ({
             <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download')} className={iconClasses}>
               <Download className="h-6 w-6" />
             </button>
-            <PhotoMenu photo={photo} label={t('Options')} canDelete={canDelete(photo)} onDelete={onDelete} className={iconClasses} />
+            <PhotoMenu photo={photo} label={t('Options')} canDelete={canDelete(photo)} pins={pins} onDelete={onDelete} className={iconClasses} />
           </div>
 
           <div className="relative min-h-0 flex-1 px-20">

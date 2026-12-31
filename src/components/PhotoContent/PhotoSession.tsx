@@ -9,7 +9,7 @@ import {
   type ChangeEvent,
 } from 'react';
 import { useStore } from '@nanostores/react';
-import { ChevronLeft, CircleCheck, Download, Heart, ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { ChevronLeft, CircleCheck, Download, Heart, ImagePlus, Loader2, Pin, PinOff, Trash2 } from 'lucide-react';
 import { chunk, clamp, find, last, maxBy, orderBy, partition, reject, sumBy, times, uniqBy } from 'lodash-es';
 import { navigate } from 'astro:transitions/client';
 import {
@@ -70,6 +70,7 @@ import SharePageModal from './SharePageModal';
 import UploadPhotosMessage from './UploadPhotosMessage';
 import UploadPhotosModal from './UploadPhotosModal';
 import { useLikes } from './useLikes';
+import { usePins } from './usePins';
 import { useTapAway } from './useTapAway';
 
 interface PhotoSessionProps {
@@ -85,6 +86,8 @@ interface PhotoSessionProps {
   allSessionsSize: number;
   /** What the free albums of this album's owner share, in bytes. Missing until the photos load. */
   storageLimit?: number;
+  /** On the cover. Missing when the server doesn't know about pins yet. */
+  pinned?: PhotoRecord[];
   roleId: 'VIEWER' | 'EDITOR' | 'OWNER';
   user: User | null;
   /** Already open, but the backend hasn't answered yet, so nothing can be sent to it. */
@@ -173,6 +176,7 @@ const PhotoSession = ({
   expectedPhotos,
   allSessionsSize,
   storageLimit,
+  pinned: loadedPins,
   roleId,
   user,
   isCreating = false,
@@ -181,6 +185,7 @@ const PhotoSession = ({
   const { t, localize } = usePageText();
   const deletedIds = useStore($deletedPhotoIds);
   const photoSession = useMemo(() => reject(loadedPhotos, ({ id }) => deletedIds.has(id)), [loadedPhotos, deletedIds]);
+  const pinned = useMemo(() => loadedPins && reject(loadedPins, ({ id }) => deletedIds.has(id)), [loadedPins, deletedIds]);
   // The server's count can be behind while it deletes, and with everything loaded it isn't needed
   const totalPhotos =
     deletedIds.size > 0 && !hasMore
@@ -796,6 +801,7 @@ const PhotoSession = ({
     };
   }, [canAdd]);
   const heldPhoto = held && find(photos, { id: held.photoId });
+  const pins = usePins(session.id, pinned, roleId === 'OWNER', showError);
   const selectedPhotos = photos.filter(({ id }) => selectedIds.has(id));
   const toolClasses =
     'rounded-md px-2 py-2 font-semibold text-slate-700 hover:text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-200 dark:hover:text-white';
@@ -807,6 +813,7 @@ const PhotoSession = ({
         ref={coverRef}
         name={albumName}
         photos={ownPhotos}
+        pinned={pinned}
         totalPhotos={isWaiting ? expectedPhotos : totalPhotos}
         isWaiting={isWaiting}
         expiresAt={session.expires_at}
@@ -912,6 +919,7 @@ const PhotoSession = ({
                 selectedPhotoId={selectedPhotoId}
                 likedIds={likedIds}
                 canDelete={canDelete}
+                pins={pins}
                 onToggleLike={handleToggleLike}
                 onDownload={(photo) => void handleSave([photo])}
                 onDelete={(photoId) => askToDelete([photoId])}
@@ -932,6 +940,7 @@ const PhotoSession = ({
                 isSelecting={isSelecting}
                 selectedIds={selectedIds}
                 likedIds={likedIds}
+                pinnedIds={pins?.ids}
                 onOpen={handleOpenPhoto}
                 onHold={handleHold}
                 onToggleSelected={handleToggleSelected}
@@ -1030,6 +1039,7 @@ const PhotoSession = ({
           activePhotoId={activePhotoId}
           likedIds={likedIds}
           canDelete={canDelete}
+          pins={pins}
           onChange={setActivePhotoId}
           flight={flightRef.current}
           onClose={closePhoto}
@@ -1057,6 +1067,15 @@ const PhotoSession = ({
               onSelect: () => void handleSave([heldPhoto]),
             },
             { label: t('Select'), Icon: CircleCheck, onSelect: () => selectPhoto(heldPhoto.id) },
+            ...(pins
+              ? [
+                  {
+                    label: pins.ids.has(heldPhoto.id) ? t('Unpin from cover') : t('Pin to cover'),
+                    Icon: pins.ids.has(heldPhoto.id) ? PinOff : Pin,
+                    onSelect: () => pins.onToggle(heldPhoto),
+                  },
+                ]
+              : []),
             ...(canDelete(heldPhoto)
               ? [{ label: t('Delete'), Icon: Trash2, isDanger: true, onSelect: () => askToDelete([heldPhoto.id]) }]
               : []),

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type SyntheticEvent } from 'react';
-import { Download, ExternalLink, Heart, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Download, ExternalLink, Heart, MoreHorizontal, Pin, PinOff, Trash2 } from 'lucide-react';
 import { formatDistanceToNowStrict, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale/es';
 import {
@@ -15,6 +15,7 @@ import { usePageText, type Translate } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
 import { useLongPress } from '@/components/Editor/useLongPress';
 import { getPhotoName, getShape, rememberShape } from './PhotoGrid';
+import type { Pins } from './usePins';
 
 interface PhotoFeedProps {
   photos: PhotoRecord[];
@@ -23,6 +24,7 @@ interface PhotoFeedProps {
   selectedPhotoId: string | null;
   likedIds: Set<string>;
   canDelete: (photo: PhotoRecord) => boolean;
+  pins?: Pins;
   onToggleLike: (photoId: string) => void;
   onDownload: (photo: PhotoRecord) => void;
   onDelete: (photoId: string) => void;
@@ -50,12 +52,14 @@ interface PhotoMenuProps {
   /** Read aloud, so it's clear which photo the options are for. */
   label: string;
   canDelete: boolean;
+  pins?: Pins;
   onDelete: (photoId: string) => void;
   className?: string;
 }
 
-export const PhotoMenu = ({ photo, label, canDelete, onDelete, className }: PhotoMenuProps) => {
+export const PhotoMenu = ({ photo, label, canDelete, pins, onDelete, className }: PhotoMenuProps) => {
   const { t } = usePageText();
+  const isPinned = pins?.ids.has(photo.id);
   return (
     // A menu that blocks the page's clicks can leave them blocked when a dialog closes with it.
     <DropdownMenu modal={false}>
@@ -72,6 +76,12 @@ export const PhotoMenu = ({ photo, label, canDelete, onDelete, className }: Phot
           <ExternalLink className="mr-2 h-4 w-4" />
           {t('Open original')}
         </DropdownMenuItem>
+        {pins && (
+          <DropdownMenuItem onSelect={() => pins.onToggle(photo)} className="py-2.5 text-base">
+            {isPinned ? <PinOff className="mr-2 h-4 w-4" /> : <Pin className="mr-2 h-4 w-4" />}
+            {isPinned ? t('Unpin from cover') : t('Pin to cover')}
+          </DropdownMenuItem>
+        )}
         {canDelete && (
           <DropdownMenuItem
             onSelect={() => onDelete(photo.id)}
@@ -270,7 +280,7 @@ const FeedPhoto = ({ photo, name, isOpenedOn, isLiked, holdProps, onToggleLike }
 };
 
 /** One photo after another for phones, each on its own card so its buttons can't be mistaken for the next one's. */
-const PhotoFeed = ({ photos, totalPhotos, selectedPhotoId, likedIds, canDelete, onToggleLike, onDownload, onDelete, onHold, onView }: PhotoFeedProps) => {
+const PhotoFeed = ({ photos, totalPhotos, selectedPhotoId, likedIds, canDelete, pins, onToggleLike, onDownload, onDelete, onHold, onView }: PhotoFeedProps) => {
   const { lang, t } = usePageText();
   const feedRef = useSteadyScroll(selectedPhotoId, onView);
   const holdPhoto = useLongPress(onHold);
@@ -325,7 +335,7 @@ const PhotoFeed = ({ photos, totalPhotos, selectedPhotoId, likedIds, canDelete, 
                 <button type="button" onClick={() => onDownload(photo)} aria-label={t('Download photo {position}', { position })} className={cn(iconClasses, 'ml-auto')}>
                   <Download className="h-6 w-6" />
                 </button>
-                <PhotoMenu photo={photo} label={t('Options for photo {position}', { position })} canDelete={canDelete(photo)} onDelete={onDelete} className={iconClasses} />
+                <PhotoMenu photo={photo} label={t('Options for photo {position}', { position })} canDelete={canDelete(photo)} pins={pins} onDelete={onDelete} className={iconClasses} />
               </div>
             </div>
           </article>

@@ -217,7 +217,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@nanostores/react';
-import { Check, Download, Heart, Play, RotateCw, X } from 'lucide-react';
+import { Check, Download, Heart, Pin, Play, RotateCw, X } from 'lucide-react';
 import { clamp, groupBy, orderBy, sumBy, times } from 'lodash-es';
 import { differenceInCalendarDays, differenceInMinutes, parseISO, startOfHour } from 'date-fns';
 import type { PhotoRecord } from '@/services/fetchPhotosForSession';
@@ -243,6 +243,8 @@ interface PhotoGridProps {
   isSelecting: boolean;
   selectedIds: Set<string>;
   likedIds: Set<string>;
+  /** Only for owners, who choose what is on the cover. */
+  pinnedIds?: ReadonlySet<string>;
   onOpen: (photo: PhotoRecord) => void;
   /** Told which picture a finger was held on. */
   onHold: (photoId: string, element: Element) => void;
@@ -461,10 +463,11 @@ interface TileProps extends Pick<PhotoGridProps, 'isPhone' | 'isSelecting' | 'on
   isBig?: boolean;
   isSelected: boolean;
   isLiked: boolean;
+  isPinned?: boolean;
   holdProps?: ReturnType<ReturnType<typeof useLongPress>>;
 }
 
-const Tile = ({ photo, position, totalPhotos, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelected, isLiked, holdProps, onOpen, onToggleSelected, onDownload }: TileProps) => {
+const Tile = ({ photo, position, totalPhotos, upload, isOnItsWay, isPhone, isBig, isSelecting, isSelected, isLiked, isPinned, holdProps, onOpen, onToggleSelected, onDownload }: TileProps) => {
   const { t } = usePageText();
   const isVideo = photo.media_type === 'video';
   const image = getThumbnail(photo);
@@ -548,6 +551,13 @@ const Tile = ({ photo, position, totalPhotos, upload, isOnItsWay, isPhone, isBig
         </span>
       )}
 
+      {isPinned && (
+        <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-[3px] bg-slate-950/70 p-1 text-white">
+          <Pin className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+          <span className="sr-only">{t('Pinned to the cover')}</span>
+        </span>
+      )}
+
       {isOnItsWay ? null : isSelecting ? (
         <span
           aria-hidden="true"
@@ -593,6 +603,7 @@ const PhotoGrid = ({
   isSelecting,
   selectedIds,
   likedIds,
+  pinnedIds,
   onSelectGroup,
   onStartSelecting,
   onHold,
@@ -654,6 +665,7 @@ const PhotoGrid = ({
       isSelecting={isSelecting}
       isSelected={selectedIds.has(photo.id)}
       isLiked={likedIds.has(photo.id)}
+      isPinned={pinnedIds?.has(photo.id)}
       holdProps={isSelecting || isPlaceholder.has(photo.id) ? undefined : holdPhoto(photo.id)}
     />
   );

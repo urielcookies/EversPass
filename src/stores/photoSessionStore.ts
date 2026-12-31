@@ -2,6 +2,7 @@
 
 import { atom } from 'nanostores';
 import { clamp, compact, differenceBy, last, maxBy, some, reject, uniqBy } from 'lodash-es';
+import { getCoverPhoto } from '@/lib/albumCover';
 import { canUseSmallPictures } from '@/lib/connection';
 import { setPhotoCount } from '@/stores/sessionsStore';
 import fetchPhotosForSession, { type PagedPhotoResponse, type PhotoRecord } from '@/services/fetchPhotosForSession';
@@ -21,6 +22,8 @@ interface ActivePhotoSessionStore {
   sessionSize: number;
   totalDeviceSessionsSize: number;
   storageLimit?: number;
+  /** Missing when the server doesn't know about pins yet. */
+  pinned?: PhotoRecord[];
 }
 
 const $activePhotoSession = atom<ActivePhotoSessionStore>({
@@ -73,6 +76,7 @@ interface KnownPhotos {
   totalItems: number;
   totalDeviceSessionsSize: number;
   storageLimit?: number;
+  pinned?: PhotoRecord[];
 }
 
 /** What was last seen of each album, to show it right away while it loads again. */
@@ -100,6 +104,8 @@ const getKnownPhotos = (sessionId: string): PhotoRecord[] | null => {
   return known && known.photos.length === known.totalItems ? known.photos : null;
 };
 
+const getKnownPins = (sessionId: string): PhotoRecord[] | undefined => knownPhotos.get(sessionId)?.pinned;
+
 const forgetPhotos = (sessionId: string): void => {
   knownPhotos.delete(sessionId);
 };
@@ -113,9 +119,9 @@ const loadImage = (source: string): Promise<void> => {
 };
 
 /** Gets the cover and the photos on the first screen ready, so they all show together. */
-const loadFirstImages = async (photos: PhotoRecord[]): Promise<void> => {
+const loadFirstImages = async (photos: PhotoRecord[], pinned?: PhotoRecord[]): Promise<void> => {
   const isVideo = ({ media_type }: PhotoRecord) => media_type === 'video';
-  const cover = maxBy(photos.filter((photo) => !isVideo(photo) || photo.video_thumbnail_url), 'likes');
+  const cover = getCoverPhoto(photos, pinned);
   const sources = photos
     .slice(0, FIRST_SCREEN_COUNT)
     .map((photo) => (isVideo(photo) ? photo.video_thumbnail_url : (canUseSmallPictures && photo.thumbnail_420_url) || photo.thumbnail_800_url))
@@ -125,7 +131,8 @@ const loadFirstImages = async (photos: PhotoRecord[]): Promise<void> => {
 
 /** Starts loading an album's first photos when someone is about to open it. */
 const warmUpPhotos = (sessionId: string): void => {
-  void loadFirstImages(knownPhotos.get(sessionId)?.photos ?? []);
+  const known = knownPhotos.get(sessionId);
+  void loadFirstImages(known?.photos ?? [], known?.pinned);
 };
 
 /** The most photos the backend sends at once. */
@@ -160,7 +167,7 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1, opt
   }
 
   // If it's a new session, we need to clear the old photos immediately for a clean UI transition
-  const initialState = isNewSession ? { ...$activePhotoSession.get(), photos: [], pendingPhotos: [], sessionId, page: 0, totalPages: 0 } : store;
+  const initialState = isNewSession ? { ...$activePhotoSession.get(), photos: [], pendingPhotos: [], pinned: undefined, sessionId, page: 0, totalPages: 0 } : store;
   
   // Set the appropriate loading state
   if (isFetchingFirstPage) {
@@ -211,6 +218,7 @@ const fetchPhotoSession = async (sessionId: string, pageToFetch: number = 1, opt
       sessionSize: response.sessionSize,
       totalDeviceSessionsSize: response.totalDeviceSessionsSize,
       storageLimit: response.storageLimit,
+      pinned: response.pinned,
     });
 
   } catch (e: any) {
@@ -286,6 +294,14 @@ const setPhotoLikes = (photoId: string, likes: number) => {
   });
 };
 
+/** Shows the album's cover as it's going to be. */
+const setPinnedPhotos = (sessionId: string, pinned: PhotoRecord[]) => {
+  const store = $activePhotoSession.get();
+  if (store.sessionId === sessionId) {
+    $activePhotoSession.set({ ...store, pinned });
+  }
+};
+
 /** Takes a deleted photo off the screen without waiting for the live update. */
 const removePhoto = (photoId: string) => {
   const store = $activePhotoSession.get();
@@ -304,11 +320,11 @@ const removePhoto = (photoId: string) => {
  */
 const clearPhotos = () => {
   queued = null;
-  const { sessionId, photos: loaded, page, totalItems: loadedTotal, totalDeviceSessionsSize, storageLimit } = $activePhotoSession.get();
+  const { sessionId, photos: loaded, page, totalItems: loadedTotal, totalDeviceSessionsSize, storageLimit, pinned } = $activePhotoSession.get();
   if (sessionId && page > 0) {
     const photos = withoutDeleted(loaded);
     const totalItems = loadedTotal - (loaded.length - photos.length);
-    rememberPhotos(sessionId, { photos, totalItems, totalDeviceSessionsSize, storageLimit });
+    rememberPhotos(sessionId, { photos, totalItems, totalDeviceSessionsSize, storageLimit, pinned });
     setPhotoCount(sessionId, totalItems);
   }
   $activePhotoSession.set({
@@ -321,6 +337,7 @@ const clearPhotos = () => {
     sessionSize: 0,
     totalDeviceSessionsSize: 0,
     storageLimit: undefined,
+    pinned: undefined,
     sessionId: null, // Optionally clear the sessionId if clearing photos implies no active session
     isLoading: false, // Ensure loading states are reset
     isLoadingMore: false,
@@ -329,5 +346,5 @@ const clearPhotos = () => {
 };
 
 
-export { $activePhotoSession, $deletedPhotoIds, hidePhotos, unhidePhotos, fetchPhotoSession, fetchNextPageForActiveSession, fetchAllPhotos, showPendingPhotos, changePhotoLikes, setPhotoLikes, holdPhotoLikes, releasePhotoLikes, removePhoto, clearPhotos, rememberPhotos, forgetPhotos, getKnownPhotos, showKnownPhotos, loadFirstImages, warmUpPhotos }; // Export the new method
+export { $activePhotoSession, $deletedPhotoIds, hidePhotos, unhidePhotos, fetchPhotoSession, fetchNextPageForActiveSession, fetchAllPhotos, showPendingPhotos, changePhotoLikes, setPhotoLikes, holdPhotoLikes, releasePhotoLikes, removePhoto, clearPhotos, rememberPhotos, forgetPhotos, getKnownPhotos, getKnownPins, setPinnedPhotos, showKnownPhotos, loadFirstImages, warmUpPhotos }; // Export the new method
 export type { PhotoRecord, ActivePhotoSessionStore };

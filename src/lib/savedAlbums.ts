@@ -1,5 +1,5 @@
 import { parseISO } from 'date-fns';
-import { compact, orderBy, reject, sum, uniqBy } from 'lodash-es';
+import { compact, orderBy, reject, some, sum, uniqBy } from 'lodash-es';
 import { isSlowConnection } from '@/lib/connection';
 import { getWaitingAlbumIds } from '@/lib/savedUploads';
 import type { PagedPhotoResponse, PhotoRecord } from '@/services/fetchPhotosForSession';
@@ -21,6 +21,7 @@ interface SavedAlbum {
   sessionSize?: number;
   totalDeviceSessionsSize?: number;
   storageLimit?: number;
+  pinned?: PhotoRecord[];
 }
 
 interface SavedList {
@@ -114,7 +115,7 @@ export const saveList = (ownerId: string, items: SessionRecord[]): Promise<void>
   });
 
 /** Replaces the part of the album that was just loaded, and keeps what was saved around it. */
-export const savePhotoPage = (id: string, { items, page, totalItems, sessionSize, totalDeviceSessionsSize, storageLimit }: PagedPhotoResponse): Promise<void> =>
+export const savePhotoPage = (id: string, { items, page, totalItems, sessionSize, totalDeviceSessionsSize, storageLimit, pinned }: PagedPhotoResponse): Promise<void> =>
   changeAlbum(id, (album) => {
     const newest = items[0]?.created;
     const oldest = items.at(-1)?.created;
@@ -133,7 +134,7 @@ export const savePhotoPage = (id: string, { items, page, totalItems, sessionSize
       const addresses = compact(items.map((photo) => (photo.media_type === 'video' ? photo.video_thumbnail_url : photo.thumbnail_800_url)));
       setTimeout(() => tellWorker({ type: 'keep-pictures', addresses }), PICTURES_WAIT_MS);
     }
-    return { ...album, photos, sessionSize, totalDeviceSessionsSize, storageLimit };
+    return { ...album, photos, sessionSize, totalDeviceSessionsSize, storageLimit, pinned };
   });
 
 export const readSavedList = async (ownerId: string): Promise<SessionRecord[] | undefined> => {
@@ -157,7 +158,7 @@ export const readSavedPhotos = async (id: string, page: number, perPage: number)
   if (!album?.photos || (album.record && isExpired(album.record))) {
     return undefined;
   }
-  const { photos, sessionSize = 0, totalDeviceSessionsSize = 0, storageLimit } = album;
+  const { photos, sessionSize = 0, totalDeviceSessionsSize = 0, storageLimit, pinned } = album;
   return {
     items: photos.slice((page - 1) * perPage, page * perPage),
     page,
@@ -167,6 +168,8 @@ export const readSavedPhotos = async (id: string, page: number, perPage: number)
     sessionSize,
     totalDeviceSessionsSize,
     storageLimit,
+    // Only the pictures of these are on this device
+    pinned: pinned?.filter(({ id: pinnedId }) => some(photos, { id: pinnedId })),
   };
 };
 

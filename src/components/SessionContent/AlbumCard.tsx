@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { FolderOpen, ImagePlus, MoreHorizontal, QrCode, Trash2, X } from 'lucide-react';
-import { compact, maxBy, without } from 'lodash-es';
+import { compact, differenceBy, maxBy, without } from 'lodash-es';
 import { useLongPress } from '@/components/Editor/useLongPress';
 import HoldMenu from '@/components/HoldMenu';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import '@/lib/albumTransition';
 import { cn } from '@/lib/utils';
 import fetchPhotosForSession, { type PhotoRecord } from '@/services/fetchPhotosForSession';
 import { prepareShareLink } from '@/services/shortenUrl';
-import { getKnownPhotos, rememberPhotos, warmUpPhotos } from '@/stores/photoSessionStore';
+import { getKnownPhotos, getKnownPins, rememberPhotos, warmUpPhotos } from '@/stores/photoSessionStore';
 
 interface AlbumCardProps {
   sessionId: string;
@@ -39,6 +39,7 @@ interface Cover {
 
 // Large enough for a whole album, so its most liked photo is always found.
 const PHOTOS_TO_CHECK = 500;
+const COVER_IMAGES = 3;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -46,15 +47,15 @@ const DAY_MS = 24 * HOUR_MS;
 const getImage = (photo: PhotoRecord): string | null | undefined =>
   photo.media_type === 'video' ? photo.video_thumbnail_url : photo.thumbnail_800_url;
 
-/** The most liked photo goes first, or the newest one. The others come from across the album, so they look different. */
-const pickCoverImages = (photos: PhotoRecord[]): string[] => {
-  const usable = photos.filter(getImage);
+/** Pinned photos go first, then the most liked photo, or the newest one. The others come from across the album, so they look different. */
+const pickCoverImages = (photos: PhotoRecord[], pinned: PhotoRecord[] = []): string[] => {
+  const usable = differenceBy(photos, pinned, 'id').filter(getImage);
   // Photos arrive newest first, and maxBy keeps the first of a tie.
   const main = maxBy(usable, 'likes');
   const others = without(usable, main);
   const middle = others.length > 2 ? others[Math.floor((others.length - 1) / 2)] : others[0];
   const last = others.length > 1 ? others[others.length - 1] : undefined;
-  return compact([main, middle, last].map((photo) => photo && getImage(photo)));
+  return compact([...pinned, main, middle, last].map((photo) => photo && getImage(photo))).slice(0, COVER_IMAGES);
 };
 
 /** The covers already seen, so coming back to the albums doesn't load them in front of people again. */
@@ -62,7 +63,7 @@ const knownCovers = new Map<string, Cover>();
 
 const getKnownCover = (sessionId: string): Cover | null => {
   const photos = getKnownPhotos(sessionId);
-  return photos ? { images: pickCoverImages(photos), count: photos.length } : knownCovers.get(sessionId) ?? null;
+  return photos ? { images: pickCoverImages(photos, getKnownPins(sessionId)), count: photos.length } : knownCovers.get(sessionId) ?? null;
 };
 
 /** True from the first time the card gets near the screen, so long lists don't load every album at once. */
@@ -103,10 +104,10 @@ const useCover = (sessionId: string, isEmpty: boolean, isNear: boolean, version?
     }
     let isCurrent = true;
     fetchPhotosForSession(sessionId, 1, PHOTOS_TO_CHECK).then(
-      ({ items, totalItems, totalDeviceSessionsSize, storageLimit }) => {
-        rememberPhotos(sessionId, { photos: items, totalItems, totalDeviceSessionsSize, storageLimit });
+      ({ items, totalItems, totalDeviceSessionsSize, storageLimit, pinned }) => {
+        rememberPhotos(sessionId, { photos: items, totalItems, totalDeviceSessionsSize, storageLimit, pinned });
         if (isCurrent) {
-          const loaded = { images: pickCoverImages(items), count: totalItems };
+          const loaded = { images: pickCoverImages(items, pinned), count: totalItems };
           knownCovers.set(sessionId, loaded);
           setCover(loaded);
           setHasFailed(false);
