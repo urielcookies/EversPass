@@ -150,10 +150,10 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       {!text && ((clip.fadeIn ?? 0) > 0 || (clip.fadeOut ?? 0) > 0) && (
         <Button variant="secondary-cta" className="h-10 w-full" onClick={() => changeNow((now) => pointFades(now, fadeNames))}>
           <Diamond />
-          {t('Change it with points')}
+          {t('Change it with keyframes')}
         </Button>
       )}
-      {!text && <p className="text-xs text-slate-600 dark:text-slate-400">{t('A fade is two points on the clip. Drag them on the timeline to make it longer or shorter.')}</p>}
+      {!text && <p className="text-xs text-slate-600 dark:text-slate-400">{t('A fade is two keyframes on the clip. Drag them on the timeline to make it longer or shorter.')}</p>}
       {text && <p className="text-sm text-slate-600 dark:text-slate-400">{t('Titles come in and go away by themselves.')}</p>}
     </Section>
   );
@@ -296,7 +296,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
               {isMain && zoom && !hasMovePoints(clip) && (
                 <Button variant="secondary-cta" className="h-10 w-full" onClick={() => changeNow((now) => pointZoom(now, ratio, SHAPE_RATIOS[timeline.shape]))}>
                   <Diamond />
-                  {t('Change it with points')}
+                  {t('Change it with keyframes')}
                 </Button>
               )}
             </>

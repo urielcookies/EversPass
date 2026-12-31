@@ -6,7 +6,7 @@ import { KEY_EASES, type Clip, type KeyEase, type KeyName } from '@/lib/videoEdi
 import { cn } from '@/lib/utils';
 import ClipMenu from './ClipMenu';
 
-const EASE_NAMES: Record<KeyEase, string> = { even: 'Always equally fast', start: 'Slow start', end: 'Slow end', hold: 'Stay until the next point' };
+const EASE_NAMES: Record<KeyEase, string> = { even: 'Always equally fast', start: 'Slow start', end: 'Slow end', hold: 'Stay until the next keyframe' };
 
 interface KeyButtonProps {
   /** The value it belongs to. */
@@ -22,7 +22,7 @@ interface KeyButtonProps {
 export const KeyButton = ({ label, name, clip, time, getTime, onChange }: KeyButtonProps) => {
   const { t } = usePageText();
   const { hasPoints, isOnPoint } = getKeyState(clip, name, time);
-  const text = `${label}: ${t(isOnPoint ? 'Remove this point' : 'Add a point')}`;
+  const text = `${label}: ${t(isOnPoint ? 'Remove this keyframe' : 'Add a keyframe')}`;
   const toggle = () => onChange((now) => toggleKey(now, name, getTime()));
   return (
     <button
@@ -67,7 +67,7 @@ export const KeyMenu = ({ clip, spot, onChange, onClose }: KeyMenuProps) => {
       y={spot.y}
       groups={[
         [choice('Soft', undefined), ...KEY_EASES.map((ease) => choice(EASE_NAMES[ease], ease))],
-        [{ label: 'Remove this point', icon: Trash2, isRed: true, onSelect: () => onChange(removeMoment(clip, spot.at)) }],
+        [{ label: 'Remove this keyframe', icon: Trash2, isRed: true, onSelect: () => onChange(removeMoment(clip, spot.at)) }],
       ]}
       onClose={onClose}
     />

@@ -64,7 +64,7 @@ export const SlowMoves = ({ onChoose }: { onChoose: (move: SlowMove) => void }) 
           </Button>
         ))}
       </div>
-      <p className="text-xs text-slate-600 dark:text-slate-400">{t('This sets two points for the size or the place under Position. Change them there, or drag them on the timeline.')}</p>
+      <p className="text-xs text-slate-600 dark:text-slate-400">{t('This sets two keyframes for the size or the place under Position. Change them there, or drag them on the timeline.')}</p>
     </>
   );
 };

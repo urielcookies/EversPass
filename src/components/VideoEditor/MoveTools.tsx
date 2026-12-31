@@ -102,19 +102,19 @@ export const MovePoints = ({ clip, time, onSet, onRemove, onRemoveAll, onSeek }:
   return (
     <>
       <div className="flex gap-1.5">
-        {jump('Point before', ChevronLeft, before)}
+        {jump('Keyframe before', ChevronLeft, before)}
         <Button variant="secondary-cta" className="h-10 min-w-0 flex-1" onClick={isOnPoint ? onRemove : onSet}>
           <Diamond className={cn(isOnPoint && 'fill-current')} />
-          {t(isOnPoint ? 'Remove this point' : 'Add a point')}
+          {t(isOnPoint ? 'Remove this keyframe' : 'Add a keyframe')}
         </Button>
-        {jump('Next point', ChevronRight, after)}
+        {jump('Next keyframe', ChevronRight, after)}
       </div>
       {hasMovePoints(clip) && (
         <button type="button" onClick={onRemoveAll} className="h-9 text-sm font-semibold text-sky-700 dark:text-sky-300">
-          {t('Remove all points')}
+          {t('Remove all keyframes')}
         </button>
       )}
-      <p className="text-xs text-slate-600 dark:text-slate-400">{t('Add a point, go to another moment, and change the position or the size there. The picture moves from one point to the next.')}</p>
+      <p className="text-xs text-slate-600 dark:text-slate-400">{t('Add a keyframe, go to another moment, and change the position or the size there. The picture moves from one keyframe to the next.')}</p>
     </>
   );
 };
