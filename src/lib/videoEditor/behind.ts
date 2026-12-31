@@ -70,7 +70,7 @@ export const forgetDraft = (): void => void cutouts.delete(DRAFT_ID);
 export const hasDraft = (): boolean => cutouts.has(DRAFT_ID);
 
 /** Every cutout that a video still uses. */
-export const getUsedCutouts = ({ clips }: Timeline): Set<string> => new Set(clips.flatMap(({ behind = [], steps = [] }) => [...behind, ...steps.flatMap(({ only }) => only?.cutouts ?? [])]));
+export { getUsedCutouts } from './pickedFiles';
 
 /** Goes through the packed numbers of one picture, and says how often each one comes in a row. */
 export const readRuns = (masks: Uint8Array, start: number, end: number, onRun: (value: number, length: number) => void): void => {

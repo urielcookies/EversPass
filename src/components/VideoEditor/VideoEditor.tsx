@@ -10,7 +10,7 @@ import { localizePath } from '@/i18n';
 import { getPageLang, usePageText } from '@/i18n/usePageText';
 import { findClosed } from '@/lib/report/closedEarly';
 import { noteError, noteStep } from '@/lib/report/lastSteps';
-import { clearExports } from '@/lib/videoEditor/exportVideo';
+import { clearExports } from '@/lib/videoEditor/pickedFiles';
 import { changeEditorMode } from '@/lib/videoEditor/editorMode';
 import type { AddedFile } from '@/lib/videoEditor/linkedFiles';
 import { ProjectError } from '@/lib/videoEditor/convertProject';

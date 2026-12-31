@@ -7,7 +7,7 @@ import { useAwake } from '@/hooks/useAwake';
 import { usePageText } from '@/i18n/usePageText';
 import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { pickProjectFile } from '@/lib/videoEditor/linkedFiles';
-import { holdFile } from '@/lib/videoEditor/media';
+import { holdFile } from '@/lib/videoEditor/pickedFiles';
 import { keepProject, PROJECT_ENDING, ProjectFileError, readProjectFile, type ProjectFileProblem } from '@/lib/videoEditor/projectFile';
 import { getFreeSpace, isStorageFull, protectStorage } from '@/lib/videoEditor/storage';
 import type { VideoProject } from '@/lib/videoEditor/types';

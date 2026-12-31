@@ -1,4 +1,4 @@
-import { TEMPORARY_FOLDER } from './exportVideo';
+import { TEMPORARY_FOLDER } from './pickedFiles';
 import { createId } from './timeline';
 
 /** Safari keeps the whole file when a site saves only a part of it, so every clip would be the complete project. */

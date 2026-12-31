@@ -20,6 +20,7 @@ import { AUDIO_BITRATE, getExportSize, getVideoBitrate, saveSpeed, type ExportSe
 import { getSound, getTrackSize, type OpenMedia } from './media';
 import { lendToEncoder, readPictures } from './opening';
 import { createPainter, type Picture, type PictureCopy } from './painter';
+import { clearExports, TEMPORARY_FOLDER } from './pickedFiles';
 import { createPlaneWriter } from './planeWriter';
 import { findFileRate, findFrameRate, getMixture, getUneven } from './frameRates';
 import { FrameComposer, ForwardReader, readBackward, readTrack, readUnreadable } from './frameComposer';
@@ -48,7 +49,6 @@ interface ExportOptions {
   onProgress: (progress: ExportProgress) => void;
 }
 
-export const TEMPORARY_FOLDER = 'video-exports';
 const SAMPLE_RATE = 48_000;
 /** Sound is mixed in parts, because a long video's sound doesn't fit in a phone's memory. */
 const PART_SECONDS = 10;
@@ -56,16 +56,6 @@ const PROGRESS_EVERY_MS = 250;
 /** While the speed keeps changing, a frame is made of several pictures from this many on, and never of more than the most. */
 const LEAST_MIXED = 1.1;
 const MOST_MIXED = 5;
-
-/** Removes finished files from earlier, which can be gigabytes. */
-export const clearExports = async (): Promise<void> => {
-  try {
-    const root = await navigator.storage.getDirectory();
-    await root.removeEntry(TEMPORARY_FOLDER, { recursive: true });
-  } catch {
-    // There was nothing to remove
-  }
-};
 
 interface Destination {
   target: StreamTarget | BufferTarget;

@@ -1,5 +1,5 @@
 import { compact, isPlainObject, mapKeys, mapValues, omit, sum, sumBy, uniq } from 'lodash-es';
-import { getUsedCutouts } from './behind';
+import { getUsedCutouts } from './pickedFiles';
 import { convertProject, getVersion, ProjectError } from './convertProject';
 import type { LutTable } from './cube';
 import { readSaved } from './linkedFiles';

@@ -26,12 +26,16 @@ import { readGently, readKeyFrames } from './gentleReader';
 import { isAppleTouch, isComputer, isTooSmallFor8K, LARGEST_4K } from './limits';
 import { borrowDecoder, isDecoderWanted, readPictures, waitUntilWanted } from './opening';
 import { createPainter } from './painter';
+import { SOUND_ENDINGS } from './pickedFiles';
 import { createPlaneWriter, PLANE_STEP } from './planeWriter';
 import { canDecodeSoftly } from './softDecoder';
 import type { Motion } from './steady';
 import { STRIP_COLUMNS } from './strips';
 import { PICTURE_DURATION } from './timeline';
 import { PEAKS_PER_SECOND, toTicks, type Clip, type LogKind, type Media, type MediaProblem } from './types';
+
+// The start screen needs these too, without the rest of this file
+export { holdFile, MEDIA_ACCEPT, SOUND_ACCEPT, type HeldFile } from './pickedFiles';
 
 /** A file that is ready to be read. */
 export interface OpenMedia {
@@ -84,11 +88,6 @@ const CHROMA_422 = 2;
 const AVC_PROFILE_BYTE = 1;
 const AVC_422_PROFILE = 122;
 
-const SOUND_ENDINGS = ['.mp3', '.m4a', '.wav', '.aac', '.flac', '.ogg'];
-/** iPhones and iPads take "audio/*" for videos, so they gray out songs and offer the camera. */
-export const SOUND_ACCEPT = isAppleTouch ? SOUND_ENDINGS.join() : 'audio/*';
-export const MEDIA_ACCEPT = `video/*,audio/*,image/*,.mp4,.mov,.m4v,.mkv,.webm,${SOUND_ENDINGS.join()}`;
-
 /** Kinds of video that already showed a picture. Clips from one camera are all the same kind. */
 const shownKinds = new Set<string>();
 
@@ -99,37 +98,6 @@ export interface Turns {
 }
 
 const canUseVideo = (): boolean => 'VideoDecoder' in window && 'AudioDecoder' in window;
-
-const isAndroid = navigator.userAgent.includes('Android');
-/** Smaller files fit in the browser's buffer, and then it closes them right away. */
-const SMALL_FILE = 3 * 2 ** 20;
-
-export interface HeldFile {
-  file: File;
-  letGo: () => void;
-}
-
-/**
- * Android's photo picker can give a file a new date when nothing keeps it open, and browsers refuse
- * a file whose date changed. So it stays open until there's a copy, or for as long as it's used.
- */
-export const holdFile = async (file: File): Promise<HeldFile> => {
-  const plain = { file, letGo: () => undefined };
-  if (!isAndroid) {
-    return plain;
-  }
-  try {
-    if (file.size <= SMALL_FILE) {
-      return { ...plain, file: new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified }) };
-    }
-    const reader = file.stream().getReader();
-    await reader.read();
-    return { file, letGo: () => void reader.cancel().catch(() => undefined) };
-  } catch {
-    // Adding it says what is wrong
-    return plain;
-  }
-};
 
 /** Phones can refuse to give out a file, and then nothing is wrong with the file itself. */
 export const canRead = (file: Blob): Promise<boolean> =>

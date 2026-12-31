@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { usePageText } from '@/i18n/usePageText';
 import { fadeBetween, useGlide, waitForClosed } from '@/lib/motion';
 import { opensWithoutAsking, pickLinkedFiles, readDroppedFiles, type AddedFile, type FileKind } from '@/lib/videoEditor/linkedFiles';
-import { MEDIA_ACCEPT } from '@/lib/videoEditor/media';
+import { MEDIA_ACCEPT } from '@/lib/videoEditor/pickedFiles';
 import type { ProjectToSave } from '@/lib/videoEditor/projectFile';
 import { getFreeSpace, measureProjects, type SpaceUsed } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
