@@ -13,6 +13,8 @@ import {
   Maximize2,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Pencil,
   Play,
@@ -21,6 +23,7 @@ import {
   Minimize,
   Redo2,
   Search,
+  Settings,
   SquareSplitHorizontal,
   Timer,
   Trash2,
@@ -48,7 +51,7 @@ import { isSound, MEDIA_ACCEPT, SOUND_ACCEPT } from '@/lib/videoEditor/media';
 import { getLayerSize, isOnLayer } from '@/lib/videoEditor/layerBox';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { savesPower } from '@/lib/videoEditor/powerSaving';
-import { arrive, GLIDE } from '@/lib/motion';
+import { arrive, GLIDE, leaveCopy } from '@/lib/motion';
 import { prefersLessMotion } from '@/lib/preferences';
 import { changeAt, holdAt } from '@/lib/videoEditor/moves';
 import { Player } from '@/lib/videoEditor/player';
@@ -109,7 +112,7 @@ import {
   type VideoPart,
 } from '@/lib/videoEditor/timeline';
 import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Cutout, type Media, type Timeline, type VideoProject, type Shape } from '@/lib/videoEditor/types';
-import { releaseScreen, turnScreen, type Way } from '@/lib/videoEditor/turnScreen';
+import { isFullForTurning, releaseScreen, turnScreen, type Way } from '@/lib/videoEditor/turnScreen';
 import { FIRST_TIME, mustStopOffline } from '@/lib/offline';
 import { getFollowReadiness } from '@/lib/videoEditor/readiness';
 import { useFullScreen } from '@/hooks/useFullScreen';
@@ -334,6 +337,16 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   /** The folder of the list that is open, or an empty text for the top of it. */
   const [folder, setFolder] = useState('');
   const [wantsMoreRoom, setWantsMoreRoom] = useState(false);
+  /** Where the video was before the tools next to it went away or came back. */
+  const frameBeforeRef = useRef<DOMRect | null>(null);
+  const makeRoom = (wantsRoom: boolean) => {
+    const panel = isSideways && wantsRoom ? stageRef.current?.closest('[data-video-main]')?.querySelector<HTMLElement>('[data-tool-panel]') : null;
+    if (panel) {
+      leaveCopy(panel, { to: { transform: 'translateX(100%)' }, duration: 240 });
+    }
+    frameBeforeRef.current = frameRef.current?.getBoundingClientRect() ?? null;
+    setWantsMoreRoom(wantsRoom);
+  };
   /** How to hold the phone for what someone chose, when the screen doesn't turn by itself. */
   const [askedWay, setAskedWay] = useState<Way | null>(null);
   /** Only a tap can turn the screen again, so someone who was in Pro gets a button for it. */
@@ -926,7 +939,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     if (isForList && !isLayer && !isSong) {
       noteStep('added clips');
       editTools.setTab('media');
-      setWantsMoreRoom(false);
+      makeRoom(false);
       const hadFiles = media.length > 0;
       const added: Media[] = [];
       const problems = await add({ files, allowsRisky, isForList, onAdded: (item) => added.push(item) });
@@ -1208,7 +1221,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   };
 
   const openLength = () => {
-    setWantsMoreRoom(false);
+    makeRoom(false);
     editTools.openLength();
   };
   const freeze = () => {
@@ -1640,7 +1653,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     <Button
       variant="ghost"
       size="icon"
-      className={cn('h-10 w-10 shrink-0 max-[429px]:w-9', options.isPressed && 'text-sky-700 dark:text-sky-300')}
+      className={cn('h-10 w-10 shrink-0 max-[429px]:w-9', isSideways && 'max-[799px]:w-9', options.isPressed && 'text-sky-700 dark:text-sky-300')}
       onClick={onClick}
       disabled={options.isDisabled}
       aria-pressed={options.isPressed}
@@ -1770,11 +1783,33 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   }, [tool]);
   /** The questions are next to the video, and not under it. */
   const isGuideWide = isGuideOpen && !isUpright;
-  /** On phones the height is the limit, so the video wouldn't get any larger. */
-  const canHidePanel = !isSimple && !isCompact;
+  /** Upright phones have no panel next to the video. */
+  const canHidePanel = !isSimple;
   /** Only the tabs stay next to the video. */
   const isPanelHidden = wantsMoreRoom && canHidePanel;
   const isBare = hidesTools || isWatching;
+  const wasPanelHiddenRef = useRef(isPanelHidden);
+  useLayoutEffect(() => {
+    const [frame, before] = [frameRef.current, frameBeforeRef.current];
+    if (wasPanelHiddenRef.current === isPanelHidden || !isSideways || !frame || !before) {
+      wasPanelHiddenRef.current = isPanelHidden;
+      return;
+    }
+    wasPanelHiddenRef.current = isPanelHidden;
+    if (!isPanelHidden) {
+      arrive(stageRef.current?.closest('[data-video-main]')?.querySelector('[data-tool-panel]'), { transform: 'translateX(100%)' });
+    }
+    // The video only gets its new size once its place was measured
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      const after = frame.getBoundingClientRect();
+      if (after.width > 0) {
+        arrive(frame, { transform: `translate(${before.left - after.left}px, ${before.top - after.top}px) scale(${before.width / after.width})`, transformOrigin: '0 0' });
+      }
+    });
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [isPanelHidden, isSideways]);
   /** With room for it, the list takes the place of the video. The timeline stays, to drag files to it. */
   const isWideMedia = !isCompact && !isSimple && !hidesTools && !isPanelHidden && editTools.page === 'media' && media.length > 0;
   const watched = isWideMedia ? media.find(({ id }) => id === pickedId) : undefined;
@@ -1795,14 +1830,15 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
 
   /** On a phone, songs would open another way to choose files. */
   const chooseFirstFiles = () => void chooseFiles(isCompact ? ['video', 'image'] : ['video', 'audio', 'image']);
+  /** On a phone a tab always shows its tools, because people tap a clip and then Edit. */
   const pressTab = (tab: ToolTab) => {
     cameFromMediaRef.current = false;
     if (tab === 'export') {
       openExport();
-    } else if (tab === editTools.page && canHidePanel && !isPanelHidden && !editTools.tray) {
-      setWantsMoreRoom(true);
+    } else if (tab === editTools.page && canHidePanel && !isCompact && !isPanelHidden && !editTools.tray) {
+      makeRoom(true);
     } else if (tab !== 'media' || !isUpright) {
-      setWantsMoreRoom(false);
+      makeRoom(false);
       // The list covers the picture there
       if (tab === 'media' && !isCompact && !isSimple) {
         player?.pause();
@@ -1845,7 +1881,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     }
   }, [askedTool, editTools.page, editTools.tools]);
   const tabs = { page: editTools.page, canExport: length > 0 && progress === null, onTab: pressTab };
-  const { openSearch, searchDialog } = useToolSearch({
+  const { openSearch, openChoice, searchDialog } = useToolSearch({
     timeline,
     byId,
     selected,
@@ -1863,7 +1899,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
         openExport();
       } else {
         editTools.setTab(tab);
-        setWantsMoreRoom(false);
+        makeRoom(false);
       }
     },
     onPro: () => void chooseMode('pro'),
@@ -1908,7 +1944,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
 
   const openFromMenu = (label: string) => {
     editTools.setTab('edit');
-    setWantsMoreRoom(false);
+    makeRoom(false);
     setAskedTool(label);
   };
   const pasteAction: MenuAction = { label: 'Paste', icon: ClipboardPaste, onSelect: paste, shortcut: { key: 'V', hasCommand: true }, isDisabled: copiedRef.current.length === 0 };
@@ -2051,6 +2087,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {iconButton('Undo', Undo2, undoStep, { isDisabled: !canUndo && !canPutBack })}
       {iconButton('Redo', Redo2, redo, { isDisabled: !canRedo })}
       {iconButton('Find a tool', Search, openSearch)}
+      {iconButton('Settings', Settings, openChoice)}
     </>
   );
   const splitButton = barButton('Split', SquareSplitHorizontal, split, { isDisabled: isEmpty, hint: isCompact ? undefined : 'S' });
@@ -2176,7 +2213,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       {!isBare && (
         <header className={cn('flex shrink-0 items-center gap-0.5 px-2', !isUpright && 'relative col-span-2 border-b border-slate-200 dark:border-slate-800', isSideways ? 'h-11' : 'h-14 lg:px-3')}>
           {iconButton('All projects', ArrowLeft, () => void close())}
-          {fullScreen.canBeFull && (!isSimple || fullScreen.isFull) && iconButton(fullScreen.isFull ? 'Leave full screen' : 'Full screen', fullScreen.isFull ? Minimize : Maximize, fullScreen.toggle)}
+          {fullScreen.canBeFull && (isSimple ? fullScreen.isFull : !isFullForTurning()) && iconButton(fullScreen.isFull ? 'Leave full screen' : 'Full screen', fullScreen.isFull ? Minimize : Maximize, fullScreen.toggle)}
           {!isCompact && (
             <input
               value={name}
@@ -2192,17 +2229,19 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           {isSideways && (
             <>
               {clock}
-              <div className="absolute left-1/2 -translate-x-1/2">{playButton}</div>
+              <div className="mx-auto">{playButton}</div>
             </>
           )}
-          <div className="ml-auto flex items-center">
+          <div className={cn('flex items-center', !isSideways && 'ml-auto')}>
             {!isCompact && guideButton}
             {!isCompact && historyButtons}
             {isSideways && (
               <>
                 {splitButton}
                 {snapButton}
-                {zoomButtons}
+                {/* Two fingers do the same, and small phones have no room for more */}
+                <div className="flex max-[699px]:hidden">{zoomButtons}</div>
+                {iconButton(isPanelHidden ? 'Show the tools' : 'Hide the tools', isPanelHidden ? PanelRightOpen : PanelRightClose, () => makeRoom(!isPanelHidden))}
               </>
             )}
             <div className="ml-1">
@@ -2222,7 +2261,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           tool?.name === 'tap' && 'hidden',
           isGuideWide && 'col-start-1 row-start-2',
           !isBare && !isUpright && 'col-start-2 row-start-2',
-          !isBare && isSideways && 'grid-cols-[minmax(0,1fr)_21rem]',
+          !isBare && isSideways && !isPanelHidden && 'grid-cols-[minmax(0,1fr)_21rem]',
           !isBare && !isCompact && !isPanelHidden && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
         )}
       >
@@ -2400,7 +2439,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
             {editTools.values}
           </aside>
         )}
-        {isSideways && !isBare && sidePanel}
+        {isSideways && !isBare && !isPanelHidden && sidePanel}
       </div>
       {!isUpright && !isBare && <SideTabs {...tabs} />}
 
@@ -2458,7 +2497,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           {!isSideways && (
             <div className="grid h-[3.25rem] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-y border-slate-200 px-2 dark:border-slate-800 lg:px-3">
               <div className="flex items-center">
-                {canHidePanel && barButton(isPanelHidden ? 'Show the tools' : 'Hide the tools', isPanelHidden ? PanelLeftOpen : PanelLeftClose, () => setWantsMoreRoom(!isPanelHidden), { side: 'left' })}
+                {canHidePanel && barButton(isPanelHidden ? 'Show the tools' : 'Hide the tools', isPanelHidden ? PanelLeftOpen : PanelLeftClose, () => makeRoom(!isPanelHidden), { side: 'left' })}
                 {clock}
                 {!isCompact && !canTurn && <LineSwitch isFixed={isLineFixed} onChange={changeLine} />}
               </div>

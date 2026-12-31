@@ -35,7 +35,7 @@ const MISSING: Partial<Record<ToolNeed, string>> = { clip: 'Add a clip first.', 
 /** Finds a tool and opens it, with the right thing selected and in the mode that has it. */
 export const useToolSearch = (options: ToolSearchOptions) => {
   const { timeline, byId, selected, isSimple, page, tools, getTime, onMessage, onPro } = options;
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState<'search' | 'choice' | null>(null);
   /** Opens as soon as its button is there. */
   const [asked, setAsked] = useState<{ tool: CatalogTool; at: number } | null>(null);
   const following = useReadiness(getFollowReadiness);
@@ -81,7 +81,7 @@ export const useToolSearch = (options: ToolSearchOptions) => {
   };
 
   const open = (tool: CatalogTool) => {
-    setIsOpen(false);
+    setIsOpen(null);
     showTool(tool.name, true);
     if (tool.page === 'export') {
       if (options.canExport) {
@@ -133,7 +133,8 @@ export const useToolSearch = (options: ToolSearchOptions) => {
 
   const listed = TOOL_CATALOG.filter(({ name }) => !(following === 'never' && FOLLOWING_TOOLS.includes(name)) && !(captions === 'never' && name === 'Captions'));
   return {
-    openSearch: () => setIsOpen(true),
-    searchDialog: isOpen && <ToolSearch tools={listed} isSimple={isSimple} isCompact={options.isCompact} onOpen={open} onClose={() => setIsOpen(false)} />,
+    openSearch: () => setIsOpen('search'),
+    openChoice: () => setIsOpen('choice'),
+    searchDialog: isOpen && <ToolSearch tools={listed} isSimple={isSimple} isCompact={options.isCompact} startsWithChoice={isOpen === 'choice'} onOpen={open} onClose={() => setIsOpen(null)} />,
   };
 };

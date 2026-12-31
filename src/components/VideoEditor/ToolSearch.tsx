@@ -28,6 +28,8 @@ interface ToolSearchProps {
   isSimple: boolean;
   /** The keyboard takes most of the screen there, so the window gets all that's left. */
   isCompact: boolean;
+  /** Someone came for the switches, and not to search. */
+  startsWithChoice: boolean;
   onOpen: (tool: CatalogTool) => void;
   onClose: () => void;
 }
@@ -47,11 +49,11 @@ const Groups = ({ tools, children }: GroupsProps) => {
   ));
 };
 
-const SearchWindow = ({ tools, isSimple, isCompact, onOpen }: ToolSearchProps) => {
+const SearchWindow = ({ tools, isSimple, isCompact, startsWithChoice, onOpen }: ToolSearchProps) => {
   const { t } = usePageText();
   const hidden = useStore($hiddenTools);
   const [query, setQuery] = useState('');
-  const [isChoosing, setIsChoosing] = useState(false);
+  const [isChoosing, setIsChoosing] = useState(startsWithChoice);
   const windowRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const free = useFreeScreen();
@@ -101,10 +103,12 @@ const SearchWindow = ({ tools, isSimple, isCompact, onOpen }: ToolSearchProps) =
       <div className="flex shrink-0 items-center gap-1 border-b border-slate-200 p-1.5 dark:border-slate-800">
         {isChoosing ? (
           <>
-            <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => setIsChoosing(false)} aria-label={t('Back')}>
-              <ArrowLeft className="!size-5" />
-            </Button>
-            <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-base font-semibold">{t('Choose your tools')}</DialogPrimitive.Title>
+            {!startsWithChoice && (
+              <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => setIsChoosing(false)} aria-label={t('Back')}>
+                <ArrowLeft className="!size-5" />
+              </Button>
+            )}
+            <DialogPrimitive.Title className={cn('min-w-0 flex-1 truncate text-base font-semibold', startsWithChoice && 'pl-2.5')}>{t('Choose your tools')}</DialogPrimitive.Title>
           </>
         ) : (
           <form role="search" onSubmit={openFirst} className="flex min-w-0 flex-1 items-center">

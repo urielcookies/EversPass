@@ -4,6 +4,8 @@ export type Way = 'landscape' | 'portrait';
 const PATIENCE_MS = 2_500;
 /** How long the screen takes to turn after that. */
 const TURNING_MS = 900;
+/** Longer, because it leaves the whole screen first. Giving up too early would fill the screen again. */
+const TURNING_BACK_MS = 1_800;
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms));
 const isTurned = (way: Way): boolean => window.matchMedia(`(orientation: ${way})`).matches;
@@ -15,8 +17,11 @@ const getOrientation = (): Lockable | undefined => window.screen.orientation;
 let isHeld = false;
 let isFullScreenOurs = false;
 
-const waitUntilTurned = async (way: Way): Promise<boolean> => {
-  const until = performance.now() + TURNING_MS;
+/** The whole screen only came with turning it, so leaving it would turn the phone back too. */
+export const isFullForTurning = (): boolean => isFullScreenOurs && Boolean(document.fullscreenElement);
+
+const waitUntilTurned = async (way: Way, longest = TURNING_MS): Promise<boolean> => {
+  const until = performance.now() + longest;
   while (!isTurned(way) && performance.now() < until) {
     await wait(50);
   }
@@ -56,7 +61,7 @@ export const turnScreen = async (way: Way): Promise<boolean> => {
     releaseScreen();
   } else if (isHeld) {
     releaseScreen();
-    if (await waitUntilTurned(way)) {
+    if (await waitUntilTurned(way, TURNING_BACK_MS)) {
       return true;
     }
   }
