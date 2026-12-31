@@ -168,6 +168,9 @@ const usePinchZoom = () => {
   return ref;
 };
 
+/** A finger that only taps can move the page a little. */
+const MIN_SCROLL = 24;
+
 const getPageTop = (element: Element): number => element.getBoundingClientRect().top + window.scrollY;
 
 /**
@@ -177,15 +180,21 @@ const getPageTop = (element: Element): number => element.getBoundingClientRect()
 const useSteadyScroll = (selectedPhotoId: string | null, onView: (photoId: string) => void) => {
   const feedRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<{ element: Element; top: number } | null>(null);
+  const openedRef = useRef<{ element: Element; photoId: string; screenTop: number } | null>(null);
+  const hasScrolledRef = useRef(false);
   const onViewRef = useRef(onView);
   onViewRef.current = onView;
 
   useLayoutEffect(() => {
+    openedRef.current = null;
+    hasScrolledRef.current = false;
     const element = selectedPhotoId && feedRef.current?.querySelector(`[data-photo-id="${selectedPhotoId}"]`);
     if (element) {
       const top = getPageTop(element);
       window.scrollTo({ top: top - TOP_BARS_HEIGHT, behavior: 'instant' });
       anchorRef.current = { element, top };
+      openedRef.current = { element, photoId: selectedPhotoId, screenTop: element.getBoundingClientRect().top };
+      onViewRef.current(selectedPhotoId);
     }
   }, [selectedPhotoId]);
 
@@ -194,6 +203,18 @@ const useSteadyScroll = (selectedPhotoId: string | null, onView: (photoId: strin
     if (!feed) {
       return;
     }
+    /** The last photos can't get to the top, so the one in the middle is only the viewed one after someone scrolls. */
+    const findOpened = (): string | null => {
+      const opened = openedRef.current;
+      if (!opened?.element.isConnected) {
+        return null;
+      }
+      const { top } = opened.element.getBoundingClientRect();
+      if (!hasScrolledRef.current) {
+        opened.screenTop = top;
+      }
+      return Math.abs(top - opened.screenTop) < MIN_SCROLL ? opened.photoId : null;
+    };
     const settle = () => {
       const anchor = anchorRef.current;
       // At the very top, new photos can push the others down
@@ -208,15 +229,22 @@ const useSteadyScroll = (selectedPhotoId: string | null, onView: (photoId: strin
       anchorRef.current = first ? { element: first, top: getPageTop(first) } : null;
       const middle = (TOP_BARS_HEIGHT + window.innerHeight) / 2;
       const viewed = items.find((item) => item.getBoundingClientRect().bottom > middle);
-      if (viewed instanceof HTMLElement && viewed.dataset.photoId) {
-        onViewRef.current(viewed.dataset.photoId);
+      const photoId = findOpened() ?? (viewed instanceof HTMLElement ? viewed.dataset.photoId : null);
+      if (photoId) {
+        onViewRef.current(photoId);
       }
     };
     const observer = new ResizeObserver(settle);
     observer.observe(feed);
     window.addEventListener('scroll', settle, { passive: true });
+    const noteScroll = () => {
+      hasScrolledRef.current = true;
+    };
+    const scrollEvents = ['touchmove', 'wheel', 'keydown'];
+    scrollEvents.forEach((name) => window.addEventListener(name, noteScroll, { passive: true }));
     return () => {
       observer.disconnect();
+      scrollEvents.forEach((name) => window.removeEventListener(name, noteScroll));
       window.removeEventListener('scroll', settle);
     };
   }, []);

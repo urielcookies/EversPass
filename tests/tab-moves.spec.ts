@@ -64,6 +64,62 @@ test('the mark moves on the tap, and the bar does not slide with the page', asyn
   expect(seen).toEqual({ marked: 'Photo', side: 'back', moved: ['(root)'] });
 });
 
+/** Where both pages are at each moment, in parts of the width of the screen. */
+const watchPages = (page: Page) =>
+  page.evaluate(() => {
+    const places: { out: number; in: number; opacity: number }[] = [];
+    Object.assign(window, { places });
+    const read = (part: string) => {
+      const { transform, opacity } = getComputedStyle(document.documentElement, `::view-transition-${part}(root)`);
+      return { x: new DOMMatrix(transform === 'none' ? '' : transform).e / window.innerWidth, opacity: Number(opacity) };
+    };
+    const look = () => {
+      const isMoving = document.getAnimations().some(({ animationName }: Animation & { animationName?: string }) => animationName === 'tab-page-in');
+      if (isMoving) {
+        const [left, entered] = [read('old'), read('new')];
+        places.push({ out: left.x, in: entered.x, opacity: Math.min(left.opacity, entered.opacity) });
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+type Places = { out: number; in: number; opacity: number }[];
+const getPlaces = (page: Page) => page.evaluate(() => (window as unknown as { places: Places }).places);
+
+for (const [from, path, to, direction] of [['Video', '/video-editor', 'Photo', 1], ['Photo', '/editor', 'Video', -1]] as const) {
+  test(`from ${from} to ${to}, both pages move together across the whole screen`, async ({ page }) => {
+    await start(page, path);
+    await page.waitForTimeout(1500);
+    await watchPages(page);
+    await goTo(page, to, to === 'Photo' ? '/editor' : '/video-editor');
+    const places = await getPlaces(page);
+    expect(places.length).toBeGreaterThan(3);
+    for (const place of places) {
+      expect(place.opacity).toBe(1);
+      // Edge to edge, so nothing shows between them
+      expect(place.out - place.in).toBeCloseTo(direction, 1);
+      expect(place.out * direction).toBeGreaterThanOrEqual(0);
+    }
+    expect(Math.abs(places[0].out)).toBeLessThan(0.5);
+    expect(Math.abs(places.at(-1)!.out)).toBeGreaterThan(0.8);
+  });
+}
+
+test('a second tap while the pages still move goes there', async ({ page }) => {
+  await start(page, '/settings');
+  await page.waitForTimeout(1500);
+  const { x, y, width, height } = (await getTab(page, 'Photo').boundingBox())!;
+  await getTab(page, 'Video').click();
+  await page.locator('html[data-tab-moving]').waitFor();
+  await page.mouse.click(x + width / 2, y + height / 2);
+  await expect(page).toHaveURL('/editor');
+  await expect(getOpenTab(page)).toHaveText('Photo');
+  await expect(page.locator('html[data-tab-moving]')).toHaveCount(0);
+  await expect(chooseButton(page)).toBeEnabled();
+  await goTo(page, 'Settings', '/settings');
+  expect(await isSamePage(page)).toBe(true);
+});
+
 test('nothing moves for people who turned movement off', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('everspass-motion', 'less'));
   await start(page, '/settings');
@@ -178,6 +234,72 @@ test('the Albums tab follows the login', async ({ page }) => {
   await goTo(page, 'Albums', '/app');
   await goTo(page, 'Video', '/video-editor');
   await expect(getTab(page, 'Albums')).toHaveAttribute('href', '/app');
+});
+
+test.describe('logged in', () => {
+  /** The server only shows this page to an account, so the page for guests stands in for it with someone's name on it. */
+  const logIn = async (page: Page) => {
+    const opened: string[] = [];
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const now = new Date().toISOString();
+    const album = {
+      id: 'testalbum000001', created: now, updated: now, device_id: 'test-user', name: 'Wedding', expires_at: tomorrow, total_photos: 0,
+      total_photos_bytes: 0, access: 'OWNER', is_mine: true, editor_key: 'editor', owner_key: 'owner', pass_until: null,
+    };
+    await page.route(({ pathname }) => pathname === '/app', async (route) => {
+      if (route.request().resourceType() === 'document') {
+        opened.push('/app');
+      }
+      const response = await route.fetch({ url: new URL('/albums', route.request().url()).href });
+      const body = (await response.text()).replace(/(<astro-island[^>]*SessionContent[^>]*props=")[^"]*"/, '$1{&quot;user&quot;:[0,{&quot;id&quot;:[0,&quot;test-user&quot;]}]}"');
+      await route.fulfill({ response, body });
+    });
+    await page.route(({ pathname }) => pathname.startsWith('/test-api/'), (route) =>
+      route.request().url().includes('/load-session')
+        ? route.fulfill({ json: { items: [album], page: 1, per_page: 10, total_pages: 1, total_items: 1 } })
+        : route.fulfill({ status: 404, json: {} }),
+    );
+    await page.context().addCookies([{ name: '__client_uat', value: '1', url: 'http://localhost:4330' }]);
+    return opened;
+  };
+  const getAlbum = (page: Page) => page.locator('[data-slide="testalbum000001"]');
+
+  test('the Albums tab opens the albums without loading the page again, and without a blink', async ({ page }) => {
+    const opened = await logIn(page);
+    await start(page, '/settings');
+    await goTo(page, 'Albums', '/app');
+    await expect(getAlbum(page)).toBeVisible();
+    // Longer than the login takes to answer
+    await page.waitForTimeout(1500);
+    await goTo(page, 'Video', '/video-editor');
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      const look = () => {
+        if (window.location.pathname === '/app') {
+          const isGhost = [...document.querySelectorAll('.page-loading-ghost')].some((ghost) => ghost.checkVisibility());
+          seen.push(isGhost ? 'ghost' : document.querySelector('[data-slide="testalbum000001"]') ? 'album' : 'nothing');
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await goTo(page, 'Albums', '/app');
+    await page.waitForTimeout(1500);
+    const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+    expect(new Set(seen)).toEqual(new Set(['album']));
+    expect(await isSamePage(page)).toBe(true);
+    expect(opened).toEqual([]);
+  });
+
+  test('a page for guests still leads to the albums, once', async ({ page }) => {
+    const opened = await logIn(page);
+    await page.goto('/albums');
+    await expect(page).toHaveURL('/app');
+    await expect(getAlbum(page)).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(opened).toEqual(['/app']);
+  });
 });
 
 test('the other tabs load ahead, without the code of the editors', async ({ page }) => {

@@ -118,6 +118,8 @@ const waitForPage = async (): Promise<void> => {
 
 const slide = ({ path, side }: Change): void => {
   const root = document.documentElement;
+  // Left over from a tap that another one stopped
+  Reflect.deleteProperty(document, 'startViewTransition');
   const start = document.startViewTransition;
   const place = places.get(path);
   const finishPage = () => place && returnTo(place);
@@ -217,6 +219,20 @@ const watchBack = (): void => {
   });
 };
 
+const nextFrame = (): Promise<number> => new Promise((resolve) => requestAnimationFrame(resolve));
+
+/** While the pages move, browsers send taps to the page itself, so the bar would miss a fast second one. */
+const passOnTap = async (event: MouseEvent): Promise<void> => {
+  if (!moving || event.target !== document.documentElement) {
+    return;
+  }
+  event.stopImmediatePropagation();
+  moving.skipTransition();
+  await nextFrame();
+  await nextFrame();
+  document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('a, button, label')?.click();
+};
+
 const attach = (): void => getBar()?.addEventListener('click', handleTap);
 
 /** Runs once. The bar is a new one on every page. */
@@ -255,6 +271,7 @@ export const initTabs = (): void => {
   });
   document.addEventListener('astro:after-swap', attach);
   document.addEventListener('astro:page-load', () => setTimeout(loadOthers, LOAD_AFTER_MS));
+  window.addEventListener('click', (event) => void passOnTap(event), { capture: true });
   watchBack();
   attach();
 };

@@ -21,16 +21,16 @@ const countFlights = (page: Page) => page.evaluate(() => (window as unknown as {
 
 const expectLanded = (page: Page) => expect(page.locator('[data-flight]')).toHaveCount(0);
 
-const openAlbum = async (page: Page): Promise<void> => {
+const openAlbum = async (page: Page, ids = PHOTOS, height = 800): Promise<void> => {
   const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   const now = new Date().toISOString();
   const record = {
-    id: ALBUM, created: now, updated: now, device_id: null, name: 'Wedding', expires_at: tomorrow, total_photos: PHOTOS.length, total_photos_bytes: 2000,
+    id: ALBUM, created: now, updated: now, device_id: null, name: 'Wedding', expires_at: tomorrow, total_photos: ids.length, total_photos_bytes: 2000,
     access: 'EDITOR', is_mine: false, editor_key: 'editor', owner_key: null, pass_until: null,
   };
   const url = '/test-api/photo.jpg';
-  const items = PHOTOS.map((id) => ({
-    id, media_type: 'photo', session_id: ALBUM, originalFilename: `${id}.jpg`, size: 1000, width: 1200, height: 800, likes: 0, created: now,
+  const items = ids.map((id) => ({
+    id, media_type: 'photo', session_id: ALBUM, originalFilename: `${id}.jpg`, size: 1000, width: 1200, height, likes: 0, created: now,
     image_url: url, thumbnail_420_url: url, thumbnail_800_url: url, thumbnail_1200_url: url, video_thumbnail_url: null,
   }));
   await page.context().route(({ pathname }) => pathname.startsWith('/test-api/'), (route) => {
@@ -48,7 +48,30 @@ const openAlbum = async (page: Page): Promise<void> => {
   const link = { sessionId: ALBUM, sessionName: 'Wedding', roleId: 'EDITOR', albumKey: 'editor', expire_at: tomorrow };
   const data = encodeURIComponent(CryptoJS.AES.encrypt(JSON.stringify(link), LINK_KEY).toString());
   await page.goto(`/albums/photos?data=${encodeURIComponent(data)}`);
-  await expect(page.locator('[data-photo-id="first"] img')).toBeVisible();
+  await expect(page.locator(`[data-photo-id="${ids[0]}"] img`)).toBeVisible();
+};
+
+/** The photos that move when the grid comes back, since the picture is gone again so quickly. */
+const watchMoving = (page: Page) =>
+  page.evaluate(() => {
+    const moved = new Set<string>();
+    Object.assign(window, { moved });
+    new MutationObserver((changes) =>
+      changes.forEach(({ target }) => {
+        if (target instanceof HTMLElement && target.style.getPropertyValue('view-transition-name')) {
+          moved.add(target.closest<HTMLElement>('[data-photo-id]')?.dataset.photoId ?? 'another');
+        }
+      }),
+    ).observe(document, { attributes: true, attributeFilter: ['style'], subtree: true });
+  });
+const getMoved = (page: Page) => page.evaluate(() => [...(window as unknown as { moved: Set<string> }).moved]);
+const expectStill = (page: Page) => expect(page.locator('html')).not.toHaveAttribute('data-album-moving');
+const openInFeed = async (page: Page, id: string): Promise<void> => {
+  await page.locator(`[data-photo-id="${id}"] button`).first().click();
+  await expect(page.locator(`article[data-photo-id="${id}"]`)).toBeInViewport();
+  await expectStill(page);
+  // Pictures that finish loading also move things around
+  await page.waitForTimeout(300);
 };
 
 /** One saved photo, in the list of the photo editor. */
@@ -194,6 +217,45 @@ test('an album photo grows out of the grid and shrinks back into the place of th
   for (const id of PHOTOS) {
     await expect(page.locator(`[data-photo-id="${id}"] img`)).toHaveCSS('opacity', '1');
   }
+});
+
+const MANY = Array.from({ length: 12 }, (_, index) => `photo${index}`);
+
+// With these shapes, the photo before the last one is still in the middle of the screen
+for (const { ids, tapped, height } of [{ ids: ['first', 'second'], tapped: 'second', height: 675 }, { ids: MANY, tapped: 'photo11', height: 450 }]) {
+  test(`the last of ${ids.length} photos goes back to its own place`, async ({ page }, { project }) => {
+    test.skip(project.name !== 'phone', 'Only phones show the photos below each other');
+    await openAlbum(page, ids, height);
+    await openInFeed(page, tapped);
+    await watchMoving(page);
+    await page.getByRole('button', { name: 'Grid View' }).last().click();
+    await expect(page.locator('article[data-photo-id]')).toHaveCount(0);
+    await expectStill(page);
+    expect(await getMoved(page)).toEqual([tapped]);
+    await expect(page.locator(`[data-photo-id="${tapped}"]`)).toBeInViewport({ ratio: 0.9 });
+
+    await openInFeed(page, tapped);
+    await page.goBack();
+    await expect(page.locator('article[data-photo-id]')).toHaveCount(0);
+    await expect(page.locator(`[data-photo-id="${tapped}"]`)).toBeInViewport({ ratio: 0.9 });
+  });
+}
+
+test('after scrolling on, the photo on the screen goes back to its place', async ({ page }, { project }) => {
+  test.skip(project.name !== 'phone', 'Only phones show the photos below each other');
+  await openAlbum(page, MANY, 1500);
+  await openInFeed(page, 'photo11');
+  await page.evaluate(() => {
+    const target = document.querySelector('[data-photo-id="photo8"]')!;
+    window.dispatchEvent(new Event('touchmove'));
+    window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - 120, behavior: 'instant' });
+  });
+  await page.waitForTimeout(200);
+  await watchMoving(page);
+  await page.getByRole('button', { name: 'Grid View' }).last().click();
+  await expect(page.locator('article[data-photo-id]')).toHaveCount(0);
+  await expectStill(page);
+  expect(await getMoved(page)).toEqual(['photo8']);
 });
 
 test('a photo that is closed while it still grows leaves nothing behind', async ({ page }, { project }) => {

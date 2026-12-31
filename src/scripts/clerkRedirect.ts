@@ -15,6 +15,9 @@ const isOpenPage = (): boolean => {
   return !window.location.hostname.startsWith('app.') && OPEN_PAGES.includes(path);
 };
 
+/** This is asked again on every page, and someone who is already with their albums has nowhere to go. */
+const isAccountPage = (): boolean => /^\/app(\/|$)/.test(window.location.pathname);
+
 function waitForClerkFullyLoaded(callback: () => void, maxWait: number = 10000): void {
   const startTime = Date.now();
   
@@ -111,7 +114,7 @@ function handleAuthenticatedUser(): void {
     return;
   }
   
-  if (isOpenPage()) {
+  if (isOpenPage() || isAccountPage()) {
     return;
   }
   

@@ -601,17 +601,17 @@ html:not([data-signed-in]) [data-when='signed-in'] {
 [data-screen-fading]::view-transition-old(screen-tabs) { display: none; }
 [data-screen-fading]::view-transition-new(screen-tabs) { animation: none; }
 
-/* The page of a tab slides in, and both bars stay still. scripts/tabs.ts sets which side it goes to. */
-@keyframes tab-page-out { to { opacity: 0; transform: translateX(calc(var(--tab-side) * -1.5rem)); } }
-@keyframes tab-page-in { from { opacity: 0; transform: translateX(calc(var(--tab-side) * 2.5rem)); } }
+/* Both pages of a tab move across together, and both bars stay still. scripts/tabs.ts sets which side it goes to. */
+@keyframes tab-page-out { to { transform: translateX(calc(var(--tab-side) * -100%)); } }
+@keyframes tab-page-in { from { transform: translateX(calc(var(--tab-side) * 100%)); } }
 [data-tab-moving] { --tab-side: 1; }
 [data-tab-moving='back'] { --tab-side: -1; }
 [data-tab-moving] #app-tabs { view-transition-name: tab-bar; }
 [data-tab-moving] #main-nav { view-transition-name: tab-top; }
 [data-tab-moving]::view-transition { pointer-events: none; background: theme('colors.white'); }
 .dark[data-tab-moving]::view-transition { background: theme('colors.slate.950'); }
-[data-tab-moving]::view-transition-old(root) { animation: tab-page-out 110ms ease-in both; }
-[data-tab-moving]::view-transition-new(root) { animation: tab-page-in 260ms 60ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+[data-tab-moving]::view-transition-old(root) { animation: tab-page-out 300ms cubic-bezier(0.32, 0.72, 0, 1) both; mix-blend-mode: normal; }
+[data-tab-moving]::view-transition-new(root) { animation: tab-page-in 300ms cubic-bezier(0.32, 0.72, 0, 1) both; mix-blend-mode: normal; }
 [data-tab-moving]::view-transition-old(tab-bar), [data-tab-moving]::view-transition-old(tab-top) { display: none; }
 [data-tab-moving]::view-transition-group(tab-bar), [data-tab-moving]::view-transition-new(tab-bar),
 [data-tab-moving]::view-transition-group(tab-top), [data-tab-moving]::view-transition-new(tab-top) { animation: none; }
