@@ -1,19 +1,20 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useStore } from '@nanostores/react';
 import type { Lut } from '@/lib/videoEditor/cube';
 import { isAppleTouch } from '@/lib/videoEditor/limits';
-import { $luts, addLuts, loadLuts } from '@/lib/videoEditor/luts';
+import { $luts, addLuts, isForProject, loadLuts } from '@/lib/videoEditor/luts';
 
-/** The color tables someone has, and a way to add more. */
-export const useLutPicker = (onFailed: (names: string[]) => void) => {
-  const luts = useStore($luts);
+/** The color tables a project has, and a way to add more. */
+export const useLutPicker = (projectId: string, onFailed: (names: string[]) => void) => {
+  const all = useStore($luts);
+  const luts = useMemo(() => all.filter((lut) => isForProject(lut, projectId)), [all, projectId]);
   const inputRef = useRef<HTMLInputElement>(null);
   const onAddedRef = useRef<(lut: Lut) => void>(() => undefined);
 
   useEffect(() => void loadLuts(), []);
 
   const add = async (files: readonly File[]): Promise<Lut[]> => {
-    const { added, failed } = await addLuts(files);
+    const { added, failed } = await addLuts(files, projectId);
     if (failed.length > 0) {
       onFailed(failed);
     }
@@ -42,5 +43,5 @@ export const useLutPicker = (onFailed: (names: string[]) => void) => {
     />
   );
 
-  return { luts, add, pick, input };
+  return { luts, allLuts: all, add, pick, input };
 };

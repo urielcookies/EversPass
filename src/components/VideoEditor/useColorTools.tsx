@@ -10,7 +10,7 @@ import { getCameraKinds, type CameraKind } from '@/lib/videoEditor/cameraName';
 import type { Lut } from '@/lib/videoEditor/cube';
 import { cleanGrade } from '@/lib/videoEditor/grade';
 import { getCamera, getItemColor, getLog, getLookValues, LOOKS } from '@/lib/videoEditor/looks';
-import { loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
+import { getLooks, joinLuts, loadLuts, STANDARD, toLookId } from '@/lib/videoEditor/luts';
 import { createPainter } from '@/lib/videoEditor/painter';
 import { getStripCell, loadStrip } from '@/lib/videoEditor/strips';
 import { changeAt } from '@/lib/videoEditor/moves';
@@ -25,6 +25,7 @@ import { useLutPicker } from './useLutPicker';
 import type { ChangeTimeline } from './useTimelineHistory';
 
 interface ColorToolsOptions {
+  projectId: string;
   /** What was open the last time. */
   startTray?: string;
   timeline: Timeline;
@@ -203,7 +204,7 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
 };
 
 /** Looks, LUTs and everything that puts light and color right with one tap. */
-export const useColorTools = ({ startTray, timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject }: ColorToolsOptions) => {
+export const useColorTools = ({ projectId, startTray, timeline, byId, target, getShown, getTime, change, endStep, onMessage, isPro, isBusy, isComparing, onCompare, onObject }: ColorToolsOptions) => {
   const { t } = usePageText();
   const [tray, setTray] = useState<ColorTray | null>(() => COLOR_TRAYS.find((name) => name === startTray) ?? null);
   const [isListOpen, setIsListOpen] = useState(false);
@@ -212,7 +213,9 @@ export const useColorTools = ({ startTray, timeline, byId, target, getShown, get
   const [kindKey, setKindKey] = useState<string | null>(null);
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
-  const { luts, add, pick, input } = useLutPicker((names) => onMessage(t("{names} isn't a LUT this editor can read.", { names: names.join(', ') })));
+  const { luts, allLuts, add, pick, input } = useLutPicker(projectId, (names) => onMessage(t("{names} isn't a LUT this editor can read.", { names: names.join(', ') })));
+
+  useEffect(() => joinLuts(getLooks(timeline), projectId), [timeline, allLuts, projectId]);
 
   const getMedia = (clip: Clip) => byId[clip.mediaId];
   const clips = getVideoClips(timeline);
@@ -511,7 +514,7 @@ export const useColorTools = ({ startTray, timeline, byId, target, getShown, get
     <>
       {input}
       {isEveningOut && <EvenOutDialog clips={clips} byId={byId} first={target ?? getShown()} onMatch={evenOut} onClose={() => setIsEveningOut(false)} />}
-      {isListOpen && <LutsDialog luts={luts} onAdd={() => pick()} onClose={() => setIsListOpen(false)} />}
+      {isListOpen && <LutsDialog projectId={projectId} luts={luts} onAdd={() => pick()} onClose={() => setIsListOpen(false)} />}
     </>
   );
 
@@ -529,6 +532,7 @@ export const useColorTools = ({ startTray, timeline, byId, target, getShown, get
     closeTray: () => setTray(null),
     dialogs,
     isWorking,
+    projectId,
     luts,
     remindCamera,
     pickObject: onObject,

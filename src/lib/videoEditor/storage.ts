@@ -193,7 +193,7 @@ export const deleteCutouts = async (projectId: string, ids: string[]): Promise<v
   });
 };
 
-/** Color tables belong to the person, and not to one video. */
+/** Color tables of all projects. Their projects are written on them. */
 export const listLuts = async (): Promise<Lut[]> =>
   orderBy((await runTransaction<Lut[]>([LUTS], 'readonly', (transaction) => transaction.objectStore(LUTS).getAll())) ?? [], ({ name }) => name.toLowerCase());
 
@@ -264,13 +264,29 @@ export const removeCopies = async (projectId: string): Promise<void> => {
 
 export const deleteProject = async (id: string): Promise<void> => {
   const media = await listMedia(id);
-  await runTransaction([PROJECTS, MEDIA, FILES], 'readwrite', (transaction) => {
+  await runTransaction([PROJECTS, MEDIA, FILES, LUTS], 'readwrite', (transaction) => {
     transaction.objectStore(PROJECTS).delete(id);
     transaction.objectStore(FILES).delete(getCutoutKeys(id));
     media.forEach((item) => {
       transaction.objectStore(MEDIA).delete(item.id);
       transaction.objectStore(FILES).delete(item.id);
     });
+    // One after another, because color tables can be large
+    const request = transaction.objectStore(LUTS).openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        return;
+      }
+      const lut = cursor.value as Lut;
+      const others = lut.projectIds?.filter((projectId) => projectId !== id);
+      if (others?.length === 0) {
+        cursor.delete();
+      } else if (others && others.length !== lut.projectIds?.length) {
+        cursor.update({ ...lut, projectIds: others });
+      }
+      cursor.continue();
+    };
   });
 };
 

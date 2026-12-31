@@ -1661,6 +1661,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
 
   const getTime = useCallback(() => player?.getTime() ?? 0, [player]);
   const editTools = useEditTools({
+    projectId: project.id,
     timeline,
     name,
     isPro: !isSimple,

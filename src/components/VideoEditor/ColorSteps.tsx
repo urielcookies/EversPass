@@ -14,12 +14,13 @@ import { getCamera, LOOKS } from '@/lib/videoEditor/looks';
 import { changeAt } from '@/lib/videoEditor/moves';
 import { changeClip, createId, updateClip, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
 import type { Clip, ColorStep, ColorStepKind, Grade, KeyName, Look, Media, Timeline, Wheel } from '@/lib/videoEditor/types';
-import { $workflows, READY_WORKFLOWS, saveWorkflows } from '@/lib/videoEditor/workflows';
+import { $workflows, READY_WORKFLOWS, removeWorkflow, saveWorkflows, shareWorkflow, type Workflow } from '@/lib/videoEditor/workflows';
 import { cn } from '@/lib/utils';
 import ClipMenu from './ClipMenu';
 import ColorWheel from './ColorWheel';
 import { Chips, Section, Slider, toPercent } from './controls';
 import CurveEditor from './CurveEditor';
+import OwnList from './OwnList';
 import { startLook, type ColorTools } from './useColorTools';
 import type { ChangeTimeline } from './useTimelineHistory';
 
@@ -139,6 +140,7 @@ interface ColorStepsProps {
 const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, getKeyButton }: ColorStepsProps) => {
   const { t } = usePageText();
   const workflows = useStore($workflows);
+  const saved = workflows.filter(({ projectId }) => !projectId || projectId === tools.projectId);
   const [scope, setScope] = useState(CLIP);
   const chosenId = useStore($chosenStep);
   const setChosenId = (id: string) => $chosenStep.set(id);
@@ -227,11 +229,22 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       save(() => fresh);
     }
   };
-  const saveWorkflow = (name: string) => {
+  /** Everything that was there before goes away, also the points that change it over time. */
+  const chooseSaved = ({ steps: from }: Workflow) => {
+    const fresh = from.map((step) => ({ ...step, id: createId() }));
+    if (isClip) {
+      onChange((current) => changeClip(current, clip.id, (now) => ({ ...placeSteps(fresh, now), look: fresh.find((step) => step.kind === 'look')?.look, keys: withoutKeys(now) })));
+    } else {
+      save(() => fresh, { look: undefined });
+    }
+  };
+  const saveColor = (name: string) => {
     setIsSaving(false);
     // What was learned from two clips only fits those, and an object is only in its own clip
-    saveWorkflows([...workflows, { id: createId(), name, steps: steps.filter(({ only }) => !only).map((step) => ({ ...omit(step, ['look', 'grade']), ...(step.kind === 'match' && isOwn(step) ? {} : valuesOf(step)), id: createId() })) }]);
+    saveWorkflows([...workflows, { id: createId(), name, projectId: tools.projectId, steps: steps.filter(({ only }) => !only).map((step) => ({ ...omit(step, ['look', 'grade']), ...(step.kind === 'match' && isOwn(step) ? {} : valuesOf(step)), id: createId() })) }]);
   };
+
+  const describe = (workflow: Workflow) => workflow.steps.map((step) => step.name ?? t(KINDS[step.kind].name)).join(', ');
 
   const getHint = (step: ColorStep): string | null => {
     if (step.only) {
@@ -466,18 +479,11 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
       {steps.length === 0 && (
         <div className="space-y-1.5">
           <p className="text-sm text-slate-600 dark:text-slate-400">{t('Start with a workflow, or add steps one by one. The top one happens first.')}</p>
-          {[...READY_WORKFLOWS, ...workflows].map((workflow) => (
-            <div key={workflow.id} className="flex gap-1.5">
-              <Button variant="secondary-cta" className="h-auto min-h-11 min-w-0 flex-1 flex-col items-start gap-0 whitespace-normal px-3 py-1.5 text-left" onClick={() => startFrom(workflow.steps)}>
-                <span>{t(workflow.name)}</span>
-                <span className="text-xs font-normal text-slate-600 dark:text-slate-400">{workflow.steps.map((step) => step.name ?? t(KINDS[step.kind].name)).join(', ')}</span>
-              </Button>
-              {workflows.includes(workflow) && (
-                <Button variant="ghost" size="icon" className="h-11 w-9 shrink-0" aria-label={`${workflow.name}: ${t('Delete')}`} onClick={() => saveWorkflows(workflows.filter((item) => !isEqual(item, workflow)))}>
-                  <X />
-                </Button>
-              )}
-            </div>
+          {READY_WORKFLOWS.map((workflow) => (
+            <Button key={workflow.id} variant="secondary-cta" className="h-auto min-h-11 w-full flex-col items-start gap-0 whitespace-normal px-3 py-1.5 text-left" onClick={() => startFrom(workflow.steps)}>
+              <span>{t(workflow.name)}</span>
+              <span className="text-xs font-normal text-slate-600 dark:text-slate-400">{describe(workflow)}</span>
+            </Button>
           ))}
         </div>
       )}
@@ -490,17 +496,28 @@ const ColorSteps = ({ timeline, clip, media, tools, onChange, onDone, getTime, g
         ))}
       </div>
       {chosenValues}
-      {steps.length > 0 &&
-        (isSaving ? (
-          <div className="flex">
-            <NameField label={t('Name of your workflow')} value="" onSave={saveWorkflow} onCancel={() => setIsSaving(false)} />
-          </div>
-        ) : (
-          <Button variant="secondary-cta" className="h-10 w-full" onClick={() => setIsSaving(true)}>
-            <Bookmark />
-            {t('Save as my workflow')}
-          </Button>
-        ))}
+      {(steps.length > 0 || saved.length > 0) && (
+        <div className="space-y-2 pt-1">
+          <p className="text-sm font-semibold">{t('Saved colors')}</p>
+          {steps.length > 0 &&
+            (isSaving ? (
+              <div className="flex">
+                <NameField label={t('Name of this color')} value="" onSave={saveColor} onCancel={() => setIsSaving(false)} />
+              </div>
+            ) : (
+              <Button variant="secondary-cta" className="h-10 w-full" onClick={() => setIsSaving(true)}>
+                <Bookmark />
+                {t('Save color')}
+              </Button>
+            ))}
+          <OwnList
+            items={saved.map((color) => ({ id: color.id, name: color.name, hint: describe(color), isEverywhere: !color.projectId }))}
+            onChoose={(id) => saved.filter((color) => color.id === id).forEach(chooseSaved)}
+            onShare={shareWorkflow}
+            onRemove={removeWorkflow}
+          />
+        </div>
+      )}
       {menu && menuStep && (
         <ClipMenu
           x={menu.x}

@@ -9,9 +9,11 @@ export interface Lut {
   /** What the first and the last step stand for. */
   from: readonly [number, number, number];
   to: readonly [number, number, number];
+  /** The projects that have it. Without them, it is for all projects. */
+  projectIds?: string[];
 }
 
-export type LutTable = Omit<Lut, 'id' | 'name'>;
+export type LutTable = Omit<Lut, 'id' | 'name' | 'projectIds'>;
 
 /** Larger ones don't fit on every graphics chip. */
 const LARGEST = 129;

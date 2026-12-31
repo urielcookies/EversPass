@@ -511,6 +511,92 @@ test('a video opens again where someone left it', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeDisabled();
 });
 
+test('a LUT is only for its project until someone wants it everywhere', async ({ page }, { project }) => {
+  test.skip(['phone', 'tablet'].includes(project.name), 'My LUTs is in Pro');
+  const cube = ['LUT_3D_SIZE 2', '0 0 0', '1 0.1 0', '0 0.9 0', '1 0.9 0', '0 0 0.7', '1 0 0.7', '0 0.9 0.7', '1 0.9 0.7'].join('\n');
+  const dialog = page.getByRole('dialog', { name: 'My LUTs' });
+  const openLuts = async () => {
+    await openTab(page, 'Color');
+    await page.getByRole('button', { name: 'My LUTs', exact: true }).click();
+    await expect(dialog).toBeVisible();
+  };
+  const closeProject = async () => {
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'All videos', exact: true }).click();
+  };
+  const countSaved = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const request = indexedDB.open('everspass-video-editor');
+          request.onsuccess = () => {
+            const count = request.result.transaction('luts').objectStore('luts').count();
+            count.onsuccess = () => {
+              request.result.close();
+              resolve(count.result);
+            };
+          };
+        }),
+    );
+  await makeVideo(page, 'clip.mp4');
+  await openLuts();
+  await page.locator('input[accept=".cube"]').first().setInputFiles(['Warm', 'Cold'].map((name, index) => ({ name: `${name}.cube`, mimeType: 'text/plain', buffer: Buffer.from(cube.replace('0.1', `0.${index + 1}`)) })));
+  const own = dialog.getByRole('region', { name: 'This project' });
+  const everywhere = dialog.getByRole('region', { name: 'All projects' });
+  await expect(own.getByRole('listitem')).toHaveCount(2);
+  await expect(everywhere).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Warm: Use in all projects' }).click();
+  await expect(everywhere.getByRole('listitem')).toHaveText(['Warm']);
+  await expect(own.getByRole('listitem')).toHaveCount(1);
+  await closeProject();
+
+  await makeVideo(page, 'clip.mp4');
+  await openLuts();
+  await expect(dialog.getByRole('listitem')).toHaveText(['Warm']);
+  await closeProject();
+
+  // The first project takes the one that only it had along
+  expect(await countSaved()).toBe(2);
+  await page.getByRole('button', { name: /options/i }).last().click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect.poll(countSaved).toBe(1);
+});
+
+test('the color of a clip can be saved and used again', async ({ page }, { project }) => {
+  test.skip(project.name !== 'desktop', 'Color steps are next to the video there');
+  await makeVideo(page, 'clip.mp4');
+  await openTab(page, 'Color');
+  await getClips(page, 'clip.mp4').click();
+  const steps = page.locator('[data-step]');
+  const light = page.getByRole('slider', { name: /^Exposure/ });
+  await page.getByRole('button', { name: 'Adjust', exact: true }).click();
+  await light.fill('1.5');
+  await page.getByRole('button', { name: 'Save color' }).click();
+  await page.getByRole('textbox', { name: 'Name of this color' }).fill('Sunny');
+  await page.keyboard.press('Enter');
+  const saved = page.getByRole('region', { name: 'This project' });
+  await expect(saved.getByRole('listitem')).toHaveCount(1);
+
+  // On a clip that has other color work, and on one without any
+  await light.fill('-2');
+  await saved.getByText('Sunny').click();
+  await expect(light).toHaveValue('1.5');
+  await expect(steps).toHaveCount(1);
+  await page.getByRole('button', { name: 'Adjust: Options' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(steps).toHaveCount(0);
+  await saved.getByText('Sunny').click();
+  await expect(light).toHaveValue('1.5');
+
+  await page.getByRole('button', { name: 'Sunny: Use in all projects' }).click();
+  await expect(page.getByRole('region', { name: 'All projects' }).getByText('Sunny')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove Sunny' }).click();
+  await expect(page.getByText('Sunny')).toHaveCount(0);
+  await expect(light).toHaveValue('1.5');
+});
+
 test('a style without a title leaves no empty row behind', async ({ page }, { project }) => {
   test.skip(['phone', 'tablet'].includes(project.name), 'Only Pro asks for the title of a style');
   await makeVideo(page, 'clip.mp4');

@@ -48,6 +48,7 @@ export interface TitleSpot {
 }
 
 interface EditToolsOptions {
+  projectId: string;
   timeline: Timeline;
   name: string;
   isPro: boolean;
@@ -201,6 +202,7 @@ export const useEditTools = (options: EditToolsOptions) => {
   const videoTrack = getTrack(timeline, VIDEO_TRACK_ID);
   const captions = useCaptionTools({ timeline, name: options.name, byId, getOpen, player, isPro: options.isPro, change, endStep, onMessage });
   const color = useColorTools({
+    projectId: options.projectId,
     startTray: options.start?.tray,
     timeline,
     byId,
