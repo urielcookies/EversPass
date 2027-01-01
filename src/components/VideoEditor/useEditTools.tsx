@@ -113,7 +113,7 @@ interface EditToolsOptions {
   onDelete: () => void;
   onDuplicate: () => void;
   onQuickPick: () => void;
-  onBeat: () => void;
+  onTapCuts: () => void;
   hasVideos: boolean;
   isPlaying: boolean;
   /** Files are still being read or added. */
@@ -721,7 +721,7 @@ export const useEditTools = (options: EditToolsOptions) => {
       name: 'Cut',
       tools: [
         { label: 'Quick Pick', icon: Zap, onClick: options.onQuickPick, isDisabled: !options.hasVideos },
-        { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
+        { label: 'Tap your cuts', icon: Drum, onClick: options.onTapCuts, isDisabled: isEmpty || !song },
         silenceTool,
         sortTool,
         shapeTool,
@@ -832,7 +832,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           ? [
               { label: 'Choose the part', icon: ListMusic, onClick: openPart },
               { label: 'Make it shorter', icon: Scissors, onClick: () => setIsShortening(true) },
-              { label: 'Beat', icon: Drum, onClick: options.onBeat, isDisabled: isEmpty },
+              { label: 'Tap your cuts', icon: Drum, onClick: options.onTapCuts, isDisabled: isEmpty || !song },
             ]
           : []),
         volumeTool,

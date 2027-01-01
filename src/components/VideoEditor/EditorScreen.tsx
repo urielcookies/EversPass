@@ -40,7 +40,7 @@ import { DropIn } from '@/components/Editor/MotionParts';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { DRAFT_ID, getUsedCutouts, holdCutout, holdCutouts, isBehindThroughout, putBehind } from '@/lib/videoEditor/behind';
-import { fillCuts, getBeatMarks, matchCuts, snapTaps, type BeatMark, type Pace } from '@/lib/videoEditor/beatCuts';
+import { fillCuts, getBeatMarks, snapTaps, type BeatMark } from '@/lib/videoEditor/beatCuts';
 import { findFrameRate } from '@/lib/videoEditor/frameRates';
 import { getCaptionLines } from '@/lib/videoEditor/captions';
 import { checkColors } from '@/lib/videoEditor/colorCheck';
@@ -120,7 +120,6 @@ import { useFullScreen } from '@/hooks/useFullScreen';
 import { useWatching } from './useWatching';
 import { useReadiness } from '@/hooks/useReadiness';
 import { cn } from '@/lib/utils';
-import BeatDialog from './BeatDialog';
 import { Tip } from './controls';
 import ClipLength from './ClipLength';
 import ClipMenu, { type MenuAction } from './ClipMenu';
@@ -338,7 +337,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const [offeredShape, setOfferedShape] = useState<Shape | null>(null);
   const [isFindingOpen, setIsFindingOpen] = useState(false);
   const [hasWrongFiles, setHasWrongFiles] = useState(false);
-  const [isBeatOpen, setIsBeatOpen] = useState(false);
   /** Only on a phone that is held upright. Everywhere else the list has a tab next to the video. */
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const [aboutId, setAboutId] = useState<string | null>(null);
@@ -1541,7 +1539,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
 
   const showResult = () => {
     setTool(null);
-    setIsBeatOpen(false);
     setSelectedId(null);
     requestAnimationFrame(() => timelineViewRef.current?.fit());
   };
@@ -1559,17 +1556,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     const filled = fillCuts(timeline, sources, placed);
     change(() => filled);
     setMessage(getLength(filled) < end * 0.95 ? "Your clips weren't long enough for every cut. Add more clips to fill the rest." : 'Your clips follow your taps now.');
-    showResult();
-  };
-
-  const match = (pace: Pace) => {
-    if (isVideoLocked) {
-      setMessage('That track is locked.');
-      return;
-    }
-    change((current) => matchCuts(current, beatMarks, byId, pace));
-    setMessage('Your cuts are on the beat now.');
-    player?.seek(0);
     showResult();
   };
 
@@ -1781,7 +1767,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     captionLine,
     onSelectCaption: setCaptionId,
     onQuickPick: () => openTool('pick'),
-    onBeat: () => setIsBeatOpen(true),
+    onTapCuts: () => openTool('tap'),
     hasVideos: media.some(({ kind }) => kind === 'video'),
     isPlaying,
     getTime,
@@ -2710,22 +2696,6 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
       )}
       {editTools.dialogs}
       {searchDialog}
-      {isBeatOpen && (
-        <BeatDialog
-          song={song}
-          hasClips={getVideoClips(timeline).length > 0}
-          onAddSong={() => {
-            setIsBeatOpen(false);
-            void chooseFiles(['audio'], 'song');
-          }}
-          onMatch={match}
-          onTap={() => {
-            setIsBeatOpen(false);
-            openTool('tap');
-          }}
-          onClose={() => setIsBeatOpen(false)}
-        />
-      )}
       {isFindingOpen && waiting.length > 0 && (
         <MissingClips
           files={waiting}

@@ -1,4 +1,4 @@
-import { clamp, maxBy, mean, orderBy, range, sum } from 'lodash-es';
+import { chunk, clamp, maxBy, mean, orderBy, range, sum } from 'lodash-es';
 import { AudioBufferSink, type InputAudioTrack } from 'mediabunny';
 import type { Beats } from './types';
 
@@ -10,10 +10,6 @@ const LOOKS_PER_SECOND = 100;
 const BANDS = 32;
 const LOWEST = 30;
 const HIGHEST = 10_000;
-/** Below this is mostly the kick drum and the bass, which usually start a bar. */
-const DEEP = 150;
-/** A kick drum clicks first and gets deep right after. In looks. */
-const DEEP_REACH = 8;
 /** Songs this long are more likely something else, like a podcast. In seconds. */
 const LONGEST_SONG = 20 * 60;
 const SHORTEST_SONG = 5;
@@ -32,6 +28,76 @@ const EARLY = 0.003;
 /** How clear beats have to be: how much louder they start than everything else, and how evenly they repeat. */
 const CLEAR_ATTACK = 1.1;
 const CLEAR_REPEAT = 0.15;
+/** How sure it has to be which part of a beat is the beat. Everything else would cut beside it. */
+const CLEAR_PLACE = 0.85;
+
+/** Kick and bass, low drums, snare and voices, cymbals. Where each group ends, in Hz. */
+const GROUP_ENDS = [150, 700, 4000];
+const GROUPS = GROUP_ENDS.length + 1;
+/** Places inside a beat that are tried, and the ones where drums usually play. */
+const PLACES = 12;
+const STEPS = 4;
+/** An even row that hits this much of what the best beats hit means the tempo never changes. */
+const STEADY = 0.75;
+/** How many beats to try before the page gets a moment. */
+const ROWS_AT_ONCE = 10_000;
+/** How far the exact tempo can be from the first guess. */
+const TEMPO_REACH = 0.01;
+/**
+ * How much louder or quieter each group usually gets on each sixteenth of a bar, starting at its first beat.
+ * Three common ways to play drums, 16 rows each. Learned from 1,600 mixes of drum, bass and chord loops,
+ * where the beats were known.
+ */
+const BAR_PATTERNS = chunk([
+  [0.89, 0.26, 0.25, 0.9],
+  [-0.57, -0.24, 0.06, 0.05],
+  [-0.66, -0.01, 0.16, -0.02],
+  [0.54, 0, 0.61, -0.25],
+  [0.43, -0.56, 0.83, -0.05],
+  [0.38, -0.01, 0.28, -0.13],
+  [0.03, 0.12, 0.07, 0.55],
+  [0.22, -0.21, 0.46, 0.07],
+  [0.31, -0.08, -0.21, -0.24],
+  [-0.1, 0.4, 0.55, 0.2],
+  [0.33, 0.46, 0.62, 0.82],
+  [0.53, -0.04, 0.15, 0.53],
+  [-0.19, 0.59, 1.04, 0.13],
+  [-0.18, 0.06, -0.58, 0.27],
+  [-0.17, -0.1, -0.23, 0.47],
+  [0, -0.19, 0.04, 0.36],
+  [-0.09, 0.05, -0.18, -0.59],
+  [-0.01, -0.19, -0.26, -0.2],
+  [-0.35, -0.36, -0.58, -0.82],
+  [0.07, -0.13, -0.55, -0.48],
+  [-0.23, 0.16, 0.22, 0.06],
+  [-0.06, 0.2, 0.09, 0.17],
+  [-0.35, -0.21, -0.26, -0.23],
+  [-0.43, -0.21, -0.52, -0.52],
+  [-0.34, 0.02, -0.34, -0.63],
+  [-0.29, -0.22, -0.24, -0.19],
+  [-0.52, -0.36, -0.59, -0.75],
+  [-0.49, -0.14, -0.48, -0.44],
+  [-0.45, -0.31, -0.35, -0.36],
+  [-0.06, -0.02, -0.25, -0.26],
+  [-0.2, -0.19, -0.45, -0.7],
+  [0.14, 0.03, -0.27, -0.32],
+  [1.55, -0.08, 0.22, -0.19],
+  [-0.58, 0.17, -0.43, -0.1],
+  [-0.52, 0.34, 0.23, 0.41],
+  [-0.32, -0.19, 0.56, 0.35],
+  [-0.35, 0.63, 1.04, 0.81],
+  [-0.55, 0.48, -0.31, -0.26],
+  [0.19, -0.09, -0.13, 0.43],
+  [0.06, 0.4, -0.18, 0.1],
+  [0.01, -0.51, 0.3, 0.75],
+  [-0.09, 0.04, 0.02, 0.44],
+  [0.07, 0.1, 0.09, 0.32],
+  [0, 0.06, 0.25, 0.36],
+  [0.07, 0.45, 0.99, 0.21],
+  [0.31, 0.64, -0.75, 0.31],
+  [0.17, 0.36, 0, 0.28],
+  [-0.09, 0.31, -0.1, 0.16],
+], BEATS_PER_BAR * STEPS);
 /** The tempo comes from the middle of a song, which is quicker than all of it. In seconds. */
 const MIDDLE = 90;
 
@@ -70,10 +136,10 @@ export const splitSound = (real: Float32Array, imaginary: Float32Array): void =>
   }
 };
 
-/** How strongly new sounds begin at each moment, over all frequencies and only in the deep ones. */
+/** How strongly new sounds begin at each moment, over all frequencies and in each group of them. */
 interface Attacks {
   all: number[];
-  deep: number[];
+  groups: number[][];
   perSecond: number;
 }
 
@@ -86,9 +152,8 @@ class Listener {
   private readonly held = new Float32Array(WINDOW);
   private readonly real = new Float32Array(WINDOW);
   private readonly imaginary = new Float32Array(WINDOW);
-  private readonly deepest: number;
+  private readonly groupOf: number[];
   private before: Float32Array | null = null;
-  private beforeDeep = 0;
   private count = 0;
   private total = 0;
   private added = 0;
@@ -97,9 +162,9 @@ class Listener {
     this.every = Math.max(1, Math.round(rate / TARGET_RATE));
     const slower = rate / this.every;
     this.hop = Math.round(slower / LOOKS_PER_SECOND);
-    this.attacks = { all: [], deep: [], perSecond: slower / this.hop };
-    this.deepest = Math.ceil((DEEP * WINDOW) / slower);
+    this.attacks = { all: [], groups: range(GROUPS).map(() => []), perSecond: slower / this.hop };
     const highest = Math.min(HIGHEST, slower / 2);
+    this.groupOf = range(BANDS).map((band) => GROUP_ENDS.filter((end) => LOWEST * (highest / LOWEST) ** ((band + 0.5) / BANDS) >= end).length);
     this.edges = range(BANDS + 1).map((band) => Math.max(band + 1, Math.round((LOWEST * (highest / LOWEST) ** (band / BANDS) * WINDOW) / slower)));
   }
 
@@ -141,9 +206,7 @@ class Listener {
     const { before } = this;
     const louder = before ? levels.map((level, band) => Math.max(0, level - before[band])) : levels.fill(0);
     this.attacks.all.push(sum(louder) / BANDS);
-    const deep = Math.hypot(...this.real.subarray(1, this.deepest + 1), ...this.imaginary.subarray(1, this.deepest + 1));
-    this.attacks.deep.push(Math.max(0, deep - this.beforeDeep));
-    this.beforeDeep = deep;
+    this.attacks.groups.forEach((values, group) => values.push(mean(Array.from(louder).filter((_, band) => this.groupOf[band] === group))));
     this.before = levels;
   }
 }
@@ -243,13 +306,81 @@ export const NO_BEATS: Beats = { times: [], firstBar: 0, perMinute: 0, isClear: 
 
 /** The loudest moment around a look. */
 const listenAt = (values: ArrayLike<number>, look: number, reach = 2): number =>
-  Math.max(...range(look - 2, look + reach + 1).map((near) => values[near] ?? 0));
-
-/** How many of the likeliest tempos to follow through the whole song. */
-const TRIES = 8;
+  Math.max(...range(look - reach, look + reach + 1).map((near) => values[near] ?? 0));
 
 /** Lets the page do something else for a moment, so it never freezes. */
 const rest = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * One even row of beats for the whole song, when its tempo never changes. Following single attacks
+ * jumps between drums that are nearly as loud, and a row can't.
+ */
+const findRow = async (attacks: Float32Array, followed: number[], gap: number): Promise<number[] | undefined> => {
+  const from = followed[0];
+  const count = followed.length;
+  const fine = 1 / count;
+  const listen = (start: number, apart: number): number => {
+    let total = 0;
+    for (let index = 0; index < count; index += 1) {
+      const look = Math.round(start + index * apart);
+      total += Math.max(attacks[look - 1] ?? 0, attacks[look] ?? 0, attacks[look + 1] ?? 0);
+    }
+    return total / count;
+  };
+  let best = { start: from, apart: gap, level: 0 };
+  let heard = 0;
+  for (let apart = gap * (1 - TEMPO_REACH); apart <= gap * (1 + TEMPO_REACH); apart += fine) {
+    heard += count;
+    if (heard > ROWS_AT_ONCE) {
+      heard = 0;
+      await rest();
+    }
+    for (let start = from - gap / 2; start < from + gap / 2; start += 1) {
+      const level = listen(start, apart);
+      if (level > best.level) {
+        best = { start, apart, level };
+      }
+    }
+  }
+  const usual = mean(followed.map((beat) => listenAt(attacks, beat, 1)));
+  return best.level >= usual * STEADY ? range(count).map((index) => best.start + index * best.apart) : undefined;
+};
+
+/** A moment between two beats, also after the last one. */
+const goTo = (beats: number[], index: number, place: number): number => {
+  const last = beats.length - 1;
+  const gap = index < last ? beats[index + 1] - beats[index] : beats[last] - beats[last - 1];
+  return beats[index] + gap * place;
+};
+
+/**
+ * Evenly spaced moments can all sit between the beats, for example on every second hi-hat. Drums play
+ * nearly the same pattern in every bar, so this turns the bar until it fits, and says how sure that is.
+ */
+const findBar = (beats: number[], groups: Float32Array[]): { turn: number; sure: number } => {
+  const places = BEATS_PER_BAR * PLACES;
+  const levels = groups.map((values) => {
+    const totals = range(places).map((place) => {
+      const heard = range(Math.floor(place / PLACES), beats.length, BEATS_PER_BAR).map((index) => listenAt(values, Math.round(goTo(beats, index, (place % PLACES) / PLACES)), 1));
+      return Math.sqrt(mean(heard) || 0);
+    });
+    const usual = mean(totals) + 1e-3;
+    return totals.map((total) => total / usual - 1);
+  });
+  const scores = BAR_PATTERNS.map((steps) =>
+    range(places).map((turn) => sum(steps.flatMap((weights, step) => weights.map((weight, group) => weight * levels[group][(turn + (step * PLACES) / STEPS) % places])))),
+  );
+  const best = Math.max(...scores.flat());
+  const chances = range(places).map((turn) => sum(scores.map((pattern) => Math.exp(pattern[turn] - best))));
+  const all = sum(chances);
+  const perPlace = range(PLACES).map((place) => sum(range(BEATS_PER_BAR).map((beat) => chances[beat * PLACES + place])) / all);
+  const place = maxBy(range(PLACES), (index) => perPlace[index]) ?? 0;
+  const beat = maxBy(range(BEATS_PER_BAR), (index) => chances[index * PLACES + place]) ?? 0;
+  return { turn: beat * PLACES + place, sure: sum([-1, 0, 1].map((near) => perPlace[(place + near + PLACES) % PLACES])) };
+};
+
+/** How many of the likeliest tempos to follow through the whole song. */
+const TRIES = 8;
 
 /** Looks between two beats. */
 const findGap = async (attacks: Float32Array, perSecond: number): Promise<{ gap: number; repeat: number } | undefined> => {
@@ -275,7 +406,7 @@ const findGap = async (attacks: Float32Array, perSecond: number): Promise<{ gap:
   return maxBy(ways, 'score');
 };
 
-const describe = async ({ all, deep, perSecond }: Attacks, first: number): Promise<Beats> => {
+const describe = async ({ all, groups, perSecond }: Attacks, first: number): Promise<Beats> => {
   const attacks = even(all, perSecond);
   const reach = Math.round((MIDDLE * perSecond) / 2);
   const middle = Math.floor(attacks.length / 2);
@@ -284,14 +415,25 @@ const describe = async ({ all, deep, perSecond }: Attacks, first: number): Promi
     return NO_BEATS;
   }
   const { gap, repeat } = found;
-  const beats = follow(attacks, gap);
-  const attack = mean(beats.map((beat) => listenAt(attacks, beat)));
-  const bar = maxBy(range(BEATS_PER_BAR), (start) => mean(beats.filter((_, index) => index % BEATS_PER_BAR === start).map((beat) => listenAt(deep, beat, DEEP_REACH)))) ?? 0;
+  const followed = follow(attacks, gap);
+  if (followed.length <= BEATS_PER_BAR * 2) {
+    return NO_BEATS;
+  }
+  const attack = mean(followed.map((beat) => listenAt(attacks, beat)));
+  const row = await findRow(attacks, followed, gap);
+  const beats = row ?? followed;
+  const { turn, sure } = findBar(beats, groups.map((values) => even(values, perSecond)));
+  const place = (turn % PLACES) / PLACES;
+  // The closer way, so no beat gets lost at the start
+  const isBack = place > 0.5;
+  const moved = beats.map((beat, index) => (isBack ? beat - (goTo(beats, index, 1) - goTo(beats, index, place)) : goTo(beats, index, place)));
+  const times = moved.map((beat) => first + (row ? beat : sharpen(attacks, Math.round(beat))) / perSecond);
+  const early = times.filter((time) => time < 0).length;
   return {
-    times: beats.map((beat) => Math.max(0, first + sharpen(attacks, beat) / perSecond)),
-    firstBar: bar,
+    times: times.slice(early),
+    firstBar: (Math.floor(turn / PLACES) + (isBack ? 1 : 0) + BEATS_PER_BAR - (early % BEATS_PER_BAR)) % BEATS_PER_BAR,
     perMinute: Math.round((60 * perSecond) / gap),
-    isClear: beats.length > BEATS_PER_BAR * 2 && attack >= CLEAR_ATTACK && repeat >= CLEAR_REPEAT,
+    isClear: attack >= CLEAR_ATTACK && repeat >= CLEAR_REPEAT && sure >= CLEAR_PLACE,
   };
 };
 

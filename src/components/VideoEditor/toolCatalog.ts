@@ -39,7 +39,7 @@ export const TOOL_CATALOG: readonly CatalogTool[] = [
   { name: 'Split', icon: SquareSplitHorizontal, page: 'edit', needs: ['whole', 'clip', 'title', 'song', 'sound'], words: 'cut trim blade divide dividir cortar partir' },
   { name: 'Styles', labels: ['Styles', 'Style'], icon: Sparkles, page: 'edit', needs: ['whole'], isOptional: true, words: 'automatic template montage estilos automatico plantilla' },
   { name: 'Quick Pick', icon: Zap, page: 'edit', ...pro('whole'), isOptional: true, words: 'choose fast best parts seleccion rapida elegir rapido' },
-  { name: 'Beat', icon: Drum, page: 'edit', ...pro('whole', 'song'), isOptional: true, words: 'rhythm music tempo ritmo compas' },
+  { name: 'Tap your cuts', icon: Drum, page: 'edit', ...pro('whole', 'song'), isOptional: true, words: 'beat rhythm music tempo ritmo compas' },
   { name: 'Fades', icon: Moon, page: 'edit', ...pro('whole', 'song', 'sound'), words: 'black fade in out desvanecer negro' },
   { name: 'Stabilize', icon: Vibrate, page: 'edit', ...pro('clip', 'whole'), isOptional: true, words: 'shaky video steady smooth gyro estabilizar estable temblor movido' },
   { name: 'Sort clips', icon: ArrowDownWideNarrow, page: 'edit', needs: ['whole'], isOptional: true, words: 'order date name reversed arrange ordenar fecha nombre al reves' },

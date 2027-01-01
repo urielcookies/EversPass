@@ -1093,26 +1093,12 @@ export const es: Record<string, string> = {
   'Start the song': 'Empezar la canción',
   'Tap for the next clip': 'Toca para el siguiente clip',
   'Go on': 'Continuar',
-  'Beat': 'Ritmo',
   'Cut': 'Corte',
-  'Cut to the beat': 'Cortar al ritmo',
-  'Add some clips first, and then they can follow the song.': 'Primero agrega clips para que sigan la canción.',
-  'Add a song first. Then your cuts can follow its beat.': 'Primero agrega una canción. Después tus cortes pueden seguir su ritmo.',
   'Listening to your song': 'Escuchando tu canción',
-  "The beat isn't clear in this one, so it can't be matched by itself. Tapping works better here.":
-    'El ritmo de esta no es claro, así que no se puede seguir solo. Aquí funciona mejor tocar.',
   'How often to cut': 'Cada cuánto cortar',
-  'Keep my lengths': 'Mantener mis duraciones',
-  'Each cut moves to the closest beat': 'Cada corte va al golpe más cercano',
   'Slow': 'Lento',
   'Medium': 'Medio',
   'Fast': 'Rápido',
-  '8 beats a clip': '8 golpes por clip',
-  '4 beats a clip': '4 golpes por clip',
-  '2 beats a clip': '2 golpes por clip',
-  'Match the beat': 'Seguir el ritmo',
-  '{count} beats a minute': '{count} golpes por minuto',
-  'Tap your own cuts': 'Marcar mis propios cortes',
   'Add some clips first.': 'Primero agrega clips.',
   'The parts you kept are on the timeline. Undo brings the whole clips back.':
     'Las partes que guardaste están en la línea de tiempo. Deshacer regresa los clips completos.',
@@ -1120,7 +1106,6 @@ export const es: Record<string, string> = {
   "Your clips weren't long enough for every cut. Add more clips to fill the rest.":
     'Tus clips no alcanzaron para todos los cortes. Agrega más clips para llenar el resto.',
   'Your clips follow your taps now.': 'Tus clips ya siguen tus toques.',
-  'Your cuts are on the beat now.': 'Tus cortes ya están al ritmo.',
   'A style puts your clips together with the song. You can change everything afterward.':
     'Un estilo une tus clips con la canción. Después puedes cambiar todo.',
   'A style puts your clips together. Add a song first and it follows the beat too.':

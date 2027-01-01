@@ -1,6 +1,6 @@
-import { findLast, maxBy, minBy, pick, range } from 'lodash-es';
+import { maxBy, minBy, pick, range } from 'lodash-es';
 import { shiftPoints } from './moves';
-import { getLongest, getMediaLength, getSpan, getTrack, getVideoClips, MIN_DURATION, setVideos, withDuration, type VideoPart } from './timeline';
+import { getSpan, getTrack, MIN_DURATION, setVideos, withDuration, type VideoPart } from './timeline';
 import { toTicks, type Media, type Timeline } from './types';
 
 type MediaById = Record<string, Media | undefined>;
@@ -14,11 +14,6 @@ export interface BeatMark {
 
 const BEATS_PER_BAR = 4;
 export const startsBar = ({ count }: BeatMark): boolean => count % BEATS_PER_BAR === 0;
-
-/** Keep moves the cuts there are. The others give every clip the same number of beats. */
-export const PACES = ['keep', 'slow', 'medium', 'fast'] as const;
-export type Pace = (typeof PACES)[number];
-const BEATS_PER_CLIP: Record<Exclude<Pace, 'keep'>, number> = { slow: 8, medium: 4, fast: 2 };
 
 /** Shorter than this, a clip is only a flash. */
 const SHORTEST_CLIP = Math.max(MIN_DURATION, toTicks(0.25));
@@ -39,34 +34,6 @@ export const getBeatMarks = (timeline: Timeline, byId: MediaById): BeatMark[] =>
     from = Math.max(from, start + duration);
     return marks;
   });
-};
-
-/** Moves every cut to a beat. Clips keep their order and where they begin, and never get longer than their file. */
-export const matchCuts = (timeline: Timeline, marks: BeatMark[], byId: MediaById, pace: Pace): Timeline => {
-  const beats = pace === 'keep' ? 1 : BEATS_PER_CLIP[pace];
-  const wanted = marks.filter(({ count }) => count % beats === 0);
-  let start = 0;
-  let previous = 0;
-  const parts = getVideoClips(timeline).map((clip): VideoPart => {
-    const longest = getLongest(clip, getMediaLength(byId[clip.mediaId])) || clip.duration;
-    const fits = ({ time }: BeatMark) => time >= start + SHORTEST_CLIP && time <= start + longest;
-    const usual = start + (pace === 'keep' ? clip.duration : previous || clip.duration);
-    const end =
-      pace === 'keep'
-        ? minBy(wanted.filter(fits), ({ time }) => Math.abs(time - (clip.start + clip.duration)))
-        : // The next one can come right away when a clip begins just before it
-          (wanted.find((mark) => fits(mark) && mark.time - start >= getTypicalGap(marks) * beats * 0.6) ?? findLast(marks, fits));
-    const duration = end ? end.time - start : Math.min(longest, usual - start);
-    start += duration;
-    previous = duration;
-    return withDuration(clip, duration);
-  });
-  return setVideos(timeline, parts);
-};
-
-const getTypicalGap = (marks: BeatMark[]): number => {
-  const gaps = range(1, Math.min(marks.length, 9)).map((index) => marks[index].time - marks[index - 1].time);
-  return gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)] ?? 0;
 };
 
 /** Moves taps to the beats they were meant for. */
