@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { cutParts, findSilences, getPartsToHear, getSoundFiles, hasOwnSound } from '../src/lib/videoEditor/silences';
 import { addEffect, addLayer, addMedia, addTitle, createReel, getEnd, getLength, getMediaTime, getVideoClips, updateTrack } from '../src/lib/videoEditor/timeline';
 import { PEAKS_PER_SECOND, toSeconds, toTicks, type Clip, type Media } from '../src/lib/videoEditor/types';
-import { expect, getFile, test } from './site';
+import { expect, getFile, openGroup, test } from './site';
 
 /** How loud a file is: someone talks in these parts, in seconds, and the room is a little noisy. */
 const makePeaks = (seconds: number, talking: [number, number][], noise = 4): Uint8Array =>
@@ -180,7 +180,7 @@ test('the window shows what goes, cuts it in one step, and undo brings it back',
   await input.setInputFiles(makeVoice());
   await expect(getClips(page, 'voice.wav')).toHaveCount(1);
   await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.locator('[data-tool-panel]').getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name: 'Cut', exact: true }).click();
+  await openGroup(page, 'Cut');
   await page.getByRole('button', { name: 'Cut silences', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Cut silences' });
   await dialog.getByRole('button', { name: 'voice', exact: true }).click();

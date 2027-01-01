@@ -129,6 +129,7 @@ export const describeChange = (before: Timeline, after: Timeline): string => {
     ['Song volume', before.songUnder !== after.songUnder],
     ['Fades', before.fadeIn !== after.fadeIn || before.fadeOut !== after.fadeOut],
     ['Shape', before.shape !== after.shape],
+    ['Frames per second', before.frameRate !== after.frameRate],
     ['Style', isStyled],
   ];
   return whole.find(([, isChanged]) => isChanged)?.[0] ?? 'Tracks';

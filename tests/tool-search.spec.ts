@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, getFile, test } from './site';
+import { expect, getFile, openGroup, test } from './site';
 
 const makeVideo = async (page: Page, address = '/video-editor', make = /^Make a video/, shape = 'Landscape'): Promise<void> => {
   await page.goto(address);
@@ -56,7 +56,7 @@ test('a tool that is off is gone from the buttons, and the search turns it on ag
     if (await clear.isVisible()) {
       await clear.click();
     }
-    await page.locator('[data-tool-panel]').getByRole('button', { name: 'Effects', exact: true }).click();
+    await openGroup(page, 'Effects');
     await expect(button).toBeVisible();
   }
   await page.getByRole('button', { name: 'Find a tool' }).click();

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
-import { expect, getFile, test } from './site';
+import { expect, getFile, openGroup, test } from './site';
 
 const start = async (page: Page, address = '/video-editor', title = 'Video Editor'): Promise<void> => {
   await page.goto(address);
@@ -9,9 +9,6 @@ const start = async (page: Page, address = '/video-editor', title = 'Video Edito
 
 /** A clip that was moved or removed leaves a fading copy behind for a moment, which doesn't count. */
 const getClips = (page: Page, name: string) => page.getByRole('region', { name: 'Timeline' }).locator(`[aria-label^="${name},"]:not([data-leaving])`);
-
-/** The tools of the pro mode are in groups, and only one shows. */
-const openGroup = (page: Page, name: string) => page.locator('[data-tool-panel]').getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name, exact: true }).click();
 
 const openTab = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name, exact: true }).click();

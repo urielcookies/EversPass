@@ -437,7 +437,7 @@ export const NumberField = ({ label, value, min, max, unit, why, onChange }: Num
 export const TRAY_ROW = 'flex items-center gap-3 [[data-tool-panel]_&]:flex-col [[data-tool-panel]_&]:items-stretch';
 
 export const Section = ({ title, part, children }: { title: string; /** To find it again. */ part?: string; children: ReactNode }) => (
-  <section data-part={part} className="space-y-3 border-b border-slate-200 px-4 py-4 last:border-0 dark:border-slate-800 [[data-tool-values]_&]:border-0 [[data-tool-values]_&]:px-0 [[data-tool-values]_&]:py-1.5 [[data-tool-values]_&]:[&>h3+*]:!mt-0">
+  <section data-part={part} className="space-y-3 border-b border-slate-200 px-4 py-4 last:border-0 dark:border-slate-800 [[data-wide-color]_&]:space-y-2 [[data-wide-color]_&]:py-2.5 [[data-tool-values]_&]:border-0 [[data-tool-values]_&]:px-0 [[data-tool-values]_&]:py-1.5 [[data-tool-values]_&]:[&>h3+*]:!mt-0">
     <h3 className="text-sm font-bold [[data-tool-values]_&]:hidden">{title}</h3>
     {children}
   </section>

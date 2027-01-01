@@ -44,7 +44,7 @@ const Scope = ({ getCanvas }: { getCanvas: () => HTMLCanvasElement | null }) => 
 
   return (
     <div className="relative">
-      <canvas ref={graphRef} width={COLUMNS} height={HEIGHT} role="img" aria-label={t('How bright each part of the picture is')} className="h-28 w-full rounded bg-black" />
+      <canvas ref={graphRef} width={COLUMNS} height={HEIGHT} role="img" aria-label={t('How bright each part of the picture is')} className="h-28 w-full rounded bg-black [[data-wide-color]_&]:h-[5.5rem]" />
       <div aria-hidden className="pointer-events-none absolute inset-0 flex flex-col justify-between px-1 py-0.5 text-[10px] leading-none text-white/60">
         <span>100</span>
         <span>50</span>

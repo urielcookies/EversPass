@@ -112,7 +112,7 @@ import {
   type NewClip,
   type VideoPart,
 } from '@/lib/videoEditor/timeline';
-import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Cutout, type Media, type Timeline, type VideoProject, type Shape } from '@/lib/videoEditor/types';
+import { isSongFile, SHAPE_RATIOS, TICKS_PER_SECOND, toSeconds, toTicks, type Clip, type Cutout, type Media, type Timeline, type VideoRate, type VideoProject, type Shape } from '@/lib/videoEditor/types';
 import { isFullForTurning, releaseScreen, turnScreen, type Way } from '@/lib/videoEditor/turnScreen';
 import { FIRST_TIME, mustStopOffline } from '@/lib/offline';
 import { getFollowReadiness } from '@/lib/videoEditor/readiness';
@@ -137,6 +137,7 @@ import { AtRedLine, PathDrawer, WhileShown } from './MoveTools';
 import LineSwitch from './LineSwitch';
 import MediaDialog from './MediaDialog';
 import MediaList, { listShown } from './MediaPanel';
+import FrameRateRows from './FrameRateRows';
 import MissingClips from './MissingClips';
 import ModeSwitch from './ModeSwitch';
 import QuickPick from './QuickPick';
@@ -301,6 +302,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
   const isSideways = useMediaQuery(SIDEWAYS);
   const isNarrow = useMediaQuery('(max-width: 899px)');
   const isCompact = isNarrow || isSideways;
+  const isRoomy = useMediaQuery('(min-width: 1200px)');
   const canTurn = useMediaQuery('(pointer: coarse)');
   const fullScreen = useFullScreen();
   const { timeline, before, after, canUndo, canRedo, change, endStep, undo, redo } = useTimelineHistory(project.timeline);
@@ -1738,6 +1740,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     start: lastView,
     writesOnVideo: isSideways,
     hasValues: !isCompact && !isSimple,
+    isRoomy,
     byId,
     selected,
     player,
@@ -1906,6 +1909,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     }
   }, [askedTool, editTools.page, editTools.tools]);
   const tabs = { page: editTools.page, canExport: length > 0 && progress === null, onTab: pressTab };
+  const changeFrameRate = (frameRate: VideoRate | undefined) => change((current) => ({ ...current, frameRate }));
   const { openSearch, openChoice, searchDialog } = useToolSearch({
     timeline,
     byId,
@@ -1916,6 +1920,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
     // In the simple mode it's only above the timeline
     tools: [...editTools.allTools, { label: 'Split', icon: SquareSplitHorizontal, onClick: split, isDisabled: isEmpty }],
     canExport: tabs.canExport,
+    videoRows: <FrameRateRows timeline={timeline} getMedia={getOpen} onChange={changeFrameRate} />,
     getTime,
     onSeek: (time) => player?.seek(time),
     onSelect: select,
@@ -2305,7 +2310,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           isGuideWide && 'col-start-1 row-start-2',
           !isBare && !isUpright && 'col-start-2 row-start-2',
           !isBare && isSideways && (areTabsHidden ? 'grid-cols-[minmax(0,1fr)_23rem]' : 'grid-cols-[minmax(0,1fr)_21rem]'),
-          !isBare && !isCompact && !isPanelHidden && (editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
+          !isBare && !isCompact && !isPanelHidden && (editTools.hasWideColor ? 'grid-cols-[17rem_minmax(0,1fr)_20.5rem]' : editTools.values ? 'grid-cols-[17rem_minmax(0,1fr)_18rem]' : 'grid-cols-[17rem_minmax(0,1fr)]'),
         )}
       >
         {!isCompact && !isBare && !isWideMedia && !isPanelHidden && sidePanel}
@@ -2481,7 +2486,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           </div>
         </div>
         {editTools.values && !isBare && !isPanelHidden && (
-          <aside data-video-values aria-label={t('Every value')} inert={isWideMedia} onScroll={editTools.onValuesScroll} className={cn('min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800', editTools.page !== 'media' && "after:block after:h-[calc(100%-7rem)] after:content-['']", isWideMedia && 'col-start-3 row-start-1')}>
+          <aside data-video-values data-wide-color={editTools.hasWideColor || undefined} aria-label={t('Every value')} inert={isWideMedia} onScroll={editTools.onValuesScroll} className={cn('min-h-0 overflow-y-auto border-l border-slate-200 [scrollbar-width:thin] dark:border-slate-800', (editTools.page === 'edit' || (editTools.page === 'color' && selected)) && "after:block after:h-[calc(100%-7rem)] after:content-['']", isWideMedia && 'col-start-3 row-start-1')}>
             {editTools.values}
           </aside>
         )}
@@ -2659,6 +2664,7 @@ const EditorScreen = ({ project, firstFiles, isGuided, onGuideLeave, onGuideEnd,
           byId={byId}
           getMedia={getOpen}
           isSimple={isSimple}
+          onRateChange={changeFrameRate}
           onSaveProject={() => {
             setIsExportOpen(false);
             setToSave({ project: { ...project, name, timeline }, media });

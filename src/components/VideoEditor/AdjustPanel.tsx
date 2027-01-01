@@ -76,6 +76,8 @@ export const GradeWheels = ({ grade, onChange, onDone }: GradeProps) => {
 
 export const GradeCurves = ({ grade, onChange, onDone }: GradeProps) => <CurveEditor curves={grade.curves} onChange={(curves) => onChange({ curves }, 'curves')} onDone={onDone} />;
 
+export const GradeWideCurves = ({ grade, onChange, onDone }: GradeProps) => <CurveEditor isWide curves={grade.curves} onChange={(curves) => onChange({ curves }, 'curves')} onDone={onDone} />;
+
 /** Opens more of the same, under the values. */
 export const MoreButton = ({ label, icon: Icon, onClick, isDisabled }: { label: string; icon: LucideIcon; onClick: () => void; isDisabled?: boolean }) => {
   const { t } = usePageText();

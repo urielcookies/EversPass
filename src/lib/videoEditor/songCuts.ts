@@ -6,7 +6,7 @@ import { toTicks, type Clip, type Timeline } from './types';
 
 /** Both sides of a join play together for this long. In ticks. */
 const BLEND = toTicks(0.05);
-const FADE_OUT = toTicks(2);
+export const FADE_OUT = toTicks(2);
 
 /** Every piece of one song, in order. A song that was made shorter has more than one. */
 export const getSongPieces = (timeline: Timeline, songId: string): Clip[] => {

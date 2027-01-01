@@ -70,6 +70,8 @@ interface InspectorProps {
   /** Where the video shows, to draw a graph of its light. */
   getCanvas: () => HTMLCanvasElement | null;
   parts: readonly ValuePart[];
+  /** The wheels and the curves, where there's room for them. */
+  gradeValues: ReactNode;
 }
 
 /** Something always has to be left of the picture. */
@@ -77,7 +79,7 @@ const MOST_CROP = 0.95;
 /** In seconds. The slider only goes to 20, where it's still easy to aim. */
 const LONGEST_FREEZE = 600;
 /** What shows with the color tools. Everything else belongs to the editing tools. */
-const COLOR_PARTS = ['graph', 'copy', 'steps'] as const;
+const COLOR_PARTS = ['graph', 'wheels', 'curves', 'copy', 'steps'] as const;
 const EDIT_PARTS = ['title', 'speed', 'freeze', 'moment', 'transition', 'position', 'place', 'crop', 'fades', 'blur', 'zoom', 'movement', 'effect', 'steady', 'keep', 'sound', 'video-fades', 'preview'] as const;
 export type ValuePart = (typeof COLOR_PARTS)[number] | (typeof EDIT_PARTS)[number];
 export const VALUE_PAGES: Record<'edit' | 'color', readonly ValuePart[]> = { edit: EDIT_PARTS, color: COLOR_PARTS };
@@ -110,7 +112,7 @@ const LONGER_THAN_CLIP = "It can't be longer than the clip, {count} seconds.";
 const toTime = (value: number): string => `${value.toFixed(1)}s`;
 
 /** Every value there is, for the mode that shows everything. */
-const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, isFollowingAway, color, improve, onSeparate, onPickPart, onAddEffect, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, zoomFrames, getCanvas, parts }: InspectorProps) => {
+const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitle, onBehind, onKeep, isFollowingAway, color, improve, onSeparate, onPickPart, onAddEffect, speeds, onBeatRamp, onMoment, onMomentDone, time, getTime, onSeek, onMove, zoomFrames, getCanvas, parts, gradeValues }: InspectorProps) => {
   const shows = (part: ValuePart) => parts.includes(part);
   const { t } = usePageText();
   const preview = useStore($preview);
@@ -346,6 +348,7 @@ const Inspector = ({ timeline, clip, media, isMain, onChange, onDone, onEditTitl
       )}
       {hasPicture && media && (
         <ColorPanel
+          gradeValues={gradeValues}
           timeline={timeline}
           clip={clip}
           media={media}

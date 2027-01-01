@@ -1,18 +1,19 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { useStore } from '@nanostores/react';
 import { uniqWith } from 'lodash-es';
 import { ChartSpline, Crosshair, FolderOpen, Images, ListOrdered, PaintRoller, Palette, SendToBack, SlidersHorizontal, Spline, SquareDashedMousePointer } from 'lucide-react';
 import { usePageText } from '@/i18n/usePageText';
 import { changeSteps, changeThingStep, isSameThing } from '@/lib/videoEditor/colorSteps';
+import { prefersLessMotion } from '@/lib/preferences';
 import { cleanGrade } from '@/lib/videoEditor/grade';
 import { changeClipGrade, changeWholeGrade, readClipGrade, readWholeGrade } from '@/lib/videoEditor/quickGrade';
 import { changeClip, createId, getVideoClips, VIDEO_TRACK_ID } from '@/lib/videoEditor/timeline';
 import { $hiddenTools } from '@/lib/videoEditor/toolChoice';
 import type { Clip, ColorStep, Grade, Media, StepArea, Timeline } from '@/lib/videoEditor/types';
-import { GradeCurves, GradeDials, GradeWheels, MoreButton, MoreRow } from './AdjustPanel';
+import { GradeCurves, GradeDials, GradeWheels, GradeWideCurves, MoreButton, MoreRow } from './AdjustPanel';
 import ColorChange, { $colorPick } from './ColorChange';
 import ColorSteps, { $chosenStep } from './ColorSteps';
-import type { Tool } from './controls';
+import { Section, type Tool } from './controls';
 import { AtRedLine } from './MoveTools';
 import { PartOverlay, PartPanel, PartValues, type PartSide, type PartTap } from './PartTool';
 import Scope from './Scope';
@@ -35,6 +36,8 @@ interface WorkMenuOptions {
   isOther: boolean;
   /** There are buttons for these above the timeline already. */
   hasBar: boolean;
+  /** The graph, the wheels and the curves show next to the video all the time. */
+  hasWideColor: boolean;
   splitTool: Tool;
   deleteTool: Tool;
   editGroups: Record<'whole' | 'clip', WorkGroup[]>;
@@ -53,7 +56,7 @@ interface WorkMenuOptions {
   onTab: (page: ToolPage) => void;
   closeTrays: () => void;
   /** These show next to the video on a computer. */
-  onColorPart: (part: 'graph' | 'steps') => void;
+  onColorPart: (part: 'graph' | 'wheels' | 'curves' | 'steps') => void;
   /** Missing where this device can't follow anything. */
   onThing?: (tap?: PartTap) => void;
   onKeep?: (tap?: PartTap) => void;
@@ -67,7 +70,7 @@ interface WorkMenuOptions {
 
 /** The menus of Edit and Color in the pro mode. */
 export const useWorkMenu = (options: WorkMenuOptions) => {
-  const { isPro, page, timeline, byId, target, isOther, hasBar, splitTool, deleteTool, editGroups, color, getTime, subscribeTime, isPlaying, change, endStep, onClip, onSelect, closeTrays, isFollowingAway } = options;
+  const { isPro, page, timeline, byId, target, isOther, hasBar, hasWideColor, splitTool, deleteTool, editGroups, color, getTime, subscribeTime, isPlaying, change, endStep, onClip, onSelect, closeTrays, isFollowingAway } = options;
   const { t } = usePageText();
   const hidden = useStore($hiddenTools);
   const isShown = ({ label, name = label }: Tool) => !hidden.includes(name);
@@ -89,7 +92,13 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
   const isEdit = page === 'edit';
   const isEmpty = getVideoClips(timeline).length === 0;
   const place = isEdit ? `edit ${scope}` : 'color';
-  const openGroup = (name: string, at = place) => setGroups((current) => ({ ...current, [at]: name }));
+  const openGroup = (name: string, at = place) => {
+    setGroups((current) => ({ ...current, [at]: name }));
+    if (hasBar) {
+      // It may only be there after this
+      window.setTimeout(() => document.querySelector(`[data-stacked] [data-group="${name}"]`)?.scrollIntoView({ block: 'nearest', behavior: prefersLessMotion() ? 'auto' : 'smooth' }), 60);
+    }
+  };
 
   const chooseScope = (next: WorkScope) => {
     if (next === scope) {
@@ -108,7 +117,7 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
 
   const saveGrade = (values: Partial<Grade>, group: string) =>
     target ? change((current) => changeClip(current, target.id, (now) => changeClipGrade(now, getTime(), values)), `grade-${group}-${target.id}`) : change((current) => changeWholeGrade(current, values), `grade-${group}`);
-  const withGrade = (Part: typeof GradeWheels | typeof GradeDials) =>
+  const withGrade = (Part: (props: ComponentProps<typeof GradeWheels>) => ReactNode) =>
     target ? (
       <AtRedLine clip={target} isPlaying={isPlaying} getTime={getTime} subscribeTime={subscribeTime}>
         {(held) => <Part grade={readClipGrade(held)} onChange={saveGrade} onDone={endStep} />}
@@ -130,7 +139,11 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
   };
   const sheetOf = target?.id ?? '';
   const openSheet = (name: Sheet) => {
-    if (target && (name === 'graph' || name === 'steps')) {
+    if (hasWideColor && name !== 'steps') {
+      // A thing has only its own values, so the ones of the clip come back first
+      setPart(null);
+      window.setTimeout(() => options.onColorPart(name), 60);
+    } else if (target && (name === 'graph' || name === 'steps')) {
       options.onColorPart(name);
     } else {
       setSheet({ name, of: sheetOf });
@@ -152,7 +165,7 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
         <>
           {isEmpty ? null : withGrade(GradeDials)}
           <MoreRow>
-            {adjustTools.filter(isShown).map((tool) => (
+            {adjustTools.filter((tool) => isShown(tool) && (!hasWideColor || tool.name === 'Color steps')).map((tool) => (
               <MoreButton key={tool.label} {...tool} />
             ))}
           </MoreRow>
@@ -292,10 +305,32 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
       group={groups[place] ?? ''}
       onGroup={openGroup}
       isNumbered={!isEdit}
+      isStacked={hasBar}
       actions={isEdit ? (hasBar ? [] : [splitTool, ...(target ? [deleteTool] : [])]) : [beforeTool, resetTool]}
     >
       {isPart && (chosenStep ? getPartValues(target, chosenStep) : <PartPanel isTapped={isEdit && tap !== null} onAgain={() => setPart({ clipId: part.clipId, tap: null })} tools={partTools.filter(isShown)} chosen={chosenTools} />)}
     </WorkPanel>
+  );
+  const gradeValues = hasWideColor && !isPart && (
+    <>
+      <Section part="wheels" title={t('Color wheels')}>
+        {withGrade(GradeWheels)}
+      </Section>
+      <Section part="curves" title={t('Curves')}>
+        {withGrade(GradeWideCurves)}
+      </Section>
+    </>
+  );
+  /** Next to the video while no clip is selected. */
+  const wholeValues = (
+    <>
+      {!hidden.includes('Light graph') && (
+        <Section part="graph" title={t('Light graph')}>
+          <Scope getCanvas={options.getCanvas} />
+        </Section>
+      )}
+      {gradeValues}
+    </>
   );
   const isUsed = isPro && page !== 'media' && !(isEdit && isOther);
 
@@ -325,6 +360,8 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
   return {
     isUsed,
     isPart,
+    gradeValues,
+    wholeValues,
     panel: isUsed ? panel : null,
     tray,
     closeTray: () => setSheet(null),

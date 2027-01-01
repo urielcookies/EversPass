@@ -31,10 +31,11 @@ interface ColorPanelProps {
   onDone: () => void;
   getCanvas: () => HTMLCanvasElement | null;
   shows: (part: ValuePart) => boolean;
+  gradeValues: ReactNode;
 }
 
 /** All the color work on one clip, in the order it happens. */
-const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeTimeline, getTime, onChangeAll, getKeyButton, onDone, getCanvas, shows }: ColorPanelProps) => {
+const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeTimeline, getTime, onChangeAll, getKeyButton, onDone, getCanvas, shows, gradeValues }: ColorPanelProps) => {
   const { t } = usePageText();
   const copied = useStore($copied);
   const grade = clip.grade ?? {};
@@ -42,32 +43,33 @@ const ColorPanel = ({ timeline, clip, media, tools, onChange, onChangeTimeline, 
 
   return (
     <>
-      {(shows('graph') || shows('copy')) && (
-        <Section part="graph" title={t('Color')}>
-          {shows('graph') && <Scope getCanvas={getCanvas} />}
-          {shows('copy') && (
-            <>
-              {tools.openEvenOut && (
-                <Button variant="secondary-cta" className="h-10 w-full" disabled={tools.isWorking} onClick={tools.openEvenOut}>
-                  <Equal />
-                  {t('Even out clips')}
-                </Button>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" onClick={() => $copied.set({ camera: clip.camera, look: clip.look, grade: clip.grade, steps: clip.steps?.filter(({ only }) => !only) })}>
-                  <Copy />
-                  {t('Copy color')}
-                </Button>
-                <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChange({ ...copied, keys: withoutKeys(clip) }, 'paste')}>
-                  <ClipboardPaste />
-                  {t('Paste color')}
-                </Button>
-                <Button variant="secondary-cta" className="col-span-2 h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChangeAll(copied)}>
-                  {t('Paste on all')}
-                </Button>
-              </div>
-            </>
+      {shows('graph') && (
+        <Section part="graph" title={t('Light graph')}>
+          <Scope getCanvas={getCanvas} />
+        </Section>
+      )}
+      {gradeValues}
+      {shows('copy') && (
+        <Section part="copy" title={t('Copy color')}>
+          {tools.openEvenOut && (
+            <Button variant="secondary-cta" className="h-10 w-full" disabled={tools.isWorking} onClick={tools.openEvenOut}>
+              <Equal />
+              {t('Even out clips')}
+            </Button>
           )}
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary-cta" className="h-10 min-w-0 px-2" onClick={() => $copied.set({ camera: clip.camera, look: clip.look, grade: clip.grade, steps: clip.steps?.filter(({ only }) => !only) })}>
+              <Copy />
+              {t('Copy color')}
+            </Button>
+            <Button variant="secondary-cta" className="h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChange({ ...copied, keys: withoutKeys(clip) }, 'paste')}>
+              <ClipboardPaste />
+              {t('Paste color')}
+            </Button>
+            <Button variant="secondary-cta" className="col-span-2 h-10 min-w-0 px-2" disabled={!copied} onClick={() => copied && onChangeAll(copied)}>
+              {t('Paste on all')}
+            </Button>
+          </div>
         </Section>
       )}
       {shows('steps') && <ColorSteps timeline={timeline} clip={clip} media={media} tools={tools} onChange={onChangeTimeline} onDone={onDone} getTime={getTime} getKeyButton={getKeyButton} />}

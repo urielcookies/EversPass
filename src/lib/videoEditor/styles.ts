@@ -278,13 +278,19 @@ const placeShots = (sources: VideoPart[], byId: MediaById, style: VideoStyle, so
 /** The shortest a clip gets to make room for another one. */
 export const getShortest = (duration: number, beat: number): number => Math.min(duration, beat);
 
+/** How much of its file a clip could show. */
+const getRoom = (part: VideoPart, sources: VideoPart[], byId: MediaById): number =>
+  byId[part.mediaId]?.kind === 'picture' || part.isFrozen ? Infinity : (sources.find(({ mediaId, offset }) => mediaId === part.mediaId && offset <= part.offset) ?? part).duration;
+
+type CutPlaces = Pick<Song, 'marks' | 'gap'>;
+
 /** Gives some clips the length someone chose. The others keep their share of the rest, so the video stays as long as it was. */
-const shareTime = (parts: VideoPart[], sources: VideoPart[], byId: MediaById, lengths: [string, number][], song: Pick<Song, 'marks' | 'gap'>, total = sumBy(parts, 'duration')): VideoPart[] => {
+const shareTime = (parts: VideoPart[], sources: VideoPart[], byId: MediaById, lengths: [string, number][], song: CutPlaces, total = sumBy(parts, 'duration')): VideoPart[] => {
   const { marks, gap } = song;
   const wanted = new Map(lengths);
   const items = parts.map((part) => {
     const source = sources.find(({ mediaId, offset }) => mediaId === part.mediaId && offset <= part.offset) ?? part;
-    const room = byId[part.mediaId]?.kind === 'picture' || part.isFrozen ? Infinity : source.duration;
+    const room = getRoom(part, sources, byId);
     const chosen = wanted.get(part.mediaId);
     const fixed = chosen === undefined ? null : clamp(chosen, getShortest(part.duration, gap), room);
     return { source, room, shortest: fixed ?? getShortest(part.duration, gap), longest: fixed ?? room };
@@ -318,6 +324,71 @@ const shareTime = (parts: VideoPart[], sources: VideoPart[], byId: MediaById, le
     const last = room === Infinity ? part.offset : source.offset + Math.max(0, room - duration) * getSpeed(part);
     return { ...part, duration, offset: Math.round(clamp(part.offset, source.offset, Math.max(source.offset, last))) };
   });
+};
+
+/** No clip should play longer than this many times another one. */
+const MOST_UNEVEN = 3;
+/** Cuts go to a beat afterward, which can make lengths a little more uneven again. */
+const UNEVEN_TRIES = [3, 2.6, 2.2, 1.8, 1.4];
+const MOST_OF_IT = 0.7;
+/** How many more or fewer clips than the style wanted can come before the song takes off. */
+const TAKE_OFF_REACH = 3;
+
+/** How many times as long as the shortest clip the longest one is. Clips that play most of what they have can't get much longer. */
+const getUneven = (parts: VideoPart[], rooms: number[]): number => {
+  const couldGrow = parts.filter(({ duration }, index) => duration < rooms[index] * MOST_OF_IT);
+  return couldGrow.length > 0 ? Math.max(...parts.map(({ duration }) => duration)) / Math.min(...couldGrow.map(({ duration }) => duration)) : 1;
+};
+
+/** Takes time from the longest clips and gives it to the shortest, until they fill this much time. */
+const shareEvenly = (parts: VideoPart[], sources: VideoPart[], byId: MediaById, cuts: CutPlaces, total: number): VideoPart[] => {
+  const rooms = parts.map((part) => getRoom(part, sources, byId));
+  const scale = total / sumBy(parts, 'duration');
+  const tries = UNEVEN_TRIES.map((times) => {
+    const getDurations = (shortest: number) => parts.map(({ duration }, index) => Math.min(clamp(duration * scale, shortest, shortest * times), rooms[index]));
+    let [low, high] = [0, total];
+    range(40).forEach(() => {
+      const middle = (low + high) / 2;
+      if (sum(getDurations(middle)) < total) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    });
+    const durations = getDurations(high);
+    const evened = shareTime(parts.map((part, index) => ({ ...part, duration: durations[index] })), sources, byId, [], cuts, total);
+    return { evened, uneven: getUneven(evened, rooms) };
+  });
+  return (tries.find(({ uneven }) => uneven <= MOST_UNEVEN) ?? minBy(tries, 'uneven'))?.evened ?? parts;
+};
+
+/** No clip is a flash next to a very long one, and one begins where the song takes off when the clips are long enough for that. */
+const evenOut = (parts: VideoPart[], sources: VideoPart[], byId: MediaById, { marks, gap, start }: Song): VideoPart[] => {
+  const total = sumBy(parts, 'duration');
+  const rooms = parts.map((part) => getRoom(part, sources, byId));
+  const isEven = getUneven(parts, rooms) <= MOST_UNEVEN;
+  const starts = parts.map((_, index) => sumBy(parts.slice(0, index), 'duration'));
+  const isInside = start !== null && start > gap && start < total - gap;
+  if (isEven && (!isInside || starts.some((time) => Math.abs(time - start) < gap / 2))) {
+    return parts;
+  }
+  if (!isInside) {
+    return shareEvenly(parts, sources, byId, { marks, gap }, total);
+  }
+  const before = starts.filter((time) => time < start).length;
+  const later = marks.map(({ time, count }) => ({ time: time - start, count })).filter(({ time }) => time > 0);
+  const ways = range(Math.max(1, before - TAKE_OFF_REACH), Math.min(parts.length, before + TAKE_OFF_REACH + 1))
+    .filter((count) => sum(rooms.slice(0, count)) >= start && sum(rooms.slice(count)) >= total - start)
+    .map((count) => {
+      const [first, ...others] = shareEvenly(parts.slice(count), sources, byId, { marks: later, gap }, total - start);
+      const evened = [...shareEvenly(parts.slice(0, count), sources, byId, { marks, gap }, start), { ...first, dissolve: undefined }, ...others];
+      return { evened, uneven: getUneven(evened, rooms) };
+    });
+  const best = minBy(ways, 'uneven');
+  if (best && best.uneven <= MOST_UNEVEN) {
+    return best.evened;
+  }
+  return isEven ? parts : shareEvenly(parts, sources, byId, { marks, gap }, total);
 };
 
 /** Shots as long as the style wants them can leave clips out that would fit, or only a flash of the last one. */
@@ -402,7 +473,7 @@ export const applyStyle = (before: Timeline, given: VideoPart[], byId: MediaById
       const splitsEvenly = isEven || style.isEven;
       // Without a beat, the same length can be exactly the same
       const cuts = splitsEvenly && !song.hasBeat ? { marks: [], gap: song.gap } : ending;
-      const parts = splitsEvenly && styled.length > 1 ? shareTime(styled.map((part) => ({ ...part, duration: total / styled.length })), sources, byId, [], cuts, total) : styled;
+      const parts = splitsEvenly && styled.length > 1 ? shareTime(styled.map((part) => ({ ...part, duration: total / styled.length })), sources, byId, [], cuts, total) : evenOut(styled, sources, byId, ending);
       const chosen = Object.entries(lengths ?? {}).filter(([id]) => parts.some(({ mediaId }) => mediaId === id));
       return chosen.length > 0 ? shareTime(parts, sources, byId, chosen, cuts) : parts;
     }

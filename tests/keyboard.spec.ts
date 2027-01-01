@@ -62,8 +62,12 @@ test('the shape of a video changes in Edit, and Export has no choice for it', as
   await tabs.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.keyboard.press('Escape');
   const shape = page.getByRole('button', { name: /^Shape/ }).first();
-  // The simple mode has it under More, and the pro mode with the tools for the cut
-  await page.getByRole('button', { name: /^(More|Cut$)/ }).or(page.getByRole('tab', { name: 'Cut' })).first().click();
+  // The simple mode has it under More, and the pro mode with the tools for the cut, which all show on a computer
+  const more = page.getByRole('button', { name: /^(More|Cut$)/ }).first();
+  await expect(shape.or(more).first()).toBeVisible();
+  if (!(await shape.isVisible())) {
+    await more.click();
+  }
   await shape.click();
   const portrait = page.getByRole('group', { name: 'Shape' }).getByRole('button', { name: 'Portrait' });
   await portrait.click();

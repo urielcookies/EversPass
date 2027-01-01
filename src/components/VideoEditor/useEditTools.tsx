@@ -77,6 +77,8 @@ interface EditToolsOptions {
   writesOnVideo: boolean;
   /** There's room to show every value of what's selected next to the video. */
   hasValues: boolean;
+  /** And even more room, for the color wheels and curves. */
+  isRoomy: boolean;
   byId: Record<string, Media | undefined>;
   selected: Clip | undefined;
   player: Player | null;
@@ -273,7 +275,8 @@ export const useEditTools = (options: EditToolsOptions) => {
 
   const page = tab === 'media' && !options.hasList ? 'edit' : tab;
   /** Titles and songs have no colors, so there would be nothing to show. */
-  const hasValues = options.hasValues && (page === 'color' ? target : selected) !== undefined;
+  const hasWideColor = options.hasValues && options.isRoomy && page === 'color' && getVideoClips(timeline).length > 0;
+  const hasValues = options.hasValues && (hasWideColor || (page === 'color' ? target : selected) !== undefined);
   const shownPart = useShownPart(hasValues && page !== 'media' ? `${page} ${selected?.id} ${selected?.isFrozen}` : null, options.start?.tray);
   const isPart = (part: ValuePart) => shownPart.part === part;
 
@@ -558,6 +561,7 @@ export const useEditTools = (options: EditToolsOptions) => {
           onMomentDone={finishMoment}
           getCanvas={options.getCanvas}
           parts={parts}
+          gradeValues={menu.gradeValues}
         />
       )}
     </AtRedLine>
@@ -845,9 +849,9 @@ export const useEditTools = (options: EditToolsOptions) => {
   };
 
   /** These are for where the values don't show next to the video. */
-  const showColor = (part: ColorPart) => {
-    if (hasValues) {
-      shownPart.show([part === 'copy' ? 'graph' : part]);
+  const showColor = (part: ColorPart | 'wheels' | 'curves') => {
+    if (part === 'wheels' || part === 'curves' || (hasValues && (target || part === 'graph'))) {
+      shownPart.show([part]);
     } else {
       openTray(part);
     }
@@ -917,6 +921,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     target,
     isOther: options.selectedCount > 1 || captions.line !== undefined || (selected !== undefined && !target),
     hasBar: options.hasValues,
+    hasWideColor,
     splitTool,
     deleteTool,
     editGroups: { whole: wholeGroups, clip: clipGroups },
@@ -1285,12 +1290,12 @@ export const useEditTools = (options: EditToolsOptions) => {
             setIsShortening(false);
             onSelect(null);
           }}
-          onCancel={() => {
+          onCancel={(isTried) => {
             player?.pause();
             endStep();
             setIsShortening(false);
             // Only when something was tried
-            if (getSongPieces(timeline, songClip.id).some(({ tail }) => tail)) {
+            if (isTried) {
               undo();
             }
           }}
@@ -1349,7 +1354,7 @@ export const useEditTools = (options: EditToolsOptions) => {
     /** The groups of tools in the pro mode, instead of the row of tools. */
     menu: activeTray ? null : menu.panel,
     /** What is open, to open it again the next time. */
-    trayName: hasValues ? (shownPart.part ?? undefined) : opened ? (tray ?? undefined) : page === 'color' ? color.trayName : undefined,
+    trayName: hasValues && (target || !color.trayName) ? (shownPart.part ?? undefined) : opened ? (tray ?? undefined) : page === 'color' ? color.trayName : undefined,
     dialogs,
     captions,
     onValuesScroll: shownPart.onScroll,
@@ -1362,7 +1367,8 @@ export const useEditTools = (options: EditToolsOptions) => {
     },
     chooseMoment,
     finishMoment,
-    values: hasValues ? showValues(getShownParts(VALUE_PAGES[page === 'color' ? 'color' : 'edit'], selected, hiddenTools).filter((part) => part !== 'keep' || selected?.keep || menu.isPart)) : null,
+    hasWideColor,
+    values: !hasValues ? null : hasWideColor && !target ? menu.wholeValues : showValues(getShownParts(VALUE_PAGES[page === 'color' ? 'color' : 'edit'], selected, hiddenTools).filter((part) => part !== 'keep' || selected?.keep || menu.isPart)),
     openLength: () => {
       setTab('edit');
       showTray('length');

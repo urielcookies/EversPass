@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useReadiness } from '@/hooks/useReadiness';
 import { getCaptionReadiness, getFollowReadiness } from '@/lib/videoEditor/readiness';
 import { getVideoClipAt, getVideoClips, isEffectBlock } from '@/lib/videoEditor/timeline';
@@ -19,6 +19,8 @@ interface ToolSearchOptions {
   page: ToolPage;
   tools: Tool[];
   canExport: boolean;
+  /** What the whole video is set to, shown in Settings. */
+  videoRows: ReactNode;
   getTime: () => number;
   onSeek: (time: number) => void;
   onSelect: (id: string | null) => void;
@@ -135,6 +137,6 @@ export const useToolSearch = (options: ToolSearchOptions) => {
   return {
     openSearch: () => setIsOpen('search'),
     openChoice: () => setIsOpen('choice'),
-    searchDialog: isOpen && <ToolSearch tools={listed} isSimple={isSimple} isCompact={options.isCompact} startsWithChoice={isOpen === 'choice'} onOpen={open} onClose={() => setIsOpen(null)} />,
+    searchDialog: isOpen && <ToolSearch tools={listed} isSimple={isSimple} isCompact={options.isCompact} startsWithChoice={isOpen === 'choice'} videoRows={options.videoRows} onOpen={open} onClose={() => setIsOpen(null)} />,
   };
 };

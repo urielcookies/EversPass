@@ -28,7 +28,7 @@ export const useSpeeds = (timeline: Timeline, clip: Clip | undefined, getOpen: (
     };
     // Other changes to the video hardly ever change its rate
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mediaId, media?.video, timeline.clips.length]);
+  }, [mediaId, media?.video, timeline.clips.length, timeline.frameRate]);
 
   const speed = best && best.mediaId === mediaId && best.speed < 0.9 && best.speed >= 0.1 ? best.speed : null;
   const values = speed === null || SPEEDS.some((value) => value === speed) ? [...SPEEDS] : sortBy([...SPEEDS, speed]);

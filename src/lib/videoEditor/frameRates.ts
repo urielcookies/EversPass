@@ -1,7 +1,9 @@
-import { maxBy, minBy, range, sumBy, uniq } from 'lodash-es';
+import { maxBy, minBy, range, sortBy, sumBy, uniq } from 'lodash-es';
 import type { OpenMedia } from './media';
 import { getVideoClips } from './timeline';
-import { TICKS_PER_SECOND, type Timeline } from './types';
+import { TICKS_PER_SECOND, type Timeline, type VideoRate } from './types';
+
+export const VIDEO_RATES: readonly VideoRate[] = [24, 25, 30, 50, 60];
 
 /** Frame lengths, in ticks, of the rates cameras really use. */
 const FRAME_LENGTHS = [24_000 / 1001, 24, 25, 30_000 / 1001, 30, 50, 60_000 / 1001, 60, 120_000 / 1001, 120, 240].map((rate) => Math.round(TICKS_PER_SECOND / rate));
@@ -34,7 +36,7 @@ const findLength = (media: OpenMedia | undefined): Promise<number> => {
 export const findFileRate = async (media: OpenMedia | undefined): Promise<number> => TICKS_PER_SECOND / (await findLength(media));
 
 /** The rate most of the video was filmed at. */
-export const findFrameRate = async (timeline: Timeline, getMedia: (id: string) => OpenMedia | undefined): Promise<number> => {
+export const findClipsRate = async (timeline: Timeline, getMedia: (id: string) => OpenMedia | undefined): Promise<number> => {
   const clips = getVideoClips(timeline).filter(({ mediaId }) => getMedia(mediaId)?.video);
   const rates = await Promise.all(
     uniq(clips.map(({ mediaId }) => mediaId)).map(async (mediaId) => ({
@@ -46,6 +48,16 @@ export const findFrameRate = async (timeline: Timeline, getMedia: (id: string) =
   const best = maxBy(lengths, (length) => sumBy(rates.filter((rate) => rate.length === length), 'time'));
   return TICKS_PER_SECOND / (best ?? USUAL_LENGTH);
 };
+
+/** Every rate the clips were filmed at, from low to high. */
+export const findFilmedRates = async (timeline: Timeline, getMedia: (id: string) => OpenMedia | undefined): Promise<number[]> => {
+  const files = uniq(getVideoClips(timeline).map(({ mediaId }) => getMedia(mediaId)).filter((media) => media?.video));
+  return sortBy(uniq((await Promise.all(files.map(findFileRate))).map(Math.round)));
+};
+
+/** The one someone chose, or else the one of the clips. */
+export const findFrameRate = async (timeline: Timeline, getMedia: (id: string) => OpenMedia | undefined): Promise<number> =>
+  timeline.frameRate ?? findClipsRate(timeline, getMedia);
 
 /** More pictures than this for each one of the video would take too long to put together. */
 const MOST_PICTURES = 5;

@@ -4,16 +4,13 @@ import { SHAPE_RATIOS, toSeconds, type Shape } from './types';
 
 /** The short side of the video, in pixels. */
 export const RESOLUTIONS = [720, 1080, 1440, 2160] as const;
-export const FRAME_RATES = ['match', 24, 25, 30, 50, 60] as const;
 export const QUALITIES = ['small', 'balanced', 'best'] as const;
 
 export type Resolution = (typeof RESOLUTIONS)[number];
-export type FrameRate = (typeof FRAME_RATES)[number];
 export type Quality = (typeof QUALITIES)[number];
 
 export interface ExportSettings {
   resolution: Resolution;
-  frameRate: FrameRate;
   quality: Quality;
 }
 
@@ -24,7 +21,7 @@ const FAST_FACTOR = 1.6;
 
 const SETTINGS_KEY = 'everspass-video-export';
 const SPEED_KEY = 'everspass-video-export-speed';
-const DEFAULT_SETTINGS: ExportSettings = { resolution: 1080, frameRate: 'match', quality: 'balanced' };
+const DEFAULT_SETTINGS: ExportSettings = { resolution: 1080, quality: 'balanced' };
 
 const readJson = (key: string): Record<string, unknown> => {
   try {
@@ -47,7 +44,6 @@ const readSettings = (): ExportSettings => {
   const saved = readJson(SETTINGS_KEY);
   return {
     resolution: RESOLUTIONS.find((item) => item === saved.resolution) ?? DEFAULT_SETTINGS.resolution,
-    frameRate: FRAME_RATES.find((item) => item === saved.frameRate) ?? DEFAULT_SETTINGS.frameRate,
     quality: QUALITIES.find((item) => item === saved.quality) ?? DEFAULT_SETTINGS.quality,
   };
 };

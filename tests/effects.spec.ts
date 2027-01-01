@@ -5,7 +5,7 @@ import { addMotions, getEffect } from '../src/lib/videoEditor/effects';
 import { isAudible } from '../src/lib/videoEditor/levels';
 import { addEffect, addTitle, createReel, duplicateClip, getEffectsAt, getEnd, getTrack, isEffectBlock, liftClip, moveMusicClip, NO_END, removeClips, trimEnd, updateTrack, type NewClip } from '../src/lib/videoEditor/timeline';
 import { toTicks, type Effect, type Timeline } from '../src/lib/videoEditor/types';
-import { expect, getFile, test } from './site';
+import { expect, getFile, openGroup, test } from './site';
 
 const GLITCH: Effect = { id: 'glitch', strength: 0.6 };
 const video = createReel('landscape', [{ id: 'party', kind: 'video', duration: toTicks(10) } as NewClip]);
@@ -114,7 +114,7 @@ const readPreview = async (page: Page): Promise<number> => readTop(page, (await 
 
 /** In Pro, the tools are in groups. */
 const openEffects = async (page: Page): Promise<void> => {
-  await page.locator('[data-tool-panel]').getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name: 'Effects', exact: true }).click();
+  await openGroup(page, 'Effects');
   await page.locator('[data-tool-panel]').getByRole('button', { name: 'Effect', exact: true }).click();
 };
 

@@ -388,8 +388,13 @@ export interface Cutout {
   masks: Uint8Array;
 }
 
+/** How many pictures a second a video can have. */
+export type VideoRate = 24 | 25 | 30 | 50 | 60;
+
 export interface Timeline {
   shape: Shape;
+  /** Without one it follows the clips. */
+  frameRate?: VideoRate;
   /** From top to bottom. */
   tracks: Track[];
   clips: Clip[];

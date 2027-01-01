@@ -33,6 +33,8 @@ interface ToolSearchProps {
   isCompact: boolean;
   /** Someone came for the switches, and not to search. */
   startsWithChoice: boolean;
+  /** What the whole video is set to, above the switches. */
+  videoRows: ReactNode;
   onOpen: (tool: CatalogTool) => void;
   onClose: () => void;
 }
@@ -76,7 +78,7 @@ const Groups = ({ tools, children }: GroupsProps) => {
   ));
 };
 
-const SearchWindow = ({ tools, isSimple, isCompact, startsWithChoice, onOpen }: ToolSearchProps) => {
+const SearchWindow = ({ tools, isSimple, isCompact, startsWithChoice, videoRows, onOpen }: ToolSearchProps) => {
   const { t } = usePageText();
   const hidden = useStore($hiddenTools);
   const [query, setQuery] = useState('');
@@ -167,6 +169,7 @@ const SearchWindow = ({ tools, isSimple, isCompact, startsWithChoice, onOpen }: 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-width:thin]">
         {isChoosing ? (
           <>
+            {videoRows}
             <SavePlaceRows />
             <CameraLutRows />
             <p className="px-2 pb-3 pt-1 text-sm text-slate-600 dark:text-slate-400">{t('Turn off what you never use. The search still finds it, and your videos stay the same.')}</p>

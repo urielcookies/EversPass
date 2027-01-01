@@ -43,3 +43,12 @@ export const test = base.extend<{ page: Page }>({
 });
 
 export { expect };
+
+/** The tools of the pro mode are in groups. On a computer all of them show, and elsewhere only one. */
+export const openGroup = async (page: Page, name: string) => {
+  const panel = page.locator('[data-tool-panel]');
+  const isStacked = await panel.locator('[data-work-tools]').getAttribute('data-stacked');
+  if (!isStacked) {
+    await panel.getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name, exact: true }).click();
+  }
+};

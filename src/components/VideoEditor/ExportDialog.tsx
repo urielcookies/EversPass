@@ -14,7 +14,6 @@ import {
   estimateBytes,
   findBestSettings,
   findResolutions,
-  FRAME_RATES,
   getExportSize,
   QUALITIES,
   readSpeed,
@@ -24,18 +23,19 @@ import {
   type Resolution,
 } from '@/lib/videoEditor/exportSettings';
 import { canSaveAac, exportVideo, type ExportProgress } from '@/lib/videoEditor/exportVideo';
-import { findFrameRate } from '@/lib/videoEditor/frameRates';
+import { VIDEO_RATES } from '@/lib/videoEditor/frameRates';
 import type { OpenMedia } from '@/lib/videoEditor/media';
 import { noteError, noteStep } from '@/lib/report/lastSteps';
 import { isComputer } from '@/lib/videoEditor/limits';
 import { getFreeSpace, isStorageFull } from '@/lib/videoEditor/storage';
 import { getLength } from '@/lib/videoEditor/timeline';
-import { toSeconds, type Media, type Timeline } from '@/lib/videoEditor/types';
+import { toSeconds, type Media, type Timeline, type VideoRate } from '@/lib/videoEditor/types';
 import { getEditedAlbum } from '@/lib/albumEdit';
 import { useOffline } from '@/hooks/useOffline';
 import { mustStopOffline } from '@/lib/offline';
 import { cn } from '@/lib/utils';
 import { describeTime } from './describeTime';
+import { useClipsRate } from './FrameRateRows';
 import { formatBytes } from './formatBytes';
 import { formatTime } from './formatTime';
 import { useSendVideo } from './useSendVideo';
@@ -49,10 +49,14 @@ interface ExportDialogProps {
   getMedia: (id: string) => OpenMedia | undefined;
   /** Picks good settings by itself, unless someone wants to choose. */
   isSimple: boolean;
+  /** It belongs to the video, so it's the same one as in its settings. */
+  onRateChange: (rate: VideoRate | undefined) => void;
   /** To go on with it on another device. */
   onSaveProject: () => void;
   onClose: () => void;
 }
+
+const RATE_CHOICES = ['auto', ...VIDEO_RATES] as const;
 
 type Step = { is: 'choosing'; problem?: string } | { is: 'exporting' } | { is: 'done'; file: File; address: string };
 
@@ -98,7 +102,7 @@ const Choices = <T extends string | number>({ label, items, value, getName, isDi
   </fieldset>
 );
 
-const ExportDialog = ({ projectId, name, timeline, byId, getMedia, isSimple, onSaveProject, onClose }: ExportDialogProps) => {
+const ExportDialog = ({ projectId, name, timeline, byId, getMedia, isSimple, onRateChange, onSaveProject, onClose }: ExportDialogProps) => {
   const { t } = usePageText();
   const saved = useStore($exportSettings);
   /** What someone chose here in the simple mode. It doesn't change what the other one remembers. */
@@ -106,7 +110,7 @@ const ExportDialog = ({ projectId, name, timeline, byId, getMedia, isSimple, onS
   const [step, setStep] = useState<Step>({ is: 'choosing' });
   const [progress, setProgress] = useState<ExportProgress>({ done: 0, secondsLeft: null });
   const [canMake, setCanMake] = useState<Resolution[] | null>(null);
-  const [clipRate, setClipRate] = useState(30);
+  const clipRate = useClipsRate(timeline, getMedia);
   const [freeSpace, setFreeSpace] = useState<number | null>(null);
   const stopRef = useRef<AbortController | null>(null);
 
@@ -126,7 +130,7 @@ const ExportDialog = ({ projectId, name, timeline, byId, getMedia, isSimple, onS
   };
 
   const length = getLength(timeline);
-  const rate = settings.frameRate === 'match' ? clipRate : settings.frameRate;
+  const rate = timeline.frameRate ?? clipRate;
   const { width, height } = getExportSize(timeline.shape, settings.resolution);
   /** Our own decoder reads some clips, which takes much longer than any export before. */
   const isSlow = timeline.clips.some(({ mediaId }) => byId[mediaId]?.isUnreadable);
@@ -144,9 +148,8 @@ const ExportDialog = ({ projectId, name, timeline, byId, getMedia, isSimple, onS
         changeExportSettings({ resolution: largest });
       }
     });
-    void findFrameRate(timeline, getMedia).then(setClipRate);
     void getFreeSpace().then(setFreeSpace);
-  }, [getMedia, timeline]);
+  }, [timeline]);
 
   useEffect(() => () => stopRef.current?.abort(), []);
 
@@ -365,10 +368,10 @@ const ExportDialog = ({ projectId, name, timeline, byId, getMedia, isSimple, onS
           )}
           <Choices
             label={t('Frames per second')}
-            items={FRAME_RATES}
-            value={settings.frameRate}
-            getName={(item) => (item === 'match' ? t('Like your clips ({rate})', { rate: Math.round(clipRate) }) : String(item))}
-            onChange={(frameRate) => changeSettings({ frameRate })}
+            items={RATE_CHOICES}
+            value={timeline.frameRate ?? 'auto'}
+            getName={(item) => (item === 'auto' ? t('Automatic ({rate})', { rate: clipRate }) : String(item))}
+            onChange={(item) => onRateChange(item === 'auto' ? undefined : item)}
           />
           <Choices
             label={t('Quality')}

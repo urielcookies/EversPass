@@ -163,6 +163,10 @@ export const PictureCards = ({ label, cards, value, timeline, byId, onChoose, is
   }, [isLarge, key]);
   // The chosen one can be further to the right
   useEffect(() => {
+    // Where everything shows at once, the tools above it should stay in view
+    if (rowRef.current?.closest('[data-stacked]')) {
+      return;
+    }
     rowRef.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
   }, []);
 

@@ -4,6 +4,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { arriveInTurn, RISE, RISE_MS } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { ToolButton, type Tool } from './controls';
+import { MoreButton, MoreRow } from './AdjustPanel';
 
 /** What the tools change: every clip, one clip, or a person, a thing or a color in it. */
 export const SCOPES = ['whole', 'clip', 'part'] as const;
@@ -74,18 +75,31 @@ interface WorkPanelProps {
   onGroup: (name: string) => void;
   /** They are steps, and this is their order. */
   isNumbered?: boolean;
+  /** Every group shows, one under the other, where there's room for that. */
+  isStacked?: boolean;
   actions: Tool[];
   /** For a part of the picture, which has no groups. */
   children?: ReactNode;
 }
 
+const StepNumber = ({ number, isOn }: { number: number; isOn: boolean }) => (
+  <span aria-hidden className={cn('flex h-[17px] w-[17px] items-center justify-center rounded-full border-[1.5px] border-current text-[10.5px] font-bold leading-none', isOn && 'border-slate-950 bg-slate-950 text-white dark:border-white dark:bg-white dark:text-slate-950')}>
+    {number}
+  </span>
+);
+
+const ToolGrid = ({ tools }: { tools: Tool[] | undefined }) =>
+  tools?.map((tool) => <ToolButton key={tool.label} {...tool} className="h-16 rounded-md px-0.5 hover:bg-slate-100 dark:hover:bg-slate-800 [[data-sideways]_&]:h-[3.75rem] [[data-stacked]_&]:h-14" />);
+
+const GRID = '-mx-1.5 grid grid-cols-[repeat(auto-fill,minmax(4.4rem,1fr))]';
+
 /** All tools of a tab: first what they change, then groups of a few tools. */
-const WorkPanel = ({ scope, onScope, groups, group, onGroup, isNumbered, actions, children }: WorkPanelProps) => {
+const WorkPanel = ({ scope, onScope, groups, group, onGroup, isNumbered, isStacked, actions, children }: WorkPanelProps) => {
   const { t } = usePageText();
   const toolsRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const open = groups.find(({ name }) => name === group) ?? groups[0];
-  const shown = `${scope} ${children ? '' : open?.name}`;
+  const shown = `${scope} ${children ? '' : isStacked ? isNumbered : open?.name}`;
   const lastRef = useRef(shown);
   useLayoutEffect(() => {
     if (lastRef.current !== shown) {
@@ -99,7 +113,14 @@ const WorkPanel = ({ scope, onScope, groups, group, onGroup, isNumbered, actions
     <>
       <div className="shrink-0 px-3 pt-2">
         <ScopeSwitch scope={scope} onScope={onScope} />
-        {!children && (
+        {!children && isStacked && actions.length > 0 && (
+          <div className="flex pt-1">
+            {actions.map((tool) => (
+              <ActionButton key={tool.label} {...tool} />
+            ))}
+          </div>
+        )}
+        {!children && !isStacked && (
           <div className="mt-1 flex flex-wrap items-center border-b border-slate-200 dark:border-slate-800">
             <div role="group" aria-label={t('Tools')} className="relative flex min-w-0 flex-1 basis-full [[data-sideways]_&]:basis-0">
               <SlidingMarker className="-bottom-px h-0.5 w-[var(--marker-width)] translate-x-[var(--marker-x)] bg-slate-950 dark:bg-white" />
@@ -114,11 +135,7 @@ const WorkPanel = ({ scope, onScope, groups, group, onGroup, isNumbered, actions
                     name === open?.name ? 'text-slate-950 dark:text-white' : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white',
                   )}
                 >
-                  {isNumbered && (
-                    <span aria-hidden className={cn('flex h-[17px] w-[17px] items-center justify-center rounded-full border-[1.5px] border-current text-[10.5px] font-bold leading-none', name === open?.name && 'border-slate-950 bg-slate-950 text-white dark:border-white dark:bg-white dark:text-slate-950')}>
-                      {index + 1}
-                    </span>
-                  )}
+                  {isNumbered && <StepNumber number={index + 1} isOn={name === open?.name} />}
                   {t(name)}
                 </button>
               ))}
@@ -133,14 +150,34 @@ const WorkPanel = ({ scope, onScope, groups, group, onGroup, isNumbered, actions
           </div>
         )}
       </div>
-      <div ref={contentRef} data-work-tools className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 [scrollbar-width:thin] [[data-sideways]_&]:pb-1">
-        {children || open?.content || (
-          <div ref={toolsRef} className="-mx-1.5 grid grid-cols-[repeat(auto-fill,minmax(4.4rem,1fr))] pt-0.5">
-            {open?.tools?.map((tool) => (
-              <ToolButton key={tool.label} {...tool} className="h-16 rounded-md px-0.5 hover:bg-slate-100 dark:hover:bg-slate-800 [[data-sideways]_&]:h-[3.75rem]" />
-            ))}
-          </div>
-        )}
+      <div ref={contentRef} data-work-tools data-stacked={isStacked || undefined} className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 [scrollbar-width:thin] [[data-sideways]_&]:pb-1">
+        {children ||
+          (isStacked
+            ? groups.map(({ name, tools, content }, index) => (
+                <section key={name} data-group={name} aria-label={t(name)} className="border-t border-slate-200 pb-1.5 pt-2.5 first:border-0 first:pt-2 dark:border-slate-800">
+                  <h3 className="flex items-center gap-1.5 pb-0.5 text-[13px] font-semibold">
+                    {isNumbered && <StepNumber isOn number={index + 1} />}
+                    {t(name)}
+                  </h3>
+                  {content ??
+                    (isNumbered ? (
+                      <MoreRow>
+                        {tools?.map((tool) => (
+                          <MoreButton key={tool.label} {...tool} />
+                        ))}
+                      </MoreRow>
+                    ) : (
+                      <div className={GRID}>
+                        <ToolGrid tools={tools} />
+                      </div>
+                    ))}
+                </section>
+              ))
+            : (open?.content ?? (
+                <div ref={toolsRef} className={cn(GRID, 'pt-0.5')}>
+                  <ToolGrid tools={open?.tools} />
+                </div>
+              )))}
       </div>
     </>
   );

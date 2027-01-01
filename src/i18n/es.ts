@@ -1133,7 +1133,6 @@ export const es: Record<string, string> = {
   'Edit': 'Editar',
   'Edit the title': 'Editar el título',
   'Elegant': 'Elegante',
-  'End it early with a fade': 'Terminarla antes con un desvanecido',
   'Every value': 'Todos los valores',
   'Exact length': 'Duración exacta',
   '{count} seconds at most, because something else comes after it on this track.': '{count} segundos como máximo, porque después viene otra cosa en esta pista.',
@@ -1156,8 +1155,8 @@ export const es: Record<string, string> = {
   'It has 1 join. Listen to it before you keep it.': 'Tiene 1 unión. Escúchala antes de quedártela.',
   'It has {count} joins. Listen to them before you keep it.': 'Tiene {count} uniones. Escúchalas antes de quedártela.',
   'It shows on top of your video. You can drag it to another place later.': 'Aparece sobre tu video. Después puedes arrastrarlo a otro lugar.',
-  'It takes out a part that repeats, and joins the rest where both sides sound the same.':
-    'Quita una parte que se repite y une el resto donde ambos lados suenan igual.',
+  'It takes out a part that repeats. If there is none, the song ends softly.':
+    'Quita una parte que se repite. Si no hay ninguna, la canción termina suavemente.',
   'Keep it': 'Quedármela',
   'Label': 'Etiqueta',
   'Left and right': 'Izquierda y derecha',
@@ -1227,8 +1226,6 @@ export const es: Record<string, string> = {
   "This browser couldn't keep your style.": 'Este navegador no pudo guardar tu estilo.',
   'This clip has no sound.': 'Este clip no tiene sonido.',
   'This clip sounds like the others again.': 'Este clip vuelve a sonar como los demás.',
-  'This song has no place where a cut to that length would sound clean. Try another length, or let it end early with a fade.':
-    'Esta canción no tiene un lugar donde un corte a esa duración suene limpio. Prueba otra duración o deja que termine antes con un desvanecido.',
   'Title': 'Título',
   'Titles come in and go away by themselves.': 'Los títulos aparecen y desaparecen solos.',
   'Travel film': 'Película de viaje',
@@ -1241,6 +1238,8 @@ export const es: Record<string, string> = {
   'Whole video': 'Todo el video',
   'Wide': 'Amplio',
   'Your song is {time} now.': 'Tu canción ahora dura {time}.',
+  'Your song ends softly at {time}.': 'Tu canción termina suavemente en {time}.',
+  'Listen to the end': 'Escuchar el final',
   'Your video is ready. {count} clips at the end were too many for the song.':
     'Tu video está listo. {count} clips del final ya no cabían en la canción.',
   'Zoom': 'Zoom',
@@ -1710,7 +1709,10 @@ export const es: Record<string, string> = {
   'All of this clip shows already. Make it shorter first, then you can choose which moment shows.': 'Ya se ve todo este clip. Primero acórtalo y luego podrás elegir qué momento se ve.',
   'Drag the frame to show another part of this file. The clip keeps its length and its place.': 'Arrastra el marco para mostrar otra parte de este archivo. El clip conserva su duración y su lugar.',
   '{speed}x smooth slow motion': '{speed}x cámara lenta fluida',
-  'Like your clips ({rate})': 'Como tus clips ({rate})',
+  'Automatic ({rate})': 'Automático ({rate})',
+  'Your clips were filmed at: {rates}.': 'Tus clips se grabaron a: {rates}.',
+  'To play 60 or 120 in slow motion, choose 24 or 30 here. Speed then shows which one is smooth.':
+    'Para ver 60 o 120 en cámara lenta, elige 24 o 30 aquí. Velocidad te muestra cuál se ve fluida.',
   'Other camera': 'Otra cámara',
   'Other camera {number}': 'Otra cámara {number}',
   '{camera} looks like {model} now.': '{camera} ahora se ve como {model}.',

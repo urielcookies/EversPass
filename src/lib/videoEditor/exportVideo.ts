@@ -192,7 +192,7 @@ export const exportVideo = async ({ timeline, getMedia, settings, name, signal, 
   await checkColors();
   const length = getLength(timeline);
   const clips = getVideoClips(timeline);
-  const rate = settings.frameRate === 'match' ? await findFrameRate(timeline, getMedia) : settings.frameRate;
+  const rate = await findFrameRate(timeline, getMedia);
   const frameLength = Math.round(TICKS_PER_SECOND / rate);
   const frameCount = Math.max(1, Math.round(length / frameLength));
   const canvas = document.createElement('canvas');
