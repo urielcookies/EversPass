@@ -1,6 +1,6 @@
 import { isEqual } from 'lodash-es';
 import { applyCropTransform, getOutputSize, getPhotoBounds, type Dimensions } from './crop';
-import { DEFAULT_DOWNLOAD, type DownloadSettings, type DownloadSize, type DownloadType } from './download';
+import { DEFAULT_DOWNLOAD, type DownloadQuality, type DownloadSettings, type DownloadSize } from './download';
 import { findLensFix, readJpegLensInfo, type LensFix } from './lens';
 import { copyDetails } from './photoDetails';
 import { readTakenAt } from './photoInfo';
@@ -18,8 +18,7 @@ import { createRenderer, DETAIL_REACH, hasDetail, hasEffects, type Region } from
 import { createSurroundings } from './surroundings';
 import { createBackdrop } from './backdrop';
 import { createGlowMap } from './glow';
-import { createSkinMap } from './skin';
-import { hasBlur, hasSmooth } from './masks';
+import { hasBlur } from './masks';
 import { createHealer } from './spots';
 import { DEFAULT_EDITS, type Adjustments, type CameraSettings, type Edits } from './types';
 
@@ -32,6 +31,10 @@ const TILE_SIZE = 2048;
 // Tiles share a few pixels so their softened edges don't leave lines across a tilted photo.
 const TILE_OVERLAP = 4;
 const JPEG_QUALITY = 0.92;
+const DOWNLOAD_QUALITY: Record<DownloadQuality, number> = {
+  high: JPEG_QUALITY,
+  small: 0.8,
+};
 const EXPORT_SCALES = [1, 0.75, 0.5, 0.35, 0.25];
 // RAW shrinks by whole-number steps so it can stay 16-bit.
 const RAW_EXPORT_SCALES = [1, 0.5, 0.25];
@@ -92,11 +95,13 @@ const resize = async (image: EditorImage, scale: number): Promise<EditorImage> =
 const fitScale = (image: EditorImage, maxEdge: number): number =>
   Math.min(1, maxEdge / Math.max(image.width, image.height));
 
-const toJpeg = (canvas: HTMLCanvasElement): Promise<Blob | null> =>
-  new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
+const toJpeg = (canvas: HTMLCanvasElement, quality = JPEG_QUALITY): Promise<Blob | null> =>
+  new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
 
-const toPicture = (canvas: HTMLCanvasElement, type: DownloadType): Promise<Blob | null> =>
-  type === 'png' ? new Promise((resolve) => canvas.toBlob(resolve, 'image/png')) : toJpeg(canvas);
+const toPicture = (canvas: HTMLCanvasElement, { type, quality }: DownloadSettings): Promise<Blob | null> =>
+  type === 'png'
+    ? new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    : toJpeg(canvas, DOWNLOAD_QUALITY[quality]);
 
 // iOS keeps canvas memory until the canvas is shrunk, not when it goes out of scope.
 const releaseCanvas = (canvas: HTMLCanvasElement): void => {
@@ -159,10 +164,8 @@ const renderTiles = async (
   applyCropTransform(context, crop, image);
   const patches = createHealer(image).update(spots);
   const around = hasEffects(adjustments, masks) ? createSurroundings(image).read(patches) : null;
-  const isSmoothed = masks.some(hasSmooth);
   const isGlowing = adjustments.glow > 0;
-  const backdrop = isSmoothed || isGlowing || masks.some(hasBlur) ? createBackdrop(image).read(patches) : null;
-  const skin = isSmoothed && backdrop ? createSkinMap(backdrop) : null;
+  const backdrop = isGlowing || masks.some(hasBlur) ? createBackdrop(image).read(patches) : null;
   const glow = isGlowing && backdrop ? createGlowMap(backdrop) : null;
   const tileCanvas = document.createElement('canvas');
   const renderer = createRenderer(tileCanvas);
@@ -198,7 +201,7 @@ const renderTiles = async (
           tile.close();
         }
         renderer.setPatches(patches);
-        renderer.render(adjustments, masks, { around, backdrop, skin, glow, crop });
+        renderer.render(adjustments, masks, { around, backdrop, glow, crop });
         context.drawImage(tileCanvas, x - left, y - top, width, height, x, y, width, height);
       }
     }
@@ -345,7 +348,7 @@ const exportAtScale = async (
   full: EditorImage,
   scale: number,
   edits: Edits,
-  { size, type }: DownloadSettings,
+  settings: DownloadSettings,
 ): Promise<ExportResult | null> => {
   const measure = isRawImage(full) ? Math.floor : Math.round;
   const scaled: Dimensions = {
@@ -362,13 +365,13 @@ const exportAtScale = async (
   try {
     await renderTiles(image, edits, output.context, scale);
     const wholeSize = getOutputSize(edits.crop, full);
-    const sizeScale = getSizeScale(size, wholeSize);
+    const sizeScale = getSizeScale(settings.size, wholeSize);
     const chosen: Dimensions = {
       width: Math.max(1, Math.round(wholeSize.width * sizeScale)),
       height: Math.max(1, Math.round(wholeSize.height * sizeScale)),
     };
     if (sizeScale === 1 || width <= chosen.width) {
-      const blob = await toPicture(output.canvas, type);
+      const blob = await toPicture(output.canvas, settings);
       return blob
         ? {
             blob,
@@ -383,7 +386,7 @@ const exportAtScale = async (
     if (!small) {
       return null;
     }
-    const blob = await toPicture(small, type);
+    const blob = await toPicture(small, settings);
     releaseCanvas(small);
     return blob ? { blob, ...chosen, wasDownscaled: false } : null;
   } finally {

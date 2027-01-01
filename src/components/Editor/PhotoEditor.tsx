@@ -323,6 +323,7 @@ const PhotoEditor = () => {
   const [isMaskAreaShown, setIsMaskAreaShown] = useState(false);
   const [brush, setBrush] = useState<BrushSettings>({ size: DEFAULT_BRUSH_SIZE, softness: DEFAULT_SOFTNESS, isErasing: false, isSelecting: false });
   const [isFindingObject, setIsFindingObject] = useState(false);
+  const [isObjectLoading, setIsObjectLoading] = useState(false);
   const [isBrushSizeShown, setIsBrushSizeShown] = useState(false);
   /** The stroke being painted. It joins the edits once finished, as one undo step. */
   const [stroke, setStroke] = useState<BrushStroke | null>(null);
@@ -1444,11 +1445,17 @@ const PhotoEditor = () => {
       return;
     }
     await refreshSaved();
-    const leftOut = uniq(added.flatMap((preset) => preset.leftOut)).map((part) => t(part));
-    if (failed.length > 0) {
-      setMessage(t("{names} couldn't be read. Choose .cube LUTs or Lightroom .xmp presets.", { names: failed.join(', ') }));
-    } else if (leftOut.length > 0) {
-      setMessage(t("Preset added. It can look a little different here, because these parts only work in Lightroom: {parts}.", { parts: leftOut.join(', ') }));
+    const parts = uniq(added.flatMap((preset) => preset.leftOut)).map((part) => t(part)).join(', ');
+    const count = added.filter(({ id }) => !savedPresets.some((saved) => saved.id === id)).length;
+    const countText = count === 1 ? t('1 preset added.') : t('{count} presets added.', { count });
+    const messages = [
+      ...(files.length > 1 && added.length > 0 ? [count > 0 ? countText : t('These presets were already here.')] : []),
+      ...(failed.length > 0 ? [t("{names} couldn't be read. Choose .cube LUTs or Lightroom .xmp presets.", { names: failed.join(', ') })] : []),
+      ...(parts && files.length > 1 ? [t('Some can look a little different here, because these parts only work in Lightroom: {parts}.', { parts })] : []),
+      ...(parts && files.length === 1 ? [t('Preset added. It can look a little different here, because these parts only work in Lightroom: {parts}.', { parts })] : []),
+    ];
+    if (messages.length > 0) {
+      setMessage(messages.join(' '));
     }
     if (added.length === 1) {
       const [{ adjustments: look }] = added;
@@ -1642,6 +1649,7 @@ const PhotoEditor = () => {
     strokeRef.current = null;
     setStroke(null);
     setIsFindingObject(false);
+    setIsObjectLoading(false);
   }, []);
 
   const measureCloseReach = (): number => {
@@ -1681,7 +1689,7 @@ const PhotoEditor = () => {
     setMessage(null);
     setIsFindingObject(true);
     try {
-      const rings = await findObject(image, line.points, search.signal);
+      const rings = await findObject(image, line.points, search.signal, () => setIsObjectLoading(true));
       cancelObject();
       if (rings.length === 0) {
         setMessage(NO_OBJECT);
@@ -2394,6 +2402,7 @@ const PhotoEditor = () => {
                   brush={brush}
                   isAreaShown={isMaskAreaShown}
                   isFinding={isFindingObject}
+                  isLoading={isObjectLoading}
                   onAdd={addMask}
                   onSelect={openMaskById}
                   onRemove={(id) => changeMasks((current) => current.filter((mask) => mask.id !== id))}

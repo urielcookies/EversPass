@@ -1,7 +1,7 @@
 import { isEqual } from 'lodash-es';
 import type { CameraLook } from './cameraMatch';
 import { getCropSize, getRotation, type Dimensions, type SplitLine } from './crop';
-import { createBrushRaster, hasBlur, hasMaskEffect, hasMaskEffects, hasMaskSharpness, hasSmooth, isPainted, MAX_MASKS, type BrushRaster } from './masks';
+import { createBrushRaster, hasBlur, hasMaskEffect, hasMaskEffects, hasMaskSharpness, isPainted, MAX_MASKS, type BrushRaster } from './masks';
 import type { LutTable } from '@/lib/videoEditor/cube';
 import { isRawImage, type EditorImage } from './rawDecoder';
 import {
@@ -19,7 +19,6 @@ import { bakeCurves, isStraight } from './curve';
 import type { Backdrop } from './backdrop';
 import type { GlowMap } from './glow';
 import { findPhotoLut } from './photoLuts';
-import type { SkinMap } from './skin';
 import type { Surroundings } from './surroundings';
 import {
   DEFAULT_ADJUSTMENTS,
@@ -72,7 +71,6 @@ const AROUND_UNIT = 6;
 const BACKDROP_UNIT = 7;
 const BLUR_UNIT = 8;
 const BLUR_WORK_UNIT = 9;
-const SKIN_UNIT = 10;
 const GLOW_UNIT = 11;
 const LUT_UNIT = 12;
 /** At full strength, how much of the light is scattered. */
@@ -160,8 +158,6 @@ export interface RenderOptions {
   around?: Surroundings | null;
   /** Needed whenever a mask has blur. */
   backdrop?: Backdrop | null;
-  /** Needed whenever a mask evens out skin. */
-  skin?: SkinMap | null;
   /** Needed whenever the photo glows. */
   glow?: GlowMap | null;
   /** What a vignette frames. The whole photo when left out. */
@@ -367,7 +363,6 @@ const findMaskUniforms = (gl: WebGL2RenderingContext, program: WebGLProgram) => 
     info: find('uMaskInfo'),
     shown: find('uShownMask'),
     hasBlur: find('uHasBlur'),
-    hasSkin: find('uHasSkin'),
   };
 };
 
@@ -375,7 +370,6 @@ const findMaskUniforms = (gl: WebGL2RenderingContext, program: WebGLProgram) => 
 const getAmounts = ({
   adjustments,
   blur = 0,
-  smooth = 0,
   clarity = 0,
   texture = 0,
   dehaze = 0,
@@ -384,7 +378,8 @@ const getAmounts = ({
   newColor = 0,
 }: Pick<Mask, 'adjustments' | MaskExtraKey>): number[] => [
   ...MASK_KEYS.map((key) => adjustments[key] * UNIFORMS[key].scale),
-  ...[blur, smooth, clarity, texture, dehaze, sharpness].map((value) => value / 100),
+  // The place next to blur is empty
+  ...[blur, 0, clarity, texture, dehaze, sharpness].map((value) => value / 100),
   // As a direction, so two masks on top of each other meet in the middle
   (Math.cos((newHue * Math.PI) / 180) * newColor) / 100,
   (Math.sin((newHue * Math.PI) / 180) * newColor) / 100,
@@ -566,8 +561,6 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   let loadedCurves: Curves | null = null;
   let aroundTexture: WebGLTexture | null = null;
   let loadedAround: Surroundings | null = null;
-  let skinTexture: WebGLTexture | null = null;
-  let loadedSkin: SkinMap | null = null;
   let glowTexture: WebGLTexture | null = null;
   let loadedGlow: GlowMap | null = null;
   let lutTexture: WebGLTexture | null = null;
@@ -586,19 +579,6 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     );
     gl.activeTexture(gl.TEXTURE0);
     loadedAround = around;
-  };
-
-  const loadSkin = (skin: SkinMap): void => {
-    if (skin === loadedSkin) {
-      return;
-    }
-    skinTexture ??= createTexture(gl, SKIN_UNIT);
-    gl.activeTexture(gl.TEXTURE0 + SKIN_UNIT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, skin.width, skin.height, 0, gl.RGBA, gl.FLOAT, skin.data);
-    gl.activeTexture(gl.TEXTURE0);
-    loadedSkin = skin;
   };
 
   const loadGlow = (glow: GlowMap): void => {
@@ -671,7 +651,6 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     gl.uniform1i(gl.getUniformLocation(program, 'uBrushes'), BRUSH_UNIT);
     gl.uniform1i(gl.getUniformLocation(program, 'uAround'), AROUND_UNIT);
     gl.uniform1i(gl.getUniformLocation(program, 'uBackdrop'), BLUR_UNIT);
-    gl.uniform1i(gl.getUniformLocation(program, 'uSkin'), SKIN_UNIT);
     gl.uniform1i(gl.getUniformLocation(program, 'uGlowMap'), GLOW_UNIT);
     gl.uniform1i(gl.getUniformLocation(program, 'uLut'), LUT_UNIT);
     const created: ImageProgram = {
@@ -888,7 +867,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   const draw = (
     adjustments: Adjustments,
     masks: Mask[],
-    { split, isMarkingLost = false, shownMaskId = null, around = null, backdrop = null, skin = null, glow = null, crop = FULL_CROP }: RenderOptions,
+    { split, isMarkingLost = false, shownMaskId = null, around = null, backdrop = null, glow = null, crop = FULL_CROP }: RenderOptions,
   ): void => {
     const { x, y, limit } = split ?? NO_SPLIT;
     // Masks that change nothing are left out, which also keeps photos without any exactly as they were.
@@ -915,11 +894,6 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     if (active.masks) {
       sendMasks(active.masks, adjustments, activeMasks, shownMaskId);
       gl.uniform1i(active.masks.hasBlur, isBlurred ? 1 : 0);
-      const isSmoothed = skin !== null && activeMasks.some(hasSmooth);
-      gl.uniform1i(active.masks.hasSkin, isSmoothed ? 1 : 0);
-      if (isSmoothed) {
-        loadSkin(skin);
-      }
     }
     active.adjustments.forEach(({ key, scale, location }) => {
       gl.uniform1f(location, adjustments[key] * scale);
@@ -1007,7 +981,6 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       gl.deleteTexture(texture);
       gl.deleteTexture(curveTexture);
       gl.deleteTexture(aroundTexture);
-      gl.deleteTexture(skinTexture);
       gl.deleteTexture(glowTexture);
       gl.deleteTexture(lutTexture);
       gl.deleteBuffer(vertices);

@@ -93,6 +93,41 @@ test('a RAW photo opens and downloads as a JPEG', async ({ page }) => {
   expect(picture.width / picture.height).toBeCloseTo(4 / 3, 1);
 });
 
+test('the JPEG quality changes the file, is remembered, and is gone for PNG', async ({ page }) => {
+  // A choice that no longer exists counts as High
+  await page.goto('/settings');
+  await page.evaluate(() => localStorage.setItem('everspass-download', JSON.stringify({ quality: 'best' })));
+  await page.reload();
+  const inSettings = page.getByRole('radiogroup', { name: 'JPEG quality' });
+  await expect(inSettings.getByRole('radio', { name: 'High' })).toBeChecked();
+
+  await openPhoto(page, SIDEWAYS_PHOTO);
+  const openMenu = () => page.getByRole('button', { name: 'Size and file type' }).click();
+  const pick = (name: RegExp) => page.getByRole('menuitemradio', { name }).click();
+  const getFileSize = async (): Promise<number> => {
+    const waiting = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    return (await readFile(await (await waiting).path())).length;
+  };
+
+  await openMenu();
+  await expect(page.getByRole('menuitemradio', { name: /^High/ })).toBeChecked();
+  await page.keyboard.press('Escape');
+  const high = await getFileSize();
+
+  await openMenu();
+  await pick(/^Small/);
+  await page.keyboard.press('Escape');
+  expect(await getFileSize()).toBeLessThan(high);
+
+  await openMenu();
+  await pick(/^PNG/);
+  await expect(page.getByRole('menuitemradio', { name: /^Small/ })).toHaveCount(0);
+
+  await page.goto('/settings');
+  await expect(inSettings.getByRole('radio', { name: 'Small' })).toBeChecked();
+});
+
 /** 3000 x 4000 and saved on its side, like most upright photos from phones. Every corner has its own color. */
 const SIDEWAYS_PHOTO = 'sideways-photo.jpg';
 
@@ -617,77 +652,6 @@ test('a mask can blur around what was drawn around, with a soft edge, and the do
   expect((await measure()).top.spread).toBeGreaterThan(200);
 });
 
-test('a mask can smooth skin: blotches fade, while fine texture and dark edges stay', async ({ page }) => {
-  await start(page);
-  const photo = await page.evaluate(async () => {
-    const canvas = new OffscreenCanvas(1600, 1200);
-    const context = canvas.getContext('2d')!;
-    const picture = context.createImageData(1600, 1200);
-    for (let y = 0; y < 1200; y += 1) {
-      for (let x = 0; x < 1600; x += 1) {
-        const pore = (x + y) % 2 ? 6 : -6;
-        // A faint red blotch every 200 pixels
-        const away = ((x % 200) - 100) ** 2 + ((y % 200) - 100) ** 2;
-        const red = Math.exp(-away / 144) * 16;
-        const isLash = y > 1000 && x % 50 < 8;
-        [205, 160, 138].forEach((value, channel) => {
-          picture.data[(y * 1600 + x) * 4 + channel] = isLash ? 30 : value + pore - (channel ? red : 0);
-        });
-        picture.data[(y * 1600 + x) * 4 + 3] = 255;
-      }
-    }
-    context.putImageData(picture, 0, 0);
-    return Array.from(new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
-  });
-  await page.locator('input[type="file"]').first().setInputFiles({ name: 'skin.png', mimeType: 'image/png', buffer: Buffer.from(photo) });
-  await expect(page.getByRole('img', { name: 'Photo preview' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
-
-  const measure = async () => {
-    const waiting = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Download', exact: true }).click();
-    const data = (await readFile(await (await waiting).path())).toString('base64');
-    return page.evaluate(async (base64) => {
-      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))]));
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = canvas.getContext('2d')!;
-      context.drawImage(bitmap, 0, 0);
-      const greens = (left: number, top: number, width: number, height: number) => {
-        const { data: pixels } = context.getImageData(left, top, width, height);
-        return Array.from({ length: width * height }, (_, at) => pixels[at * 4 + 1]);
-      };
-      const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-      const plain = greens(800, 600, 20, 1);
-      return {
-        blotch: mean(greens(800, 600, 6, 6)) - mean(greens(897, 697, 6, 6)),
-        texture: mean(plain.slice(1).map((value, at) => Math.abs(value - plain[at]))),
-        lash: mean(greens(802, 1100, 4, 20)),
-      };
-    }, data);
-  };
-
-  const before = await measure();
-  expect(before.blotch).toBeGreaterThan(12);
-
-  await openTool(page, 'Masks');
-  await page.getByRole('button', { name: 'Brightness', exact: true }).locator('visible=true').click();
-  const tap = async (name: string) => {
-    const button = page.getByRole('button', { name, exact: true }).locator('visible=true');
-    if (await button.count()) {
-      await button.click();
-    }
-  };
-  await getSlider(page, 'Darkest').fill('0');
-  await tap('Sliders');
-  await tap('Smooth');
-  await getSlider(page, 'Smooth').fill('100');
-
-  const after = await measure();
-  expect(after.blotch).toBeLessThan(before.blotch * 0.5);
-  expect(after.texture).toBeGreaterThan(before.texture * 0.85);
-  expect(after.lash).toBeLessThan(before.lash + 20);
-});
-
 /** Opens a picture made of flat fields next to each other, each 200 pixels wide. */
 const openFields = async (page: Page, colors: number[][], stripes = 0): Promise<void> => {
   await start(page);
@@ -776,6 +740,12 @@ test('an object gets a new color, and nothing around it changes', async ({ page 
   const after = await measureFields(page);
   expect(after[1].blue).toBeGreaterThan(after[1].green + 50);
   expect(after[1].blue).toBeGreaterThan(after[1].red + 80);
+  // Yellow has to be bright, or it looks like olive or brown
+  await fillSlider(page, 'New color', '108');
+  const yellow = (await measureFields(page))[1];
+  expect(yellow.red).toBeGreaterThan(185);
+  expect(yellow.green).toBeGreaterThan(150);
+  expect(yellow.blue).toBeLessThan(yellow.green - 70);
   for (const field of [0, 2]) {
     expect(Math.abs(after[field].red - before[field].red)).toBeLessThan(3);
     expect(Math.abs(after[field].blue - before[field].blue)).toBeLessThan(3);
@@ -857,11 +827,11 @@ test('a Lightroom preset fills in the sliders, and says what it had to leave out
     page,
     'file.xmp',
     `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-      <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+0.50" crs:Contrast2012="-20" crs:Saturation="-100" crs:CameraProfile="My Film">
+      <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+0.50" crs:Contrast2012="-20" crs:Saturation="-100" crs:CameraProfile="My Film" crs:ColorGradeMidtoneLum="20" crs:PostCropVignetteAmount="-10" crs:PostCropVignetteMidpoint="20">
         <crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Soft gray</rdf:li></rdf:Alt></crs:Name>
       </rdf:Description></rdf:RDF></x:xmpmeta>`,
   );
-  await expect(page.getByText("only work in Lightroom: Adobe's own base colors.")).toBeVisible();
+  await expect(page.getByText("only work in Lightroom: Adobe's own base colors, color wheel brightness, vignette size and shape.")).toBeVisible();
   await expect(page.getByRole('button', { name: 'Soft gray', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const [first] = await measureFields(page);
   expect(Math.abs(first.red - first.blue)).toBeLessThan(3);
@@ -870,4 +840,7 @@ test('a Lightroom preset fills in the sliders, and says what it had to leave out
   await openTool(page, 'Presets');
   await importPreset(page, 'notes.cube', 'hello');
   await expect(page.getByText("notes.cube couldn't be read.")).toBeVisible();
+  const files = ['One', 'Two'].map((name, index) => ({ name: `${name}.cube`, mimeType: 'text/plain', buffer: Buffer.from(['LUT_3D_SIZE 2', ...Array.from({ length: 8 }, () => `${index} 0 0`)].join('\n')) }));
+  await page.locator('[data-preset-files]').setInputFiles(files);
+  await expect(page.getByText('2 presets added.')).toBeVisible();
 });

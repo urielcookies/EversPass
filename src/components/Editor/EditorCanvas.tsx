@@ -24,9 +24,8 @@ import { cutPart, decodeFull } from '@/lib/editor/exportImage';
 import { getPerspectiveStyle } from '@/lib/editor/perspective';
 import { createSurroundings } from '@/lib/editor/surroundings';
 import { createBackdrop } from '@/lib/editor/backdrop';
-import { hasBlur, hasSmooth } from '@/lib/editor/masks';
+import { hasBlur } from '@/lib/editor/masks';
 import { createGlowMap } from '@/lib/editor/glow';
-import { createSkinMap } from '@/lib/editor/skin';
 import { $histogram, measureHistogram } from '@/lib/editor/histogram';
 import { isRawImage, type EditorImage } from '@/lib/editor/rawDecoder';
 import { createRenderer, hasEffects, type EditorRenderer, type Region } from '@/lib/editor/renderer';
@@ -193,11 +192,9 @@ const EditorCanvas = ({
     [surroundings, spots, needsAround],
   );
   const backdrops = useMemo(() => createBackdrop(image), [image]);
-  const isSmoothed = masks.some(hasSmooth);
   const isGlowing = adjustments.glow > 0;
-  const needsBackdrop = isSmoothed || isGlowing || masks.some(hasBlur);
+  const needsBackdrop = isGlowing || masks.some(hasBlur);
   const backdrop = useMemo(() => (needsBackdrop ? backdrops.read(healer.update(spots)) : null), [backdrops, healer, spots, needsBackdrop]);
-  const skin = useMemo(() => (isSmoothed && backdrop ? createSkinMap(backdrop) : null), [isSmoothed, backdrop]);
   const glow = useMemo(() => (isGlowing && backdrop ? createGlowMap(backdrop) : null), [isGlowing, backdrop]);
   // Without a vignette the crop changes nothing, so moving it doesn't draw the photo again.
   const framedCrop = adjustments.vignette === 0 ? undefined : (cropDraft?.crop ?? crop);
@@ -319,9 +316,9 @@ const EditorCanvas = ({
     }
     // Drawn on its own first, so the compare line and the marks below don't get counted.
     rendererRef.current.setPatches(healer.update(spots));
-    rendererRef.current.render(adjustments, masks, { around, backdrop, skin, glow, crop });
+    rendererRef.current.render(adjustments, masks, { around, backdrop, glow, crop });
     $histogram.set(measureHistogram(canvas, crop));
-  }, [image, adjustments, masks, spots, healer, around, backdrop, skin, glow, crop, contextVersion]);
+  }, [image, adjustments, masks, spots, healer, around, backdrop, glow, crop, contextVersion]);
 
   useEffect(() => {
     rendererRef.current?.render(adjustments, masks, {
@@ -330,11 +327,10 @@ const EditorCanvas = ({
       shownMaskId,
       around,
       backdrop,
-      skin,
       glow,
       crop: framedCrop,
     });
-  }, [image, adjustments, masks, spots, around, backdrop, skin, glow, framedCrop, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
+  }, [image, adjustments, masks, spots, around, backdrop, glow, framedCrop, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
 
   useEffect(() => {
     if (needsDetail) {
@@ -397,12 +393,11 @@ const EditorCanvas = ({
         shownMaskId,
         around,
         backdrop,
-        skin,
         glow,
         crop,
       });
     }
-  }, [adjustments, masks, around, backdrop, skin, glow, shownMaskId, crop, full, isMarkingLost, originalShare, photoSize]);
+  }, [adjustments, masks, around, backdrop, glow, shownMaskId, crop, full, isMarkingLost, originalShare, photoSize]);
 
   const drawDetail = useCallback(() => {
     if (fullHealer && detailRegionRef.current) {

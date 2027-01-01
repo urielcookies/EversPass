@@ -88,7 +88,7 @@ export const MASK_KEYS = [
 ] as const;
 
 /** Missing on masks from before these existed. The renderer sends these in this order too. */
-export const MASK_EXTRA_KEYS = ['blur', 'smooth', 'clarity', 'texture', 'dehaze', 'sharpness', 'newHue', 'newColor'] as const;
+export const MASK_EXTRA_KEYS = ['blur', 'clarity', 'texture', 'dehaze', 'sharpness', 'newHue', 'newColor'] as const;
 
 export type MaskKey = (typeof MASK_KEYS)[number];
 export type MaskExtraKey = (typeof MASK_EXTRA_KEYS)[number];
@@ -119,8 +119,6 @@ interface MaskBase {
   adjustments: MaskAdjustments;
   /** How far out of focus the area is, from 0 to 100. */
   blur?: number;
-  /** How much blotches are evened out, from 0 to 100. */
-  smooth?: number;
   /** These four do the same as the photo's own sliders. */
   clarity?: number;
   texture?: number;

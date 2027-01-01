@@ -2,17 +2,21 @@ import { atom } from 'nanostores';
 
 const SIZES = ['full', 'large', 'social'] as const;
 const TYPES = ['jpeg', 'png'] as const;
+const QUALITIES = ['high', 'small'] as const;
 
 export type DownloadSize = (typeof SIZES)[number];
 export type DownloadType = (typeof TYPES)[number];
+export type DownloadQuality = (typeof QUALITIES)[number];
 
 export interface DownloadSettings {
   size: DownloadSize;
   type: DownloadType;
+  /** Only for JPEG. A PNG loses nothing. */
+  quality: DownloadQuality;
 }
 
 const SETTINGS_KEY = 'everspass-download';
-export const DEFAULT_DOWNLOAD: DownloadSettings = { size: 'full', type: 'jpeg' };
+export const DEFAULT_DOWNLOAD: DownloadSettings = { size: 'full', type: 'jpeg', quality: 'high' };
 
 const readSettings = (): DownloadSettings => {
   try {
@@ -20,6 +24,7 @@ const readSettings = (): DownloadSettings => {
     return {
       size: SIZES.find((size) => size === saved?.size) ?? DEFAULT_DOWNLOAD.size,
       type: TYPES.find((type) => type === saved?.type) ?? DEFAULT_DOWNLOAD.type,
+      quality: QUALITIES.find((quality) => quality === saved?.quality) ?? DEFAULT_DOWNLOAD.quality,
     };
   } catch {
     // Missing on the server, and blocked in some private windows.

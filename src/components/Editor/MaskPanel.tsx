@@ -45,6 +45,8 @@ interface MaskPanelProps {
   isAreaShown: boolean;
   /** Looking for the object someone drew around. */
   isFinding: boolean;
+  /** Getting ready for that, which is a download the first time. */
+  isLoading: boolean;
   onAdd: (kind: MaskKind) => void;
   onSelect: (id: string | null) => void;
   onRemove: (id: string) => void;
@@ -82,11 +84,9 @@ const MIN_BRUSH_SIZE = 0.004;
 const isMaskKey = (key: string): key is MaskKey => (MASK_KEYS as readonly string[]).includes(key);
 type MaskSliderKey = MaskKey | MaskExtraKey;
 const BLUR_SLIDER: SliderConfig<MaskSliderKey> = { key: 'blur', label: 'Blur', min: 0, max: 100, step: 1 };
-const SMOOTH_SLIDER: SliderConfig<MaskSliderKey> = { key: 'smooth', label: 'Smooth', min: 0, max: 100, step: 1 };
 const isExtraKey = (key: string): key is MaskExtraKey => (MASK_EXTRA_KEYS as readonly string[]).includes(key);
 const hasKey = (slider: SliderConfig): slider is SliderConfig<MaskSliderKey & AdjustmentKey> => isMaskKey(slider.key) || isExtraKey(slider.key);
 const SLIDERS: SliderConfig<MaskSliderKey>[] = [
-  SMOOTH_SLIDER,
   BLUR_SLIDER,
   ...SLIDER_GROUPS.flatMap(({ title, sliders }): SliderConfig<MaskSliderKey>[] => [
     ...sliders.filter(hasKey),
@@ -134,6 +134,7 @@ const MaskPanel = ({
   brush,
   isAreaShown,
   isFinding,
+  isLoading,
   onAdd,
   onSelect,
   onRemove,
@@ -191,11 +192,13 @@ const MaskPanel = ({
 
   const isObject = selected?.kind === 'object';
   const isSelecting = isObject && brush.isSelecting;
-  const objectHint = isFinding
-    ? 'Looking for its edges...'
-    : selected && isPainted(selected) && selected.strokes.length > 0
-      ? 'Draw around more to add it.'
-      : 'Draw around it, then let go. It closes by itself.';
+  const objectHint = isLoading
+    ? 'Getting ready. The first time it downloads about 65 MB, so Wi-Fi is best.'
+    : isFinding
+      ? 'Looking for its edges...'
+      : selected && isPainted(selected) && selected.strokes.length > 0
+        ? 'Draw around more to add it.'
+        : 'Draw around it, then let go. It closes by itself.';
 
   const brushTools = selected && isPainted(selected) && (
     <>

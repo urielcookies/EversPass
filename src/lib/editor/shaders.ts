@@ -56,10 +56,6 @@ uniform sampler2D uBackdrop;
 /** How far out of focus this pixel should be, and how much of it comes from the blurred background. */
 float blurAmount;
 float blurShare = 0.0;
-/** What evens out the blotches on skin, and how much of it this pixel gets. */
-uniform bool uHasSkin;
-uniform sampler2D uSkin;
-float skinAmount;
 /** Clarity, texture, dehaze and sharpness that masks add here. */
 vec4 maskDetail;
 /** Which way the new color lies, and how strong it is. */
@@ -495,7 +491,6 @@ void applyMasks() {
     newColor += uMaskAmounts[i * 5 + 4].xyz * share;
   }
   blurAmount = clamp(rest.z, 0.0, 1.0);
-  skinAmount = clamp(rest.w, 0.0, 1.0);
   uExposure = light.x;
   // Together they can't go further than a slider can on its own, or tones could flip.
   light = clamp(light, -1.0, 1.0);
@@ -520,9 +515,15 @@ vec3 applyNewColor(vec3 c) {
   vec2 direction = newColor.xy / max(length(newColor.xy), 1e-4);
   // Yellow things are bright. As dark as a blue one, they would be brown or olive.
   float yellow = max(dot(direction, vec2(cos(radians(108.0)), sin(radians(108.0)))), 0.0);
-  lab.x += 0.75 * yellow * yellow * amount * lab.x * (1.0 - lab.x);
+  float warm = yellow * yellow;
+  // Only real yellow goes up this far, because orange and green can be dark.
+  float pure = pow(yellow, 8.0);
+  float lifted = lab.x + 0.75 * warm * amount * lab.x * (1.0 - lab.x);
+  // Squared, or a soft edge would light up what lies around it.
+  lab.x = mix(lifted, pow(max(lab.x, 0.0), 0.3), pure * min(amount * amount * 1.6, 1.0));
+  room = mix(room, smoothstep(0.02, 0.35, lab.x) * (1.0 - smoothstep(0.93, 1.0, lab.x)), pure);
   // In the shade yellow turns toward orange, or it would look green.
-  float turn = -radians(24.0) * yellow * yellow * (1.0 - lab.x);
+  float turn = -radians(mix(24.0, 60.0, pure)) * warm * (1.0 - lab.x);
   direction = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * direction;
   // The old color goes before the new one is all there, so no rim of it is left along a soft edge.
   vec2 rest = lab.yz * (1.0 - min(amount * 2.5, 1.0));
@@ -552,10 +553,6 @@ void main() {
     c = pow(max(pow(max(c, 0.0), vec3(1.0 / 2.2)) + texture(uImage, vUv).a * min(maskDetail.w, 1.0), 0.0), vec3(2.2));
   }
 #endif
-  if (uHasSkin) {
-    vec3 change = texture(uSkin, uPiece.xy + vUv * uPiece.zw).rgb * skinAmount;
-    c = pow(max(pow(max(c, 0.0), vec3(1.0 / 2.2)) + change, 0.0), vec3(2.2));
-  }
   if (uHasBlur) {
     // Every step it was drawn with turned it over, and there are three of them
     vec2 place = uPiece.xy + vUv * uPiece.zw;

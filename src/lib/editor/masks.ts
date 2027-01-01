@@ -41,8 +41,6 @@ export const isPainted = (mask: Mask): mask is BrushMask => mask.kind === 'brush
 
 export const hasBlur = (mask: Mask): boolean => (mask.blur ?? 0) > 0;
 
-export const hasSmooth = (mask: Mask): boolean => (mask.smooth ?? 0) > 0;
-
 /** What compares the area with its surroundings. */
 export const hasMaskEffects = ({ clarity = 0, texture = 0, dehaze = 0 }: Mask): boolean => clarity !== 0 || texture !== 0 || dehaze !== 0;
 
@@ -50,7 +48,6 @@ export const hasMaskSharpness = (mask: Mask): boolean => (mask.sharpness ?? 0) >
 
 export const hasMaskEffect = (mask: Mask): boolean =>
   hasBlur(mask) ||
-  hasSmooth(mask) ||
   hasMaskEffects(mask) ||
   hasMaskSharpness(mask) ||
   (mask.newColor ?? 0) > 0 ||

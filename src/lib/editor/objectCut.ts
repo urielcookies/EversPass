@@ -87,7 +87,7 @@ export const closeLine = (line: Point[], photo: Dimensions, reach: number): Poin
 };
 
 /** Marks the pixels inside the line. */
-const fillPath = (path: Point[], { width, height }: Dimensions): Uint8Array => {
+export const fillPath = (path: Point[], { width, height }: Dimensions): Uint8Array => {
   const filled = new Uint8Array(width * height);
   for (let row = 0; row < height; row += 1) {
     const y = row + 0.5;
@@ -388,7 +388,7 @@ const shrink = ({ values, width, height }: ObjectSearch, step: number) => {
 };
 
 /** Drops loose crumbs and closes pinholes. */
-const tidy = (labels: Uint8Array, { width, height }: Dimensions): number => {
+export const tidy = (labels: Uint8Array, { width, height }: Dimensions): number => {
   const pieceOf = new Int32Array(labels.length).fill(-1);
   const pieces: { label: number; size: number; isAtEdge: boolean }[] = [];
   const queue = new Int32Array(labels.length);
@@ -444,7 +444,7 @@ const tidy = (labels: Uint8Array, { width, height }: Dimensions): number => {
 };
 
 /** Rounds off the steps between pixels. */
-const smooth = (labels: Uint8Array, { width, height }: Dimensions): Float32Array => {
+export const smooth = (labels: Uint8Array, { width, height }: Dimensions): Float32Array => {
   let current = Float32Array.from(labels);
   for (let round = 0; round < 2; round += 1) {
     [1, width].forEach((stride) => {
@@ -498,7 +498,7 @@ const CROSSINGS: [from: number, to: number][][] = [
 ];
 
 /** Follows the edge of the covered area. Holes become outlines of their own. */
-const trace = (cover: Float32Array, { width, height }: Dimensions): Point[][] => {
+export const trace = (cover: Float32Array, { width, height }: Dimensions): Point[][] => {
   const at = (x: number, y: number): number =>
     x < 0 || y < 0 || x >= width || y >= height ? 0 : cover[y * width + x];
   const cross = (x: number, y: number, toX: number, toY: number): Point => {

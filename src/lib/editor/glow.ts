@@ -1,6 +1,6 @@
 import type { Backdrop } from './backdrop';
 import type { Dimensions } from './crop';
-import { blur } from './surroundings';
+import { blur } from './guide';
 
 /** The light of a photo after it was scattered, like a mist filter in front of the lens does. */
 export interface GlowMap extends Dimensions {

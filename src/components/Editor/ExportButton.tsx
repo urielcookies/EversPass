@@ -48,6 +48,11 @@ const TYPE_CHOICES: Choice<'type'>[] = [
   { value: 'png', label: 'PNG', detail: 'Much larger file, nothing lost' },
 ];
 
+const QUALITY_CHOICES: Choice<'quality'>[] = [
+  { value: 'high', label: 'High', detail: 'Looks the same on a screen' },
+  { value: 'small', label: 'Small', detail: 'Smaller file, for sending' },
+];
+
 interface ChoiceListProps<Key extends keyof DownloadSettings> {
   title: string;
   setting: Key;
@@ -81,13 +86,15 @@ const ChoiceList = <Key extends keyof DownloadSettings>({ title, setting, choice
   );
 };
 
-/** The size and file type of downloads, for inside a menu. */
+/** The size, file type and quality of downloads, for inside a menu. */
 export const DownloadChoices = () => {
   const { t } = usePageText('editor');
+  const { type } = useStore($downloadSettings);
   return (
     <>
       <ChoiceList title="Size" setting="size" choices={SIZE_CHOICES} />
       <ChoiceList title="File type" setting="type" choices={TYPE_CHOICES} />
+      {type === 'jpeg' && <ChoiceList title="JPEG quality" setting="quality" choices={QUALITY_CHOICES} />}
       <p className="max-w-60 px-2 pb-2 pt-1.5 text-xs text-slate-600 dark:text-slate-400">
         {t('Keeps the date and camera, never the location.')}
       </p>

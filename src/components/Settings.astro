@@ -40,6 +40,7 @@ const editing = [
     ],
   },
   { choice: 'type', label: t('Photo file type'), options: [{ value: 'jpeg', label: 'JPEG' }, { value: 'png', label: 'PNG' }] },
+  { choice: 'quality', label: t('JPEG quality'), options: [{ value: 'high', label: t('High') }, { value: 'small', label: t('Small') }] },
   { choice: 'mode', label: t('Video editor'), options: [{ value: 'simple', label: t('Simple') }, { value: 'pro', label: t('Pro') }] },
 ];
 const saved = [
@@ -221,7 +222,7 @@ const notes = [
   (() => {
     try {
       const download = JSON.parse(localStorage.getItem('everspass-download') ?? '{}');
-      const choices = { size: download?.size, type: download?.type, mode: localStorage.getItem('everspass-video-editor-mode') ?? (matchMedia('(pointer: fine)').matches ? 'pro' : 'simple') };
+      const choices = { size: download?.size, type: download?.type, quality: download?.quality, mode: localStorage.getItem('everspass-video-editor-mode') ?? (matchMedia('(pointer: fine)').matches ? 'pro' : 'simple') };
       for (const [choice, value] of Object.entries(choices)) {
         const input = [...document.querySelectorAll(`[data-choice="${choice}"]`)].find((item) => item.value === value);
         if (input) {
@@ -283,7 +284,7 @@ const notes = [
 <script>
   import { sumBy } from 'lodash-es';
   import { addCommit, APP_BUILD, getVersionDate, NEWER_VERSION_EVENT } from '@/lib/appVersion';
-  import { changeDownloadSettings, type DownloadSize, type DownloadType } from '@/lib/editor/download';
+  import { changeDownloadSettings, type DownloadQuality, type DownloadSize, type DownloadType } from '@/lib/editor/download';
   import { listProjects, loadPhoto } from '@/lib/editor/storage';
   import { clearCopies, getCopiesSize } from '@/lib/savedAlbums';
   import { SETTING_KEYS, type Setting } from '@/lib/preferences';
@@ -349,6 +350,8 @@ const notes = [
       changeDownloadSettings({ size: value as DownloadSize });
     } else if (dataset.choice === 'type') {
       changeDownloadSettings({ type: value as DownloadType });
+    } else if (dataset.choice === 'quality') {
+      changeDownloadSettings({ quality: value as DownloadQuality });
     } else {
       changeEditorMode(value as EditorMode);
     }

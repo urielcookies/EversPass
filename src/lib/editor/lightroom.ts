@@ -1,4 +1,4 @@
-import { clamp, uniq } from 'lodash-es';
+import { clamp, some, uniq } from 'lodash-es';
 import { MIN_GAP } from './curve';
 import { pickHue } from './pickColor';
 import { DEFAULT_ADJUSTMENTS, DEFAULT_CURVES, type Adjustments, type AdjustmentKey, type CurvePoint } from './types';
@@ -59,6 +59,19 @@ const CURVES = [
   ['ToneCurvePV2012Green', 'green'],
   ['ToneCurvePV2012Blue', 'blue'],
 ] as const;
+/** Settings this editor has no slider for, and the number each one has when nobody touched it. */
+const MISSING: [part: string, settings: Record<string, number>][] = [
+  ['color wheel brightness', { ColorGradeShadowLum: 0, ColorGradeMidtoneLum: 0, ColorGradeHighlightLum: 0, ColorGradeGlobalLum: 0 }],
+  ['camera calibration', { ShadowTint: 0, RedHue: 0, RedSaturation: 0, GreenHue: 0, GreenSaturation: 0, BlueHue: 0, BlueSaturation: 0 }],
+  ['lens corrections', { LensProfileEnable: 0, LensManualDistortionAmount: 0, VignetteAmount: 0, DefringePurpleAmount: 0, DefringeGreenAmount: 0 }],
+];
+/** These only change something while the slider they belong to is on. */
+const DETAILS: [part: string, keys: AdjustmentKey[], settings: Record<string, number>][] = [
+  ['color wheel balance', ['shadowsTintStrength', 'midtonesTintStrength', 'highlightsTintStrength'], { SplitToningBalance: 0, ColorGradeBlending: 50 }],
+  ['vignette size and shape', ['vignette'], { PostCropVignetteMidpoint: 50, PostCropVignetteFeather: 50, PostCropVignetteRoundness: 0 }],
+  ['sharpening details', ['sharpness'], { SharpenRadius: 1, SharpenDetail: 25, SharpenEdgeMasking: 0 }],
+  ['grain roughness', ['grain'], { GrainFrequency: 50 }],
+];
 const PARTS = ['MaskGroupBasedCorrections', 'GradientBasedCorrections', 'CircularGradientBasedCorrections', 'PaintBasedCorrections'];
 /** How Lightroom shows every photo unless someone chooses another profile. */
 const USUAL_PROFILES = /^(Adobe (Standard|Color|Monochrome)|Embedded|Color|)$/;
@@ -144,11 +157,14 @@ export const readLightroom = (text: string): LightroomPreset | null => {
   const hasProfile = [read('CameraProfile'), look].some((name) => name && !USUAL_PROFILES.test(name));
   const hasOwnWhite = read('WhiteBalance') !== 'As Shot' && readNumber('Temperature') !== null && readNumber('IncrementalTemperature') === null;
   const hasZones = ['ParametricShadows', 'ParametricDarks', 'ParametricLights', 'ParametricHighlights'].some((name) => readNumber(name));
+  const isChanged = (settings: Record<string, number>): boolean => some(settings, (usual, name) => (readNumber(name) ?? usual) !== usual);
   const leftOut = uniq([
     ...(hasProfile ? ["Adobe's own base colors"] : []),
     ...(hasOwnWhite ? ['white balance'] : []),
     ...(hasZones ? ['tone curve sliders'] : []),
     ...(readNumber('ColorGradeGlobalSat') ? ['color grading for all tones'] : []),
+    ...MISSING.filter(([, settings]) => isChanged(settings)).map(([part]) => part),
+    ...DETAILS.filter(([, keys, settings]) => keys.some((key) => adjustments[key] !== 0) && isChanged(settings)).map(([part]) => part),
     ...(PARTS.some((name) => (findElement(name)?.childElementCount ?? 0) > 0) ? ['edits on one part of the photo'] : []),
     ...(isOld ? ['sliders from before 2012'] : []),
   ]);
