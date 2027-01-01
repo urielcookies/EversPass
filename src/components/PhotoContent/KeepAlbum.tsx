@@ -35,7 +35,7 @@ const KeepAlbum = ({ session, onChange }: KeepAlbumProps) => {
     setHasFailed(false);
     try {
       onChange({ expires_at: await keepAlbum(session.id, accountId) });
-      showMessage({ icon: 'ghost', title: t('Your album stays for 24 more hours') });
+      showMessage({ icon: 'ghost', title: t('Your album has 24 hours again') });
     } catch {
       setHasFailed(true);
     } finally {
@@ -54,7 +54,7 @@ const KeepAlbum = ({ session, onChange }: KeepAlbumProps) => {
         )}
       </p>
       <Button variant="secondary-cta" className="h-11 md:h-9" loading={isSaving} onClick={() => void handleKeep()}>
-        {t('Keep it 24 more hours')}
+        {t('Reset to 24 hours')}
       </Button>
     </div>
   );

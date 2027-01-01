@@ -279,22 +279,22 @@ const logIn = (page: Page) => page.evaluate(() => {
   Clerk.session = { getToken: async () => 'test-token' };
 });
 
-test('an account keeps its album for 24 more hours', async ({ page }) => {
+test('an account resets its album to 24 hours', async ({ page }) => {
   const asked = await openAlbum(page, { account: 'user_test', daysLeft: HALF_HOUR, canBuy: false });
   await logIn(page);
   await expect(page.getByText('This album and all of its photos are about to be deleted.')).toBeVisible();
   expect(asked.keptBy).toBeUndefined();
-  await page.getByRole('button', { name: 'Keep it 24 more hours' }).click();
-  await expect(page.getByText('Your album stays for 24 more hours')).toBeVisible();
+  await page.getByRole('button', { name: 'Reset to 24 hours' }).click();
+  await expect(page.getByText('Your album has 24 hours again')).toBeVisible();
   await expect(page.getByText('Gone in 24 hours').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Keep it 24 more hours' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Reset to 24 hours' })).toBeHidden();
   expect(asked.keptBy).toBe('Bearer test-token');
 });
 
 test('an album that could not be kept says so', async ({ page }) => {
   await openAlbum(page, { account: 'user_test', daysLeft: HALF_HOUR, canBuy: false, keepStatus: 404 });
   await logIn(page);
-  await page.getByRole('button', { name: 'Keep it 24 more hours' }).click();
+  await page.getByRole('button', { name: 'Reset to 24 hours' }).click();
   await expect(page.getByText("The album couldn't be kept.")).toBeVisible();
 });
 
@@ -308,7 +308,7 @@ for (const [who, album] of CANNOT_KEEP) {
   test(`${who} is not offered to keep the album longer`, async ({ page }) => {
     await openAlbum(page, { ...album, canBuy: false });
     await expect(page.getByText('Gone in').first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Keep it 24 more hours' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Reset to 24 hours' })).toBeHidden();
   });
 }
 

@@ -357,7 +357,7 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
           <figure className="mt-3 [@media(max-height:479px)]:hidden">
             <figcaption className="text-xs text-slate-600 dark:text-slate-400">{t('How the link looks in a chat')}</figcaption>
             <div className="mt-1.5 flex items-center gap-3 overflow-hidden rounded-lg border border-slate-300 dark:border-slate-700">
-              <img src={(isPictureShown && picture) || LOGO_PICTURE} alt="" width={1200} height={630} className="aspect-[1200/630] h-14 w-auto shrink-0 object-cover" />
+              <img src={(isPictureShown && picture) || LOGO_PICTURE} alt="" className="h-14 w-auto max-w-[6.75rem] shrink-0 object-contain" />
               <span className="min-w-0 pr-3">
                 <span className="block truncate text-sm font-bold leading-tight">{sessionName}</span>
                 <span className="mt-0.5 block truncate text-xs text-slate-600 dark:text-slate-400">{new URL(SITE_URL).host}</span>
@@ -389,8 +389,8 @@ const SharePageModal = ({ isOpen, onClose, sessionId, sessionName, expireAt, rol
           )}
           {viewerUrl && (
             <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
-              {t("To show the photos on a TV, open this in the TV's browser:")}{' '}
-              <span className="select-all break-all font-semibold text-slate-900 dark:text-slate-100">
+              {t("To show the photos on a TV, open this in the TV's browser:")}
+              <span className="block select-all break-words font-semibold text-slate-900 dark:text-slate-100">
                 {viewerUrl.replace(/^https?:\/\//, '').replace('/s/', '/tv/')}
               </span>
             </p>
