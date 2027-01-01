@@ -173,7 +173,7 @@ test('a finished title goes on the video with a tap, and its words can be typed'
   test.skip(project.name === 'phone-sideways', 'It has a writer of its own');
   await makeVideo(page);
   await page.getByRole('button', { name: /^Title/ }).first().click();
-  const writer = page.getByRole('dialog', { name: 'Add a title' });
+  const writer = page.getByRole('dialog', { name: 'Add text' });
   await writer.getByRole('button', { name: 'Ready made' }).click();
   await writer.getByRole('button', { name: 'Quinceañera' }).click();
   await expect(writer.getByRole('button', { name: 'Quinceañera' })).toHaveAttribute('aria-pressed', 'true');

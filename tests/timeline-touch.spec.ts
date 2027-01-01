@@ -260,3 +260,43 @@ test('a swipe on the button for a song slides the timeline, and a press still op
   await song.tap();
   await expect.poll(isOpened).toBe(true);
 });
+
+test('in Pro an empty audio track is a button for a song, until there is one', async ({ page }, { project }) => {
+  test.skip(!['desktop', 'phone-sideways'].includes(project.name), 'Pro needs a wide screen');
+  await makeVideo(page, 'clip.mp4');
+  const offer = getSection(page).getByRole('button', { name: 'Add a song', exact: true });
+  const track = getSection(page).locator('[data-row="music"]');
+  await expect(offer).toBeVisible();
+  await expect(track).toHaveCount(0);
+  await settle(page);
+  const getVideo = () => page.locator('[data-editor-frame]').boundingBox();
+  const video = await getVideo();
+  await expect(getSection(page).getByRole('button', { name: 'Add text', exact: true })).toHaveCount(0);
+
+  await page.locator('.video-layout input[type="file"]').first().setInputFiles(getFile('song.m4a'));
+  await expect(getClips(page, 'song.m4a')).toHaveCount(1);
+  await expect(track).toHaveCount(1);
+  await expect(offer).toHaveCount(0);
+  await settle(page);
+  expect(await getVideo()).toEqual(video);
+
+  // Without its song it is empty again, and the song can still be dragged to it from the list
+  await getClips(page, 'song.m4a').click({ position: { x: 30, y: 10 } });
+  await page.keyboard.press('Delete');
+  await expect(getClips(page, 'song.m4a')).toHaveCount(0);
+  await expect(offer).toBeVisible();
+  if (project.name !== 'desktop') {
+    return;
+  }
+  // The list is open from the start on a computer
+  const from = (await page.locator('li[data-glide]').filter({ hasText: 'song' }).locator('[draggable="true"]').boundingBox())!;
+  const to = (await offer.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 200, to.y - 60, { steps: 8 });
+  await expect(track).toHaveCount(1);
+  await page.mouse.move(to.x + 60, to.y + to.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(getClips(page, 'song.m4a')).toHaveCount(1);
+  await expect(track).toHaveCount(1);
+});

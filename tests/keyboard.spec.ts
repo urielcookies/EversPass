@@ -39,7 +39,7 @@ test('windows glide out of the way of the keyboard', async ({ page }, { project 
   await expect(page.locator('[data-clip][aria-label^="clip.mp4,"]')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Title/ }).first().click();
-  await expect(page.getByRole('dialog', { name: 'Add a title' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Add text' })).toBeVisible();
   await page.waitForTimeout(500);
 
   await openKeyboard(page, 420);

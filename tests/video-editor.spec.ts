@@ -323,7 +323,7 @@ const waitForSave = (page: Page): Promise<void> => page.waitForTimeout(1200);
 /** Writes a title at the red line, in the window or right on the phone that is held sideways. */
 const writeTitle = async (page: Page, words: string): Promise<void> => {
   await page.getByRole('button', { name: /^Title/ }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Add a title' });
+  const dialog = page.getByRole('dialog', { name: 'Add text' });
   const field = dialog.getByRole('textbox', { name: /^(Title|Write your title)$/ });
   await expect(field).toBeFocused();
   await field.fill(words);
@@ -334,7 +334,7 @@ test('a title starts plain, gets another font, and says what is the default', as
   await makeVideo(page, 'clip.mp4');
   await openTab(page, 'Edit');
   await writeTitle(page, 'Ma\u00f1ana');
-  const fonts = page.getByRole('dialog', { name: 'Add a title' }).getByRole('group', { name: 'Font', exact: true });
+  const fonts = page.getByRole('dialog', { name: 'Add text' }).getByRole('group', { name: 'Font', exact: true });
   await expect(fonts.getByRole('button', { name: 'Default' })).toHaveAttribute('aria-pressed', 'true');
   await fonts.getByRole('button', { name: 'Lobster' }).click();
   await expect(page.getByRole('textbox', { name: 'Write your title' })).toBeFocused();
@@ -418,7 +418,7 @@ test('a phone that is held sideways writes titles without a window', async ({ pa
   await makeVideo(page, 'clip.mp4');
   await openTab(page, 'Edit');
   await writeTitle(page, 'Hello');
-  const writer = page.getByRole('dialog', { name: 'Add a title' });
+  const writer = page.getByRole('dialog', { name: 'Add text' });
   await expect(writer.getByRole('group', { name: 'Design' })).toHaveCount(0);
   // The keyboard of a phone closes when nothing is being written in, even for a moment
   await page.evaluate(() => document.addEventListener('focusout', ({ relatedTarget }) => { document.body.dataset.lostFocus = String(relatedTarget === null); }));

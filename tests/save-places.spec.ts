@@ -16,7 +16,7 @@ const makeVideo = async (page: Page) => {
 
 const saveTemplate = async (page: Page, name: string) => {
   await page.getByRole('button', { name: /^Title/ }).first().click();
-  await page.getByRole('dialog', { name: 'Add a title' }).getByRole('textbox', { name: /^(Title|Write your title)$/ }).fill(name);
+  await page.getByRole('dialog', { name: 'Add text' }).getByRole('textbox', { name: /^(Title|Write your title)$/ }).fill(name);
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Save as text template' }).click();
   const dialog = page.getByRole('dialog', { name: 'Save as text template' });

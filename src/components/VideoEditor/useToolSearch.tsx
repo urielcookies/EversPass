@@ -30,7 +30,7 @@ interface ToolSearchOptions {
 /** Someone who has to turn the phone first gets this long, so the tool doesn't open much later by surprise. */
 const LONGEST_WAIT_MS = 20_000;
 const FOLLOWING_TOOLS = ['Behind something', 'Keep in place', 'Select an object'];
-const MISSING: Partial<Record<ToolNeed, string>> = { clip: 'Add a clip first.', title: 'Add a title first.', song: 'Add a song first.', sound: 'Add a clip first.' };
+const MISSING: Partial<Record<ToolNeed, string>> = { clip: 'Add a clip first.', title: 'Add text first.', song: 'Add a song first.', sound: 'Add a clip first.' };
 
 /** Finds a tool and opens it, with the right thing selected and in the mode that has it. */
 export const useToolSearch = (options: ToolSearchOptions) => {

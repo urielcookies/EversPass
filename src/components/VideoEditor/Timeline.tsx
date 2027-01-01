@@ -284,6 +284,8 @@ const Timeline = ({
   const [newRow, setNewRow] = useState<{ kind: RowKind; isBelow: boolean } | null>(null);
   /** While something is on its way, so people see where a new track would go. */
   const [offeredRow, setOfferedRow] = useState<'layer' | 'text' | null>(null);
+  /** While a song is on its way, its empty track is there to drop it on. */
+  const [isSongComing, setIsSongComing] = useState(false);
 
   const areaRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -305,10 +307,11 @@ const Timeline = ({
   const heights: Record<Track['kind'], number> = isLow ? { video: 38, music: 24, layer: 28, text: 24, effect: 24 } : isCompact ? { video: 58, music: 44, layer: 40, text: 32, effect: 32 } : { video: 66, music: 48, layer: 44, text: 34, effect: 34 };
   /** Empty rows say what could go there. */
   const offers =
-    isSimple && getTrackClips(timeline, VIDEO_TRACK_ID).length > 0
+    getTrackClips(timeline, VIDEO_TRACK_ID).length > 0
       ? {
-          song: !timeline.tracks.some(({ id, kind }) => kind === 'music' && getTrackClips(timeline, id).length > 0),
-          title: !timeline.clips.some(({ text }) => text),
+          // A locked track stays, so it can be unlocked
+          song: !isSongComing && (isSimple || timeline.tracks.some(({ kind }) => kind === 'music')) && !timeline.tracks.some(({ id, kind, isLocked }) => kind === 'music' && (isLocked || getTrackClips(timeline, id).length > 0)),
+          title: isSimple && !timeline.clips.some(({ text }) => text),
         }
       : { song: false, title: false };
   const tracks = offers.song ? timeline.tracks.filter(({ id, kind }) => kind !== 'music' || getTrackClips(timeline, id).length > 0) : timeline.tracks;
@@ -329,8 +332,9 @@ const Timeline = ({
           onClick();
         }
       }}
-      style={{ height: OFFER_HEIGHT, marginBottom: TRACK_GAP }}
-      className="relative z-[17] mx-3 flex items-center gap-2.5 rounded-md border border-dashed border-slate-400 bg-slate-100 px-3 text-left text-sm font-medium text-slate-700 transition-colors hover:border-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-[#0f120f] dark:text-slate-300 dark:hover:border-slate-500 dark:hover:text-white"
+      // In Pro as high as the track it stands for, so the video keeps its size when a song comes in
+      style={{ height: isSimple ? OFFER_HEIGHT : heights.music, marginBottom: TRACK_GAP }}
+      className="relative z-[17] mx-3 flex items-center after:absolute after:inset-x-0 after:-bottom-3 after:top-0 gap-2.5 rounded-md border border-dashed border-slate-400 bg-slate-100 px-3 text-left text-sm font-medium text-slate-700 transition-colors hover:border-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-[#0f120f] dark:text-slate-300 dark:hover:border-slate-500 dark:hover:text-white"
     >
       <Plus className="h-4 w-4 shrink-0" aria-hidden />
       {t(label)}
@@ -1313,11 +1317,18 @@ const Timeline = ({
   }, [place]);
 
   const wantedRow = isTitleDragged ? 'text' : dragged?.some(({ kind }) => kind !== 'music') && getVideoClips(timeline).length > 0 ? 'layer' : null;
+  const bringsSong = dragged?.some(({ kind }) => kind === 'music') === true;
   useEffect(() => {
     // Chrome stops a drag when the page changes right as it begins
-    const timer = window.setTimeout(() => setOfferedRow(wantedRow), wantedRow ? 60 : 0);
+    const timer = window.setTimeout(
+      () => {
+        setOfferedRow(wantedRow);
+        setIsSongComing(bringsSong);
+      },
+      wantedRow || bringsSong ? 60 : 0,
+    );
     return () => window.clearTimeout(timer);
-  }, [wantedRow]);
+  }, [bringsSong, wantedRow]);
 
   // It can also end anywhere else on the screen
   useEffect(() => {
@@ -1537,7 +1548,7 @@ const Timeline = ({
         {(offers.song || offers.title) && (
           <div className="flex flex-col">
             {offers.song && offerButton('Add a song', onAddSong)}
-            {offers.title && offerButton('Add a title', onAddTitle)}
+            {offers.title && offerButton('Add text', onAddTitle)}
           </div>
         )}
         <div

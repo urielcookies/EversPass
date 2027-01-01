@@ -204,7 +204,7 @@ const TextStage = ({ text, ratio, usedFonts, getCanvas, onDraft, children, onSav
           style={area ?? free.place}
           className={cn('fixed z-[70] flex flex-col overflow-hidden bg-slate-950 text-white focus:outline-none', !area && 'inset-x-0 pt-[env(safe-area-inset-top)]')}
         >
-          <DialogPrimitive.Title className="sr-only">{text ? t('Edit the title') : t('Add a title')}</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="sr-only">{text ? t('Edit the title') : t('Add text')}</DialogPrimitive.Title>
           <div className="flex shrink-0 items-center justify-between px-3 py-2">
             <Button type="button" variant="ghost" className="h-10 rounded-full px-3 text-slate-300 hover:bg-white/10 hover:text-white" onClick={onClose}>
               {t('Cancel')}

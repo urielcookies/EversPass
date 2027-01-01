@@ -130,7 +130,7 @@ const TitleWriter = ({ text, picture, children, onSave, onClose }: TitleWriterPr
               <Button type="button" variant="ghost" size="icon" style={rowStyle} className="w-11 shrink-0 text-white hover:bg-white/10 hover:text-white" aria-label={t('Close')} onClick={onClose}>
                 <X />
               </Button>
-              <DialogPrimitive.Title className={isTight ? 'sr-only' : 'min-w-0 flex-1 truncate text-sm font-semibold'}>{text ? t('Edit the title') : t('Add a title')}</DialogPrimitive.Title>
+              <DialogPrimitive.Title className={isTight ? 'sr-only' : 'min-w-0 flex-1 truncate text-sm font-semibold'}>{text ? t('Edit the title') : t('Add text')}</DialogPrimitive.Title>
               {!hasSecond && (
                 <Button
                   type="button"
