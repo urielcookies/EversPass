@@ -17,7 +17,9 @@ import { NO_PERSPECTIVE, type Perspective } from './perspective';
 import { createRenderer, DETAIL_REACH, hasDetail, hasEffects, type Region } from './renderer';
 import { createSurroundings } from './surroundings';
 import { createBackdrop } from './backdrop';
-import { hasBlur } from './masks';
+import { createGlowMap } from './glow';
+import { createSkinMap } from './skin';
+import { hasBlur, hasSmooth } from './masks';
 import { createHealer } from './spots';
 import { DEFAULT_EDITS, type Adjustments, type CameraSettings, type Edits } from './types';
 
@@ -156,12 +158,16 @@ const renderTiles = async (
   const bounds = getPhotoBounds(crop, image);
   applyCropTransform(context, crop, image);
   const patches = createHealer(image).update(spots);
-  const around = hasEffects(adjustments) ? createSurroundings(image).read(patches) : null;
-  const backdrop = masks.some(hasBlur) ? createBackdrop(image).read(patches) : null;
+  const around = hasEffects(adjustments, masks) ? createSurroundings(image).read(patches) : null;
+  const isSmoothed = masks.some(hasSmooth);
+  const isGlowing = adjustments.glow > 0;
+  const backdrop = isSmoothed || isGlowing || masks.some(hasBlur) ? createBackdrop(image).read(patches) : null;
+  const skin = isSmoothed && backdrop ? createSkinMap(backdrop) : null;
+  const glow = isGlowing && backdrop ? createGlowMap(backdrop) : null;
   const tileCanvas = document.createElement('canvas');
   const renderer = createRenderer(tileCanvas);
   // Those two look at the pixels around each pixel, so tiles bring some along that aren't drawn.
-  const reach = photoScale > 0 && hasDetail(adjustments) ? DETAIL_REACH : 0;
+  const reach = photoScale > 0 && hasDetail(adjustments, masks) ? DETAIL_REACH : 0;
 
   try {
     for (let y = 0; y < image.height; y += TILE_SIZE) {
@@ -192,7 +198,7 @@ const renderTiles = async (
           tile.close();
         }
         renderer.setPatches(patches);
-        renderer.render(adjustments, masks, { around, backdrop, crop });
+        renderer.render(adjustments, masks, { around, backdrop, skin, glow, crop });
         context.drawImage(tileCanvas, x - left, y - top, width, height, x, y, width, height);
       }
     }
@@ -303,8 +309,9 @@ export const renderLooks = async (image: EditorImage, looks: Adjustments[]): Pro
   try {
     renderer.setImage(small, 0);
     const surroundings = createSurroundings(small);
+    const glow = looks.some((look) => look.glow > 0) ? createGlowMap(createBackdrop(small).read([])) : null;
     return looks.map((look) => {
-      renderer.render(look, [], { around: hasEffects(look) ? surroundings.read([]) : null });
+      renderer.render(look, [], { around: hasEffects(look) ? surroundings.read([]) : null, glow });
       return canvas.toDataURL('image/jpeg', LOOK_QUALITY);
     });
   } finally {

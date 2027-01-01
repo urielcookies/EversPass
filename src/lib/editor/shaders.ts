@@ -29,6 +29,7 @@ ${getSourceDefines(source)}
 ${isCover ? '#define COVER' : ''}
 ${hasMasks ? '#define MASKS' : ''}
 precision highp float;
+precision highp sampler3D;
 
 #if defined(RAW) && !defined(DETAIL)
 uniform highp usampler2D uImage;
@@ -39,10 +40,10 @@ uniform sampler2D uImage;
 #ifdef MASKS
 // The same values as below, but worked out for each pixel from the photo's sliders and its masks.
 float uExposure, uContrast, uHighlights, uShadows, uWhites, uBlacks, uTemperature, uTint, uVibrance, uSaturation;
-uniform vec4 uBase[3];
+uniform vec4 uBase[5];
 uniform int uMaskCount;
-/** Three for each mask, holding its sliders in the same order as uBase. */
-uniform vec4 uMaskAmounts[24];
+/** Five for each mask, holding its sliders in the same order as uBase. */
+uniform vec4 uMaskAmounts[40];
 /** Linear: start and end. Radial: center and radius. Color: the color and its reach. Brightness: from and to. */
 uniform vec4 uMaskShapes[8];
 /** Kind (0 linear, 1 radial, 2 brush, 3 color, 4 brightness), softness, 1 when inverted, and the layer of a brush. */
@@ -55,6 +56,14 @@ uniform sampler2D uBackdrop;
 /** How far out of focus this pixel should be, and how much of it comes from the blurred background. */
 float blurAmount;
 float blurShare = 0.0;
+/** What evens out the blotches on skin, and how much of it this pixel gets. */
+uniform bool uHasSkin;
+uniform sampler2D uSkin;
+float skinAmount;
+/** Clarity, texture, dehaze and sharpness that masks add here. */
+vec4 maskDetail;
+/** Which way the new color lies, and how strong it is. */
+vec3 newColor;
 #else
 uniform float uExposure;
 uniform float uContrast;
@@ -88,6 +97,15 @@ uniform bool uHasMixer;
 uniform vec3 uMixer[8];
 uniform bool uHasCurve;
 uniform sampler2D uCurve;
+/** The photo's light after it was scattered, and how much of the light is. */
+uniform sampler2D uGlowMap;
+uniform float uGlow;
+/** A table of colors, how many steps it has, and what its first and last step stand for. */
+uniform sampler3D uLut;
+uniform float uLutStrength;
+uniform float uLutSteps;
+uniform vec3 uLutFrom;
+uniform vec3 uLutTo;
 uniform vec3 uSplit;
 uniform bool uMarkLost;
 /** Which part of the photo this is: its corner and its size, from 0 to 1. */
@@ -300,6 +318,9 @@ vec3 applyVignette(vec3 c) {
   return amount < 0.0 ? c * (1.0 + amount * 0.9) : mix(c, vec3(1.0), amount * 0.8);
 }
 
+/** Clarity, texture and dehaze for this pixel. */
+vec3 effects;
+
 float soften(float difference) {
   return difference / (1.0 + abs(difference) * 4.0);
 }
@@ -311,8 +332,8 @@ vec3 applyEffects(vec3 c) {
   float wide = soften(around.x - around.y);
   // Going down stops short of turning detail inside out.
   float change =
-    uEffects.x * (uEffects.x > 0.0 ? 1.1 : 0.7) * (wide + 0.35 * fine) +
-    uEffects.y * (uEffects.y > 0.0 ? 1.4 : 0.75) * fine;
+    effects.x * (effects.x > 0.0 ? 1.1 : 0.7) * (wide + 0.35 * fine) +
+    effects.y * (effects.y > 0.0 ? 1.4 : 0.75) * fine;
 #ifdef MASKS
   // The map is of the sharp photo, and would bring its detail back.
   change *= 1.0 - blurShare;
@@ -321,13 +342,19 @@ vec3 applyEffects(vec3 c) {
   change *= mix(0.2, 1.0, smoothstep(0.02, 0.25, level) * (1.0 - smoothstep(0.75, 1.1, level)));
   c *= pow(clamp((level + change) / max(level, 1e-3), 0.0, 3.0), 2.2);
 
-  if (uEffects.z > 0.0) {
-    float veil = uEffects.z * 0.75 * around.z;
+  if (effects.z > 0.0) {
+    float veil = effects.z * 0.75 * around.z;
     c = max(c - veil * uEffects.w, 0.0) / (1.0 - veil);
-  } else if (uEffects.z < 0.0) {
-    c = mix(c, vec3(uEffects.w), -uEffects.z * 0.45);
+  } else if (effects.z < 0.0) {
+    c = mix(c, vec3(uEffects.w), -effects.z * 0.45);
   }
   return c;
+}
+
+vec3 applyLut(vec3 c) {
+  vec3 share = clamp((c - uLutFrom) / (uLutTo - uLutFrom), 0.0, 1.0);
+  vec3 found = texture(uLut, (share * (uLutSteps - 1.0) + 0.5) / uLutSteps).rgb;
+  return clamp(mix(c, found, uLutStrength), 0.0, 1.0);
 }
 
 float readCurve(float value, int channel) {
@@ -457,13 +484,18 @@ void applyMasks() {
   vec4 light = uBase[0];
   vec4 color = uBase[1];
   vec4 rest = uBase[2];
+  maskDetail = uBase[3];
+  newColor = uBase[4].xyz;
   for (int i = 0; i < uMaskCount; i++) {
     float share = maskAt(i);
-    light += uMaskAmounts[i * 3] * share;
-    color += uMaskAmounts[i * 3 + 1] * share;
-    rest += uMaskAmounts[i * 3 + 2] * share;
+    light += uMaskAmounts[i * 5] * share;
+    color += uMaskAmounts[i * 5 + 1] * share;
+    rest += uMaskAmounts[i * 5 + 2] * share;
+    maskDetail += uMaskAmounts[i * 5 + 3] * share;
+    newColor += uMaskAmounts[i * 5 + 4].xyz * share;
   }
   blurAmount = clamp(rest.z, 0.0, 1.0);
+  skinAmount = clamp(rest.w, 0.0, 1.0);
   uExposure = light.x;
   // Together they can't go further than a slider can on its own, or tones could flip.
   light = clamp(light, -1.0, 1.0);
@@ -478,6 +510,27 @@ void applyMasks() {
   uTint = color.w;
   uVibrance = rest.x;
   uSaturation = rest.y;
+}
+/** Gives a thing another color, and keeps its light and shade. */
+vec3 applyNewColor(vec3 c) {
+  float amount = clamp(newColor.z, 0.0, 1.0);
+  vec3 lab = toOklab(c);
+  // Shine and deep folds hardly have a color on real things either.
+  float room = smoothstep(0.02, 0.35, lab.x) * (1.0 - smoothstep(0.8, 1.0, lab.x));
+  vec2 direction = newColor.xy / max(length(newColor.xy), 1e-4);
+  // Yellow things are bright. As dark as a blue one, they would be brown or olive.
+  float yellow = max(dot(direction, vec2(cos(radians(108.0)), sin(radians(108.0)))), 0.0);
+  lab.x += 0.75 * yellow * yellow * amount * lab.x * (1.0 - lab.x);
+  // In the shade yellow turns toward orange, or it would look green.
+  float turn = -radians(24.0) * yellow * yellow * (1.0 - lab.x);
+  direction = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * direction;
+  // The old color goes before the new one is all there, so no rim of it is left along a soft edge.
+  vec2 rest = lab.yz * (1.0 - min(amount * 2.5, 1.0));
+  vec3 painted = fromOklab(vec3(lab.x, rest + direction * 0.17 * room * amount));
+  vec3 gray = vec3(lab.x * lab.x * lab.x);
+  vec3 offset = painted - gray;
+  vec3 space = mix(gray, 1.0 - gray, step(0.0, offset)) / max(abs(offset), 1e-6);
+  return clamp(gray + offset * min(1.0, min(space.r, min(space.g, space.b))), 0.0, 1.0);
 }
 #endif
 
@@ -494,6 +547,15 @@ void main() {
   outColor = vec4(c, blurAmount);
   return;
 #endif
+#ifdef DETAIL
+  if (maskDetail.w > 0.0) {
+    c = pow(max(pow(max(c, 0.0), vec3(1.0 / 2.2)) + texture(uImage, vUv).a * min(maskDetail.w, 1.0), 0.0), vec3(2.2));
+  }
+#endif
+  if (uHasSkin) {
+    vec3 change = texture(uSkin, uPiece.xy + vUv * uPiece.zw).rgb * skinAmount;
+    c = pow(max(pow(max(c, 0.0), vec3(1.0 / 2.2)) + change, 0.0), vec3(2.2));
+  }
   if (uHasBlur) {
     // Every step it was drawn with turned it over, and there are three of them
     vec2 place = uPiece.xy + vUv * uPiece.zw;
@@ -502,7 +564,19 @@ void main() {
     c = mix(c, backdrop.rgb, blurShare);
   }
 #endif
+  if (uGlow > 0.0) {
+    vec3 scattered = texture(uGlowMap, uPiece.xy + vUv * uPiece.zw).rgb;
+    float before = dot(c, LUMA);
+    vec3 glowing = mix(c, scattered, uGlow);
+    // Dark things in front of a bright sky keep most of their depth, or they would disappear in fog.
+    float veil = max(dot(glowing, LUMA) - before, 0.0);
+    c = mix(glowing, c, 0.6 * uGlow / 0.45 * smoothstep(0.0, 1.0, veil / max(before + veil, 1e-4)));
+  }
   c = applyLook(c);
+  effects = uEffects.xyz;
+#ifdef MASKS
+  effects = clamp(effects + maskDetail.xyz, -1.0, 1.0);
+#endif
   if (uHasEffects) {
     c = applyEffects(c);
   }
@@ -515,6 +589,12 @@ void main() {
   c = applySaturation(toSrgb(c));
 
   c = clamp(c, 0.0, 1.0);
+#ifdef MASKS
+  // After saturation too, so one thing can have a color in a black and white photo.
+  if (newColor.z > 0.0) {
+    c = clamp(toSrgb(applyNewColor(toLinear(c))), 0.0, 1.0);
+  }
+#endif
   // After saturation, so black and white photos can be tinted too.
   if (uHasGrade) {
     c = clamp(toSrgb(applyGrade(toLinear(c))), 0.0, 1.0);
@@ -524,6 +604,9 @@ void main() {
   }
   if (uHasCurve) {
     c = vec3(readCurve(c.r, 0), readCurve(c.g, 1), readCurve(c.b, 2));
+  }
+  if (uLutStrength > 0.0) {
+    c = applyLut(c);
   }
   if (uGrain.x > 0.0) {
     c = applyGrain(c);
@@ -680,6 +763,8 @@ uniform sampler2D uSmooth;
 uniform sampler2D uKept;
 uniform ivec2 uOffset;
 uniform float uSharpness;
+/** How much more masks can ask for. What that changes is left in the fourth value. */
+uniform float uMaskSharpness;
 uniform float uRadius;
 out vec4 outColor;
 
@@ -690,8 +775,9 @@ vec3 read(ivec2 position) {
 void main() {
   ivec2 position = ivec2(gl_FragCoord.xy) + uOffset;
   vec3 c = read(position);
+  float more = 0.0;
 
-  if (uSharpness > 0.0) {
+  if (uSharpness > 0.0 || uMaskSharpness > 0.0) {
     float blurred = 0.0;
     float weights = 0.0;
     float low = c.x;
@@ -710,14 +796,16 @@ void main() {
     }
     float contrast = high - low;
     // Flat areas like skin and sky only hold noise, so they are left alone.
-    float amount = uSharpness * smoothstep(0.012, 0.07, contrast);
-    float sharpened = c.x + (c.x - blurred / weights) * amount;
+    float amount = smoothstep(0.012, 0.07, contrast);
+    float sharpened = c.x + (c.x - blurred / weights) * uSharpness * amount;
+    float most = c.x + (c.x - blurred / weights) * (uSharpness + uMaskSharpness) * amount;
     // Staying close to the tones already there is what prevents bright outlines.
     c.x = clamp(sharpened, low - contrast * 0.12, high + contrast * 0.12);
+    more = clamp(most, low - contrast * 0.12, high + contrast * 0.12) - c.x;
   }
 
   float blue = c.x - c.z * 0.5 - c.y * 0.5;
   vec3 encoded = vec3(blue + c.y, c.x + c.z * 0.5, blue);
-  outColor = vec4(pow(max(encoded, 0.0), vec3(2.2)), 1.0);
+  outColor = vec4(pow(max(encoded, 0.0), vec3(2.2)), more);
 }
 `;

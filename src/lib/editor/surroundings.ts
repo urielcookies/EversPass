@@ -133,7 +133,7 @@ export const readPixels = (image: EditorImage, size: Dimensions, setPixel: SetPi
 };
 
 /** Averages the square around each pixel, in the same time however large the square is. */
-const blur = (values: Float32Array, { width, height }: Dimensions, radius: number): Float32Array => {
+export const blur = (values: Float32Array, { width, height }: Dimensions, radius: number): Float32Array => {
   if (radius < 1) {
     return values;
   }
@@ -193,7 +193,7 @@ const findWeakest = (values: Float32Array, { width, height }: Dimensions, radius
 const multiply = (a: Float32Array, b: Float32Array): Float32Array => a.map((value, index) => value * b[index]);
 
 /** Finds, for each place, the straight line that best turns the guide's brightness into the values around it. */
-const followGuide = (
+export const followGuide = (
   guide: Float32Array,
   values: Float32Array,
   size: Dimensions,

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { pick } from 'lodash-es';
 import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Lasso, Pipette, SunMedium, Sunset, Trash2, type LucideIcon } from 'lucide-react';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import {
@@ -11,10 +12,12 @@ import {
   MAX_MASKS,
 } from '@/lib/editor/masks';
 import {
+  MASK_EXTRA_KEYS,
   MASK_KEYS,
   SLIDER_GROUPS,
   type AdjustmentKey,
   type Mask,
+  type MaskExtraKey,
   type MaskKey,
   type MaskKind,
   type SliderConfig,
@@ -23,6 +26,7 @@ import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { SettingPicker, useStepHandlers } from './AdjustmentPanel';
 import AdjustmentSlider from './AdjustmentSlider';
+import { HUE_STOPS } from './ColorGrade';
 
 export interface BrushSettings {
   /** Radius as a share of the photo's longest side. */
@@ -76,12 +80,28 @@ const MAX_BRUSH_SIZE = 0.2;
 const MIN_BRUSH_SIZE = 0.004;
 
 const isMaskKey = (key: string): key is MaskKey => (MASK_KEYS as readonly string[]).includes(key);
-type MaskSliderKey = AdjustmentKey | 'blur';
+type MaskSliderKey = MaskKey | MaskExtraKey;
 const BLUR_SLIDER: SliderConfig<MaskSliderKey> = { key: 'blur', label: 'Blur', min: 0, max: 100, step: 1 };
+const SMOOTH_SLIDER: SliderConfig<MaskSliderKey> = { key: 'smooth', label: 'Smooth', min: 0, max: 100, step: 1 };
+const isExtraKey = (key: string): key is MaskExtraKey => (MASK_EXTRA_KEYS as readonly string[]).includes(key);
+const hasKey = (slider: SliderConfig): slider is SliderConfig<MaskSliderKey & AdjustmentKey> => isMaskKey(slider.key) || isExtraKey(slider.key);
 const SLIDERS: SliderConfig<MaskSliderKey>[] = [
+  SMOOTH_SLIDER,
   BLUR_SLIDER,
-  ...SLIDER_GROUPS.flatMap(({ sliders }) => sliders).filter(({ key }) => isMaskKey(key)),
+  ...SLIDER_GROUPS.flatMap(({ title, sliders }): SliderConfig<MaskSliderKey>[] => [
+    ...sliders.filter(hasKey),
+    ...(title === 'Color'
+      ? [
+          { key: 'newHue' as const, label: 'New color', min: 0, max: 360, step: 1, track: `linear-gradient(90deg, ${HUE_STOPS})` },
+          { key: 'newColor' as const, label: 'Color strength', min: 0, max: 100, step: 1 },
+        ]
+      : []),
+  ]),
 ];
+/** Finding a thing by its color or brightness misses its folds or takes others along, which a new color makes plain. */
+const OTHER_SLIDERS = SLIDERS.filter(({ key }) => key !== 'newHue' && key !== 'newColor');
+/** A new color shows right away when it is picked, without looking for the slider next to it. */
+const FIRST_NEW_COLOR = 80;
 
 // Small brushes need finer steps than large ones.
 const toBrushSize = (position: number): number =>
@@ -125,6 +145,7 @@ const MaskPanel = ({
   const { t } = usePageText('editor');
   const [isPhoneAreaOpen, setIsPhoneAreaOpen] = useState(true);
   const [phoneKey, setPhoneKey] = useState<MaskSliderKey>('exposure');
+  const sliders = selected && isPainted(selected) ? SLIDERS : OTHER_SLIDERS;
   const stepHandlers = useStepHandlers(onStepEnd);
   const isFull = masks.length >= MAX_MASKS;
   const listRef = useRef<HTMLDivElement>(null);
@@ -139,9 +160,11 @@ const MaskPanel = ({
     if (!selected) {
       return;
     }
-    if (key === 'blur') {
-      onChange({ ...selected, blur: value }, 'mask-blur');
-    } else if (isMaskKey(key)) {
+    if (key === 'newHue') {
+      onChange({ ...selected, newHue: value, newColor: selected.newColor || FIRST_NEW_COLOR }, 'mask-newHue');
+    } else if (isExtraKey(key)) {
+      onChange({ ...selected, [key]: value }, `mask-${key}`);
+    } else {
       onChange({ ...selected, adjustments: { ...selected.adjustments, [key]: value } }, `mask-${key}`);
     }
   };
@@ -387,9 +410,9 @@ const MaskPanel = ({
           </div>
         ) : (
           <SettingPicker
-            sliders={SLIDERS}
-            selected={SLIDERS.find(({ key }) => key === phoneKey) ?? SLIDERS[0]}
-            adjustments={{ ...selected.adjustments, blur: selected.blur ?? 0 }}
+            sliders={sliders}
+            selected={sliders.find(({ key }) => key === phoneKey) ?? sliders[0]}
+            adjustments={{ ...selected.adjustments, ...pick(selected, MASK_EXTRA_KEYS) }}
             onSelect={setPhoneKey}
             onChange={changeSlider}
           />
@@ -458,11 +481,11 @@ const MaskPanel = ({
             </div>
             {shapeSliders}
             <hr className="my-3 border-slate-200 dark:border-slate-800" />
-            {SLIDERS.map((config) => (
+            {sliders.map((config) => (
               <AdjustmentSlider
                 key={config.key}
                 config={config}
-                value={config.key === 'blur' ? (selected.blur ?? 0) : isMaskKey(config.key) ? selected.adjustments[config.key] : 0}
+                value={isMaskKey(config.key) ? selected.adjustments[config.key] : (selected[config.key] ?? 0)}
                 onChange={(value) => changeSlider(config.key, value)}
               />
             ))}

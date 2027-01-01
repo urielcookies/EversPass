@@ -7,6 +7,9 @@ const nameAdjustment = (key: keyof Adjustments): string => {
   if (key === 'curves') {
     return 'Curves';
   }
+  if (key === 'lut' || key === 'lutStrength') {
+    return 'LUT';
+  }
   if (key.includes('Tint')) {
     return 'Color grading';
   }

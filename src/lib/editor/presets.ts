@@ -370,7 +370,7 @@ export const FILM_PRESETS: Preset[] = [
 ];
 
 export const applyStrength = (preset: Adjustments, strength: number): Adjustments => {
-  const result = { ...DEFAULT_ADJUSTMENTS, curves: blendCurves(preset.curves, strength / 100) };
+  const result = { ...DEFAULT_ADJUSTMENTS, curves: blendCurves(preset.curves, strength / 100), lut: strength > 0 ? preset.lut : null };
   ADJUSTMENT_KEYS.forEach((key) => {
     const share = KIND_KEYS.has(key) && strength > 0 ? 1 : strength / 100;
     result[key] = preset[key] * share;
@@ -388,6 +388,7 @@ export const findStrength = (preset: Adjustments, adjustments: Adjustments): num
   }
   const expected = applyStrength(preset, strength);
   const isMatch =
+    expected.lut === adjustments.lut &&
     ADJUSTMENT_KEYS.every((item) => Math.abs(expected[item] - adjustments[item]) < STRENGTH_TOLERANCE) &&
     isSameCurves(expected.curves, adjustments.curves, STRENGTH_TOLERANCE);
   return isMatch ? strength : null;

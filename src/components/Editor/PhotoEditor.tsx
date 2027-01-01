@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { compact, isEqual, pick } from 'lodash-es';
+import { compact, isEqual, omit, pick, uniq } from 'lodash-es';
 import { LoaderCircle, X } from 'lucide-react';
 import AdjustmentPanel from '@/components/Editor/AdjustmentPanel';
 import CropPanel from '@/components/Editor/CropPanel';
@@ -77,6 +77,7 @@ import { findObject } from '@/lib/editor/findObject';
 import { closeLine } from '@/lib/editor/objectCut';
 import { createMask, DEFAULT_BRUSH_SIZE, DEFAULT_SOFTNESS, hasMaskEffect, isPainted } from '@/lib/editor/masks';
 import { readTakenAt } from '@/lib/editor/photoInfo';
+import { readPresets } from '@/lib/editor/importPresets';
 import type { Preset } from '@/lib/editor/presets';
 import { canDecodeRaw, developPhoto, isRawFile, isRawImage, PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
 import { findEditedAlbum, forgetAskedEdit, getEditedAlbum, loadAskedFile, readAskedEdit, rememberEditedAlbum, type EditedAlbum } from '@/lib/albumEdit';
@@ -1433,6 +1434,28 @@ const PhotoEditor = () => {
     await refreshSaved();
   };
 
+  const importPresets = async (files: readonly File[]) => {
+    setMessage(null);
+    const { added, failed } = await readPresets(files, savedPresets, createId);
+    try {
+      await Promise.all(added.map((preset) => savePreset(omit(preset, 'leftOut'))));
+    } catch {
+      setMessage("That preset couldn't be saved in this browser.");
+      return;
+    }
+    await refreshSaved();
+    const leftOut = uniq(added.flatMap((preset) => preset.leftOut)).map((part) => t(part));
+    if (failed.length > 0) {
+      setMessage(t("{names} couldn't be read. Choose .cube LUTs or Lightroom .xmp presets.", { names: failed.join(', ') }));
+    } else if (leftOut.length > 0) {
+      setMessage(t("Preset added. It can look a little different here, because these parts only work in Lightroom: {parts}.", { parts: leftOut.join(', ') }));
+    }
+    if (added.length === 1) {
+      const [{ adjustments: look }] = added;
+      changeAdjustments((current) => (look.lut ? { ...current, ...pick(look, ['lut', 'lutStrength']) } : look));
+    }
+  };
+
   const removePreset = async (preset: Preset) => {
     try {
       await Promise.all([waitForClosed(), deletePreset(preset.id)]);
@@ -2406,6 +2429,7 @@ const PhotoEditor = () => {
                   onStrengthChange={(next) => changeAdjustments(() => next, 'strength')}
                   onStepEnd={history.endStep}
                   onSave={(name) => void addPreset(name)}
+                  onImport={(files) => void importPresets(files)}
                   onRemove={askToRemovePreset}
                 />
               </div>

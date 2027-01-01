@@ -616,3 +616,258 @@ test('a mask can blur around what was drawn around, with a soft edge, and the do
   await getSlider(page, 'Blur').fill('0');
   expect((await measure()).top.spread).toBeGreaterThan(200);
 });
+
+test('a mask can smooth skin: blotches fade, while fine texture and dark edges stay', async ({ page }) => {
+  await start(page);
+  const photo = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(1600, 1200);
+    const context = canvas.getContext('2d')!;
+    const picture = context.createImageData(1600, 1200);
+    for (let y = 0; y < 1200; y += 1) {
+      for (let x = 0; x < 1600; x += 1) {
+        const pore = (x + y) % 2 ? 6 : -6;
+        // A faint red blotch every 200 pixels
+        const away = ((x % 200) - 100) ** 2 + ((y % 200) - 100) ** 2;
+        const red = Math.exp(-away / 144) * 16;
+        const isLash = y > 1000 && x % 50 < 8;
+        [205, 160, 138].forEach((value, channel) => {
+          picture.data[(y * 1600 + x) * 4 + channel] = isLash ? 30 : value + pore - (channel ? red : 0);
+        });
+        picture.data[(y * 1600 + x) * 4 + 3] = 255;
+      }
+    }
+    context.putImageData(picture, 0, 0);
+    return Array.from(new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+  });
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'skin.png', mimeType: 'image/png', buffer: Buffer.from(photo) });
+  await expect(page.getByRole('img', { name: 'Photo preview' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+
+  const measure = async () => {
+    const waiting = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    const data = (await readFile(await (await waiting).path())).toString('base64');
+    return page.evaluate(async (base64) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))]));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const greens = (left: number, top: number, width: number, height: number) => {
+        const { data: pixels } = context.getImageData(left, top, width, height);
+        return Array.from({ length: width * height }, (_, at) => pixels[at * 4 + 1]);
+      };
+      const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+      const plain = greens(800, 600, 20, 1);
+      return {
+        blotch: mean(greens(800, 600, 6, 6)) - mean(greens(897, 697, 6, 6)),
+        texture: mean(plain.slice(1).map((value, at) => Math.abs(value - plain[at]))),
+        lash: mean(greens(802, 1100, 4, 20)),
+      };
+    }, data);
+  };
+
+  const before = await measure();
+  expect(before.blotch).toBeGreaterThan(12);
+
+  await openTool(page, 'Masks');
+  await page.getByRole('button', { name: 'Brightness', exact: true }).locator('visible=true').click();
+  const tap = async (name: string) => {
+    const button = page.getByRole('button', { name, exact: true }).locator('visible=true');
+    if (await button.count()) {
+      await button.click();
+    }
+  };
+  await getSlider(page, 'Darkest').fill('0');
+  await tap('Sliders');
+  await tap('Smooth');
+  await getSlider(page, 'Smooth').fill('100');
+
+  const after = await measure();
+  expect(after.blotch).toBeLessThan(before.blotch * 0.5);
+  expect(after.texture).toBeGreaterThan(before.texture * 0.85);
+  expect(after.lash).toBeLessThan(before.lash + 20);
+});
+
+/** Opens a picture made of flat fields next to each other, each 200 pixels wide. */
+const openFields = async (page: Page, colors: number[][], stripes = 0): Promise<void> => {
+  await start(page);
+  const photo = await page.evaluate(
+    async ([fields, depth]) => {
+      const canvas = new OffscreenCanvas(fields.length * 200, 600);
+      const context = canvas.getContext('2d')!;
+      const picture = context.createImageData(canvas.width, 600);
+      for (let at = 0; at < picture.data.length / 4; at += 1) {
+        const x = at % canvas.width;
+        const change = x % 4 < 2 ? depth : -depth;
+        fields[Math.floor(x / 200)].forEach((value, channel) => {
+          picture.data[at * 4 + channel] = value + change;
+        });
+        picture.data[at * 4 + 3] = 255;
+      }
+      context.putImageData(picture, 0, 0);
+      return Array.from(new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+    },
+    [colors, stripes] as const,
+  );
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'fields.png', mimeType: 'image/png', buffer: Buffer.from(photo) });
+  await expect(page.getByRole('img', { name: 'Photo preview' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+};
+
+/** Downloads the photo, and gives the average color and the depth of the stripes in the middle of every field. */
+const measureFields = async (page: Page) => {
+  const waiting = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  const data = (await readFile(await (await waiting).path())).toString('base64');
+  return page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))]));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    return Array.from({ length: bitmap.width / 200 }, (_, field) => {
+      const { data: pixels } = context.getImageData(field * 200 + 60, 280, 80, 40);
+      const values = [0, 1, 2].map((channel) => Array.from({ length: 3200 }, (__, at) => pixels[at * 4 + channel]));
+      const [red, green, blue] = values.map((list) => list.reduce((sum, value) => sum + value, 0) / list.length);
+      return { red, green, blue, depth: Math.max(...values[1]) - Math.min(...values[1]) };
+    });
+  }, data);
+};
+
+const fillSlider = async (page: Page, name: string, value: string): Promise<void> => {
+  const button = page.getByRole('button', { name, exact: true }).locator('visible=true');
+  if (!(await getSlider(page, name).locator('visible=true').count()) && (await button.count())) {
+    await button.first().click();
+  }
+  await getSlider(page, name).locator('visible=true').fill(value);
+};
+
+/** Masks the color of one field with a tap, and opens the sliders. */
+const maskField = async (page: Page, share: number): Promise<void> => {
+  await openTool(page, 'Masks');
+  await page.locator('[data-editor-panel]').getByRole('button', { name: 'Color', exact: true }).locator('visible=true').click();
+  const box = (await page.getByRole('img', { name: 'Photo preview' }).boundingBox())!;
+  await page.mouse.click(box.x + box.width * share, box.y + box.height / 2);
+  const sliders = page.getByRole('button', { name: 'Sliders', exact: true }).locator('visible=true');
+  if (await sliders.count()) {
+    await sliders.click();
+  }
+};
+
+test('an object gets a new color, and nothing around it changes', async ({ page }) => {
+  await openFields(page, [[128, 128, 128], [30, 110, 125], [180, 80, 50]]);
+  const before = await measureFields(page);
+  await openTool(page, 'Masks');
+  const panel = page.locator('[data-editor-panel]');
+  await panel.getByRole('button', { name: 'Object', exact: true }).locator('visible=true').click();
+  const box = (await page.getByRole('img', { name: 'Photo preview' }).boundingBox())!;
+  const go = (x: number, y: number) => page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 });
+  await go(0.28, 0.04);
+  await page.mouse.down();
+  await go(0.72, 0.04);
+  await go(0.72, 0.96);
+  await go(0.28, 0.96);
+  await go(0.28, 0.06);
+  await page.mouse.up();
+  await expect(page.getByText('Draw around more to add it.').locator('visible=true')).toBeVisible({ timeout: 15_000 });
+  const sliders = page.getByRole('button', { name: 'Sliders', exact: true }).locator('visible=true');
+  if (await sliders.count()) {
+    await sliders.click();
+  }
+  await fillSlider(page, 'New color', '262');
+  const after = await measureFields(page);
+  expect(after[1].blue).toBeGreaterThan(after[1].green + 50);
+  expect(after[1].blue).toBeGreaterThan(after[1].red + 80);
+  for (const field of [0, 2]) {
+    expect(Math.abs(after[field].red - before[field].red)).toBeLessThan(3);
+    expect(Math.abs(after[field].blue - before[field].blue)).toBeLessThan(3);
+  }
+  await fillSlider(page, 'Color strength', '0');
+  expect(Math.abs((await measureFields(page))[1].blue - before[1].blue)).toBeLessThan(3);
+});
+
+test('a mask can sharpen one part, and the rest stays as it was', async ({ page }) => {
+  await openFields(page, [[40, 120, 135], [180, 100, 70]], 12);
+  const before = await measureFields(page);
+  await maskField(page, 1 / 4);
+  // A color mask has folds and lookalikes left over, which a new color would make plain
+  await expect(page.getByText('New color', { exact: true }).locator('visible=true')).toHaveCount(0);
+  await fillSlider(page, 'Sharpen', '100');
+  const sharp = await measureFields(page);
+  expect(sharp[0].depth).toBeGreaterThan(before[0].depth * 1.1);
+  expect(Math.abs(sharp[1].depth - before[1].depth)).toBeLessThan(3);
+  await fillSlider(page, 'Sharpen', '0');
+  await fillSlider(page, 'Texture', '100');
+  const textured = await measureFields(page);
+  expect(textured[0].depth).toBeGreaterThan(before[0].depth + 5);
+  expect(Math.abs(textured[1].depth - before[1].depth)).toBeLessThan(3);
+});
+
+test('glow spreads light from bright things, and leaves the dark far away from them dark', async ({ page }) => {
+  await openFields(page, [[245, 245, 245], [20, 20, 20], [20, 20, 20], [20, 20, 20], [20, 20, 20]]);
+  const before = await measureFields(page);
+  await openTool(page, 'Detail');
+  await fillSlider(page, 'Glow', '100');
+  const after = await measureFields(page);
+  expect(after[1].green).toBeGreaterThan(before[1].green);
+  expect(after[4].green).toBeLessThan(before[4].green + 4);
+  expect(after[0].green).toBeGreaterThan(240);
+});
+
+const importPreset = (page: Page, name: string, text: string) =>
+  page.locator('[data-preset-files]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+
+test('a LUT comes in with its exact colors, stays after a reload, and lies on top of other edits', async ({ page }) => {
+  await openFields(page, [[200, 100, 50], [60, 60, 60]]);
+  await openTool(page, 'Presets');
+  // Red and blue change places
+  const rows = [0, 1].flatMap((blue) => [0, 1].flatMap((green) => [0, 1].map((red) => `${blue} ${green} ${red}`)));
+  await importPreset(page, 'Swap.cube', ['LUT_3D_SIZE 2', ...rows].join('\n'));
+  await expect(page.getByRole('button', { name: 'Swap', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Swap', exact: true })).toBeInViewport({ ratio: 0.9 });
+  const bar = (await getSlider(page, 'Preset strength').locator('visible=true').boundingBox())!;
+  expect(bar.width).toBeGreaterThan(70);
+  const swapped = await measureFields(page);
+  expect(Math.abs(swapped[0].red - 50)).toBeLessThan(4);
+  expect(Math.abs(swapped[0].green - 100)).toBeLessThan(4);
+  expect(Math.abs(swapped[0].blue - 200)).toBeLessThan(4);
+
+  await getSlider(page, 'Preset strength').fill('50');
+  expect(Math.abs((await measureFields(page))[0].red - 125)).toBeLessThan(5);
+
+  await openTool(page, 'Light');
+  await fillSlider(page, 'Exposure', '1');
+  await openTool(page, 'Presets');
+  await expect(page.getByRole('button', { name: 'Swap', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await getSlider(page, 'Preset strength').fill('100');
+  const brighter = await measureFields(page);
+  expect(brighter[0].blue).toBeGreaterThan(230);
+  expect(brighter[1].green).toBeGreaterThan(75);
+
+  // Saving waits a moment after the last change
+  await page.waitForTimeout(1500);
+  await page.reload();
+  await expect(page.getByRole('img', { name: 'Photo preview' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  expect(Math.abs((await measureFields(page))[0].blue - brighter[0].blue)).toBeLessThan(3);
+});
+
+test('a Lightroom preset fills in the sliders, and says what it had to leave out', async ({ page }) => {
+  await openFields(page, [[200, 100, 50], [60, 60, 60]]);
+  await openTool(page, 'Presets');
+  await importPreset(
+    page,
+    'file.xmp',
+    `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+      <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+0.50" crs:Contrast2012="-20" crs:Saturation="-100" crs:CameraProfile="My Film">
+        <crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Soft gray</rdf:li></rdf:Alt></crs:Name>
+      </rdf:Description></rdf:RDF></x:xmpmeta>`,
+  );
+  await expect(page.getByText("only work in Lightroom: Adobe's own base colors.")).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Soft gray', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const [first] = await measureFields(page);
+  expect(Math.abs(first.red - first.blue)).toBeLessThan(3);
+  expect(first.red).toBeGreaterThan(130);
+
+  await openTool(page, 'Presets');
+  await importPreset(page, 'notes.cube', 'hello');
+  await expect(page.getByText("notes.cube couldn't be read.")).toBeVisible();
+});

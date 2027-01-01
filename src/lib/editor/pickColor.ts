@@ -86,16 +86,30 @@ export const findWhiteBalance = (
   return { balance, isExact: balance.temperature === temperature && balance.tint === tint };
 };
 
-/** What a color mask looks for. Must match toOklab in the shader. */
-export const pickMaskColor = (image: EditorImage, point: Point): NonNullable<ColorMask['color']> => {
-  const [red, green, blue] = readColor(image, point);
+/** Must match toOklab in the shader. */
+const toOklab = (red: number, green: number, blue: number): NonNullable<ColorMask['color']> => {
   const long = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue);
   const medium = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);
   const short = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue);
-  const lab: NonNullable<ColorMask['color']> = [
+  return [
     0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short,
     1.9779984951 * long - 2.428592205 * medium + 0.4505937099 * short,
     0.0259040371 * long + 0.7827717662 * medium - 0.808675766 * short,
   ];
+};
+
+/** Other apps name a hue after the color wheel of screens. This is where the same color is on the OKLCH one. */
+export const pickHue = (screenHue: number): number => {
+  const [red, green, blue] = [0, 8, 4].map((offset) => {
+    const place = (offset + screenHue / 30) % 12;
+    return toLinear(0.5 - 0.5 * Math.max(-1, Math.min(place - 3, 9 - place, 1)));
+  });
+  const [, a, b] = toOklab(red, green, blue);
+  return Math.round((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+};
+
+/** What a color mask looks for. */
+export const pickMaskColor = (image: EditorImage, point: Point): NonNullable<ColorMask['color']> => {
+  const lab = toOklab(...readColor(image, point));
   return lab.map((value) => Number(value.toFixed(4))) as NonNullable<ColorMask['color']>;
 };

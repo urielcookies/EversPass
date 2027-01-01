@@ -1,3 +1,5 @@
+import type { LutTable } from '@/lib/videoEditor/cube';
+import { keepPhotoLut } from './photoLuts';
 import type { Preset } from './presets';
 import {
   DEFAULT_ADJUSTMENTS,
@@ -77,6 +79,10 @@ export interface Look {
 
 export interface SavedPreset extends Preset {
   createdAt: number;
+  /** The colors of an imported LUT, which its own adjustments name. */
+  table?: LutTable;
+  /** Deleted while a photo still uses its table. */
+  isHidden?: boolean;
 }
 
 interface StoredPhoto {
@@ -260,7 +266,9 @@ export const listPresets = async (): Promise<SavedPreset[]> => {
     transaction.objectStore(PRESETS).getAll(),
   );
   // Presets saved before a tool existed have no value for it.
+  (presets ?? []).forEach(({ id, table }) => table && keepPhotoLut(id, table));
   return (presets ?? [])
+    .filter(({ isHidden }) => !isHidden)
     .map((preset) => ({ ...preset, adjustments: { ...DEFAULT_ADJUSTMENTS, ...preset.adjustments } }))
     .sort((a, b) => a.createdAt - b.createdAt);
 };
@@ -273,7 +281,26 @@ export const savePreset = async (preset: SavedPreset): Promise<void> => {
 
 export const deletePreset = async (id: string): Promise<void> => {
   await runTransaction('readwrite', (transaction) => {
-    transaction.objectStore(PRESETS).delete(id);
+    const store = transaction.objectStore(PRESETS);
+    const request: IDBRequest<SavedPreset[]> = store.getAll();
+    request.onsuccess = () => {
+      const preset = request.result.find((item) => item.id === id);
+      if (!preset?.table) {
+        store.delete(id);
+        return;
+      }
+      const photos: IDBRequest<EditorProject[]> = transaction.objectStore(PROJECTS).getAll();
+      photos.onsuccess = () => {
+        const isUsed =
+          request.result.some((item) => item.id !== id && item.adjustments.lut === id) ||
+          photos.result.some(({ adjustments, versions = [] }) => [adjustments, ...versions.map(({ edits }) => edits.adjustments)].some(({ lut }) => lut === id));
+        if (isUsed) {
+          store.put({ ...preset, isHidden: true });
+        } else {
+          store.delete(id);
+        }
+      };
+    };
   });
 };
 

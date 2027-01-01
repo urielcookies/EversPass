@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { isEqual } from 'lodash-es';
-import { Plus, X } from 'lucide-react';
+import { FileUp, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
 import { renderLooks } from '@/lib/editor/exportImage';
@@ -8,6 +8,7 @@ import { applyStrength, BASIC_PRESETS, FILM_PRESETS, findStrength, type Preset }
 import type { EditorImage } from '@/lib/editor/rawDecoder';
 import { DEFAULT_ADJUSTMENTS, type Adjustments } from '@/lib/editor/types';
 import { useGlide } from '@/lib/motion';
+import { isAppleTouch } from '@/lib/videoEditor/limits';
 import { cn } from '@/lib/utils';
 import { Bar } from './AdjustmentSlider';
 
@@ -21,6 +22,8 @@ interface PresetStripProps {
   onStrengthChange: (adjustments: Adjustments) => void;
   onStepEnd: () => void;
   onSave: (name: string) => void;
+  /** LUTs and Lightroom presets. */
+  onImport: (files: File[]) => void;
   onRemove: (preset: Preset) => void;
 }
 
@@ -32,6 +35,7 @@ const PresetStrip = ({
   onStrengthChange,
   onStepEnd,
   onSave,
+  onImport,
   onRemove,
 }: PresetStripProps) => {
   const { t } = usePageText('editor');
@@ -39,6 +43,7 @@ const PresetStrip = ({
   const [lastUsedId, setLastUsedId] = useState<string | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   useGlide(listRef, savedPresets.map(({ id }) => id).join());
 
   const presets = useMemo(() => [...BASIC_PRESETS, ...FILM_PRESETS, ...savedPresets], [savedPresets]);
@@ -68,18 +73,33 @@ const PresetStrip = ({
 
   const isUnedited = isEqual(adjustments, DEFAULT_ADJUSTMENTS);
   const matches = presets.filter((preset) => findStrength(preset.adjustments, adjustments) !== null);
-  const active = matches.find((preset) => preset.id === lastUsedId) ?? matches[0];
+  // A LUT lies on top of someone's own edits, so those can change while it stays chosen
+  const ownLut = savedPresets.find(({ id }) => id === adjustments.lut && adjustments.lutStrength > 0);
+  const active = matches.find((preset) => preset.id === lastUsedId) ?? matches[0] ?? ownLut;
+  const isOnTop = active !== undefined && active === ownLut && matches.length === 0;
+
+  const savedCountRef = useRef(savedPresets.length);
+  useEffect(() => {
+    const isNew = savedPresets.length > savedCountRef.current;
+    savedCountRef.current = savedPresets.length;
+    if (isNew) {
+      // Waits until the new one is in the list and chosen
+      window.requestAnimationFrame(() => {
+        listRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+      });
+    }
+  }, [savedPresets]);
 
   // At strength 0 the photo is unedited, so remember the preset to let the slider come back up.
   const adjustable = isUnedited ? presets.find((preset) => preset.id === lastUsedId) : active;
   const strength =
-    adjustable && !isUnedited ? (findStrength(adjustable.adjustments, adjustments) ?? 0) : 0;
+    adjustable && !isUnedited ? (findStrength(adjustable.adjustments, adjustments) ?? (isOnTop ? adjustments.lutStrength : 0)) : 0;
   const canAdjust = adjustable !== undefined && !isEqual(adjustable.adjustments, DEFAULT_ADJUSTMENTS);
 
   const changeStrength = (next: number) => {
     if (adjustable) {
       setLastUsedId(adjustable.id);
-      onStrengthChange(applyStrength(adjustable.adjustments, next));
+      onStrengthChange(isOnTop ? { ...adjustments, lutStrength: Math.max(1, next) } : applyStrength(adjustable.adjustments, next));
     }
   };
 
@@ -114,15 +134,45 @@ const PresetStrip = ({
     <section className="flex flex-col px-4 lg:gap-4 lg:px-0" aria-label={t('Presets')}>
       <div className="flex h-9 items-center gap-3 lg:order-last">
         <div className="min-w-0 flex-1 lg:hidden">{strengthSlider}</div>
+        {newName === null && (
+          <Button
+            variant="ghost"
+            className="shrink-0 px-2 lg:order-last"
+            aria-label={t('Import LUTs or Lightroom presets')}
+            title={t('Import LUTs or Lightroom presets')}
+            onClick={() => inputRef.current?.click()}
+          >
+            <FileUp />
+            <span className="hidden lg:inline">{t('Import')}</span>
+          </Button>
+        )}
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          // iPhones don't know these kinds of files, and then nothing could be chosen
+          accept={isAppleTouch ? undefined : '.cube,.xmp'}
+          data-preset-files
+          className="hidden"
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])];
+            event.target.value = '';
+            if (files.length > 0) {
+              onImport(files);
+            }
+          }}
+        />
         {newName === null ? (
           <Button
             variant="ghost"
             className="shrink-0 px-2 lg:-ml-2"
+            title={t('Save this look')}
             disabled={isUnedited}
             onClick={() => setNewName('')}
           >
             <Plus />
-            {t('Save this look')}
+            {/* The strength needs the room on phones */}
+            <span className={cn(canAdjust && 'max-lg:sr-only')}>{t('Save this look')}</span>
           </Button>
         ) : (
           <form onSubmit={handleSave} className="flex shrink-0 items-center gap-1 lg:w-full">
@@ -169,7 +219,9 @@ const PresetStrip = ({
                     title={preset.label}
                     onClick={() => {
                       setLastUsedId(preset.id);
-                      onSelect(preset.adjustments);
+                      const { lut, lutStrength } = preset.adjustments;
+                      const isOwnLut = lut === preset.id;
+                      onSelect(isOwnLut && matches.length === 0 ? { ...adjustments, lut, lutStrength } : preset.adjustments);
                     }}
                     className="group block w-full text-left text-xs focus:outline-none lg:text-[13px]"
                   >

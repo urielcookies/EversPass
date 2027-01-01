@@ -18,7 +18,7 @@ const ZONE_LABELS: Record<GradeZone, string> = {
 };
 /** How bright each zone's own swatch is. */
 const ZONE_LIGHTNESS: Record<GradeZone, number> = { shadows: 0.5, midtones: 0.66, highlights: 0.82 };
-const HUE_STOPS = Array.from({ length: 13 }, (_, index) => `oklch(0.7 0.13 ${index * 30})`).join();
+export const HUE_STOPS = Array.from({ length: 13 }, (_, index) => `oklch(0.7 0.13 ${index * 30})`).join();
 
 const getSwatch = (adjustments: Adjustments, zone: GradeZone): string =>
   `oklch(${ZONE_LIGHTNESS[zone]} ${(adjustments[`${zone}TintStrength`] / 100) * 0.15} ${adjustments[`${zone}TintHue`]})`;
