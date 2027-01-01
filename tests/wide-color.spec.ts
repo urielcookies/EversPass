@@ -27,7 +27,7 @@ test('on a computer every group of tools shows, and the wheels and curves are ne
   await expect(tools.getByRole('button', { name: 'Mute clips' })).toBeInViewport({ ratio: 1 });
 
   await openTab(page, 'Color');
-  for (const name of ['Match', 'Adjust', 'Look']) {
+  for (const name of ['Base', 'Adjust', 'Look']) {
     await expect(tools.getByRole('region', { name, exact: true })).toBeVisible();
   }
   await expect(tools.getByRole('button', { name: 'Base LUT' })).toBeInViewport({ ratio: 1 });

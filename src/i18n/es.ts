@@ -2227,7 +2227,7 @@ export const es: Record<string, string> = {
   'Remove from Media': 'Quitar de Archivos',
   'Options for {name}': 'Opciones de {name}',
   'It is out of your video. The file is still in Media.': 'Ya no está en tu video. El archivo sigue en Archivos.',
-  'Match': 'Igualar',
+  'Base': 'Base',
   'Stabilize': 'Estabilizar',
   'Wheels': 'Ruedas',
   'All steps': 'Todos los pasos',

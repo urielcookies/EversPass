@@ -158,7 +158,7 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
   const { cameraTool, evenOutTool, copyTool, beforeTool, resetTool } = color.proTools;
   const matchTools = [cameraTool, ...(target ? [copyTool] : evenOutTool ? [evenOutTool] : [])];
   const colorGroups: WorkGroup[] = [
-    { name: 'Match', tools: matchTools.filter(isShown) },
+    { name: 'Base', tools: matchTools.filter(isShown) },
     {
       name: 'Adjust',
       content: (
@@ -304,7 +304,7 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
       groups={isEdit ? editGroups[target ? 'clip' : 'whole'].map(({ tools, ...group }) => ({ ...group, tools: tools?.filter(isShown) })).filter(({ tools }) => tools?.length) : colorGroups}
       group={groups[place] ?? ''}
       onGroup={openGroup}
-      isNumbered={!isEdit}
+      hasSmallTools={!isEdit}
       isStacked={hasBar}
       actions={isEdit ? (hasBar ? [] : [splitTool, ...(target ? [deleteTool] : [])]) : [beforeTool, resetTool]}
     >
@@ -350,7 +350,7 @@ export const useWorkMenu = (options: WorkMenuOptions) => {
     isEdit
       ? [...listTools(editGroups[target ? 'clip' : 'whole'], `edit ${target ? 'clip' : 'whole'}`), splitTool, ...(target ? [deleteTool] : []), ...(isMain && isMoving && onKeep ? [{ ...keepTool, onClick: () => onKeep() }] : [])]
       : [
-          ...listTools([{ name: 'Match', tools: [cameraTool, copyTool, ...(evenOutTool ? [evenOutTool] : [])] }, { name: 'Adjust', tools: [{ label: 'Adjust', icon: SlidersHorizontal, onClick: () => undefined }, ...adjustTools] }, { name: 'Look', tools: [lutsTool, { label: 'Look', icon: Images, onClick: () => undefined }] }], 'color'),
+          ...listTools([{ name: 'Base', tools: [cameraTool, copyTool, ...(evenOutTool ? [evenOutTool] : [])] }, { name: 'Adjust', tools: [{ label: 'Adjust', icon: SlidersHorizontal, onClick: () => undefined }, ...adjustTools] }, { name: 'Look', tools: [lutsTool, { label: 'Look', icon: Images, onClick: () => undefined }] }], 'color'),
           ...(onThing ? [{ ...thingTool, label: thingTool.name, isDisabled: isEmpty || (target !== undefined && !isMain), onClick: () => onThing() }] : []),
           { ...colorTool, label: colorTool.name, isDisabled: isEmpty, onClick: () => options.onColor() },
           beforeTool,
