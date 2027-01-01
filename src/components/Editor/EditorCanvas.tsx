@@ -23,6 +23,8 @@ import {
 import { cutPart, decodeFull } from '@/lib/editor/exportImage';
 import { getPerspectiveStyle } from '@/lib/editor/perspective';
 import { createSurroundings } from '@/lib/editor/surroundings';
+import { createBackdrop } from '@/lib/editor/backdrop';
+import { hasBlur } from '@/lib/editor/masks';
 import { $histogram, measureHistogram } from '@/lib/editor/histogram';
 import { isRawImage, type EditorImage } from '@/lib/editor/rawDecoder';
 import { createRenderer, hasEffects, type EditorRenderer, type Region } from '@/lib/editor/renderer';
@@ -187,6 +189,9 @@ const EditorCanvas = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [surroundings, spots, hasEffects(adjustments)],
   );
+  const backdrops = useMemo(() => createBackdrop(image), [image]);
+  const isBlurred = masks.some(hasBlur);
+  const backdrop = useMemo(() => (isBlurred ? backdrops.read(healer.update(spots)) : null), [backdrops, healer, spots, isBlurred]);
   // Without a vignette the crop changes nothing, so moving it doesn't draw the photo again.
   const framedCrop = adjustments.vignette === 0 ? undefined : (cropDraft?.crop ?? crop);
 
@@ -307,9 +312,9 @@ const EditorCanvas = ({
     }
     // Drawn on its own first, so the compare line and the marks below don't get counted.
     rendererRef.current.setPatches(healer.update(spots));
-    rendererRef.current.render(adjustments, masks, { around, crop });
+    rendererRef.current.render(adjustments, masks, { around, backdrop, crop });
     $histogram.set(measureHistogram(canvas, crop));
-  }, [image, adjustments, masks, spots, healer, around, crop, contextVersion]);
+  }, [image, adjustments, masks, spots, healer, around, backdrop, crop, contextVersion]);
 
   useEffect(() => {
     rendererRef.current?.render(adjustments, masks, {
@@ -317,9 +322,10 @@ const EditorCanvas = ({
       isMarkingLost,
       shownMaskId,
       around,
+      backdrop,
       crop: framedCrop,
     });
-  }, [image, adjustments, masks, spots, around, framedCrop, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
+  }, [image, adjustments, masks, spots, around, backdrop, framedCrop, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
 
   useEffect(() => {
     if (needsDetail) {
@@ -381,10 +387,11 @@ const EditorCanvas = ({
         isMarkingLost,
         shownMaskId,
         around,
+        backdrop,
         crop,
       });
     }
-  }, [adjustments, masks, around, shownMaskId, crop, full, isMarkingLost, originalShare, photoSize]);
+  }, [adjustments, masks, around, backdrop, shownMaskId, crop, full, isMarkingLost, originalShare, photoSize]);
 
   const drawDetail = useCallback(() => {
     if (fullHealer && detailRegionRef.current) {

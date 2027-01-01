@@ -16,6 +16,8 @@ import {
 import { NO_PERSPECTIVE, type Perspective } from './perspective';
 import { createRenderer, DETAIL_REACH, hasDetail, hasEffects, type Region } from './renderer';
 import { createSurroundings } from './surroundings';
+import { createBackdrop } from './backdrop';
+import { hasBlur } from './masks';
 import { createHealer } from './spots';
 import { DEFAULT_EDITS, type Adjustments, type CameraSettings, type Edits } from './types';
 
@@ -155,6 +157,7 @@ const renderTiles = async (
   applyCropTransform(context, crop, image);
   const patches = createHealer(image).update(spots);
   const around = hasEffects(adjustments) ? createSurroundings(image).read(patches) : null;
+  const backdrop = masks.some(hasBlur) ? createBackdrop(image).read(patches) : null;
   const tileCanvas = document.createElement('canvas');
   const renderer = createRenderer(tileCanvas);
   // Those two look at the pixels around each pixel, so tiles bring some along that aren't drawn.
@@ -189,7 +192,7 @@ const renderTiles = async (
           tile.close();
         }
         renderer.setPatches(patches);
-        renderer.render(adjustments, masks, { around, crop });
+        renderer.render(adjustments, masks, { around, backdrop, crop });
         context.drawImage(tileCanvas, x - left, y - top, width, height, x, y, width, height);
       }
     }

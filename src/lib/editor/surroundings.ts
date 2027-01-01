@@ -36,10 +36,13 @@ const HAZE_EDGE_STRENGTH = 0.002;
 const MIN_HAZE = 0.35;
 const GAMMA = 1 / 2.2;
 
-const LINEAR = Float32Array.from({ length: 256 }, (_, value) => {
+/** What every value of a normal picture is in linear light. */
+export const LINEAR = Float32Array.from({ length: 256 }, (_, value) => {
   const share = value / 255;
   return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
 });
+
+type SetPixel = (index: number, red: number, green: number, blue: number) => void;
 
 const createSample = ({ width, height }: Dimensions): Sample => ({
   width,
@@ -58,15 +61,13 @@ const fit = ({ width, height }: Dimensions, edge: number): Dimensions => {
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 };
 
-const readBitmap = (image: ImageBitmap): Sample => {
-  const sample = createSample(fit(image, MAP_EDGE));
-  const { width, height } = sample;
+const readBitmap = (image: ImageBitmap, { width, height }: Dimensions, setPixel: SetPixel): void => {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) {
-    return sample;
+    return;
   }
   // Transparent parts are shown on white.
   context.fillStyle = '#fff';
@@ -75,18 +76,18 @@ const readBitmap = (image: ImageBitmap): Sample => {
   context.drawImage(image, 0, 0, width, height);
   const { data } = context.getImageData(0, 0, width, height);
   for (let index = 0; index < width * height; index += 1) {
-    setPixel(sample, index, LINEAR[data[index * 4]], LINEAR[data[index * 4 + 1]], LINEAR[data[index * 4 + 2]]);
+    setPixel(index, LINEAR[data[index * 4]], LINEAR[data[index * 4 + 1]], LINEAR[data[index * 4 + 2]]);
   }
   canvas.width = 0;
-  return sample;
 };
 
 /** Averages the pixels that each place on the map stands for. */
-const averageInto = (
-  sample: Sample,
+export const averageInto = (
+  sample: Dimensions,
   source: Dimensions & { data: Uint16Array | Uint8ClampedArray | Uint8Array; channels: 3 | 4; x: number; y: number },
   photo: Dimensions,
   toLinear: (value: number) => number,
+  setPixel: SetPixel,
 ): void => {
   const across = photo.width / sample.width;
   const down = photo.height / sample.height;
@@ -116,9 +117,19 @@ const averageInto = (
           count += 1;
         }
       }
-      setPixel(sample, row * sample.width + column, red / count, green / count, blue / count);
+      setPixel(row * sample.width + column, red / count, green / count, blue / count);
     }
   }
+};
+
+/** Goes through a smaller copy of a photo, in linear light. */
+export const readPixels = (image: EditorImage, size: Dimensions, setPixel: SetPixel): void => {
+  if (!isRawImage(image)) {
+    readBitmap(image, size, setPixel);
+    return;
+  }
+  const { width, height, data, gain } = image;
+  averageInto(size, { data, width, height, channels: 3, x: 0, y: 0 }, image, (value) => (value / 65535) * gain, setPixel);
 };
 
 /** Averages the square around each pixel, in the same time however large the square is. */
@@ -278,12 +289,8 @@ export const createSurroundings = (image: EditorImage): SurroundingsReader => {
   let result: { patches: Patch[]; surroundings: Surroundings } | null = null;
 
   const readWhole = (): Sample => {
-    if (!isRawImage(image)) {
-      return readBitmap(image);
-    }
-    const { width, height, data, gain } = image;
     const sample = createSample(fit(image, MAP_EDGE));
-    averageInto(sample, { data, width, height, channels: 3, x: 0, y: 0 }, image, (value) => (value / 65535) * gain);
+    readPixels(image, sample, (...pixel) => setPixel(sample, ...pixel));
     return sample;
   };
 
@@ -304,6 +311,7 @@ export const createSurroundings = (image: EditorImage): SurroundingsReader => {
             { data: healed, width, height, channels: isRawImage(image) ? 3 : 4, x, y },
             image,
             isRawImage(image) ? (value) => (value / 65535) * image.gain : (value) => LINEAR[value],
+            (...pixel) => setPixel(sample, ...pixel),
           );
         });
       }

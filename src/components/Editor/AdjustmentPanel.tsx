@@ -70,15 +70,15 @@ interface PickerExtra {
   isDisabled?: boolean;
 }
 
-interface SettingPickerProps {
-  sliders: SliderConfig[];
-  selected: SliderConfig;
-  adjustments: Partial<Record<AdjustmentKey, number>>;
+interface SettingPickerProps<Key extends string> {
+  sliders: SliderConfig<Key>[];
+  selected: SliderConfig<Key>;
+  adjustments: Partial<Record<Key, number>>;
   /** Tools that aren't a slider, shown first. */
   extras?: PickerExtra[];
-  getName?: (slider: SliderConfig) => string;
-  onSelect: (key: AdjustmentKey) => void;
-  onChange: (key: AdjustmentKey, value: number) => void;
+  getName?: (slider: SliderConfig<Key>) => string;
+  onSelect: (key: Key) => void;
+  onChange: (key: Key, value: number) => void;
 }
 
 /** Closer to the end than this, in pixels, there's nothing more to show. */
@@ -192,7 +192,7 @@ const useHasMore = () => {
 };
 
 /** One setting at a time for phones: pick it by name, then move one large slider. */
-export const SettingPicker = ({
+export const SettingPicker = <Key extends string = AdjustmentKey>({
   sliders,
   selected,
   adjustments,
@@ -200,7 +200,7 @@ export const SettingPicker = ({
   getName,
   onSelect,
   onChange,
-}: SettingPickerProps) => {
+}: SettingPickerProps<Key>) => {
   const { t } = usePageText('editor');
   const { rowRef, hasMore, measure } = useHasMore();
   return (

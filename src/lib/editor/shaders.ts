@@ -24,8 +24,9 @@ vec3 toLinear(vec3 c) {
 `;
 
 // Every step reads only its own pixel and a map of the whole photo, which is what lets export run in tiles without seams.
-export const createFragmentShader = (source: PhotoSource, hasMasks: boolean): string => `#version 300 es
+export const createFragmentShader = (source: PhotoSource, hasMasks: boolean, isCover = false): string => `#version 300 es
 ${getSourceDefines(source)}
+${isCover ? '#define COVER' : ''}
 ${hasMasks ? '#define MASKS' : ''}
 precision highp float;
 
@@ -48,6 +49,12 @@ uniform vec4 uMaskShapes[8];
 uniform vec4 uMaskInfo[8];
 uniform mediump sampler2DArray uBrushes;
 uniform int uShownMask;
+/** The background out of focus, and how far out of focus it is there. */
+uniform bool uHasBlur;
+uniform sampler2D uBackdrop;
+/** How far out of focus this pixel should be, and how much of it comes from the blurred background. */
+float blurAmount;
+float blurShare = 0.0;
 #else
 uniform float uExposure;
 uniform float uContrast;
@@ -306,6 +313,10 @@ vec3 applyEffects(vec3 c) {
   float change =
     uEffects.x * (uEffects.x > 0.0 ? 1.1 : 0.7) * (wide + 0.35 * fine) +
     uEffects.y * (uEffects.y > 0.0 ? 1.4 : 0.75) * fine;
+#ifdef MASKS
+  // The map is of the sharp photo, and would bring its detail back.
+  change *= 1.0 - blurShare;
+#endif
   // Deep shadows hold noise, and the brightest parts have no room left.
   change *= mix(0.2, 1.0, smoothstep(0.02, 0.25, level) * (1.0 - smoothstep(0.75, 1.1, level)));
   c *= pow(clamp((level + change) / max(level, 1e-3), 0.0, 3.0), 2.2);
@@ -390,6 +401,14 @@ vec3 readLinear() {
 #endif
 }
 
+vec3 applyLook(vec3 c) {
+#ifdef RAW
+  return uHasLook ? max(uLookColor * c, 0.0) : c;
+#else
+  return c;
+#endif
+}
+
 #ifdef MASKS
 /** Before any edits, so moving a slider never changes what a mask covers. */
 vec3 photoColor;
@@ -444,6 +463,7 @@ void applyMasks() {
     color += uMaskAmounts[i * 3 + 1] * share;
     rest += uMaskAmounts[i * 3 + 2] * share;
   }
+  blurAmount = clamp(rest.z, 0.0, 1.0);
   uExposure = light.x;
   // Together they can't go further than a slider can on its own, or tones could flip.
   light = clamp(light, -1.0, 1.0);
@@ -467,16 +487,22 @@ void main() {
   }
 
   vec3 c = readLinear();
-#ifdef RAW
-  if (uHasLook) {
-    c = max(uLookColor * c, 0.0);
+#ifdef MASKS
+  photoColor = applyLook(c);
+  applyMasks();
+#ifdef COVER
+  outColor = vec4(c, blurAmount);
+  return;
+#endif
+  if (uHasBlur) {
+    // Every step it was drawn with turned it over, and there are three of them
+    vec2 place = uPiece.xy + vUv * uPiece.zw;
+    vec4 backdrop = texture(uBackdrop, vec2(place.x, 1.0 - place.y));
+    blurShare = clamp(blurAmount / max(backdrop.a, 1e-3), 0.0, 1.0) * smoothstep(0.0, 0.05, backdrop.a);
+    c = mix(c, backdrop.rgb, blurShare);
   }
 #endif
-
-#ifdef MASKS
-  photoColor = c;
-  applyMasks();
-#endif
+  c = applyLook(c);
   if (uHasEffects) {
     c = applyEffects(c);
   }
@@ -517,6 +543,64 @@ void main() {
 #endif
 
   outColor = vec4(c, 1.0);
+}
+`;
+
+// A lens out of focus turns every point into a disc. The colors only come from the area that is blurred,
+// or whoever stands in front of it would glow into it.
+
+const BLUR_HEAD = `#version 300 es
+precision highp float;
+uniform highp sampler2D uCover;
+/** How far the strongest blur reaches across and down, as shares of the photo. */
+uniform vec2 uReach;
+in vec2 vUv;
+out vec4 outColor;
+
+vec2 onDisc(int index, float count) {
+  float angle = float(index) * 2.39996323;
+  return vec2(cos(angle), sin(angle)) * sqrt((float(index) + 0.5) / count);
+}
+`;
+
+export const BLUR_SHADER = `${BLUR_HEAD}
+void main() {
+  vec4 own = texture(uCover, vUv);
+  // The same right up to the edge of the person, where only a part of each pixel is background.
+  float most = own.a;
+  for (int i = 0; i < 24; i++) {
+    most = max(most, texture(uCover, vUv + onDisc(i, 24.0) * uReach * 0.5).a);
+  }
+  if (most < 0.002) {
+    outColor = vec4(own.rgb, 0.0);
+    return;
+  }
+  vec3 sum = vec3(0.0);
+  float weights = 0.0;
+  for (int i = 0; i < 96; i++) {
+    vec4 near = texture(uCover, vUv + onDisc(i, 96.0) * uReach * most);
+    float bright = clamp(dot(near.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    // Lights are brighter than a photo can show, so their discs stay bright.
+    float weight = smoothstep(0.0, 1.0, near.a / most) * (1.0 + 1.5 * bright * bright * bright * bright);
+    sum += near.rgb * weight;
+    weights += weight;
+  }
+  outColor = vec4(weights > 1e-3 ? sum / weights : own.rgb, most);
+}
+`;
+
+/** Takes the dots of the step before out. */
+export const BLUR_SMOOTH_SHADER = `${BLUR_HEAD}
+void main() {
+  vec4 own = texture(uCover, vUv);
+  vec3 sum = own.rgb * 1e-3;
+  float weights = 1e-3;
+  for (int i = 0; i < 20; i++) {
+    vec4 near = texture(uCover, vUv + onDisc(i, 20.0) * uReach * own.a * 0.2);
+    sum += near.rgb * near.a;
+    weights += near.a;
+  }
+  outColor = vec4(sum / weights, own.a);
 }
 `;
 

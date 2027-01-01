@@ -1,11 +1,13 @@
 import { isEqual } from 'lodash-es';
 import type { CameraLook } from './cameraMatch';
 import { getCropSize, getRotation, type Dimensions, type SplitLine } from './crop';
-import { createBrushRaster, hasMaskEffect, isPainted, MAX_MASKS, type BrushRaster } from './masks';
+import { createBrushRaster, hasBlur, hasMaskEffect, isPainted, MAX_MASKS, type BrushRaster } from './masks';
 import { isRawImage, type EditorImage } from './rawDecoder';
 import {
   createDetailLoadShader,
   createFragmentShader,
+  BLUR_SHADER,
+  BLUR_SMOOTH_SHADER,
   DETAIL_DENOISE_SHADER,
   DETAIL_FINISH_SHADER,
   VERTEX_SHADER,
@@ -13,6 +15,7 @@ import {
 } from './shaders';
 import type { Patch } from './spots';
 import { bakeCurves, isStraight } from './curve';
+import type { Backdrop } from './backdrop';
 import type { Surroundings } from './surroundings';
 import {
   DEFAULT_ADJUSTMENTS,
@@ -62,6 +65,11 @@ const SMOOTH_UNIT = 3;
 const KEPT_UNIT = 4;
 const BRUSH_UNIT = 5;
 const AROUND_UNIT = 6;
+const BACKDROP_UNIT = 7;
+const BLUR_UNIT = 8;
+const BLUR_WORK_UNIT = 9;
+/** At full strength, how far a point spreads, as a share of the longest side. */
+const BLUR_REACH = 0.035;
 const MASK_KIND_IDS: Record<MaskKind, number> = { linear: 0, radial: 1, brush: 2, object: 2, color: 3, brightness: 4 };
 /** How different a color can be from the picked one, at each end of the slider. */
 const MIN_COLOR_REACH = 0.015;
@@ -139,6 +147,8 @@ export interface RenderOptions {
   shownMaskId?: string | null;
   /** Needed whenever hasEffects says so. */
   around?: Surroundings | null;
+  /** Needed whenever a mask has blur. */
+  backdrop?: Backdrop | null;
   /** What a vignette frames. The whole photo when left out. */
   crop?: Crop;
 }
@@ -338,13 +348,14 @@ const findMaskUniforms = (gl: WebGL2RenderingContext, program: WebGLProgram) => 
     shapes: find('uMaskShapes'),
     info: find('uMaskInfo'),
     shown: find('uShownMask'),
+    hasBlur: find('uHasBlur'),
   };
 };
 
 /** Padded to twelve, because the GPU reads them in groups of four. */
-const getAmounts = (adjustments: MaskAdjustments): number[] => [
+const getAmounts = (adjustments: MaskAdjustments, blur = 0): number[] => [
   ...MASK_KEYS.map((key) => adjustments[key] * UNIFORMS[key].scale),
-  0,
+  blur / 100,
   0,
 ];
 
@@ -380,13 +391,13 @@ const createBrushLayers = (gl: WebGL2RenderingContext) => {
       order = ids;
 
       gl.activeTexture(gl.TEXTURE0 + BRUSH_UNIT);
-      masks.forEach(({ id, strokes }, layer) => {
+      masks.forEach(({ id, strokes, edge }, layer) => {
         const raster = rasters.get(id);
         if (!raster) {
           return;
         }
+        const hasChanged = raster.update(strokes, edge);
         const { canvas } = raster;
-        const hasChanged = raster.update(strokes);
         if (isNewOrder && layer === 0) {
           gl.texImage3D(
             gl.TEXTURE_2D_ARRAY, 0, gl.R8, canvas.width, canvas.height, masks.length, 0,
@@ -405,6 +416,98 @@ const createBrushLayers = (gl: WebGL2RenderingContext) => {
     dispose: (): void => {
       gl.deleteTexture(texture);
       rasters.clear();
+    },
+  };
+};
+
+/** Makes a small copy of the photo where everything that should be is out of focus. */
+const createBlurStep = (gl: WebGL2RenderingContext) => {
+  const createStep = (source: string) => {
+    const program = createProgram(gl, source);
+    gl.useProgram(program);
+    gl.uniform1i(gl.getUniformLocation(program, 'uCover'), BLUR_WORK_UNIT);
+    return { program, reach: gl.getUniformLocation(program, 'uReach') };
+  };
+  const spread = createStep(BLUR_SHADER);
+  const smooth = createStep(BLUR_SMOOTH_SHADER);
+  const source = createTexture(gl, BACKDROP_UNIT);
+  const createTarget = (unit: number) => {
+    const texture = createTexture(gl, unit);
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.activeTexture(gl.TEXTURE0);
+    return { texture, framebuffer: gl.createFramebuffer() };
+  };
+  const cover = createTarget(BLUR_WORK_UNIT);
+  const rough = createTarget(BLUR_WORK_UNIT);
+  const result = createTarget(BLUR_UNIT);
+  const targets = [cover, rough, result];
+  let loaded: Backdrop | null = null;
+  let size = '';
+  let blurred: Mask[] | null = null;
+
+  const load = (backdrop: Backdrop): void => {
+    const { width, height, data } = backdrop;
+    if (backdrop === loaded) {
+      return;
+    }
+    gl.activeTexture(gl.TEXTURE0 + BACKDROP_UNIT);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, data);
+    if (size !== `${width}x${height}`) {
+      gl.activeTexture(gl.TEXTURE0 + BLUR_WORK_UNIT);
+      targets.forEach(({ texture, framebuffer }) => {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      });
+      size = `${width}x${height}`;
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    loaded = backdrop;
+  };
+
+  return {
+    isReady: (masks: Mask[], backdrop: Backdrop): boolean => masks === blurred && backdrop === loaded,
+    render: (masks: Mask[], backdrop: Backdrop, prepareCover: () => void): void => {
+      load(backdrop);
+      const { width, height } = backdrop;
+      const longEdge = Math.max(width, height);
+      // Anything can be there while the one that is drawn into is still read from
+      gl.activeTexture(gl.TEXTURE0 + BLUR_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      const drawInto = (target: typeof cover, from: typeof cover | null): void => {
+        gl.activeTexture(gl.TEXTURE0 + BLUR_WORK_UNIT);
+        gl.bindTexture(gl.TEXTURE_2D, from?.texture ?? null);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      };
+      gl.viewport(0, 0, width, height);
+      prepareCover();
+      drawInto(cover, null);
+      [
+        { step: spread, from: cover, to: rough },
+        { step: smooth, from: rough, to: result },
+      ].forEach(({ step, from, to }) => {
+        gl.useProgram(step.program);
+        gl.uniform2f(step.reach, (BLUR_REACH * longEdge) / width, (BLUR_REACH * longEdge) / height);
+        drawInto(to, from);
+      });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.activeTexture(gl.TEXTURE0 + BLUR_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, result.texture);
+      gl.activeTexture(gl.TEXTURE0);
+      blurred = masks;
+    },
+    dispose: (): void => {
+      gl.deleteTexture(source);
+      targets.forEach(({ texture, framebuffer }) => {
+        gl.deleteTexture(texture);
+        gl.deleteFramebuffer(framebuffer);
+      });
+      [spread, smooth].forEach(({ program }) => gl.deleteProgram(program));
     },
   };
 };
@@ -459,6 +562,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
 
   const programs = new Map<string, ImageProgram>();
   let brushLayers: ReturnType<typeof createBrushLayers> | null = null;
+  let blurStep: ReturnType<typeof createBlurStep> | null = null;
   const detailSteps = new Map<boolean, ReturnType<typeof createDetailStep>>();
   let isRaw = false;
   let gain = 1;
@@ -470,18 +574,19 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   /** The detail settings the kept result was made with; null when the photo has changed since. */
   let detailKey: string | null = null;
 
-  const getProgram = (source: PhotoSource, hasMasks: boolean): ImageProgram => {
-    const programKey = hasMasks ? `${source}-masks` : source;
+  const getProgram = (source: PhotoSource, hasMasks: boolean, isCover = false): ImageProgram => {
+    const programKey = `${source}${hasMasks ? '-masks' : ''}${isCover ? '-cover' : ''}`;
     const existing = programs.get(programKey);
     if (existing) {
       return existing;
     }
-    const program = createProgram(gl, createFragmentShader(source, hasMasks));
+    const program = createProgram(gl, createFragmentShader(source, hasMasks, isCover));
     gl.useProgram(program);
-    gl.uniform1i(gl.getUniformLocation(program, 'uImage'), source.startsWith('detail') ? DETAIL_UNIT : 0);
+    gl.uniform1i(gl.getUniformLocation(program, 'uImage'), isCover ? BACKDROP_UNIT : source.startsWith('detail') ? DETAIL_UNIT : 0);
     gl.uniform1i(gl.getUniformLocation(program, 'uCurve'), CURVE_UNIT);
     gl.uniform1i(gl.getUniformLocation(program, 'uBrushes'), BRUSH_UNIT);
     gl.uniform1i(gl.getUniformLocation(program, 'uAround'), AROUND_UNIT);
+    gl.uniform1i(gl.getUniformLocation(program, 'uBackdrop'), BLUR_UNIT);
     const created: ImageProgram = {
       program,
       masks: hasMasks ? findMaskUniforms(gl, program) : null,
@@ -650,22 +755,51 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
 
     gl.uniform4fv(uniforms.base, getAmounts(adjustments));
     gl.uniform1i(uniforms.count, masks.length);
-    gl.uniform4fv(uniforms.amounts, masks.flatMap((mask) => getAmounts(mask.adjustments)));
+    gl.uniform4fv(uniforms.amounts, masks.flatMap((mask) => getAmounts(mask.adjustments, hasBlur(mask) ? mask.blur : 0)));
     gl.uniform4fv(uniforms.shapes, shapes);
     gl.uniform4fv(uniforms.info, info);
     gl.uniform1i(uniforms.shown, masks.findIndex(({ id }) => id === shownMaskId));
   };
 
+  /** Blurs the background once, for every time the photo is drawn with the same masks. */
+  const prepareBlur = (masks: Mask[], activeMasks: Mask[], backdrop: Backdrop | null): boolean => {
+    if (!backdrop || !canUseDetail || !activeMasks.some(hasBlur)) {
+      return false;
+    }
+    blurStep ??= createBlurStep(gl);
+    if (blurStep.isReady(masks, backdrop)) {
+      return true;
+    }
+    const cover = getProgram(isRaw ? 'detail-raw' : 'detail-bitmap', true, true);
+    blurStep.render(masks, backdrop, () => {
+      gl.useProgram(cover.program);
+      gl.uniform1i(cover.hasLook, look ? 1 : 0);
+      if (look) {
+        gl.uniformMatrix3fv(cover.lookColor, false, look.matrix);
+      }
+      gl.uniform3f(cover.split, NO_SPLIT.x, NO_SPLIT.y, NO_SPLIT.limit);
+      const longEdge = Math.max(photoSize.width, photoSize.height);
+      gl.uniform4f(cover.piece, 0, 0, 1, 1);
+      gl.uniform2f(cover.aspect, photoSize.width / longEdge, photoSize.height / longEdge);
+      if (cover.masks) {
+        sendMasks(cover.masks, DEFAULT_ADJUSTMENTS, activeMasks, null);
+      }
+    });
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    return true;
+  };
+
   const draw = (
     adjustments: Adjustments,
     masks: Mask[],
-    { split, isMarkingLost = false, shownMaskId = null, around = null, crop = FULL_CROP }: RenderOptions,
+    { split, isMarkingLost = false, shownMaskId = null, around = null, backdrop = null, crop = FULL_CROP }: RenderOptions,
   ): void => {
     const { x, y, limit } = split ?? NO_SPLIT;
     // Masks that change nothing are left out, which also keeps photos without any exactly as they were.
     const activeMasks = masks
       .filter((mask) => mask.id === shownMaskId || hasMaskEffect(mask))
       .slice(0, MAX_MASKS);
+    const isBlurred = prepareBlur(masks, activeMasks, backdrop);
     const source = isRaw ? 'raw' : 'bitmap';
     const active = getProgram(
       prepareDetail(adjustments) ? `detail-${source}` : source,
@@ -684,6 +818,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     sendEffects(active, adjustments, around, crop);
     if (active.masks) {
       sendMasks(active.masks, adjustments, activeMasks, shownMaskId);
+      gl.uniform1i(active.masks.hasBlur, isBlurred ? 1 : 0);
     }
     active.adjustments.forEach(({ key, scale, location }) => {
       gl.uniform1f(location, adjustments[key] * scale);
@@ -762,6 +897,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       programs.forEach(({ program }) => gl.deleteProgram(program));
       detailSteps.forEach((step) => step.dispose());
       brushLayers?.dispose();
+      blurStep?.dispose();
     },
   };
 };

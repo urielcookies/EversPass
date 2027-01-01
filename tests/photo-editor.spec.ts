@@ -523,3 +523,96 @@ test('the page does not load the code of the old app', async ({ page }) => {
   await openPhoto(page);
   expect((await Promise.all(code)).filter((text) => text.includes('/albums/photos/$sessionId'))).toEqual([]);
 });
+
+test('a mask can blur around what was drawn around, with a soft edge, and the download has it too', async ({ page }) => {
+  await start(page);
+  // Red stripes on top and blue ones below, so a blur that is upside down would show
+  const photo = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(900, 600);
+    const context = canvas.getContext('2d')!;
+    for (let x = 0; x < 900; x += 4) {
+      context.fillStyle = x % 8 ? '#000000' : '#ff0000';
+      context.fillRect(x, 0, 4, 300);
+      context.fillStyle = x % 8 ? '#000000' : '#0000ff';
+      context.fillRect(x, 300, 4, 300);
+    }
+    context.fillStyle = '#ffffff';
+    context.fillRect(350, 200, 200, 200);
+    for (let x = 350; x < 550; x += 20) {
+      context.fillStyle = '#dddddd';
+      context.fillRect(x, 200, 10, 200);
+    }
+    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+    return Array.from(bytes);
+  });
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'stripes.png', mimeType: 'image/png', buffer: Buffer.from(photo) });
+  const shown = page.getByRole('img', { name: 'Photo preview' });
+  await expect(shown).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+
+  const measure = async () => {
+    const waiting = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    const data = (await readFile(await (await waiting).path())).toString('base64');
+    return page.evaluate(async (base64) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))]));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      /** How different the pixels of a row are, and its color. */
+      const read = (left: number, top: number) => {
+        const { data: pixels } = context.getImageData(left, top, 40, 1);
+        const pick = (channel: number) => Array.from({ length: 40 }, (_, at) => pixels[at * 4 + channel]);
+        const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+        const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+        return { spread: Math.max(spread(pick(0)), spread(pick(2))), red: mean(pick(0)), blue: mean(pick(2)) };
+      };
+      return { top: read(100, 80), bottom: read(100, 520), middle: read(430, 300), beside: read(308, 320) };
+    }, data);
+  };
+
+  const before = await measure();
+  expect(before.top.spread).toBeGreaterThan(200);
+
+  await openTool(page, 'Masks');
+  await page.getByRole('button', { name: 'Object', exact: true }).locator('visible=true').click();
+
+  const box = (await shown.boundingBox())!;
+  const go = (x: number, y: number) => page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 });
+  await go(0.36, 0.3);
+  await page.mouse.down();
+  await go(0.64, 0.3);
+  await go(0.64, 0.7);
+  await go(0.36, 0.7);
+  await go(0.36, 0.31);
+  await page.mouse.up();
+  await expect(page.getByText('Draw around more to add it.').locator('visible=true')).toBeVisible({ timeout: 15_000 });
+  const tap = async (name: string) => {
+    const button = page.getByRole('button', { name, exact: true }).locator('visible=true');
+    if (await button.count()) {
+      await button.click();
+    }
+  };
+  await tap('Invert');
+  await tap('Sliders');
+  await tap('Blur');
+  await getSlider(page, 'Blur').fill('50');
+
+  const after = await measure();
+  expect(after.top.spread).toBeLessThan(60);
+  expect(after.bottom.spread).toBeLessThan(60);
+  expect(after.top.red).toBeGreaterThan(after.top.blue + 60);
+  expect(after.bottom.blue).toBeGreaterThan(after.bottom.red + 60);
+  expect(Math.abs(after.middle.spread - before.middle.spread)).toBeLessThan(12);
+
+  // With a soft edge the blur starts slowly, so the stripes right beside it show again
+  await tap('Area');
+  await getSlider(page, 'Softness').fill('100');
+  const soft = await measure();
+  expect(soft.beside.spread).toBeGreaterThan(after.beside.spread + 20);
+  expect(Math.abs(soft.middle.spread - before.middle.spread)).toBeLessThan(12);
+
+  await tap('Sliders');
+  await getSlider(page, 'Blur').fill('0');
+  expect((await measure()).top.spread).toBeGreaterThan(200);
+});

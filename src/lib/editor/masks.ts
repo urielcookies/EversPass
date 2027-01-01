@@ -22,6 +22,9 @@ const STAMP_SPACING = 0.12;
 const STAMP_STOPS = 12;
 /** Softens the edge of an object a little, in pixels, so it doesn't look cut out with scissors. */
 const OBJECT_EDGE = 2;
+/** How far the softest edge reaches, as a share of the longest side. */
+const SOFTEST_EDGE = 0.05;
+const SOFTEN_ROUNDS = 3;
 
 /** Turns a spot on the cropped result, from 0 to 1, into a spot on the photo. */
 export const toPhotoPoint = (crop: Crop, photo: Dimensions, { x, y }: Point): Point => {
@@ -34,9 +37,11 @@ export const toPhotoPoint = (crop: Crop, photo: Dimensions, { x, y }: Point): Po
   return { x: left, y: top };
 };
 
-export const hasMaskEffect = (mask: Mask): boolean => MASK_KEYS.some((key) => mask.adjustments[key] !== 0);
-
 export const isPainted = (mask: Mask): mask is BrushMask => mask.kind === 'brush' || mask.kind === 'object';
+
+export const hasBlur = (mask: Mask): boolean => (mask.blur ?? 0) > 0;
+
+export const hasMaskEffect = (mask: Mask): boolean => hasBlur(mask) || MASK_KEYS.some((key) => mask.adjustments[key] !== 0);
 
 /** Starts where it is easy to grab: gradients cover the top half, circles the middle. */
 export const createMask = (kind: MaskKind, id: string, crop: Crop, photo: Dimensions): Mask => {
@@ -110,16 +115,56 @@ const createStamp = (radius: number, { softness, isErasing }: BrushStroke): HTML
 };
 
 export interface BrushRaster {
-  canvas: HTMLCanvasElement;
+  /** Another one once the edge is softened, so look again after every update. */
+  readonly canvas: HTMLCanvasElement;
   /** Draws the strokes and says whether anything changed. Only new parts are drawn when it can. */
-  update: (strokes: BrushStroke[]) => boolean;
+  update: (strokes: BrushStroke[], edge?: number) => boolean;
 }
+
+/** The average of every pixel and the ones this close to it, along one line. */
+const averageLine = (from: Float32Array, to: Float32Array, start: number, step: number, count: number, reach: number): void => {
+  const read = (place: number) => from[start + clamp(place, 0, count - 1) * step];
+  let sum = 0;
+  for (let place = -reach; place <= reach; place += 1) {
+    sum += read(place);
+  }
+  for (let place = 0; place < count; place += 1) {
+    to[start + place * step] = sum / (reach * 2 + 1);
+    sum += read(place + reach + 1) - read(place - reach);
+  }
+};
+
+/** Safari can't blur what it draws on a canvas, so this is worked out by hand. */
+const soften = (sharp: CanvasRenderingContext2D, soft: CanvasRenderingContext2D, edge: number): void => {
+  const { width, height } = sharp.canvas;
+  const reach = Math.max(1, Math.round((Math.max(width, height) * SOFTEST_EDGE * edge) / 100 / 2));
+  const picture = sharp.getImageData(0, 0, width, height);
+  const values = new Float32Array(width * height);
+  const spare = new Float32Array(width * height);
+  values.forEach((_, index) => {
+    values[index] = picture.data[index * 4];
+  });
+  for (let round = 0; round < SOFTEN_ROUNDS; round += 1) {
+    for (let y = 0; y < height; y += 1) {
+      averageLine(values, spare, y * width, 1, width, reach);
+    }
+    for (let x = 0; x < width; x += 1) {
+      averageLine(spare, values, x, width, height, reach);
+    }
+  }
+  values.forEach((value, index) => {
+    picture.data.fill(Math.round(value), index * 4, index * 4 + 3);
+  });
+  soft.putImageData(picture, 0, 0);
+};
 
 export const createBrushRaster = (photo: Dimensions): BrushRaster => {
   const size = getRasterSize(photo);
   const { canvas, context } = createCanvas(size);
   const longEdge = Math.max(size.width, size.height);
   let drawn: BrushStroke[] = [];
+  let drawnEdge = 0;
+  let soft: CanvasRenderingContext2D | null = null;
   let stamp: { key: string; image: HTMLCanvasElement } | null = null;
 
   const fillObject = (rings: Point[][], isErasing: boolean): void => {
@@ -184,11 +229,22 @@ export const createBrushRaster = (photo: Dimensions): BrushRaster => {
       before.points.length <= after.points.length &&
       before.points.every((point, index) => point === after.points[index]));
 
+  const finish = (edge: number): true => {
+    if (edge > 0) {
+      soft ??= createCanvas(size).context;
+      soften(context, soft, edge);
+    }
+    drawnEdge = edge;
+    return true;
+  };
+
   return {
-    canvas,
-    update: (strokes) => {
+    get canvas() {
+      return soft && drawnEdge > 0 ? soft.canvas : canvas;
+    },
+    update: (strokes, edge = 0) => {
       if (strokes === drawn) {
-        return false;
+        return edge !== drawnEdge && finish(edge);
       }
       const last = drawn.length - 1;
       const canContinue =
@@ -208,7 +264,7 @@ export const createBrushRaster = (photo: Dimensions): BrushRaster => {
         }
       });
       drawn = strokes;
-      return true;
+      return finish(edge);
     },
   };
 };

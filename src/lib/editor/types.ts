@@ -108,12 +108,16 @@ interface MaskBase {
   isInverted: boolean;
   /** Added on top of the photo's own sliders. */
   adjustments: MaskAdjustments;
+  /** How far out of focus the area is, from 0 to 100. */
+  blur?: number;
 }
 
 export interface BrushMask extends MaskBase {
   /** An object starts by drawing around something, and can be painted on like a brush mask. */
   kind: 'brush' | 'object';
   strokes: BrushStroke[];
+  /** How softly all of it ends, from 0 to 100, on top of how soft each stroke is. */
+  edge?: number;
 }
 
 /** Full strength before the start, fading to nothing at the end. */
@@ -185,8 +189,8 @@ export interface Edits {
   spots: Spot[];
 }
 
-export interface SliderConfig {
-  key: AdjustmentKey;
+export interface SliderConfig<Key extends string = AdjustmentKey> {
+  key: Key;
   label: string;
   min: number;
   max: number;
@@ -300,7 +304,7 @@ export const TOOL_KEYS: Record<AdjustmentTool, (keyof Adjustments)[]> = {
 };
 
 /** Some change nothing until another one is above 0. */
-export const isWithoutEffect = (key: AdjustmentKey, adjustments: Partial<Record<AdjustmentKey, number>>): boolean =>
+export const isWithoutEffect = (key: string, adjustments: Partial<Record<AdjustmentKey, number>>): boolean =>
   key === 'grainSize' && !adjustments.grain;
 
 export const SLIDER_GROUPS: SliderGroup[] = [

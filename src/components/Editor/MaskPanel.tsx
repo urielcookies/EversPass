@@ -17,6 +17,7 @@ import {
   type Mask,
   type MaskKey,
   type MaskKind,
+  type SliderConfig,
 } from '@/lib/editor/types';
 import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
@@ -74,8 +75,13 @@ const ALT_KEY = /Mac/.test(navigator.userAgent) ? 'Option' : 'Alt';
 const MAX_BRUSH_SIZE = 0.2;
 const MIN_BRUSH_SIZE = 0.004;
 
-const isMaskKey = (key: AdjustmentKey): key is MaskKey => (MASK_KEYS as readonly AdjustmentKey[]).includes(key);
-const SLIDERS = SLIDER_GROUPS.flatMap(({ sliders }) => sliders).filter(({ key }) => isMaskKey(key));
+const isMaskKey = (key: string): key is MaskKey => (MASK_KEYS as readonly string[]).includes(key);
+type MaskSliderKey = AdjustmentKey | 'blur';
+const BLUR_SLIDER: SliderConfig<MaskSliderKey> = { key: 'blur', label: 'Blur', min: 0, max: 100, step: 1 };
+const SLIDERS: SliderConfig<MaskSliderKey>[] = [
+  BLUR_SLIDER,
+  ...SLIDER_GROUPS.flatMap(({ sliders }) => sliders).filter(({ key }) => isMaskKey(key)),
+];
 
 // Small brushes need finer steps than large ones.
 const toBrushSize = (position: number): number =>
@@ -118,7 +124,7 @@ const MaskPanel = ({
 }: MaskPanelProps) => {
   const { t } = usePageText('editor');
   const [isPhoneAreaOpen, setIsPhoneAreaOpen] = useState(true);
-  const [phoneKey, setPhoneKey] = useState<AdjustmentKey>('exposure');
+  const [phoneKey, setPhoneKey] = useState<MaskSliderKey>('exposure');
   const stepHandlers = useStepHandlers(onStepEnd);
   const isFull = masks.length >= MAX_MASKS;
   const listRef = useRef<HTMLDivElement>(null);
@@ -129,8 +135,13 @@ const MaskPanel = ({
     onAdd(kind);
   };
 
-  const changeSlider = (key: AdjustmentKey, value: number) => {
-    if (selected && isMaskKey(key)) {
+  const changeSlider = (key: MaskSliderKey, value: number) => {
+    if (!selected) {
+      return;
+    }
+    if (key === 'blur') {
+      onChange({ ...selected, blur: value }, 'mask-blur');
+    } else if (isMaskKey(key)) {
       onChange({ ...selected, adjustments: { ...selected.adjustments, [key]: value } }, `mask-${key}`);
     }
   };
@@ -277,6 +288,14 @@ const MaskPanel = ({
           </p>
         </div>
       )}
+      {isSelecting && selected.strokes.length > 0 && (
+        <ShapeSlider
+          label="Softness"
+          value={selected.edge ?? 0}
+          usual={0}
+          onChange={(edge) => onChange({ ...selected, edge }, 'mask-softness')}
+        />
+      )}
       {selected && isPainted(selected) && !isSelecting && (
         <>
           <ShapeSlider
@@ -370,7 +389,7 @@ const MaskPanel = ({
           <SettingPicker
             sliders={SLIDERS}
             selected={SLIDERS.find(({ key }) => key === phoneKey) ?? SLIDERS[0]}
-            adjustments={selected.adjustments}
+            adjustments={{ ...selected.adjustments, blur: selected.blur ?? 0 }}
             onSelect={setPhoneKey}
             onChange={changeSlider}
           />
@@ -443,7 +462,7 @@ const MaskPanel = ({
               <AdjustmentSlider
                 key={config.key}
                 config={config}
-                value={isMaskKey(config.key) ? selected.adjustments[config.key] : 0}
+                value={config.key === 'blur' ? (selected.blur ?? 0) : isMaskKey(config.key) ? selected.adjustments[config.key] : 0}
                 onChange={(value) => changeSlider(config.key, value)}
               />
             ))}
