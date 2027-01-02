@@ -23,7 +23,7 @@ declare global {
 
 type Engine = ReturnType<typeof createPhotoChat>;
 
-const NOTHING_YET: ChatState = { phase: 'idle', messages: [], steps: [], canUndo: false };
+const NOTHING_YET: ChatState = { phase: 'idle', messages: [], steps: [], canUndo: false, hasNewLook: false };
 
 /** The talk with the AI about the open photo. Its code is only loaded for people with a key. */
 export const usePhotoChat = (options: PhotoChatOptions): PhotoChat => {

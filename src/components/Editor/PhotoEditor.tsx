@@ -2598,7 +2598,7 @@ const PhotoEditor = () => {
                 draft={chatDraft}
                 undoneId={undoneAnswerId}
                 hasKeyboard={keyboardRoom !== undefined}
-                canSavePreset={!isEqual(adjustments, DEFAULT_ADJUSTMENTS)}
+                canSavePreset={chat.hasNewLook && !isEqual(adjustments, DEFAULT_ADJUSTMENTS)}
                 onDraftChange={setChatDraft}
                 onUndo={(id) => {
                   setUndoneAnswerId(id);

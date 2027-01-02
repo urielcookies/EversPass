@@ -1,50 +1,100 @@
-import { atom } from 'nanostores';
+import { atom, computed, onMount } from 'nanostores';
+import { $userStore } from '@clerk/astro/client';
+import { ChatError } from './problems';
+import { askServer } from './server';
+import type { ChatProblem } from './types';
 
-/** Also erased by Navbar.astro when someone logs out. */
-const KEY = 'everspass-ai-key';
 const LOOKS_RIGHT = /^sk-[\w-]{16,200}$/;
-/** Clerk leaves the time of the last login here, or 0 after logging out. */
-const LOGIN_COOKIE = /(?:^|;\s*)__client_uat(?:_[^=;]+)?=[1-9]/;
+const MAX_WAIT_MS = 20_000;
 
-const read = (name: string): string | null => {
+/** The key itself is in the account, on our server, and never comes back from there. */
+interface AiKey {
+  isLoading: boolean;
+  /** The last 4 characters, or null without a key. */
+  end: string | null;
+  /** Why it isn't known whether there is a key. */
+  problem: ChatProblem | null;
+}
+
+interface KeyAnswer {
+  key: { end: string } | null;
+}
+
+const NO_KEY: AiKey = { isLoading: false, end: null, problem: null };
+
+export const $aiKey = atom<AiKey>({ ...NO_KEY, isLoading: true });
+export const $aiKeyEnd = computed($aiKey, ({ end }) => end);
+
+/** Tells the other tabs to look again. What changed is never in it. */
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('everspass-ai-key');
+
+/** Only the last request counts, so one for an account that logged out meanwhile changes nothing. */
+let lastRequest = 0;
+
+const request = async (method: 'GET' | 'PUT' | 'DELETE', body?: object): Promise<void> => {
+  lastRequest += 1;
+  const number = lastRequest;
+  const signal = AbortSignal.timeout(MAX_WAIT_MS);
+  const { key } = await askServer<KeyAnswer>('ai-key', { method, body, signal }).catch((error: unknown) => {
+    throw error instanceof ChatError ? error : new ChatError('server-down');
+  });
+  if (number === lastRequest) {
+    $aiKey.set({ ...NO_KEY, end: key?.end ?? null });
+  }
+  if (method !== 'GET') {
+    channel?.postMessage(null);
+  }
+};
+
+const load = async (): Promise<void> => {
+  const number = lastRequest + 1;
   try {
-    return localStorage.getItem(name);
-  } catch {
-    return null;
+    await request('GET');
+  } catch (error) {
+    if (number === lastRequest) {
+      $aiKey.set({ ...NO_KEY, problem: error instanceof ChatError ? error.problem : 'failed' });
+    }
   }
 };
 
-/** Only for the request to the AI company. Never show, log or send it anywhere else. */
-export const getAiKey = (): string | null => (LOGIN_COOKIE.test(document.cookie) ? read(KEY) : null);
+export const looksLikeKey = (text: string): boolean => LOOKS_RIGHT.test(text.trim());
 
-const getEnd = (): string | null => getAiKey()?.slice(-4) ?? null;
+/** Replaces the key of the account. Throws a ChatError, and the old key stays then. */
+export const saveAiKey = (text: string): Promise<void> => request('PUT', { key: text.trim() });
 
-/** The last 4 characters, or null without a key. */
-export const $aiKeyEnd = atom<string | null>(getEnd());
+/** Deletes it from the account, for all devices. Throws a ChatError. */
+export const removeAiKey = (): Promise<void> => request('DELETE');
 
-/** Returns false for something that can't be a key, and keeps the old one then. */
-export const saveAiKey = (text: string): boolean => {
-  const key = text.trim();
-  if (!LOOKS_RIGHT.test(key)) {
-    return false;
-  }
-  try {
-    localStorage.setItem(KEY, key);
-  } catch {
-    return false;
-  }
-  $aiKeyEnd.set(getEnd());
-  return true;
-};
-
-export const forgetAiKey = (): void => {
-  localStorage.removeItem(KEY);
-  $aiKeyEnd.set(null);
-};
-
-// Saved or erased in another tab. Without a name, everything was erased.
-window.addEventListener('storage', ({ key }) => {
-  if (key === KEY || key === null) {
-    $aiKeyEnd.set(getEnd());
-  }
+onMount($aiKey, () => {
+  let accountId: string | null = null;
+  const stopWatching = $userStore.subscribe((user) => {
+    const id = user?.id ?? null;
+    if (id === accountId && id !== null) {
+      return;
+    }
+    accountId = id;
+    lastRequest += 1;
+    // Nothing of the account before this one stays on the screen
+    $aiKey.set({ ...NO_KEY, isLoading: id !== null });
+    if (id) {
+      void load();
+    }
+  });
+  const loadAgain = () => {
+    if (accountId) {
+      void load();
+    }
+  };
+  const loadAfterProblem = () => {
+    if ($aiKey.get().problem) {
+      loadAgain();
+    }
+  };
+  channel?.addEventListener('message', loadAgain);
+  window.addEventListener('online', loadAfterProblem);
+  return () => {
+    stopWatching();
+    channel?.removeEventListener('message', loadAgain);
+    window.removeEventListener('online', loadAfterProblem);
+  };
 });

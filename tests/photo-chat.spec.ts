@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
-import { expect, getFile, test } from './site';
+import { AI_CHAT, AI_KEY, expect, getFile, pretendToKeepKey, test } from './site';
 
 /** Made up. Only looks like a real one. */
 const KEY = 'sk-made-up-for-the-tests-1234';
-const COMPANY = 'https://api.deepseek.com/**';
+
+const PROBLEMS: Record<number, string> = { 402: 'no-money', 429: 'too-many' };
 
 type Call = [name: string, input: object];
 type Answer = { plan: object } | { calls: Call[] } | { says: string } | { status: number };
@@ -21,17 +22,16 @@ const toMessage = (answer: Exclude<Answer, { status: number }>) => {
   return { role: 'assistant', content: 'plan' in answer ? JSON.stringify(answer.plan) : answer.says };
 };
 
-/** Stands in for DeepSeek and gives these answers in order. Each one waits for hold(), if there is one. */
+/** Stands in for our server, which asks DeepSeek, and gives these answers in order. Each one waits for hold(), if there is one. */
 const pretendToBeDeepSeek = async (page: Page, answers: Answer[], hold: (index: number) => Promise<void> | void = () => {}) => {
   const asked: string[] = [];
-  await page.route(COMPANY, async (route) => {
+  await page.route(AI_CHAT, async (route) => {
     const index = asked.push(route.request().postData() ?? '') - 1;
     const answer = answers[index] ?? { status: 500 };
     await hold(index);
-    const headers = { 'access-control-allow-origin': '*' };
     await ('status' in answer
-      ? route.fulfill({ status: answer.status, headers, json: {} })
-      : route.fulfill({ headers, json: { choices: [{ finish_reason: 'stop', message: toMessage(answer) }] } })
+      ? route.fulfill({ status: answer.status, json: { error: PROBLEMS[answer.status] ?? 'company-down' } })
+      : route.fulfill({ json: { message: toMessage(answer), is_cut_off: false } })
     ).catch(() => {}); // Cancelled meanwhile
   });
   return asked;
@@ -39,12 +39,7 @@ const pretendToBeDeepSeek = async (page: Page, answers: Answer[], hold: (index: 
 
 const openPhoto = async (page: Page, path = '/editor'): Promise<void> => {
   await logIn(page);
-  await page.addInitScript((key) => {
-    if (!sessionStorage.getItem('has-started')) {
-      sessionStorage.setItem('has-started', '1');
-      localStorage.setItem('everspass-ai-key', key);
-    }
-  }, KEY);
+  await pretendToKeepKey(page, '1234');
   await page.goto(path);
   await page.locator('input[type="file"]').first().setInputFiles(getFile('photo.jpg'));
   await expect(page.getByRole('button', { name: /^(Download|Descargar)$/ })).toBeEnabled();
@@ -86,6 +81,7 @@ const waitFor = () => {
 
 test('without a key, the editor has nothing about AI', async ({ page }) => {
   await logIn(page);
+  await pretendToKeepKey(page);
   await page.goto('/editor');
   await page.locator('input[type="file"]').first().setInputFiles(getFile('photo.jpg'));
   await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
@@ -100,6 +96,7 @@ test('Settings has the AI as a beta, only when logged in', async ({ page, contex
   await expect(page.locator('[data-ai-key]')).toHaveCount(0);
   const other = await context.newPage();
   await logIn(other);
+  await pretendToKeepKey(other);
   await other.goto('/settings');
   await expect(other.locator('[data-ai-key]').getByText('AI for photos')).toBeVisible();
   await expect(other.locator('[data-ai-key]').getByText('Beta', { exact: true })).toBeVisible();
@@ -107,25 +104,60 @@ test('Settings has the AI as a beta, only when logged in', async ({ page, contex
   await other.close();
 });
 
-test('a key is saved with one paste, shows only its end, and can be removed', async ({ page }) => {
+const pasteKey = (page: Page, text: string) => page.getByRole('textbox', { name: 'Your DeepSeek key' }).evaluate((element, pasted) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text', pasted);
+  element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+}, text);
+
+test('a key is saved in the account with one paste, shows only its end, and can be removed', async ({ page, context }) => {
   await logIn(page);
+  const asked = await pretendToKeepKey(page);
   await page.goto('/settings');
   const field = page.getByRole('textbox', { name: 'Your DeepSeek key' });
-  const paste = (text: string) => field.evaluate((element, pasted) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text', pasted);
-    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-  }, text);
-  await paste('hello');
+  await expect(field).toBeVisible();
+  const other = await context.newPage();
+  await logIn(other);
+  await other.goto('/settings');
+  await expect(other.getByRole('textbox', { name: 'Your DeepSeek key' })).toBeVisible();
+
+  await pasteKey(page, 'hello');
   await expect(page.getByText("That doesn't look like a DeepSeek key.")).toBeVisible();
-  await paste(` ${KEY}\n`);
-  await expect(page.getByText('Key ending in 1234. Logging out removes it.')).toBeVisible();
+  expect(asked.filter(({ method }) => method === 'PUT')).toEqual([]);
+  await pasteKey(page, ` ${KEY}\n`);
+  await expect(page.getByText('Key ending in 1234. It is saved in your account, and Remove deletes it.')).toBeVisible();
+  expect(asked.filter(({ method }) => method === 'PUT')).toEqual([{ method: 'PUT', login: 'Bearer test-login', key: KEY }]);
   expect(await page.content()).not.toContain(KEY);
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(KEY);
+  // The other tab hears about it
+  await expect(other.getByText('Key ending in 1234.')).toBeVisible();
+  await other.close();
+
   await page.goto('/settings');
   await expect(page.getByText('Key ending in 1234.')).toBeVisible();
   await page.locator('[data-ai-key]').getByRole('button', { name: 'Remove' }).click();
   await expect(field).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('everspass-ai-key'))).toBeNull();
+  expect(asked.at(-1)?.method).not.toBe('PUT');
+  expect(asked.some(({ method }) => method === 'DELETE')).toBe(true);
+});
+
+test('a key that could not be saved stays in the field, with the reason', async ({ page }) => {
+  await logIn(page);
+  await pretendToKeepKey(page);
+  await page.goto('/settings');
+  const field = page.getByRole('textbox', { name: 'Your DeepSeek key' });
+  await expect(field).toBeVisible();
+  for (const [answer, message] of [
+    [{ status: 503, json: { error: 'not-available' } }, "AI for photos isn't available right now."],
+    [{ status: 401, json: { detail: 'Unauthorized' } }, 'Your login ran out. Log in again.'],
+    [{ status: 502, body: 'Bad gateway' }, "EversPass can't be reached right now."],
+  ] as const) {
+    await page.context().unroute(AI_KEY);
+    await page.context().route(AI_KEY, (route) => route.fulfill(answer));
+    await pasteKey(page, KEY);
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(field).toHaveValue(KEY);
+  }
 });
 
 test('from a request to the finished photo, and one Undo for everything', async ({ page }) => {
@@ -216,7 +248,7 @@ test('a doubt asks first, an answer changes nothing, and a problem can be tried 
   await expect(getChat(page).getByText('There is no money left on your DeepSeek account.')).toBeVisible();
   await expect(getChat(page).getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await ask(page, 'Brighter');
-  await expect(getChat(page).getByText('DeepSeek is getting too many requests right now.')).toBeVisible();
+  await expect(getChat(page).getByText('There are too many requests right now.')).toBeVisible();
   await press(page, 'Try again');
   await expectTitle(page, 'My plan');
 });
@@ -234,6 +266,27 @@ test('the look can be saved as a preset', async ({ page }) => {
   await press(page, 'Close');
   await page.getByRole('navigation', { name: 'Editing tools' }).getByRole('button', { name: /^Presets/ }).click();
   await expect(page.getByRole('button', { name: 'Summer', exact: true })).toBeVisible();
+});
+
+test('a request that only changes a selected part offers no preset', async ({ page }) => {
+  await pretendToBeDeepSeek(page, [
+    { plan: PLAN },
+    { calls: [BRIGHTER] },
+    { says: 'Brighter now.' },
+    { plan: PLAN },
+    { calls: [['add_mask', { kind: 'circle', center: { x: 0.5, y: 0.5 }, width: 0.4, height: 0.4 }], ['change_mask', { mask: 'last', sliders: { exposure: 1 } }]] },
+    { says: 'Only the middle is brighter now.' },
+  ]);
+  await openPhoto(page);
+  await openChat(page);
+  await ask(page, 'Brighter');
+  await press(page, 'Start');
+  await expect(getChat(page).getByRole('button', { name: 'Save as preset' })).toBeVisible();
+  await ask(page, 'Only the middle');
+  await press(page, 'Start');
+  await expect(getChat(page).getByText('Only the middle is brighter now.')).toBeVisible();
+  await expect(getChat(page).getByRole('button', { name: 'Undo' })).toBeVisible();
+  await expect(getChat(page).getByRole('button', { name: 'Save as preset' })).toHaveCount(0);
 });
 
 test('a sample picture goes along, and can be taken out again', async ({ page }) => {

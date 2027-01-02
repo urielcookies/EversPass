@@ -1,11 +1,15 @@
 /** Why a request ended without an answer. The words for each are in problems.ts. */
 export type ChatProblem =
+  | 'no-key'
   | 'wrong-key'
   | 'no-money'
   | 'too-many'
   | 'offline'
   | 'too-slow'
   | 'company-down'
+  | 'server-down'
+  | 'not-available'
+  | 'logged-out'
   | 'bad-sample'
   | 'failed';
 
@@ -69,6 +73,8 @@ export interface ChatState {
   steps: ChatStep[];
   /** The last thing that happened to the photo is the last request, so undo() takes all of it back. */
   canUndo: boolean;
+  /** The last request changed the whole photo. Only that fits in a preset, not what it did to a selected part. */
+  hasNewLook: boolean;
 }
 
 export interface PhotoChat extends ChatState {

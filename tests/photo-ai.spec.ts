@@ -1,15 +1,15 @@
 import { readFile } from 'node:fs/promises';
-import type { Page, Request, Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import type { Message } from '../src/lib/editor/ai/company';
 import type { ChatState } from '../src/lib/editor/ai/types';
-import { expect, getFile, test } from './site';
+import { AI_CHAT, AI_KEY, expect, getFile, pretendToKeepKey, test } from './site';
 
-const COMPANY = 'https://api.deepseek.com/chat/completions';
 const KEY = 'sk-made-up-for-the-tests-1234';
-const HEADERS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 
 interface Answer {
   status?: number;
+  /** What our server calls the problem. */
+  error?: string;
   /** Instead of an answer in the usual shape. */
   body?: string;
   /** What the AI says. */
@@ -34,17 +34,13 @@ const plan = (text: string, ...steps: string[]): Answer => ({ words: JSON.string
 const use = (...calls: NonNullable<Answer['calls']>): Answer => ({ calls });
 const darker = use(['set_light', { exposure: -0.5 }]);
 
-/** Answers like the AI company would, one after the other. The last one is used again when more is asked. */
+/** Answers like our server would when it asked the AI company, one after the other. The last one is used again when more is asked. */
 const standIn = async (page: Page, answers: Answer[]): Promise<Sent[]> => {
   const sent: Sent[] = [];
-  await page.context().route('https://api.deepseek.com/**', async (route: Route) => {
+  await page.context().route(AI_CHAT, async (route: Route) => {
     const request = route.request();
-    if (request.method() === 'OPTIONS') {
-      return route.fulfill({ status: 204, headers: HEADERS });
-    }
-    expect(request.url()).toBe(COMPANY);
-    expect(request.headers().authorization).toBe(`Bearer ${KEY}`);
-    const { status = 200, body, words = null, calls, isStuck } = answers[Math.min(sent.length, answers.length - 1)];
+    expect(request.headers().authorization).toBe('Bearer test-login');
+    const { status = 200, error, body, words = null, calls, isStuck } = answers[Math.min(sent.length, answers.length - 1)];
     sent.push(request.postDataJSON());
     if (isStuck) {
       return;
@@ -63,9 +59,8 @@ const standIn = async (page: Page, answers: Answer[]): Promise<Sent[]> => {
     };
     await route.fulfill({
       status,
-      headers: HEADERS,
       contentType: 'application/json',
-      body: body ?? JSON.stringify(status === 200 ? { choices: [{ message, finish_reason: 'stop' }] } : { error: { message: `Not with ${KEY}` } }),
+      body: body ?? JSON.stringify(status === 200 ? { message, is_cut_off: false } : { error }),
     });
   });
   return sent;
@@ -78,18 +73,18 @@ const choosePhoto = async (page: Page, name = 'photo.jpg') => {
 };
 
 const openPhoto = async (page: Page) => {
-  await page.addInitScript((key) => {
+  await pretendToKeepKey(page, '1234');
+  await page.addInitScript(() => {
     document.cookie = '__client_uat=1; path=/';
-    localStorage.setItem('everspass-ai-key', key);
-  }, KEY);
+  });
   await page.goto('/editor');
   await choosePhoto(page);
 };
 
 const getChat = (page: Page): Promise<ChatState> =>
   page.evaluate(() => {
-    const { phase, messages, steps, canUndo } = window.photoChat!;
-    return { phase, steps, canUndo, messages: messages.map((message) => (message.from === 'person' ? { ...message, sample: null } : message)) };
+    const { phase, messages, steps, canUndo, hasNewLook } = window.photoChat!;
+    return { phase, steps, canUndo, hasNewLook, messages: messages.map((message) => (message.from === 'person' ? { ...message, sample: null } : message)) };
   });
 
 const expectPhase = (page: Page, phase: ChatState['phase']) => page.waitForFunction((wanted) => window.photoChat!.phase === wanted, phase, { timeout: 15_000 });
@@ -299,11 +294,16 @@ test('a command that is still running when it gets cancelled changes nothing any
 });
 
 const PROBLEMS: [name: string, answers: Answer[], kind: string, asked: number][] = [
-  ['a wrong key', [{ status: 401 }], 'wrong-key', 1],
-  ['no money', [{ status: 402 }], 'no-money', 1],
-  ['too many requests', [{ status: 429 }], 'too-many', 1],
-  ['a company that is down', [{ status: 503 }], 'company-down', 2],
-  ['something it refuses', [{ status: 400 }], 'failed', 1],
+  ['no key', [{ status: 404, error: 'no-key' }], 'no-key', 1],
+  ['a wrong key', [{ status: 502, error: 'wrong-key' }], 'wrong-key', 1],
+  ['no money', [{ status: 402, error: 'no-money' }], 'no-money', 1],
+  ['too many requests', [{ status: 429, error: 'too-many' }], 'too-many', 1],
+  ['a company that is down', [{ status: 502, error: 'company-down' }], 'company-down', 1],
+  ['a company that is slow', [{ status: 504, error: 'too-slow' }], 'too-slow', 1],
+  ['AI that is off', [{ status: 503, error: 'not-available' }], 'not-available', 1],
+  ['a login that ran out', [{ status: 401 }], 'logged-out', 1],
+  ['a server that is down', [{ status: 503, body: 'Bad gateway' }], 'server-down', 1],
+  ['something it refuses', [{ status: 400, error: 'bad-question' }], 'failed', 1],
   ['an answer nobody understands', [{ body: '<html>' }], 'failed', 1],
   ['an empty answer', [{ words: '' }], 'failed', 1],
 ];
@@ -319,11 +319,16 @@ for (const [name, answers, kind, asked] of PROBLEMS) {
   });
 }
 
-test('a company that is busy for a moment is asked once more', async ({ page }) => {
-  await standIn(page, [{ status: 500 }, plan('Darker.')]);
+test('a server that cannot be reached, and a login that is gone, give a clear message', async ({ page }) => {
   await openPhoto(page);
-  await askAndWait(page, 'Darker');
-  expect(await getLast(page)).toMatchObject({ kind: 'plan' });
+  await page.context().route(AI_CHAT, (route) => route.abort());
+  await askAndWait(page, 'Darker', 'idle');
+  expect(await getLast(page)).toMatchObject({ kind: 'server-down', hasChanged: false });
+  await page.evaluate(() => {
+    window.testLogin = '';
+  });
+  await askAndWait(page, 'Darker', 'idle');
+  expect(await getLast(page)).toMatchObject({ kind: 'logged-out', hasChanged: false });
 });
 
 test('without internet it says so, in the middle of a request too', async ({ page, context }) => {
@@ -331,7 +336,7 @@ test('without internet it says so, in the middle of a request too', async ({ pag
   await openPhoto(page);
   await askAndWait(page, 'Darker');
   await context.setOffline(true);
-  await context.unroute('https://api.deepseek.com/**');
+  await context.unroute(AI_CHAT);
   await startAndWait(page);
   expect(sent).toHaveLength(1);
   expect(await getLast(page)).toMatchObject({ kind: 'offline', hasChanged: false });
@@ -343,7 +348,7 @@ test('an answer that takes too long ends the request', async ({ page }) => {
   await openPhoto(page);
   await ask(page, 'Darker');
   await expect.poll(() => sent.length).toBe(1);
-  await page.clock.runFor(110_000);
+  await page.clock.runFor(140_000);
   expect((await getChat(page)).phase).toBe('thinking');
   await page.clock.runFor(15_000);
   await expectPhase(page, 'idle');
@@ -360,7 +365,7 @@ test('a photo that is closed in the middle ends the talk, and the next photo is 
   await page.getByRole('button', { name: 'All photos', includeHidden: true }).first().evaluate((button: HTMLElement) => button.click());
   await expect(page.getByRole('button', { name: 'Edit photo.jpg' })).toBeVisible();
   await choosePhoto(page, 'tall-photo.jpg');
-  expect(await getChat(page)).toEqual({ phase: 'idle', messages: [], steps: [], canUndo: false });
+  expect(await getChat(page)).toEqual({ phase: 'idle', messages: [], steps: [], canUndo: false, hasNewLook: false });
   expect(await getExposure(page)).toBe(0);
   await askAndWait(page, 'Hello');
   // Nothing from the talk about the other photo
@@ -415,32 +420,40 @@ test('without a key nothing of it is loaded', async ({ page }) => {
   await expect.poll(() => loaded.filter((url) => /photoChat/i.test(url)).length).toBeGreaterThan(0);
 });
 
-test('the key goes to nobody else, and logging out erases it', async ({ page }) => {
-  const said: string[] = [];
-  const others: string[] = [];
-  page.on('console', (message) => said.push(message.text()));
-  page.on('request', (request: Request) => {
-    others.push(request.url());
-    if (!request.url().startsWith(COMPANY)) {
-      others.push(JSON.stringify(request.headers()), request.postData() ?? '');
-    } else {
-      others.push(request.postData() ?? '');
-    }
-  });
-  await standIn(page, [plan('Darker.'), darker, { status: 401 }]);
+test('no key is on the device, an old one is erased, and logging out hides the chat', async ({ page }) => {
+  const sent = await standIn(page, [plan('Darker.')]);
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(`${request.url()} ${JSON.stringify(request.headers())} ${request.postData() ?? ''}`));
+  await page.addInitScript((key) => localStorage.setItem('everspass-ai-key', key), KEY);
   await openPhoto(page);
   await askAndWait(page, 'Darker');
-  await startAndWait(page);
-  expect(await getLast(page)).toMatchObject({ kind: 'wrong-key', hasChanged: true });
-  const kept = await page.evaluate(() => ({ storage: Object.entries({ ...localStorage, ...sessionStorage }), chat: JSON.stringify(window.photoChat), address: location.href }));
-  expect(kept.storage.filter(([, value]) => value.includes('made-up-for-the-tests')).map(([name]) => name)).toEqual(['everspass-ai-key']);
-  expect([...said, ...others, kept.chat, kept.address].filter((text) => text.includes('made-up-for-the-tests'))).toEqual([]);
+  expect(sent).toHaveLength(1);
+  const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.photoChat]));
+  expect([kept, ...asked].filter((text) => text.includes('made-up-for-the-tests') || text.includes('api.deepseek.com'))).toEqual([]);
 
-  // The way the page hears about it after someone logged out
-  await page.evaluate(() => {
-    document.cookie = '__client_uat=0; path=/';
-    (window.Clerk as unknown as { user: null }).user = null;
-    (window as unknown as { showLoginState: () => void }).showLoginState();
+  const button = page.getByRole('button', { name: 'Ask AI', exact: true });
+  await expect(button).toBeVisible();
+  await page.evaluate(() => window.testLogOut!());
+  await expect(button).toHaveCount(0);
+});
+
+test('another account on the same device never sees the first key', async ({ page }) => {
+  await openPhoto(page);
+  const button = page.getByRole('button', { name: 'Ask AI', exact: true });
+  await expect(button).toBeVisible();
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    answer = resolve;
   });
-  expect(await page.evaluate(() => localStorage.getItem('everspass-ai-key'))).toBeNull();
+  await page.context().unroute(AI_KEY);
+  await page.context().route(AI_KEY, async (route) => {
+    await waiting;
+    await route.fulfill({ json: { key: null } });
+  });
+  await page.evaluate(() => window.testLogIn!('other-user'));
+  // Gone at once, not only after the answer
+  await expect(button).toHaveCount(0);
+  answer();
+  await page.waitForTimeout(300);
+  await expect(button).toHaveCount(0);
 });

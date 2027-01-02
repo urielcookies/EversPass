@@ -30,7 +30,7 @@ interface PhotoChatPanelProps {
 }
 
 /** Trying the same again changes nothing about these. */
-const NEEDS_MORE = ['cancelled', 'wrong-key', 'no-money', 'bad-sample'];
+const NEEDS_MORE = ['cancelled', 'no-key', 'wrong-key', 'logged-out', 'no-money', 'bad-sample'];
 const AI_TITLES = { plan: 'My plan', doubt: 'This may not look good', answer: 'Answer', done: 'Done' } as const;
 const quietButton = 'h-10 flex-1 whitespace-nowrap px-3';
 

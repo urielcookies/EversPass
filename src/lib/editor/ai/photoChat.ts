@@ -1,3 +1,4 @@
+import { isEqual } from 'lodash-es';
 import { atom } from 'nanostores';
 import { listCommands, type CommandAnswer, type CommandCall } from '../commands';
 import type { Box } from '../crop';
@@ -51,7 +52,7 @@ interface Plan {
   steps: string[];
 }
 
-export const START_STATE: ChatState = { phase: 'idle', messages: [], steps: [], canUndo: false };
+export const START_STATE: ChatState = { phase: 'idle', messages: [], steps: [], canUndo: false, hasNewLook: false };
 
 const say = (text: string): Part => ({ type: 'text', text });
 
@@ -104,10 +105,14 @@ export const createPhotoChat = (host: ChatHost) => {
   const remember = (...messages: Message[]) => {
     remembered = [...remembered, ...messages].slice(-MAX_REMEMBERED);
   };
-  const finish = (request: Request): boolean => {
+  const finish = (request: Request): { hasChanged: boolean; hasNewLook: boolean } => {
     current = null;
     after = host.getEdits();
-    return request.steps.before.length > 0 && after !== request.steps.before[0];
+    const before = request.steps.before.at(0);
+    return {
+      hasChanged: before !== undefined && after !== before,
+      hasNewLook: before !== undefined && !isEqual(after.adjustments, before.adjustments),
+    };
   };
 
   const runOne = async ({ sample, steps }: Request, name: string, input: unknown = {}) => {
@@ -235,8 +240,8 @@ export const createPhotoChat = (host: ChatHost) => {
       if (!message.tool_calls?.length) {
         const text = readLast(message);
         remember(...(request.isDoubt ? [] : [{ role: 'user', content: words } as const]), { role: 'assistant', content: text });
-        const hasChanged = finish(request);
-        add({ id: createId(), from: 'ai', kind: 'done', text, plan: [], hasChanged }, { phase: 'idle', canUndo: hasChanged });
+        const { hasChanged, hasNewLook } = finish(request);
+        add({ id: createId(), from: 'ai', kind: 'done', text, plan: [], hasChanged }, { phase: 'idle', canUndo: hasChanged, hasNewLook });
         return;
       }
       const round = [];
@@ -256,8 +261,8 @@ export const createPhotoChat = (host: ChatHost) => {
       return;
     }
     request.stop.abort();
-    const hasChanged = finish(request);
-    add({ id: createId(), from: 'editor', kind, hasChanged }, { phase: 'idle', canUndo: hasChanged });
+    const { hasChanged, hasNewLook } = finish(request);
+    add({ id: createId(), from: 'editor', kind, hasChanged }, { phase: 'idle', canUndo: hasChanged, hasNewLook });
   };
 
   const run = async (request: Request, job: (request: Request) => Promise<void>) => {
@@ -292,7 +297,7 @@ export const createPhotoChat = (host: ChatHost) => {
       isDoubt: false,
     };
     current = request;
-    add({ id: createId(), from: 'person', text: words, sample: sample ?? null }, { phase: 'thinking', steps: [], canUndo: false });
+    add({ id: createId(), from: 'person', text: words, sample: sample ?? null }, { phase: 'thinking', steps: [], canUndo: false, hasNewLook: false });
     void run(request, makePlan);
   };
 

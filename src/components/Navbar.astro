@@ -225,11 +225,10 @@ const userButtonAppearanceConfig = {
     const usesTabs = (isSignedIn) => {
       const isInstalled = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
       try {
+        // The key for the AI in the photo editor was kept here before it moved to the account
+        localStorage.removeItem('everspass-ai-key');
         if (isSignedIn) {
           localStorage.setItem(ACCOUNT_KEY, '1');
-        } else {
-          // The key for the AI in the photo editor belongs to whoever was logged in
-          localStorage.removeItem('everspass-ai-key');
         }
         return isSignedIn || isInstalled || localStorage.getItem(ACCOUNT_KEY) === '1';
       } catch {
