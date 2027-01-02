@@ -158,8 +158,9 @@ test('a plan waits for Start, and everything the AI does then is one undo step',
   await expect(exposureSlider(page)).toHaveValue('-0.8');
   expect(sent).toHaveLength(5);
   expect(sent.slice(1).every((one) => one.tool_choice === undefined && one.tools.length > 20)).toBe(true);
-  // One at the start, the close-up, and a new one after each of the two changes
-  expect(countPictures(sent[4])).toBe(4);
+  // One at the start, the close-up, and after each of the two changes a new one of both
+  expect(countPictures(sent[4])).toBe(6);
+  expect(JSON.stringify(sent[4].messages.at(-1))).toContain('the part that you looked at last, as it is now');
   // Every command gets its answer right after it, and the thinking goes back too
   const answered = sent[4].messages.filter(({ role }) => role === 'tool').length;
   expect(answered).toBe(4);
@@ -370,7 +371,7 @@ test('wrong commands get told, and too many turns end in words', async ({ page }
   const sent = await standIn(page, [
     plan('Darker.'),
     use(['set_light', '{"exposure":'], ['no_such_command', {}], ['set_light', { exposure: 99 }]),
-    ...Array.from({ length: 12 }, () => use(['measure_photo', {}])),
+    ...Array.from({ length: 9 }, () => use(['measure_photo', {}])),
     { words: 'I could not finish.' },
   ]);
   await openPhoto(page);
@@ -378,9 +379,10 @@ test('wrong commands get told, and too many turns end in words', async ({ page }
   await startAndWait(page);
   const { steps } = await getChat(page);
   expect(steps.slice(0, 4).map(({ hasFailed }) => hasFailed)).toEqual([true, true, true, false]);
-  expect(sent).toHaveLength(15);
-  expect(sent[14].tool_choice).toBe('none');
-  expect(sent.slice(1, 14).some(({ tool_choice }) => tool_choice === 'none')).toBe(false);
+  expect(sent).toHaveLength(12);
+  expect(JSON.stringify(sent[8].messages.at(-1))).toContain('3 turns are left');
+  expect(sent[11].tool_choice).toBe('none');
+  expect(sent.slice(1, 11).some(({ tool_choice }) => tool_choice === 'none')).toBe(false);
   expect(await getLast(page)).toMatchObject({ kind: 'done', text: 'I could not finish.', hasChanged: false });
 });
 

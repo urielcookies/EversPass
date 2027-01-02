@@ -3,14 +3,14 @@ import { listCommands, type CommandAnswer, type CommandCall } from '../commands'
 import type { Box } from '../crop';
 import type { Edits } from '../types';
 import { askCompany, type AssistantMessage, type Message, type Part, type Tool, type ToolCall } from './company';
-import { ASK_FOR_PLAN, CHANGED_BY_PERSON, FEW_LEFT, HOW_PICTURES_COME, INSTRUCTIONS, NEW_PICTURE, NONE_LEFT, START, START_ANYWAY } from './instructions';
+import { ASK_FOR_PLAN, CHANGED_BY_PERSON, FEW_LEFT, HOW_PICTURES_COME, INSTRUCTIONS, NEW_PICTURE, NONE_LEFT, SAME_PART, START, START_ANYWAY } from './instructions';
 import { ChatError } from './problems';
 import { addRulers } from './rulers';
 import { describeStep } from './stepTexts';
 import type { ChatMessage, ChatState } from './types';
 
 /** All answers of the AI for one request, the plan too. */
-const MAX_TURNS = 15;
+const MAX_TURNS = 12;
 /** Only what was said before, without the pictures. */
 const MAX_REMEMBERED = 8;
 const LOOKS = new Set(['look_at_photo', 'measure_photo', 'get_settings', 'show_mask']);
@@ -40,6 +40,8 @@ interface Request {
   turns: number;
   /** The photo that the AI saw last. */
   seen: Edits;
+  /** What the AI looked at up close last, so it sees there what its changes did. */
+  part: Box | undefined;
   isDoubt: boolean;
 }
 
@@ -126,10 +128,17 @@ export const createPhotoChat = (host: ChatHost) => {
   };
 
   const showNow = async (request: Request, words: string): Promise<Message> => {
-    const answer = await runOne(request, 'look_at_photo');
-    const picture = answer.ok && answer.results[0].picture;
+    const look = async (note: string, part?: Box): Promise<Part[]> => {
+      const answer = await runOne(request, 'look_at_photo', { part });
+      const picture = answer.ok && answer.results[0].picture;
+      return picture ? [say(note), await show(await addRulers(picture, part, Boolean(part)))] : [];
+    };
+    const content = await look(words);
+    if (request.part) {
+      content.push(...(await look(SAME_PART, request.part)));
+    }
     request.seen = host.getEdits();
-    return { role: 'user', content: picture ? [say(words), await show(await addRulers(picture))] : words };
+    return { role: 'user', content: content.length > 0 ? content : words };
   };
 
   const ask = async (request: Request, isOnlyWords: boolean) => {
@@ -181,6 +190,9 @@ export const createPhotoChat = (host: ChatHost) => {
     if (!answer.ok) {
       update({ steps: $state.get().steps.map((item) => (item.id === step.id ? { ...item, hasFailed: true } : item)) });
       return { message: { role: 'tool', tool_call_id: id, content: [say(JSON.stringify({ error: answer.error }))] }, isNew: false, isLook: false };
+    }
+    if (name === 'look_at_photo' && input?.part && input.photo !== 'second') {
+      request.part = input.part;
     }
     const [{ data, picture }] = answer.results;
     const content = [say(JSON.stringify({ done: true, ...data }))];
@@ -276,6 +288,7 @@ export const createPhotoChat = (host: ChatHost) => {
       messages: [{ role: 'system', content: INSTRUCTIONS }, ...remembered],
       turns: 0,
       seen: host.getEdits(),
+      part: undefined,
       isDoubt: false,
     };
     current = request;

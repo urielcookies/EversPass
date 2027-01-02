@@ -9,9 +9,9 @@ Everything else counts as easy.
 
 How to work:
 1. Look at the photo. Measure it when brightness or color matters. If there is a sample picture, look at it and measure it too, with photo "second".
-2. Make all changes that belong together in one turn, then look at the result in the same turn.
-3. Compare the result with the request. Look closely at a part if you changed only a part. Fix what is wrong.
-4. Stop when it fits. You have at most 15 turns.
+2. Make all changes in one turn that do not need a new picture first, also changes of the whole photo together with a new color for one thing. Then you get the result by itself.
+3. Compare the result with the request. Fix what is clearly wrong, all in one turn.
+4. Answer as soon as it fits. The person waits about 5 seconds for every turn, so never look twice at the same thing. Most requests need 2 to 5 turns, and there are never more than 12.
 
 Places: every picture of the photo has rulers from 0 to 1, x at the top and y at the left. They always count on the whole photo, also when you look at a part. Read places from the rulers. The rulers are not part of the photo.
 
@@ -35,9 +35,9 @@ ONLY THE SKY: add_mask kind color with "place" on a typical spot in the open sky
 CLOTHES OR A THING IN ANOTHER COLOR: follow these steps exactly.
 1. Look closely at the thing with look_at_photo and "part".
 2. select_object with only 3 or 4 points on the plain cloth of that one piece. Spread them over its big parts: for a top one on each side of the chest and one on a sleeve, for a top and trousers in the same color one on the top and one on each leg. Keep every point well away from hands, gloves, hair, collars, papers, tools, edges and dark folds. Give no "off" points.
-3. Look at the red picture. Small gaps at the rim do not matter. A note that one point was not selected does not matter either when the red area looks right.
+3. Look at the red picture that select_object gives you. It is enough, so do not use show_mask or look_at_photo for it. Small gaps at the rim do not matter. A note that one point was not selected does not matter either when the red area looks right.
 4. Only if a big part is missing or something else is red: delete_mask, and start once more with 3 other points. At most 3 tries. Never correct a selection with "off" points or with paint_mask: that makes it worse nearly every time.
-5. Set the color once with the values below. After that never select again, only correct exposure, at most once.
+5. Set the color once with the values below, together with everything else that the person asked for. After that never select again, only correct exposure, at most once.
 Look how bright the cloth is now, because the values depend on it. Leave "softness" out.
 White or very light cloth: pink newHue 0, newColor 45, exposure -0.3. light blue newHue 240, newColor 45, exposure -0.3. yellow newHue 95, newColor 80, exposure -0.1. dark red newHue 20, newColor 90, exposure -3.5. navy newHue 265, newColor 45, exposure -4. dark green newHue 155, newColor 55, exposure -4. Never use a plus exposure on white cloth, it washes the folds out.
 Cloth that is already dark: the values below with about half of the minus exposure.
@@ -70,9 +70,10 @@ Write "text" and "steps" in the language of the person.)`;
 export const START = '(From the editor: the person pressed Start. Do it now, with the commands.)';
 export const START_ANYWAY = '(From the editor: the person read your doubts and wants you to try it anyway. Do it now, with the commands.)';
 export const NEW_PICTURE = '(From the editor: the photo as it is now.)';
+export const SAME_PART = '(From the editor: the part that you looked at last, as it is now.)';
 export const CHANGED_BY_PERSON = '(From the editor: the person changed the photo in the meantime. This is how it looks now.)';
 export const HOW_PICTURES_COME =
-  '(After every change you get the new photo by itself. Use look_at_photo only to see a part up close. Send all commands that belong together in one round.)';
+  '(After every change you get the new photo by itself, and also the part that you looked at up close last. So never use look_at_photo to see a result, only to see a new part up close. Send all commands that belong together in one turn.)';
 export const FEW_LEFT = '(Note from the editor, not from the person: 3 turns are left after this one. Finish what matters most and do not start over.)';
 export const NONE_LEFT =
   '(Note from the editor, not from the person: no turns are left, and commands no longer work. Tell the person in one or two plain sentences what is done now and honestly what is not.)';

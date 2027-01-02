@@ -269,8 +269,13 @@ const changeMask = defineCommand({
     if (softness !== undefined && mask.kind === 'linear') {
       throw new CommandError('A gradient has no softness. Use add_mask with this mask id and move "from" and "to" further apart.');
     }
-    const edge = softness !== undefined && (isPainted(mask) ? { edge: softness } : { softness });
-    return { edits: putMask(context, { ...changeSliders(mask, sliders), ...edge, isInverted: inverted ?? mask.isInverted }), data: { mask: mask.id } };
+    // The edge of an object already follows its shape. Softer, a new color would glow around it
+    const isIgnored = softness !== undefined && mask.kind === 'object';
+    const edge = softness !== undefined && !isIgnored && (isPainted(mask) ? { edge: softness } : { softness });
+    return {
+      edits: putMask(context, { ...changeSliders(mask, sliders), ...edge, isInverted: inverted ?? mask.isInverted }),
+      data: { mask: mask.id, ...(isIgnored && { note: 'The softness was left out, because the edge of an object already fits.' }) },
+    };
   },
 });
 
