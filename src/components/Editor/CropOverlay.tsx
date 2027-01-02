@@ -3,6 +3,7 @@ import { usePageText } from '@/i18n/usePageText';
 import { getBox, moveCrop, resizeCrop, type Dimensions, type Point } from '@/lib/editor/crop';
 import type { Crop } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
+import { PhotoGrid } from './PhotoGrid';
 
 interface CropOverlayProps {
   crop: Crop;
@@ -26,7 +27,6 @@ interface Drag {
 }
 
 const KEYBOARD_STEP = 0.01;
-const THIRDS = ['33.333%', '66.667%'];
 
 const HANDLES: Handle[] = [
   { x: 0, y: -1, className: 'inset-x-0 -top-5 h-10 cursor-ns-resize' },
@@ -121,12 +121,7 @@ const CropOverlay = ({ crop, photo, container, scale, ratio, onChange }: CropOve
           height: (box.bottom - box.top) * scale,
         }}
       >
-        {THIRDS.map((position) => (
-          <div key={position} className="pointer-events-none">
-            <div className="absolute inset-y-0 w-px bg-white/40" style={{ left: position }} />
-            <div className="absolute inset-x-0 h-px bg-white/40" style={{ top: position }} />
-          </div>
-        ))}
+        <PhotoGrid place="crop" />
         {HANDLES.map(({ x, y, className }) => (
           <div
             key={`${x},${y}`}

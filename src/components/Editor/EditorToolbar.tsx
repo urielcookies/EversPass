@@ -1,16 +1,19 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, Columns2, Download, Ellipsis, Eye, ImagePlus, Layers2, Redo2, RotateCcw, Send, Undo2 } from 'lucide-react';
+import { ArrowLeft, Columns2, Download, Ellipsis, Eye, Grid3x3, ImagePlus, Layers2, Redo2, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useOffline } from '@/hooks/useOffline';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
+import { GridChoices } from './PhotoGrid';
 
+const menuClass = 'min-w-48 border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
 /** Large enough for a thumb on phones and tablets. */
 const iconClass = 'h-10 w-10 shrink-0 lg:h-9 lg:w-9';
 
@@ -157,6 +160,17 @@ const EditorToolbar = ({
       >
         <Eye />
       </Button>
+      {/* Smaller screens have it behind the three dots. */}
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={t('Grid')} title={t('Grid')} disabled={isCropping}>
+            <Grid3x3 />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className={cn(menuClass, 'max-lg:hidden')}>
+          <GridChoices />
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <div className="ml-auto flex items-center justify-end gap-1 lg:ml-0 lg:flex-1 lg:gap-2">
         <Button
@@ -194,7 +208,7 @@ const EditorToolbar = ({
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            className="min-w-48 border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 lg:hidden [&_[role=menuitem]]:h-11"
+            className={cn(menuClass, 'lg:hidden [&_[role=menuitem]]:h-11')}
           >
             <DropdownMenuItem onSelect={onReset} disabled={!canReset} className="sm:hidden">
               <RotateCcw />
@@ -218,6 +232,8 @@ const EditorToolbar = ({
                 {t('Download')}
               </DropdownMenuItem>
             )}
+            <DropdownMenuSeparator className="bg-slate-200 dark:bg-slate-700" />
+            <GridChoices />
           </DropdownMenuContent>
         </DropdownMenu>
         {/* Phones only have room for one of the two. */}

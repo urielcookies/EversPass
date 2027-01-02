@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FlipHorizontal2, RectangleVertical, RotateCwSquare } from 'lucide-react';
+import { useStore } from '@nanostores/react';
+import { FlipHorizontal2, Grid3x3, RectangleVertical, RotateCwSquare } from 'lucide-react';
 import { isEqual } from 'lodash-es';
 import { Button } from '@/components/ui/button';
 import { usePageText } from '@/i18n/usePageText';
@@ -16,9 +17,11 @@ import {
   type CropDraft,
   type Dimensions,
 } from '@/lib/editor/crop';
+import { $grids, changeGrids, GRID_LABELS, GRIDS } from '@/lib/editor/grid';
 import { FULL_CROP } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
 import AdjustmentSlider, { formatValue } from './AdjustmentSlider';
+import { DiagonalsIcon } from './PhotoGrid';
 
 interface CropPanelProps {
   draft: CropDraft;
@@ -49,6 +52,7 @@ type Tilt = (typeof TILTS)[number]['key'];
 
 const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps) => {
   const { t } = usePageText('editor');
+  const { crop: grid } = useStore($grids);
   const [phoneTilt, setPhoneTilt] = useState<Tilt>('angle');
 
   const changeTilt = (key: Tilt, value: number) =>
@@ -162,7 +166,7 @@ const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps)
         {t(draft.isTall ? 'Make wide' : 'Make tall')}
       </Button>
     </div>
-    <div className="flex gap-2">
+    <div className="flex gap-2 max-[359px]:gap-0 max-[359px]:[&_button]:px-2">
       <Button
         variant="ghost"
         className="px-3"
@@ -170,6 +174,16 @@ const CropPanel = ({ draft, photo, onChange, onCancel, onDone }: CropPanelProps)
         onClick={() => onChange(startCropDraft(FULL_CROP, photo))}
       >
         {t('Reset crop')}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className={cn('h-10 w-10 shrink-0', grid === 'off' && 'opacity-50')}
+        aria-label={t('Grid: {name}', { name: t(GRID_LABELS[grid]) })}
+        title={t('Grid: {name}', { name: t(GRID_LABELS[grid]) })}
+        onClick={() => changeGrids({ crop: GRIDS[(GRIDS.indexOf(grid) + 1) % GRIDS.length] })}
+      >
+        {grid === 'diagonals' ? <DiagonalsIcon /> : <Grid3x3 />}
       </Button>
       <Button variant="ghost" className="ml-auto px-3" onClick={onCancel}>
         {t('Cancel')}

@@ -36,6 +36,7 @@ import type { Adjustments, CameraSettings, Crop, Mask, Spot } from '@/lib/editor
 import { cn } from '@/lib/utils';
 import CropOverlay from './CropOverlay';
 import MaskOverlay from './MaskOverlay';
+import { PhotoGrid } from './PhotoGrid';
 import ObjectLine from './ObjectLine';
 import SpotOverlay, { type RetouchHandlers } from './SpotOverlay';
 import { useZoom, type Size } from './useZoom';
@@ -765,6 +766,7 @@ const EditorCanvas = ({
               />
             )}
           </div>
+          {!cropDraft && <PhotoGrid place="edit" />}
         </div>
 
         {brush && brush.size > 0 && (
