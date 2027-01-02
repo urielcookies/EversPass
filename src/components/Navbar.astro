@@ -227,6 +227,9 @@ const userButtonAppearanceConfig = {
       try {
         if (isSignedIn) {
           localStorage.setItem(ACCOUNT_KEY, '1');
+        } else {
+          // The key for the AI in the photo editor belongs to whoever was logged in
+          localStorage.removeItem('everspass-ai-key');
         }
         return isSignedIn || isInstalled || localStorage.getItem(ACCOUNT_KEY) === '1';
       } catch {

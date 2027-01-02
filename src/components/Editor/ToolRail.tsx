@@ -10,6 +10,7 @@ interface ToolRailProps {
   /** Tools that have changed this photo. */
   changed: Tool[];
   onChange: (tool: Tool) => void;
+  isLocked: boolean;
   className?: string;
 }
 
@@ -25,10 +26,10 @@ export const TOOLS: { tool: Tool; icon: LucideIcon }[] = [
 ];
 
 /** Along the bottom on phones, and down the right side on larger screens. */
-const ToolRail = ({ tool, changed, onChange, className }: ToolRailProps) => {
+const ToolRail = ({ tool, changed, onChange, isLocked, className }: ToolRailProps) => {
   const { t } = usePageText('editor');
   return (
-  <nav aria-label={t('Editing tools')} className={cn('relative flex overflow-x-auto [scrollbar-width:none] lg:flex-col lg:pt-2', className)}>
+  <nav inert={isLocked} aria-label={t('Editing tools')} className={cn('relative flex overflow-x-auto [scrollbar-width:none] lg:flex-col lg:pt-2', className)}>
     <SlidingMarker className="top-0 z-10 h-0.5 w-[calc(var(--marker-width)-2rem)] translate-x-[calc(var(--marker-x)+1rem)] bg-sky-600 dark:bg-sky-300 lg:left-auto lg:right-0 lg:h-[calc(var(--marker-height)-1.5rem)] lg:w-0.5 lg:translate-x-0 lg:translate-y-[calc(var(--marker-y)+0.75rem)]" />
     {TOOLS.map(({ tool: item, icon: Icon }) => {
       const isChanged = changed.includes(item);

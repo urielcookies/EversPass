@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { CommandError } from '@/lib/editor/commands/check';
 import { listCommands, runCommands, type CommandAnswer, type CommandCall } from '@/lib/editor/commands';
 import type { CommandContext } from '@/lib/editor/commands/types';
+import type { RequestSteps } from '@/lib/editor/ai/photoChat';
 import { isSamePerspective } from '@/lib/editor/perspective';
 import { developPhoto, type EditorImage } from '@/lib/editor/rawDecoder';
 import type { LensFix } from '@/lib/editor/lens';
@@ -23,13 +24,14 @@ interface PhotoCommandsOptions {
   edits: Edits;
   presets: CommandContext['presets'];
   isCropping: boolean;
-  change: (update: (current: Edits) => Edits) => void;
+  change: (update: (current: Edits) => Edits, group?: string | null) => void;
   undo: () => void;
 }
 
 export interface PhotoCommands {
   list: typeof listCommands;
-  run: (calls: CommandCall[], reference?: Blob) => Promise<CommandAnswer>;
+  /** With steps, everything until the end of a request is one undo step. */
+  run: (calls: CommandCall[], reference?: Blob, steps?: RequestSteps) => Promise<CommandAnswer>;
 }
 
 declare global {
@@ -46,7 +48,7 @@ export const usePhotoCommands = (options: PhotoCommandsOptions): PhotoCommands =
   /** States of the photo that a command left. The history gives the same ones back, so it's clear who made the last step. */
   const madeRef = useRef(new WeakSet<Edits>());
 
-  const run: PhotoCommands['run'] = async (calls, reference) => {
+  const run: PhotoCommands['run'] = async (calls, reference, steps) => {
     const made: EditorImage[] = [];
     try {
       return await runCommands(() => {
@@ -59,6 +61,9 @@ export const usePhotoCommands = (options: PhotoCommandsOptions): PhotoCommands =
         }
         // A photo that was closed must not get the changes of the one before it
         const getNow = () => {
+          if (steps?.signal.aborted) {
+            throw new CommandError('The person stopped you.');
+          }
           if (optionsRef.current.photo !== photo) {
             throw new CommandError('The person opened another photo. Start over with get_settings.');
           }
@@ -90,16 +95,28 @@ export const usePhotoCommands = (options: PhotoCommandsOptions): PhotoCommands =
             return developed.image;
           },
           commit: (edits) => {
+            const now = getNow();
             madeRef.current.add(edits);
+            steps?.before.push(now.edits);
             // Right away, so the next list already starts from it
-            flushSync(() => getNow().change(() => edits));
+            flushSync(() => now.change(() => edits, steps?.group));
           },
           undo: () => {
             const now = getNow();
             if (!madeRef.current.has(now.edits)) {
               return false;
             }
-            flushSync(now.undo);
+            if (!steps) {
+              flushSync(now.undo);
+              return true;
+            }
+            // The editor's own undo would take back the whole request
+            const before = steps.before.pop();
+            if (!before) {
+              return false;
+            }
+            madeRef.current.add(before);
+            flushSync(() => now.change(() => before, steps.group));
             return true;
           },
         };

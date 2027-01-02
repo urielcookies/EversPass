@@ -1,4 +1,5 @@
 ---
+import AiKeyRow from '@/components/AiKeyRow';
 import { getLang, localizePath, useTranslations } from '@/i18n';
 
 const lang = getLang(Astro.url.pathname);
@@ -140,6 +141,7 @@ const notes = [
         </div>
       </div>
     ))}
+    <AiKeyRow client:only="react" />
   </section>
 
   <section class="settings-app mt-10" aria-labelledby="settings-app">

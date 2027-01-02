@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { compact, isEqual, omit, pick, uniq } from 'lodash-es';
+import { useStore } from '@nanostores/react';
 import { LoaderCircle, X } from 'lucide-react';
 import AdjustmentPanel from '@/components/Editor/AdjustmentPanel';
 import CropPanel from '@/components/Editor/CropPanel';
@@ -48,6 +49,11 @@ import {
   slideTools,
 } from '@/components/Editor/editorMotion';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
+import PhotoChatPanel, { ChatStatus, EMPTY_DRAFT } from '@/components/Editor/PhotoChatPanel';
+import { useAiMoves, useNoShortcuts } from '@/components/Editor/useAiMoves';
+import { usePhotoChat } from '@/components/Editor/usePhotoChat';
+import { useRoomAboveKeyboard } from '@/components/Editor/useRoomAboveKeyboard';
+import { $aiKeyEnd } from '@/lib/editor/ai/key';
 import { usePhotoCommands } from '@/components/Editor/usePhotoCommands';
 import type { Size } from '@/components/Editor/useZoom';
 import LoadFailed from '@/components/LoadFailed';
@@ -567,7 +573,16 @@ const PhotoEditor = () => {
     () => [...BASIC_PRESETS, ...FILM_PRESETS, ...savedPresets.filter(({ isHidden }) => !isHidden)].map(({ label, adjustments: values }) => ({ name: label, adjustments: values })),
     [savedPresets],
   );
-  usePhotoCommands({ photo, image, edits, presets: commandPresets, isCropping, change: changeEdits, undo: history.undo });
+  const commands = usePhotoCommands({ photo, image, edits, presets: commandPresets, isCropping, change: changeEdits, undo: history.undo });
+  const chat = usePhotoChat({ commands, photoId: photo?.id ?? null, edits, undo: history.undo });
+  const hasAiKey = useStore($aiKeyEnd) !== null;
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [chatDraft, setChatDraft] = useState(EMPTY_DRAFT);
+  const [undoneAnswerId, setUndoneAnswerId] = useState<number | null>(null);
+  const isAiWorking = chat.phase === 'working';
+  const isChatShown = hasAiKey && isChatOpen && !isAiWorking && !isCropping && photo !== null;
+  const keyboardRoom = useRoomAboveKeyboard(isChatShown);
+  useNoShortcuts(isAiWorking);
 
   // Saved pictures already show the camera settings and the perspective, so changing those needs a new one.
   useEffect(() => {
@@ -1854,6 +1869,13 @@ const PhotoEditor = () => {
   const isCurveOnPhoto = isPhoneCurveOpen && activeTool === 'Light';
   const isMasking = activeTool === 'Masks';
   const isRetouching = activeTool === 'Retouch';
+  const aiMove = useAiMoves(isAiWorking, edits, chooseTool);
+  useEffect(() => {
+    // Their marks can be changed on the photo, which the chat has no buttons for
+    if (isChatShown && (isMasking || isRetouching)) {
+      chooseTool('Presets');
+    }
+  }, [isChatShown, isMasking, isRetouching]);
   const isRetouchEditable = isRetouching && !isShowingOriginal && !isComparing;
   const openMask = isMasking && !isShowingOriginal ? shownMasks.find(({ id }) => id === openMaskId) : undefined;
   const isMaskEditable = openMask !== undefined && !isComparing;
@@ -2198,6 +2220,10 @@ const PhotoEditor = () => {
     }
     if (isPickingGray) {
       setIsPickingGray(false);
+    } else if (isAiWorking) {
+      chat.cancel();
+    } else if (isChatShown) {
+      closeChat();
     } else if (leave || confirmation || folderDraft || sendTargets || sentPhotos || areVersionsShown) {
       setAreVersionsShown(false);
       setLeave(null);
@@ -2239,6 +2265,15 @@ const PhotoEditor = () => {
     return () => document.removeEventListener('everspass:back', handleBack);
   }, []);
 
+  const closeChat = () => {
+    setIsChatOpen(false);
+    document.querySelector<HTMLElement>('[data-chat-button]')?.focus();
+  };
+  const openChat = () => {
+    setIsComparing(false);
+    setIsChatOpen(true);
+  };
+
   const toggleMarkingLost = () => setIsMarkingLost((current) => !current);
 
   const savedPhotosProps = {
@@ -2265,6 +2300,7 @@ const PhotoEditor = () => {
       onDrop={handleDrop}
       data-page-waiting={isWaiting || undefined}
       data-editor-full={!isStart || undefined}
+      style={keyboardRoom}
       className={cn(
         'flex flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100',
         !isStart && 'fixed inset-x-0 z-40',
@@ -2286,6 +2322,17 @@ const PhotoEditor = () => {
       />
       {photo && <h1 className="sr-only">{t('Photo Editor')}</h1>}
       <div className="relative min-h-0 flex-1">
+        {photo && hasAiKey && <ChatStatus chat={chat} undoneId={undoneAnswerId} />}
+        {photo && image && isAiWorking && (
+          <Button
+            variant="secondary-cta"
+            autoFocus
+            className="absolute right-2 top-2 z-20 h-10 px-4 lg:right-[25.25rem]"
+            onClick={chat.cancel}
+          >
+            {t('Cancel')}
+          </Button>
+        )}
         {photo && image ? (
           <div
             ref={editorRef}
@@ -2319,6 +2366,8 @@ const PhotoEditor = () => {
               }}
               onToggleCompare={() => setIsComparing((current) => !current)}
               onShowOriginal={setIsShowingOriginal}
+              chat={hasAiKey ? { isOpen: isChatShown, onToggle: () => (isChatOpen ? closeChat() : openChat()) } : null}
+              isLocked={isAiWorking}
               exportButton={
                 <ExportButton
                   file={photo.file}
@@ -2331,8 +2380,10 @@ const PhotoEditor = () => {
               }
             />
 
+            {/* One undo step for the whole request, so nothing else may change the photo meanwhile. */}
             <div
               data-editor-area
+              inert={isAiWorking}
               className={cn(
                 'relative min-h-0 flex-1 bg-slate-200 dark:bg-[#0c0e0c]',
                 // Hidden rather than turned off, so the compare line keeps its position.
@@ -2384,8 +2435,16 @@ const PhotoEditor = () => {
                 }
                 onMessage={setMessage}
               />
+              {isAiWorking && (
+                <p aria-hidden data-chat-step className="pointer-events-none absolute inset-x-0 bottom-14 flex justify-center px-3">
+                  <span className="flex items-center gap-2 rounded-md bg-black/80 px-3 py-2 text-sm text-white">
+                    <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" />
+                    {t(chat.steps.at(-1)?.text ?? 'Working on your photo')}
+                  </span>
+                </p>
+              )}
               {/* Phones only have room for it on top of the photo. */}
-              {isAdjusting && !isCurveOnPhoto && (
+              {isAdjusting && !isCurveOnPhoto && !isAiWorking && !isChatShown && (
                 <Histogram
                   isMarkingLost={isMarkingLost}
                   onToggle={toggleMarkingLost}
@@ -2396,11 +2455,13 @@ const PhotoEditor = () => {
 
             <div
               data-editor-panel
+              inert={isAiWorking}
               className={cn(
                 'shrink-0 overflow-y-auto overflow-x-hidden overscroll-contain lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block lg:border-l lg:border-slate-200 lg:px-5 lg:pb-6 lg:pt-3 lg:dark:border-slate-800',
                 activeTool === 'Photos' && 'max-lg:!hidden',
                 // One height for every tool, so the photo doesn't move when switching on phones.
                 !cropDraft && 'max-lg:flex max-lg:h-[9.5rem] max-lg:flex-col max-lg:justify-center',
+                isChatShown && '!hidden',
               )}
             >
               {!cropDraft && (
@@ -2454,6 +2515,7 @@ const PhotoEditor = () => {
                   onCurvesChange={changeCurves}
                   isPickingGray={isPickingGray}
                   onPickingGrayChange={changePickingGray}
+                  move={aiMove}
                   onStepEnd={history.endStep}
                   onAuto={() => void autoAdjustOpen()}
                   isAutoDisabled={!image || progress !== null}
@@ -2514,9 +2576,11 @@ const PhotoEditor = () => {
 
             <div
               data-editor-strip
+              inert={isAiWorking}
               className={cn(
                 'shrink-0 max-lg:h-[9.5rem] lg:col-start-1 lg:row-start-3 lg:block lg:min-w-0',
                 activeTool !== 'Photos' && 'hidden',
+                isChatShown && 'max-lg:!hidden',
               )}
             >
               <PhotoStrip
@@ -2527,14 +2591,38 @@ const PhotoEditor = () => {
               />
             </div>
 
+            {isChatShown && (
+              <PhotoChatPanel
+                key={photo.id}
+                chat={chat}
+                draft={chatDraft}
+                undoneId={undoneAnswerId}
+                hasKeyboard={keyboardRoom !== undefined}
+                canSavePreset={!isEqual(adjustments, DEFAULT_ADJUSTMENTS)}
+                onDraftChange={setChatDraft}
+                onUndo={(id) => {
+                  setUndoneAnswerId(id);
+                  chat.undo();
+                }}
+                onShowOriginal={setIsShowingOriginal}
+                onSavePreset={(name) => void addPreset(name)}
+                onClose={closeChat}
+              />
+            )}
+
             <ToolRail
               tool={activeTool}
               changed={changedTools}
-              onChange={chooseTool}
+              isLocked={isAiWorking}
+              onChange={(next) => {
+                setIsChatOpen(false);
+                chooseTool(next);
+              }}
               className={cn(
                 'shrink-0 border-t border-slate-200 dark:border-slate-800 lg:col-start-3 lg:row-span-3 lg:row-start-1 lg:flex lg:border-l lg:border-t-0',
                 // Cropping on a phone needs the room, and has its own Done and Cancel.
                 cropDraft && 'hidden',
+                isChatShown && 'max-lg:hidden',
               )}
             />
           </div>

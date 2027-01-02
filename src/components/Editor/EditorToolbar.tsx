@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, Columns2, Download, Ellipsis, Eye, Grid3x3, ImagePlus, Layers2, Redo2, RotateCcw, Send, Undo2 } from 'lucide-react';
+import { ArrowLeft, Columns2, Download, Ellipsis, Eye, Grid3x3, ImagePlus, Layers2, MessageCircle, Redo2, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -11,6 +11,7 @@ import {
 import { useOffline } from '@/hooks/useOffline';
 import { usePageText } from '@/i18n/usePageText';
 import { cn } from '@/lib/utils';
+import { holdToSee } from './holdToSee';
 import { GridChoices } from './PhotoGrid';
 
 const menuClass = 'min-w-48 border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
@@ -43,6 +44,10 @@ interface EditorToolbarProps {
   onToggleCompare: () => void;
   onShowOriginal: (isShowing: boolean) => void;
   exportButton: ReactNode;
+  /** Only for people who saved a key for it. */
+  chat: { isOpen: boolean; onToggle: () => void } | null;
+  /** The AI is working, so nothing here can be pressed. */
+  isLocked: boolean;
 }
 
 const EditorToolbar = ({
@@ -68,15 +73,24 @@ const EditorToolbar = ({
   onToggleCompare,
   onShowOriginal,
   exportButton,
+  chat,
+  isLocked,
 }: EditorToolbarProps) => {
   const { t } = usePageText('editor');
   const isAway = useOffline();
   const versionName = versionNumber === null ? t('Versions') : t('Version {number}', { number: versionNumber });
   const sendLabel = t(albumName === undefined ? 'Send to album' : 'Save to album');
-  const hideOriginal = () => onShowOriginal(false);
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-0.5 px-2 lg:gap-1 lg:px-3">
+    <header
+      inert={isLocked}
+      className={cn(
+        'flex h-14 shrink-0 items-center gap-0.5 px-2 lg:gap-1 lg:px-3',
+        // One more icon only fits on phones when all of them get a little narrower.
+        chat && 'max-lg:gap-0 max-lg:[&>*]:min-w-0 max-lg:[&>*]:shrink max-lg:[&>div:first-child>button]:min-w-0 max-lg:[&>div:first-child>button]:shrink max-lg:[&>div:last-child]:shrink-0',
+        isLocked && 'opacity-60 [&>div:last-child]:invisible',
+      )}
+    >
       <div className="flex min-w-0 items-center gap-1 lg:flex-1">
         <Button
           variant="ghost"
@@ -145,21 +159,25 @@ const EditorToolbar = ({
         aria-pressed={isShowingOriginal}
         title={t('Hold to see original')}
         disabled={isCropping}
-        onPointerDown={() => onShowOriginal(true)}
-        onPointerUp={hideOriginal}
-        onPointerLeave={hideOriginal}
-        onPointerCancel={hideOriginal}
-        onKeyDown={(event) => {
-          if (event.key === ' ' || event.key === 'Enter') {
-            onShowOriginal(true);
-          }
-        }}
-        onKeyUp={hideOriginal}
-        onBlur={hideOriginal}
-        onContextMenu={(event) => event.preventDefault()}
+        {...holdToSee(onShowOriginal)}
       >
         <Eye />
       </Button>
+      {chat && (
+        <Button
+          variant="ghost"
+          size="icon"
+          data-chat-button
+          className={cn(iconClass, chat.isOpen && 'bg-slate-200 dark:bg-slate-800')}
+          aria-label={t('Ask AI')}
+          aria-expanded={chat.isOpen}
+          title={t('Ask AI')}
+          disabled={isCropping}
+          onClick={chat.onToggle}
+        >
+          <MessageCircle />
+        </Button>
+      )}
       {/* Smaller screens have it behind the three dots. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>

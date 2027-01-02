@@ -10,6 +10,7 @@ import {
   isWithoutEffect,
   MIXER_COLORS,
   SLIDER_GROUPS,
+  TOOL_KEYS,
   type AdjustmentKey,
   type Adjustments,
   type AdjustmentTool,
@@ -26,6 +27,7 @@ import AdjustmentSlider, { AdjustmentValue, formatValue } from './AdjustmentSlid
 import ColorGrade, { getGradeName, getGradeSliders, GradeZones, isGraded } from './ColorGrade';
 import ColorMixer, { getMixerName, getMixerSliders, isColorMixed, MixerSwatches } from './ColorMixer';
 import CurveEditor, { CurveChannels } from './CurveEditor';
+import { useGlidingSliders, type AiMove } from './useAiMoves';
 
 export interface CameraOptions {
   settings: CameraSettings;
@@ -55,6 +57,8 @@ interface AdjustmentPanelProps {
   /** Waiting for something gray to be picked on the photo. */
   isPickingGray: boolean;
   onPickingGrayChange: (isPicking: boolean) => void;
+  /** What the AI just changed here. */
+  move: AiMove | null;
 }
 
 const isDetailKey = (key: AdjustmentKey): boolean => (DETAIL_KEYS as readonly AdjustmentKey[]).includes(key);
@@ -331,7 +335,7 @@ export const useStepHandlers = (onStepEnd: () => void) => {
 
 const AdjustmentPanel = ({
   tool,
-  adjustments,
+  adjustments: target,
   camera,
   curveChannel,
   onCurveChannelChange,
@@ -345,8 +349,11 @@ const AdjustmentPanel = ({
   isAutoDisabled,
   isPickingGray,
   onPickingGrayChange,
+  move,
 }: AdjustmentPanelProps) => {
   const { t } = usePageText('editor');
+  const adjustments = useGlidingSliders(target, move);
+  const phoneRef = useRef<HTMLDivElement>(null);
   const stepHandlers = useStepHandlers(onStepEnd);
   const [mixerColor, setMixerColor] = useState<MixerColor>('red');
   const [isPhoneMixerOpen, setIsPhoneMixerOpen] = useState(false);
@@ -356,6 +363,19 @@ const AdjustmentPanel = ({
   const [isPhoneLensOpen, setIsPhoneLensOpen] = useState(false);
   const [selectedMixerIndex, setSelectedMixerIndex] = useState(1);
   const [selectedKeys, setSelectedKeys] = useState<Record<string, AdjustmentKey>>({});
+
+  // Phones only show one slider at a time
+  useEffect(() => {
+    const key = move?.key;
+    if (key && TOOL_KEYS[tool].includes(key)) {
+      setSelectedKeys((current) => ({ ...current, [tool]: key }));
+    }
+  }, [move, tool]);
+  useEffect(() => {
+    if (move) {
+      phoneRef.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    }
+  }, [move, selectedKeys]);
 
   const { curves } = adjustments;
   const isLight = tool === 'Light';
@@ -513,7 +533,7 @@ const AdjustmentPanel = ({
 
   return (
     <div {...stepHandlers}>
-      <div className="lg:hidden">{renderPhone()}</div>
+      <div ref={phoneRef} className="lg:hidden">{renderPhone()}</div>
       <div className="hidden lg:block">
         {isColor && camera.canMatchColors && (
           <SwitchRow label={t('Camera colors')} isOn={camera.settings.hasCameraColors} onChange={setCameraColors} />
