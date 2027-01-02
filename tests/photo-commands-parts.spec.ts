@@ -147,7 +147,8 @@ test('a mask can be painted, erased, turned around, shown and deleted', async ({
     const { width, height } = await createImageBitmap(picture!);
     return Math.max(width, height);
   }, mask);
-  expect(shown).toBe(768);
+  // The shape of the photo with as many pixels as an AI looks at
+  expect(shown).toBe(1501);
 
   getData(await run(page, { name: 'delete_mask', input: { mask } }));
   expect(isClose((await readPhoto(page, LEFT))[0], before[0], 2)).toBe(true);

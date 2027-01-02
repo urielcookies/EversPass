@@ -221,11 +221,106 @@ test('a close-up shows the right part, sharp, also on a turned photo', async ({ 
   await openPhoto(page, CORNERS);
   await run(page, [['straighten_photo', { turn: 'right', isMirrored: true }]]);
   const whole = await look(page);
-  expect([whole.width, whole.height]).toEqual([768, 576]);
-  // The middle, where all four meet
+  expect([whole.width, whole.height]).toEqual([1501, 1126]);
+  const [second] = (await run(page, [['look_at_photo', { photo: 'second' }]], CORNERS)).results!;
+  expect([second.picture!.width, second.picture!.height]).toEqual([1126, 1501]);
+  // The editor's copy has enough pixels for a medium part, and not for a smaller one
+  const sizes = [0.6, 0.5].map(async (part) => {
+    const { width, height } = await look(page, { part: { left: 0, top: 0, right: part, bottom: part } });
+    return [width, height];
+  });
+  expect(await Promise.all(sizes)).toEqual([[1229, 922], [1501, 1126]]);
+  // The middle, where all four meet. Never larger than the photo itself
   const middle = await look(page, { part: { left: 0.4, top: 0.4, right: 0.6, bottom: 0.6 } });
-  expect(middle).toEqual({ width: 768, height: 576, corners: ['red', 'blue', 'green', 'yellow'] });
+  expect(middle).toEqual({ width: 800, height: 600, corners: ['red', 'blue', 'green', 'yellow'] });
 });
+
+interface Dotted {
+  size: [width: number, height: number];
+  /** What the commands do before looking. */
+  first?: Call[];
+  /** Left out when the shape isn't a round number. */
+  shown?: [width: number, height: number];
+}
+
+const DOTTED: Record<string, Dotted> = {
+  wide: { size: [4000, 1600], shown: [2048, 819] },
+  tall: { size: [2000, 3600], shown: [969, 1744] },
+  square: { size: [3000, 3000], shown: [1300, 1300] },
+  small: { size: [900, 600], shown: [900, 600] },
+  'cropped, turned and tilted': {
+    size: [4000, 3000],
+    first: [
+      ['straighten_photo', { turn: 'right', angle: 5 }],
+      ['crop_photo', { part: { left: 0.2, top: 0.1, right: 0.9, bottom: 0.9 } }],
+    ],
+  },
+};
+
+for (const [name, { size, first = [], shown }] of Object.entries(DOTTED)) {
+  test(`a place read from the picture is the same place on a photo that is ${name}`, async ({ page }) => {
+    await openPhoto(page);
+    const photo = await page.evaluate(async ([width, height]) => {
+      const canvas = new OffscreenCanvas(width, height);
+      const context = canvas.getContext('2d')!;
+      context.fillStyle = 'rgb(120 120 120)';
+      context.fillRect(0, 0, width, height);
+      context.fillStyle = 'rgb(0 200 0)';
+      context.arc(width * 0.62, height * 0.4, Math.min(width, height) * 0.02, 0, Math.PI * 2);
+      context.fill();
+      return Array.from(new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+    }, size);
+    await page.goto('/editor');
+    await page.locator('input[type="file"]').first().setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: Buffer.from(photo) });
+    await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+    await page.waitForFunction(() => window.photoCommands);
+    if (first.length > 0) {
+      expect(await run(page, first)).toMatchObject({ ok: true });
+    }
+
+    /** Where a color is in a picture, each side from 0 to 1, and how many of its pixels there are. */
+    const find = (command: Call, color: 'green' | 'red') =>
+      page.evaluate(
+        async ([[command, input], channel]) => {
+          const answer = await window.photoCommands!.run([{ name: command, input }]);
+          const bitmap = await createImageBitmap((answer as { results: { picture: Blob }[] }).results[0].picture);
+          const { width, height } = bitmap;
+          const context = new OffscreenCanvas(width, height).getContext('2d')!;
+          context.drawImage(bitmap, 0, 0);
+          const { data } = context.getImageData(0, 0, width, height);
+          let [count, sumX, sumY] = [0, 0, 0];
+          for (let index = 0; index < width * height; index += 1) {
+            const others = [0, 1, 2].filter((item) => item !== channel).map((item) => data[index * 4 + item]);
+            if (data[index * 4 + channel] > Math.max(...others) + 50) {
+              count += 1;
+              sumX += (index % width) + 0.5;
+              sumY += Math.floor(index / width) + 0.5;
+            }
+          }
+          return { width, height, count, x: sumX / count / width, y: sumY / count / height };
+        },
+        [command, color === 'red' ? 0 : 1] as const,
+      );
+
+    const dot = await find(['look_at_photo'], 'green');
+    expect(dot.count).toBeGreaterThan(100);
+    expect(dot.width * dot.height).toBeLessThanOrEqual(1300 * 1300 * 1.001);
+    if (shown) {
+      expect([dot.width, dot.height]).toEqual(shown);
+    } else {
+      expect(dot.width * dot.height).toBeGreaterThan(1300 * 1300 * 0.5);
+    }
+
+    // Only a little larger than the dot, so it has to land exactly there
+    const painted = await run(page, [['paint_mask', { points: [{ x: dot.x, y: dot.y }], size: 0.06, softness: 0 }]]);
+    const { mask } = painted.results![0].data;
+    const area = await find(['show_mask', { mask }], 'red');
+    expect(Math.abs(area.x - dot.x) * dot.width).toBeLessThan(3);
+    expect(Math.abs(area.y - dot.y) * dot.height).toBeLessThan(3);
+    await run(page, [['change_mask', { mask, sliders: { saturation: -100 } }]]);
+    expect((await find(['look_at_photo'], 'green')).count).toBe(0);
+  });
+}
 
 test('the picture for the AI looks like the download', async ({ page }) => {
   await openPhoto(page);

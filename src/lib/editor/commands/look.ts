@@ -1,15 +1,25 @@
-import type { Box, Dimensions } from '../crop';
+import { getCropSize, type Box, type Dimensions } from '../crop';
 import type { DownloadType } from '../download';
 import { decodeFull, openSavedPhoto, renderPicture } from '../exportImage';
 import { NO_PERSPECTIVE } from '../perspective';
 import { developPhoto, isRawFile, type EditorImage } from '../rawDecoder';
-import { DEFAULT_EDITS, RAW_CAMERA, type Edits } from '../types';
+import { DEFAULT_EDITS, RAW_CAMERA, type Crop, type Edits } from '../types';
 import { CommandError } from './check';
 import { cropToPart, PART } from './frame';
 import { defineCommand, type Command, type CommandContext, type TextSchema } from './types';
 
-/** Small, because every picture an AI gets costs money. */
-const PICTURE_SIDE = 768;
+/** As many pixels as the AI looks at. It makes larger pictures smaller itself. */
+const PICTURE_PIXELS = 1300 * 1300;
+
+/** Opening the full photo takes long and a lot of memory, above all a RAW photo on a phone. So half of the pixels are enough without it. */
+const ENOUGH = Math.SQRT1_2;
+
+/** The long side of a picture with that many pixels, in any shape. Never more than the photo has. */
+const getLongSide = (crop: Crop, size: Dimensions): number => {
+  const { width, height } = getCropSize(crop, size);
+  const longSide = Math.max(width, height);
+  return Math.min(Math.round(longSide), Math.floor(Math.sqrt((PICTURE_PIXELS * longSide) / Math.min(width, height))));
+};
 
 export const WHICH = {
   type: 'string',
@@ -32,15 +42,17 @@ interface DrawOptions {
 const drawPhoto = (
   image: EditorImage,
   edits: Edits,
-  { part, longSide = PICTURE_SIDE, shownMaskId, type = 'jpeg', size = image }: DrawOptions = {},
-): Promise<Blob> =>
-  renderPicture(image, edits, {
-    crop: part ? cropToPart(edits.crop, size, part) : edits.crop,
-    maxSide: longSide,
+  { part, longSide, shownMaskId, type = 'jpeg', size = image }: DrawOptions = {},
+): Promise<Blob> => {
+  const crop = part ? cropToPart(edits.crop, size, part) : edits.crop;
+  return renderPicture(image, edits, {
+    crop,
+    maxSide: longSide ?? getLongSide(crop, size),
     photoScale: Math.min(1, image.width / size.width),
     type,
     shownMaskId,
   });
+};
 
 interface ContextOptions extends Omit<DrawOptions, 'size'> {
   photo?: (typeof WHICH.enum)[number];
@@ -66,9 +78,9 @@ const drawSecond = async (reference: Blob | null, options: DrawOptions): Promise
 /** Draws one of the two pictures a command can look at. */
 export const renderView = async (
   { edits, image, size, file, reference }: CommandContext,
-  { photo = 'this', longSide = PICTURE_SIDE, ...rest }: ContextOptions,
+  { photo = 'this', ...rest }: ContextOptions,
 ): Promise<Blob> => {
-  const options = { ...rest, longSide, size };
+  const options = { ...rest, size };
   const { part } = rest;
   if (photo === 'second') {
     return drawSecond(reference, options);
@@ -76,7 +88,7 @@ export const renderView = async (
   const crop = part ? cropToPart(edits.crop, size, part) : edits.crop;
   const turned = crop.turns % 2 === 0 ? image : { width: image.height, height: image.width };
   const shownSide = Math.max(crop.width * turned.width, crop.height * turned.height);
-  if (shownSide >= longSide || image.width >= size.width) {
+  if (shownSide >= (rest.longSide ?? getLongSide(crop, size) * ENOUGH) || image.width >= size.width) {
     return drawPhoto(image, edits, options);
   }
   // So far in, the editor's copy has too few pixels.
