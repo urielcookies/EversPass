@@ -6,7 +6,7 @@ import { blur, followGuide } from './guide';
 /** One question to the model: places on a square picture, and what each of them means. */
 export interface Question {
   points: Point[];
-  /** 1 lies on the object, 2 and 3 are the corners of a box around it. */
+  /** 1 lies on the object, 0 on something else, 2 and 3 are the corners of a box around it. */
   labels: number[];
 }
 
@@ -150,15 +150,20 @@ interface Picture extends Dimensions {
   values: Float32Array;
 }
 
-/** Turns the model's answer into outlines on the picture, along the edges that are really there. */
-export const outlineAnswer = (strengths: Float32Array, picture: Picture, path: Point[]): Point[][] => {
-  const { width, height, values } = picture;
-  const longEdge = Math.max(width, height);
+/** What lies on and close around the line that was drawn. */
+const findNear = (path: Point[], picture: Dimensions): Float32Array => {
   const inside = Float32Array.from(fillPath(path, picture));
   const xs = path.map(({ x }) => x);
   const ys = path.map(({ y }) => y);
   const margin = Math.round(Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * MAX_OUTSIDE);
-  const near = blur(inside, picture, margin);
+  return blur(inside, picture, margin);
+};
+
+/** Turns the model's answer into outlines on the picture, along the edges that are really there. Without a line, all of it counts. */
+export const outlineAnswer = (strengths: Float32Array, picture: Picture, path: Point[] | null): Point[][] => {
+  const { width, height, values } = picture;
+  const longEdge = Math.max(width, height);
+  const near = path && findNear(path, picture);
 
   const cover = new Float32Array(width * height);
   const light = new Float32Array(width * height);
@@ -173,7 +178,7 @@ export const outlineAnswer = (strengths: Float32Array, picture: Picture, path: P
       const above = strengths[at] * (1 - further) + strengths[at + 1] * further;
       const below = strengths[at + SIDE] * (1 - further) + strengths[at + SIDE + 1] * further;
       const pixel = y * width + x;
-      cover[pixel] = near[pixel] > 0.01 ? clamp((above * (1 - lower) + below * lower) / 4 + 0.5, 0, 1) : 0;
+      cover[pixel] = !near || near[pixel] > 0.01 ? clamp((above * (1 - lower) + below * lower) / 4 + 0.5, 0, 1) : 0;
       light[pixel] = (values[pixel * 3] * 0.3 + values[pixel * 3 + 1] * 0.59 + values[pixel * 3 + 2] * 0.11) / 255;
     }
   }

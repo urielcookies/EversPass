@@ -1,6 +1,6 @@
 import { CAPTION_FILES, FOLLOW_FILES } from '../videoEditor/captionFiles';
 import type { Point } from './crop';
-import { chooseAnswer, getQuestions, outlineAnswer, SIDE } from './objectChoice';
+import { chooseAnswer, getQuestions, outlineAnswer, SIDE, type Question } from './objectChoice';
 import type { ObjectSearch } from './objectCut';
 
 /** The parts of the engine that are used here. It's the same one the video editor uses. */
@@ -20,9 +20,11 @@ interface Engine {
   Tensor: new (type: string, data: Float32Array | Int32Array, size: number[]) => Tensor;
   AutoModel: { from_pretrained: (name: string, options: object) => Promise<Model> };
 }
+/** With a question, in pixels like the line, only that is asked and the line isn't used. */
+export type ModelSearch = ObjectSearch & { question?: Question };
 export interface ModelRequest {
   id: number;
-  search: ObjectSearch;
+  search: ModelSearch;
 }
 export type ModelAnswer = { id: number; is: 'ready' } | { id: number; is: 'done'; rings: Point[][] } | { id: number; is: 'failed' };
 interface Loaded {
@@ -97,7 +99,7 @@ const answer = (message: ModelAnswer): void => self.postMessage(message);
 
 let loading: Promise<Loaded> | null = null;
 
-const findOutlines = async (id: number, search: ObjectSearch): Promise<Point[][]> => {
+const findOutlines = async (id: number, search: ModelSearch): Promise<Point[][]> => {
   loading ??= load();
   const { engine, look, find, start } = await loading;
   answer({ id, is: 'ready' });
@@ -105,9 +107,11 @@ const findOutlines = async (id: number, search: ObjectSearch): Promise<Point[][]
   const { feats0, feats1, feats2, ...rest } = await look({ pixel_values: picture });
   const known = Float32Array.from(feats2.data, (value, index) => value + start[Math.floor(index / PLACES)]);
   const places = new engine.Tensor('float32', known, [1, DEPTH, 64, 64]);
-  const path = search.path.map(({ x, y }) => ({ x: (x / search.width) * SIDE, y: (y / search.height) * SIDE }));
+  const toSquare = ({ x, y }: Point): Point => ({ x: (x / search.width) * SIDE, y: (y / search.height) * SIDE });
+  const path = search.path.map(toSquare);
+  const questions = search.question ? [{ ...search.question, points: search.question.points.map(toSquare) }] : getQuestions(path);
   const answers: Float32Array[] = [];
-  for (const { points, labels } of getQuestions(path)) {
+  for (const { points, labels } of questions) {
     const result = await find({
       feats0,
       feats1,
@@ -119,8 +123,8 @@ const findOutlines = async (id: number, search: ObjectSearch): Promise<Point[][]
     Object.values(result).forEach((tensor) => tensor.dispose());
   }
   [picture, feats0, feats1, feats2, places, ...Object.values(rest)].forEach((tensor) => tensor.dispose());
-  const best = chooseAnswer(answers, path);
-  return best ? outlineAnswer(best, search, search.path) : [];
+  const best = search.question ? answers[0] : chooseAnswer(answers, path);
+  return best ? outlineAnswer(best, search, search.question ? null : search.path) : [];
 };
 
 let last: Promise<void> = Promise.resolve();

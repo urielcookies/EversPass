@@ -629,7 +629,7 @@ test('a mask can blur around what was drawn around, with a soft edge, and the do
     }
   };
   await tap('Invert');
-  await tap('Sliders');
+  await tap('Edit this part');
   await tap('Blur');
   await getSlider(page, 'Blur').fill('50');
 
@@ -647,9 +647,93 @@ test('a mask can blur around what was drawn around, with a soft edge, and the do
   expect(soft.beside.spread).toBeGreaterThan(after.beside.spread + 20);
   expect(Math.abs(soft.middle.spread - before.middle.spread)).toBeLessThan(12);
 
-  await tap('Sliders');
+  await tap('Edit this part');
   await getSlider(page, 'Blur').fill('0');
   expect((await measure()).top.spread).toBeGreaterThan(200);
+});
+
+test('after drawing around an object, one clear button opens its sliders on phones', async ({ page }, { project }) => {
+  await openPhoto(page);
+  const preview = page.getByRole('img', { name: 'Photo preview' });
+  const edit = page.getByRole('button', { name: 'Edit this part', exact: true }).locator('visible=true');
+  await openTool(page, 'Masks');
+  await page.getByRole('button', { name: 'Object', exact: true }).locator('visible=true').click();
+  await expect(edit).toHaveCount(0);
+  const box = (await preview.boundingBox())!;
+  const go = (x: number, y: number) => page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 });
+  await go(0.3, 0.25);
+  await page.mouse.down();
+  await go(0.7, 0.25);
+  await go(0.7, 0.75);
+  await go(0.3, 0.75);
+  await go(0.3, 0.27);
+  await page.mouse.up();
+  await expect(page.getByText('Draw around more to add it.').locator('visible=true')).toBeVisible({ timeout: 15_000 });
+  const lit = await preview.screenshot();
+  await page.waitForTimeout(1500);
+  const after = await preview.screenshot();
+  expect(lit.equals(after)).toBe(false);
+  await page.waitForTimeout(300);
+  expect(after.equals(await preview.screenshot())).toBe(true);
+
+  if (project.name === 'desktop') {
+    await expect(edit).toHaveCount(0);
+    return;
+  }
+  await expect(edit).toBeInViewport({ ratio: 1 });
+  await edit.click();
+  await expect(getSlider(page, 'Exposure').locator('visible=true')).toBeVisible();
+  await expect(edit).toHaveCount(0);
+});
+
+// While the slider moves the edge is worked out at half the size, also for the blur
+test('a soft edge is exact again once the slider rests, even with the finger still on it', async ({ page }) => {
+  await openPhoto(page);
+  const preview = page.getByRole('img', { name: 'Photo preview' });
+  await openTool(page, 'Masks');
+  await page.getByRole('button', { name: 'Object', exact: true }).locator('visible=true').click();
+  const box = (await preview.boundingBox())!;
+  const go = (x: number, y: number) => page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 });
+  await go(0.3, 0.25);
+  await page.mouse.down();
+  await go(0.7, 0.25);
+  await go(0.7, 0.75);
+  await go(0.3, 0.75);
+  await go(0.3, 0.27);
+  await page.mouse.up();
+  await expect(page.getByText('Draw around more to add it.').locator('visible=true')).toBeVisible({ timeout: 15_000 });
+  const tap = async (name: string) => {
+    const button = page.getByRole('button', { name, exact: true }).locator('visible=true');
+    if (await button.count()) {
+      await button.click();
+    }
+  };
+  await tap('Invert');
+  await tap('Edit this part');
+  await tap('Blur');
+  await getSlider(page, 'Blur').fill('100');
+  await tap('Area');
+
+  const slider = (await getSlider(page, 'Softness').locator('visible=true').boundingBox())!;
+  const slide = (share: number, steps: number) => page.mouse.move(slider.x + slider.width * share, slider.y + slider.height / 2, { steps });
+  await slide(0.05, 1);
+  await page.mouse.down();
+  await slide(0.35, 30);
+  await page.waitForTimeout(600);
+  const held = await preview.screenshot();
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  expect(held.equals(await preview.screenshot())).toBe(true);
+
+  // Opened again, the slider never moved
+  await openTool(page, 'Light');
+  await page.waitForTimeout(600);
+  const dragged = await preview.screenshot();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  await openTool(page, 'Light');
+  await page.waitForTimeout(600);
+  expect(dragged.equals(await preview.screenshot())).toBe(true);
 });
 
 /** Opens a picture made of flat fields next to each other, each 200 pixels wide. */
@@ -732,7 +816,7 @@ test('an object gets a new color, and nothing around it changes', async ({ page 
   await go(0.28, 0.06);
   await page.mouse.up();
   await expect(page.getByText('Draw around more to add it.').locator('visible=true')).toBeVisible({ timeout: 15_000 });
-  const sliders = page.getByRole('button', { name: 'Sliders', exact: true }).locator('visible=true');
+  const sliders = page.getByRole('button', { name: 'Edit this part', exact: true }).locator('visible=true');
   if (await sliders.count()) {
     await sliders.click();
   }

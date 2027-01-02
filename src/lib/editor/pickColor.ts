@@ -13,7 +13,7 @@ const BRIGHTEST = 0.985;
 /** Past the end of the sliders by more than this, it is the color of the thing itself and not of the light. */
 const MAX_CAST = 220;
 
-const toLinear = (value: number): number => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+export const toLinear = (value: number): number => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
 
 /** The photo's own color at a spot in linear light, the way the first drawing step reads it. */
 const readColor = (image: EditorImage, { x, y }: Point): Color => {
@@ -86,8 +86,11 @@ export const findWhiteBalance = (
   return { balance, isExact: balance.temperature === temperature && balance.tint === tint };
 };
 
+/** Must match the list in the shader: where each of MIXER_COLORS sits on the OKLCH color wheel. */
+export const MIXER_HUES = [29, 60, 105, 142, 195, 253, 300, 345];
+
 /** Must match toOklab in the shader. */
-const toOklab = (red: number, green: number, blue: number): NonNullable<ColorMask['color']> => {
+export const toOklab = (red: number, green: number, blue: number): NonNullable<ColorMask['color']> => {
   const long = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue);
   const medium = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);
   const short = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue);

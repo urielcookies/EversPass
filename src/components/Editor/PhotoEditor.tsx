@@ -48,6 +48,7 @@ import {
   slideTools,
 } from '@/components/Editor/editorMotion';
 import { isTyping, useEditHistory } from '@/components/Editor/useEditHistory';
+import { usePhotoCommands } from '@/components/Editor/usePhotoCommands';
 import type { Size } from '@/components/Editor/useZoom';
 import LoadFailed from '@/components/LoadFailed';
 import LogoLoader from '@/components/LogoLoader';
@@ -75,10 +76,10 @@ import {
 } from '@/lib/editor/library';
 import { findObject } from '@/lib/editor/findObject';
 import { closeLine } from '@/lib/editor/objectCut';
-import { createMask, DEFAULT_BRUSH_SIZE, DEFAULT_SOFTNESS, hasMaskEffect, isPainted } from '@/lib/editor/masks';
+import { createMask, DEFAULT_BRUSH_SIZE, DEFAULT_SOFTNESS, hasMaskEffect, isPainted, MASK_LIGHT_MS } from '@/lib/editor/masks';
 import { readTakenAt } from '@/lib/editor/photoInfo';
 import { readPresets } from '@/lib/editor/importPresets';
-import type { Preset } from '@/lib/editor/presets';
+import { BASIC_PRESETS, FILM_PRESETS, type Preset } from '@/lib/editor/presets';
 import { canDecodeRaw, developPhoto, isRawFile, isRawImage, PHOTO_ACCEPT, type EditorImage } from '@/lib/editor/rawDecoder';
 import { findEditedAlbum, forgetAskedEdit, getEditedAlbum, loadAskedFile, readAskedEdit, rememberEditedAlbum, type EditedAlbum } from '@/lib/albumEdit';
 import { getSessionFileName, sendToSession, type SessionChoice } from '@/lib/editor/session';
@@ -325,6 +326,7 @@ const PhotoEditor = () => {
   const [isFindingObject, setIsFindingObject] = useState(false);
   const [isObjectLoading, setIsObjectLoading] = useState(false);
   const [isBrushSizeShown, setIsBrushSizeShown] = useState(false);
+  const [litMaskId, setLitMaskId] = useState<string | null>(null);
   /** The stroke being painted. It joins the edits once finished, as one undo step. */
   const [stroke, setStroke] = useState<BrushStroke | null>(null);
   const [spotSize, setSpotSize] = useState(DEFAULT_SPOT_SIZE);
@@ -401,6 +403,7 @@ const PhotoEditor = () => {
   const objectSearchRef = useRef<AbortController | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const sizeTimerRef = useRef<number | undefined>(undefined);
+  const lightTimerRef = useRef<number | undefined>(undefined);
   const isCancelledRef = useRef(false);
   const sendStopRef = useRef<AbortController | null>(null);
   const pictureRef = useRef<{ id: string; image: EditorImage } | null>(null);
@@ -547,6 +550,11 @@ const PhotoEditor = () => {
     },
     [image, photo],
   );
+  const commandPresets = useMemo(
+    () => [...BASIC_PRESETS, ...FILM_PRESETS, ...savedPresets.filter(({ isHidden }) => !isHidden)].map(({ label, adjustments: values }) => ({ name: label, adjustments: values })),
+    [savedPresets],
+  );
+  usePhotoCommands({ photo, image, edits, presets: commandPresets, isCropping, change: changeEdits, undo: history.undo });
 
   // Saved pictures already show the camera settings and the perspective, so changing those needs a new one.
   useEffect(() => {
@@ -1661,6 +1669,12 @@ const PhotoEditor = () => {
     return (reach * photo.size.width) / Math.max(1, shown.offsetWidth);
   };
 
+  const lightUpMask = () => {
+    setLitMaskId(openMaskId);
+    window.clearTimeout(lightTimerRef.current);
+    lightTimerRef.current = window.setTimeout(() => setLitMaskId(null), MASK_LIGHT_MS);
+  };
+
   const finishObject = async () => {
     const drawn = strokeRef.current;
     if (!drawn || !image || !photo) {
@@ -1695,6 +1709,7 @@ const PhotoEditor = () => {
         setMessage(NO_OBJECT);
       } else {
         addStroke({ points: [], size: 0, softness: 0, isErasing: false, rings });
+        lightUpMask();
       }
     } catch {
       if (!search.signal.aborted) {
@@ -2285,6 +2300,7 @@ const PhotoEditor = () => {
                 masks={drawnMasks}
                 openMask={isMaskEditable ? openMask : undefined}
                 shownMaskId={shownMaskId}
+                litMaskId={isMaskEditable && openMask.id === litMaskId ? litMaskId : null}
                 spots={isShowingOriginal ? NO_SPOTS : (flatEdits?.spots ?? spots)}
                 retouch={retouchHandlers}
                 brush={getBrushHandlers()}

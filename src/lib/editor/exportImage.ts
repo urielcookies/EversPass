@@ -1,6 +1,6 @@
 import { isEqual } from 'lodash-es';
 import { applyCropTransform, getOutputSize, getPhotoBounds, type Dimensions } from './crop';
-import { DEFAULT_DOWNLOAD, type DownloadQuality, type DownloadSettings, type DownloadSize } from './download';
+import { DEFAULT_DOWNLOAD, type DownloadQuality, type DownloadSettings, type DownloadSize, type DownloadType } from './download';
 import { findLensFix, readJpegLensInfo, type LensFix } from './lens';
 import { copyDetails } from './photoDetails';
 import { readTakenAt } from './photoInfo';
@@ -20,7 +20,7 @@ import { createBackdrop } from './backdrop';
 import { createGlowMap } from './glow';
 import { hasBlur } from './masks';
 import { createHealer } from './spots';
-import { DEFAULT_EDITS, type Adjustments, type CameraSettings, type Edits } from './types';
+import { DEFAULT_EDITS, type Adjustments, type CameraSettings, type Crop, type Edits } from './types';
 
 const PREVIEW_MAX_EDGE = 2048;
 const RAW_PREVIEW_MAX_EDGE = 3000;
@@ -48,6 +48,17 @@ export interface ExportResult {
   width: number;
   height: number;
   wasDownscaled: boolean;
+}
+
+interface PictureOptions {
+  /** The part to draw. */
+  crop: Crop;
+  maxSide: number;
+  /** Size of the image compared with the full photo. */
+  photoScale: number;
+  type: DownloadType;
+  /** The area of this mask gets a red tint. */
+  shownMaskId?: string;
 }
 
 interface OpenedPhoto {
@@ -98,7 +109,7 @@ const fitScale = (image: EditorImage, maxEdge: number): number =>
 const toJpeg = (canvas: HTMLCanvasElement, quality = JPEG_QUALITY): Promise<Blob | null> =>
   new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
 
-const toPicture = (canvas: HTMLCanvasElement, { type, quality }: DownloadSettings): Promise<Blob | null> =>
+const toPicture = (canvas: HTMLCanvasElement, { type, quality }: Omit<DownloadSettings, 'size'>): Promise<Blob | null> =>
   type === 'png'
     ? new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
     : toJpeg(canvas, DOWNLOAD_QUALITY[quality]);
@@ -159,6 +170,7 @@ const renderTiles = async (
   context: CanvasRenderingContext2D,
   /** Size compared with the full photo; 0 leaves out noise reduction and sharpening. */
   photoScale: number,
+  { frame = crop, shownMaskId }: { /** What a vignette frames, when only a part of it is drawn. */ frame?: Crop; shownMaskId?: string } = {},
 ): Promise<void> => {
   const bounds = getPhotoBounds(crop, image);
   applyCropTransform(context, crop, image);
@@ -201,7 +213,7 @@ const renderTiles = async (
           tile.close();
         }
         renderer.setPatches(patches);
-        renderer.render(adjustments, masks, { around, backdrop, glow, crop });
+        renderer.render(adjustments, masks, { around, backdrop, glow, crop: frame, shownMaskId });
         context.drawImage(tileCanvas, x - left, y - top, width, height, x, y, width, height);
       }
     }
@@ -209,6 +221,43 @@ const renderTiles = async (
     renderer.dispose();
     tileCanvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
     releaseCanvas(tileCanvas);
+  }
+};
+
+/**
+ * Draws a photo that is open already the way a download would look, no larger than maxSide.
+ * Expects a photo that developPhoto returned.
+ */
+export const renderPicture = async (
+  image: EditorImage,
+  edits: Edits,
+  { crop, maxSide, photoScale, type, shownMaskId }: PictureOptions,
+): Promise<Blob> => {
+  const { width, height } = getOutputSize(crop, image);
+  const output = createOutputCanvas(width, height);
+  if (!output) {
+    throw new Error('This photo is too large for this device to draw.');
+  }
+  let small: HTMLCanvasElement | null = null;
+  try {
+    await renderTiles(image, { ...edits, crop }, output.context, photoScale, { frame: edits.crop, shownMaskId });
+    const scale = Math.min(1, maxSide / Math.max(width, height));
+    if (scale < 1) {
+      small = await shrink(output.canvas, {
+        width: Math.max(1, Math.round(width * scale)),
+        height: Math.max(1, Math.round(height * scale)),
+      });
+    }
+    const blob = await toPicture(small ?? output.canvas, { type, quality: 'high' });
+    if (!blob) {
+      throw new Error('This browser could not draw the photo.');
+    }
+    return blob;
+  } finally {
+    releaseCanvas(output.canvas);
+    if (small) {
+      releaseCanvas(small);
+    }
   }
 };
 

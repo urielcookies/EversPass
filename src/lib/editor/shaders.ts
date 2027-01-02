@@ -50,6 +50,8 @@ uniform vec4 uMaskShapes[8];
 uniform vec4 uMaskInfo[8];
 uniform mediump sampler2DArray uBrushes;
 uniform int uShownMask;
+uniform int uLitMask;
+uniform float uMaskLight;
 /** The background out of focus, and how far out of focus it is there. */
 uniform bool uHasBlur;
 uniform sampler2D uBackdrop;
@@ -619,6 +621,9 @@ void main() {
 #ifdef MASKS
   if (uShownMask >= 0) {
     c = mix(c, vec3(0.86, 0.12, 0.16), maskAt(uShownMask) * 0.55);
+  }
+  if (uLitMask >= 0) {
+    c = mix(c, vec3(1.0), maskAt(uLitMask) * uMaskLight * 0.75);
   }
 #endif
 

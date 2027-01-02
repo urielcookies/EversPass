@@ -1,4 +1,4 @@
-import { clamp } from 'lodash-es';
+import { clamp, times } from 'lodash-es';
 import { getCropSize, getPhotoBounds, type Dimensions, type Point } from './crop';
 import {
   DEFAULT_MASK_ADJUSTMENTS,
@@ -15,7 +15,12 @@ export const MAX_MASKS = 8;
 export const DEFAULT_SOFTNESS = 60;
 export const DEFAULT_BRUSH_SIZE = 0.04;
 export const DEFAULT_COLOR_RANGE = 40;
+/** A new color shows right away when it is picked, without looking for the slider next to it. */
+export const FIRST_NEW_COLOR = 80;
 export const DEFAULT_BRIGHTNESS = { darkest: 70, brightest: 100, softness: 40 };
+
+/** How long an area lights up after it was found. */
+export const MASK_LIGHT_MS = 1000;
 
 const RASTER_EDGE = 1280;
 const STAMP_SPACING = 0.12;
@@ -25,6 +30,8 @@ const OBJECT_EDGE = 2;
 /** How far the softest edge reaches, as a share of the longest side. */
 const SOFTEST_EDGE = 0.05;
 const SOFTEN_ROUNDS = 3;
+/** Anything sharper than this would look different at half the size. */
+const MIN_SMALL_REACH = 4;
 
 /** Turns a spot on the cropped result, from 0 to 1, into a spot on the photo. */
 export const toPhotoPoint = (crop: Crop, photo: Dimensions, { x, y }: Point): Point => {
@@ -128,44 +135,111 @@ export interface BrushRaster {
   /** Another one once the edge is softened, so look again after every update. */
   readonly canvas: HTMLCanvasElement;
   /** Draws the strokes and says whether anything changed. Only new parts are drawn when it can. */
-  update: (strokes: BrushStroke[], edge?: number) => boolean;
+  /** While the edge is moving, it's worked out at half the size. Needs one more update once it stops. */
+  update: (strokes: BrushStroke[], edge?: number, isMoving?: boolean) => boolean;
 }
 
-/** The average of every pixel and the ones this close to it, along one line. */
-const averageLine = (from: Float32Array, to: Float32Array, start: number, step: number, count: number, reach: number): void => {
-  const read = (place: number) => from[start + clamp(place, 0, count - 1) * step];
-  let sum = 0;
-  for (let place = -reach; place <= reach; place += 1) {
-    sum += read(place);
-  }
-  for (let place = 0; place < count; place += 1) {
-    to[start + place * step] = sum / (reach * 2 + 1);
-    sum += read(place + reach + 1) - read(place - reach);
+/** The average of every pixel and the ones this close to it, along every row. */
+const averageRows = (from: Float32Array, to: Float32Array, { width, height }: Dimensions, reach: number): void => {
+  const count = reach * 2 + 1;
+  for (let y = 0; y < height; y += 1) {
+    const first = y * width;
+    const last = first + width - 1;
+    let sum = 0;
+    for (let index = first - reach; index <= first + reach; index += 1) {
+      sum += from[Math.min(last, Math.max(first, index))];
+    }
+    for (let index = first; index <= last; index += 1) {
+      to[index] = sum / count;
+      const next = index + reach + 1;
+      const previous = index - reach;
+      sum += from[next > last ? last : next] - from[previous < first ? first : previous];
+    }
   }
 };
 
-/** Safari can't blur what it draws on a canvas, so this is worked out by hand. */
-const soften = (sharp: CanvasRenderingContext2D, soft: CanvasRenderingContext2D, edge: number): void => {
-  const { width, height } = sharp.canvas;
-  const reach = Math.max(1, Math.round((Math.max(width, height) * SOFTEST_EDGE * edge) / 100 / 2));
-  const picture = sharp.getImageData(0, 0, width, height);
-  const values = new Float32Array(width * height);
-  const spare = new Float32Array(width * height);
-  values.forEach((_, index) => {
-    values[index] = picture.data[index * 4];
-  });
-  for (let round = 0; round < SOFTEN_ROUNDS; round += 1) {
-    for (let y = 0; y < height; y += 1) {
-      averageLine(values, spare, y * width, 1, width, reach);
-    }
+/** The same along every column. Goes row by row, because jumping from row to row for every pixel is slow. */
+const averageColumns = (from: Float32Array, to: Float32Array, { width, height }: Dimensions, reach: number): void => {
+  const count = reach * 2 + 1;
+  const sums = new Float64Array(width);
+  const getRow = (y: number): number => Math.min(height - 1, Math.max(0, y)) * width;
+  for (let y = -reach; y <= reach; y += 1) {
+    const row = getRow(y);
     for (let x = 0; x < width; x += 1) {
-      averageLine(spare, values, x, width, height, reach);
+      sums[x] += from[row + x];
     }
   }
-  values.forEach((value, index) => {
-    picture.data.fill(Math.round(value), index * 4, index * 4 + 3);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    const next = getRow(y + reach + 1);
+    const previous = getRow(y - reach);
+    for (let x = 0; x < width; x += 1) {
+      to[row + x] = sums[x] / count;
+      sums[x] += from[next + x] - from[previous + x];
+    }
+  }
+};
+
+/** How much of every pixel is selected, from 0 to 255. */
+interface Shares {
+  shares: Uint8Array;
+  size: Dimensions;
+}
+
+const readShares = (context: CanvasRenderingContext2D): Uint8Array => {
+  const { width, height } = context.canvas;
+  const { data } = context.getImageData(0, 0, width, height);
+  const shares = new Uint8Array(width * height);
+  for (let index = 0; index < shares.length; index += 1) {
+    shares[index] = data[index * 4];
+  }
+  return shares;
+};
+
+/** A copy with half the width and height, for when there is no time to work out every pixel. */
+const halve = (shares: Uint8Array, { width, height }: Dimensions): Shares => {
+  const size = { width: Math.ceil(width / 2), height: Math.ceil(height / 2) };
+  const small = new Uint8Array(size.width * size.height);
+  for (let y = 0; y < size.height; y += 1) {
+    const above = y * 2 * width;
+    const below = Math.min(height - 1, y * 2 + 1) * width;
+    for (let x = 0; x < size.width; x += 1) {
+      const left = x * 2;
+      const right = Math.min(width - 1, left + 1);
+      small[y * size.width + x] = (shares[above + left] + shares[above + right] + shares[below + left] + shares[below + right] + 2) >> 2;
+    }
+  }
+  return { shares: small, size };
+};
+
+/** Safari can't blur what it draws on a canvas, so this is worked out by hand. */
+const soften = ({ shares, size }: Shares, soft: CanvasRenderingContext2D, reaches: number[]): void => {
+  const values = new Float32Array(shares);
+  const spare = new Float32Array(values.length);
+  reaches.forEach((reach) => {
+    averageRows(values, spare, size, reach);
+    averageColumns(spare, values, size, reach);
   });
+  const picture = soft.createImageData(size.width, size.height);
+  const { data } = picture;
+  for (let index = 0; index < values.length; index += 1) {
+    const value = Math.round(values[index]);
+    const place = index * 4;
+    data[place] = value;
+    data[place + 1] = value;
+    data[place + 2] = value;
+    data[place + 3] = 255;
+  }
   soft.putImageData(picture, 0, 0);
+};
+
+const getReach = ({ width, height }: Dimensions, edge: number): number =>
+  Math.max(1, Math.round((Math.max(width, height) * SOFTEST_EDGE * edge) / 100 / 2));
+
+/** Half as far at half the size, and a little less, because making it larger again softens it too. */
+const getSmallReaches = (reach: number): number[] => {
+  const total = Math.round((SOFTEN_ROUNDS * (reach - 0.5)) / 2);
+  return times(SOFTEN_ROUNDS, (round) => Math.floor((total + round) / SOFTEN_ROUNDS));
 };
 
 export const createBrushRaster = (photo: Dimensions): BrushRaster => {
@@ -174,7 +248,12 @@ export const createBrushRaster = (photo: Dimensions): BrushRaster => {
   const longEdge = Math.max(size.width, size.height);
   let drawn: BrushStroke[] = [];
   let drawnEdge = 0;
+  let isSmall = false;
   let soft: CanvasRenderingContext2D | null = null;
+  /** Kept until something new is drawn, because reading it again for every move of the slider is slow. */
+  let sharp: Shares | null = null;
+  /** The same at half the size, only while the edge is moving. */
+  let small: (Shares & { context: CanvasRenderingContext2D }) | null = null;
   let stamp: { key: string; image: HTMLCanvasElement } | null = null;
 
   const fillObject = (rings: Point[][], isErasing: boolean): void => {
@@ -239,10 +318,27 @@ export const createBrushRaster = (photo: Dimensions): BrushRaster => {
       before.points.length <= after.points.length &&
       before.points.every((point, index) => point === after.points[index]));
 
-  const finish = (edge: number): true => {
+  const softenSmall = (from: Shares, to: CanvasRenderingContext2D, reach: number): void => {
+    if (!small) {
+      const halved = halve(from.shares, from.size);
+      small = { ...halved, context: createCanvas(halved.size).context };
+    }
+    soften(small, small.context, getSmallReaches(reach));
+    to.drawImage(small.context.canvas, 0, 0, small.size.width * 2, small.size.height * 2);
+  };
+
+  const finish = (edge: number, isMoving: boolean): true => {
+    const reach = getReach(size, edge);
+    isSmall = isMoving && edge > 0 && reach >= MIN_SMALL_REACH;
     if (edge > 0) {
       soft ??= createCanvas(size).context;
-      soften(context, soft, edge);
+      sharp ??= { shares: readShares(context), size };
+      if (isSmall) {
+        softenSmall(sharp, soft, reach);
+      } else {
+        soften(sharp, soft, times(SOFTEN_ROUNDS, () => reach));
+        small = null;
+      }
     }
     drawnEdge = edge;
     return true;
@@ -252,9 +348,9 @@ export const createBrushRaster = (photo: Dimensions): BrushRaster => {
     get canvas() {
       return soft && drawnEdge > 0 ? soft.canvas : canvas;
     },
-    update: (strokes, edge = 0) => {
+    update: (strokes, edge = 0, isMoving = false) => {
       if (strokes === drawn) {
-        return edge !== drawnEdge && finish(edge);
+        return (edge !== drawnEdge || (isSmall && !isMoving)) && finish(edge, isMoving);
       }
       const last = drawn.length - 1;
       const canContinue =
@@ -274,7 +370,9 @@ export const createBrushRaster = (photo: Dimensions): BrushRaster => {
         }
       });
       drawn = strokes;
-      return finish(edge);
+      sharp = null;
+      small = null;
+      return finish(edge, isMoving);
     },
   };
 };

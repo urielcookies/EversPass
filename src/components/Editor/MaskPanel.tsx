@@ -9,6 +9,7 @@ import {
   DEFAULT_SOFTNESS,
   hasMaskEffect,
   isPainted,
+  FIRST_NEW_COLOR,
   MAX_MASKS,
 } from '@/lib/editor/masks';
 import {
@@ -22,6 +23,7 @@ import {
   type MaskKind,
   type SliderConfig,
 } from '@/lib/editor/types';
+import { Button } from '@/components/ui/button';
 import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { SettingPicker, useStepHandlers } from './AdjustmentPanel';
@@ -100,8 +102,6 @@ const SLIDERS: SliderConfig<MaskSliderKey>[] = [
 ];
 /** Finding a thing by its color or brightness misses its folds or takes others along, which a new color makes plain. */
 const OTHER_SLIDERS = SLIDERS.filter(({ key }) => key !== 'newHue' && key !== 'newColor');
-/** A new color shows right away when it is picked, without looking for the slider next to it. */
-const FIRST_NEW_COLOR = 80;
 
 // Small brushes need finer steps than large ones.
 const toBrushSize = (position: number): number =>
@@ -384,13 +384,19 @@ const MaskPanel = ({
             <ChevronLeft className="h-5 w-5" />
             {getName(masks, selected, t)}
           </button>
-          <button
-            type="button"
-            onClick={() => setIsPhoneAreaOpen(!isPhoneAreaOpen)}
-            className="h-8 px-2 text-sm font-semibold text-sky-700 dark:text-sky-300"
-          >
-            {t(isPhoneAreaOpen ? 'Sliders' : 'Area')}
-          </button>
+          {isPhoneAreaOpen && isSelecting && selected.strokes.length > 0 ? (
+            <Button variant="primary-cta" className="h-8 px-4" onClick={() => setIsPhoneAreaOpen(false)}>
+              {t('Edit this part')}
+            </Button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsPhoneAreaOpen(!isPhoneAreaOpen)}
+              className="h-8 px-2 text-sm font-semibold text-sky-700 dark:text-sky-300"
+            >
+              {t(isPhoneAreaOpen ? 'Sliders' : 'Area')}
+            </button>
+          )}
         </div>
         {isPhoneAreaOpen ? (
           <div className="px-3">

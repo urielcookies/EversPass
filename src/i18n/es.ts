@@ -529,6 +529,7 @@ export const es: Record<string, string> = {
   'Looking for its edges...': 'Buscando los bordes...',
   'Draw around it, then let go. It closes by itself.': 'Dibuja alrededor y suelta. La línea se cierra sola.',
   'Draw around more to add it.': 'Rodea algo más para agregarlo.',
+  'Edit this part': 'Editar esta parte',
   'Hold {key} while drawing to take something away. Esc cancels.': 'Mantén {key} al dibujar para quitar una parte. Esc cancela.',
   'Draw the line all the way around it.': 'Dibuja la línea alrededor de todo el objeto.',
   "Couldn't tell it apart from what's around it. Try a closer line, or paint it with the brush.": 'No se distingue de lo que lo rodea. Prueba con una línea más cercana o píntalo con el pincel.',

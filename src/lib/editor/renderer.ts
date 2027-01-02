@@ -149,11 +149,20 @@ interface ImageProgram {
   adjustments: { key: AdjustmentKey; scale: number; location: WebGLUniformLocation | null }[];
 }
 
+export interface LitMask {
+  id: string;
+  light: number;
+}
+
 export interface RenderOptions {
   split?: SplitLine | null;
   isMarkingLost?: boolean;
   /** Tints the area this mask covers. */
   shownMaskId?: string | null;
+  /** Lights up the area this mask covers, from 0 to 1. */
+  lit?: LitMask | null;
+  /** Softens edges faster and less exactly. Draw once more without it at the end. */
+  isEdgeMoving?: boolean;
   /** Needed whenever hasEffects says so. */
   around?: Surroundings | null;
   /** Needed whenever a mask has blur. */
@@ -362,6 +371,8 @@ const findMaskUniforms = (gl: WebGL2RenderingContext, program: WebGLProgram) => 
     shapes: find('uMaskShapes'),
     info: find('uMaskInfo'),
     shown: find('uShownMask'),
+    lit: find('uLitMask'),
+    light: find('uMaskLight'),
     hasBlur: find('uHasBlur'),
   };
 };
@@ -404,7 +415,7 @@ const createBrushLayers = (gl: WebGL2RenderingContext) => {
   gl.activeTexture(gl.TEXTURE0);
 
   return {
-    update: (masks: BrushMask[], photo: Dimensions): void => {
+    update: (masks: BrushMask[], photo: Dimensions, isEdgeMoving: boolean): void => {
       if (masks.length === 0) {
         return;
       }
@@ -424,7 +435,7 @@ const createBrushLayers = (gl: WebGL2RenderingContext) => {
         if (!raster) {
           return;
         }
-        const hasChanged = raster.update(strokes, edge);
+        const hasChanged = raster.update(strokes, edge, isEdgeMoving);
         const { canvas } = raster;
         if (isNewOrder && layer === 0) {
           gl.texImage3D(
@@ -474,6 +485,8 @@ const createBlurStep = (gl: WebGL2RenderingContext) => {
   let loaded: Backdrop | null = null;
   let size = '';
   let blurred: Mask[] | null = null;
+  /** Then it has to be done once more when the edge rests. */
+  let wasEdgeMoving = false;
 
   const load = (backdrop: Backdrop): void => {
     const { width, height, data } = backdrop;
@@ -497,8 +510,9 @@ const createBlurStep = (gl: WebGL2RenderingContext) => {
   };
 
   return {
-    isReady: (masks: Mask[], backdrop: Backdrop): boolean => masks === blurred && backdrop === loaded,
-    render: (masks: Mask[], backdrop: Backdrop, prepareCover: () => void): void => {
+    isReady: (masks: Mask[], backdrop: Backdrop, isEdgeMoving: boolean): boolean =>
+      masks === blurred && backdrop === loaded && (isEdgeMoving || !wasEdgeMoving),
+    render: (masks: Mask[], backdrop: Backdrop, isEdgeMoving: boolean, prepareCover: () => void): void => {
       load(backdrop);
       const { width, height } = backdrop;
       const longEdge = Math.max(width, height);
@@ -528,6 +542,7 @@ const createBlurStep = (gl: WebGL2RenderingContext) => {
       gl.bindTexture(gl.TEXTURE_2D, result.texture);
       gl.activeTexture(gl.TEXTURE0);
       blurred = masks;
+      wasEdgeMoving = isEdgeMoving;
     },
     dispose: (): void => {
       gl.deleteTexture(source);
@@ -793,12 +808,12 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     uniforms: ReturnType<typeof findMaskUniforms>,
     adjustments: Adjustments,
     masks: Mask[],
-    shownMaskId: string | null,
+    { shownMaskId, lit, isEdgeMoving = false }: Pick<RenderOptions, 'shownMaskId' | 'lit' | 'isEdgeMoving'>,
   ): void => {
     const brushes = masks.filter(isPainted);
     if (brushes.length > 0) {
       brushLayers ??= createBrushLayers(gl);
-      brushLayers.update(brushes, photoSize);
+      brushLayers.update(brushes, photoSize, isEdgeMoving);
     }
 
     const longEdge = Math.max(photoSize.width, photoSize.height);
@@ -834,19 +849,21 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     gl.uniform4fv(uniforms.shapes, shapes);
     gl.uniform4fv(uniforms.info, info);
     gl.uniform1i(uniforms.shown, masks.findIndex(({ id }) => id === shownMaskId));
+    gl.uniform1i(uniforms.lit, masks.findIndex(({ id }) => id === lit?.id));
+    gl.uniform1f(uniforms.light, lit?.light ?? 0);
   };
 
   /** Blurs the background once, for every time the photo is drawn with the same masks. */
-  const prepareBlur = (masks: Mask[], activeMasks: Mask[], backdrop: Backdrop | null): boolean => {
+  const prepareBlur = (masks: Mask[], activeMasks: Mask[], backdrop: Backdrop | null, isEdgeMoving: boolean): boolean => {
     if (!backdrop || !canUseDetail || !activeMasks.some(hasBlur)) {
       return false;
     }
     blurStep ??= createBlurStep(gl);
-    if (blurStep.isReady(masks, backdrop)) {
+    if (blurStep.isReady(masks, backdrop, isEdgeMoving)) {
       return true;
     }
     const cover = getProgram(isRaw ? 'detail-raw' : 'detail-bitmap', true, true);
-    blurStep.render(masks, backdrop, () => {
+    blurStep.render(masks, backdrop, isEdgeMoving, () => {
       gl.useProgram(cover.program);
       gl.uniform1i(cover.hasLook, look ? 1 : 0);
       if (look) {
@@ -857,7 +874,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
       gl.uniform4f(cover.piece, 0, 0, 1, 1);
       gl.uniform2f(cover.aspect, photoSize.width / longEdge, photoSize.height / longEdge);
       if (cover.masks) {
-        sendMasks(cover.masks, DEFAULT_ADJUSTMENTS, activeMasks, null);
+        sendMasks(cover.masks, DEFAULT_ADJUSTMENTS, activeMasks, { isEdgeMoving });
       }
     });
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -867,14 +884,14 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
   const draw = (
     adjustments: Adjustments,
     masks: Mask[],
-    { split, isMarkingLost = false, shownMaskId = null, around = null, backdrop = null, glow = null, crop = FULL_CROP }: RenderOptions,
+    { split, isMarkingLost = false, shownMaskId = null, lit = null, isEdgeMoving = false, around = null, backdrop = null, glow = null, crop = FULL_CROP }: RenderOptions,
   ): void => {
     const { x, y, limit } = split ?? NO_SPLIT;
     // Masks that change nothing are left out, which also keeps photos without any exactly as they were.
     const activeMasks = masks
-      .filter((mask) => mask.id === shownMaskId || hasMaskEffect(mask))
+      .filter((mask) => mask.id === shownMaskId || mask.id === lit?.id || hasMaskEffect(mask))
       .slice(0, MAX_MASKS);
-    const isBlurred = prepareBlur(masks, activeMasks, backdrop);
+    const isBlurred = prepareBlur(masks, activeMasks, backdrop, isEdgeMoving);
     const source = isRaw ? 'raw' : 'bitmap';
     const active = getProgram(
       prepareDetail(adjustments, activeMasks) ? `detail-${source}` : source,
@@ -892,7 +909,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): EditorRenderer => {
     sendGrain(active, adjustments);
     sendEffects(active, adjustments, activeMasks, around, crop);
     if (active.masks) {
-      sendMasks(active.masks, adjustments, activeMasks, shownMaskId);
+      sendMasks(active.masks, adjustments, activeMasks, { shownMaskId, lit, isEdgeMoving });
       gl.uniform1i(active.masks.hasBlur, isBlurred ? 1 : 0);
     }
     active.adjustments.forEach(({ key, scale, location }) => {

@@ -28,8 +28,9 @@ import { hasBlur } from '@/lib/editor/masks';
 import { createGlowMap } from '@/lib/editor/glow';
 import { $histogram, measureHistogram } from '@/lib/editor/histogram';
 import { isRawImage, type EditorImage } from '@/lib/editor/rawDecoder';
-import { createRenderer, hasEffects, type EditorRenderer, type Region } from '@/lib/editor/renderer';
-import { isPainted, toPhotoPoint } from '@/lib/editor/masks';
+import { createRenderer, hasEffects, type EditorRenderer, type LitMask, type Region } from '@/lib/editor/renderer';
+import { isPainted, MASK_LIGHT_MS, toPhotoPoint } from '@/lib/editor/masks';
+import { prefersLessMotion } from '@/lib/preferences';
 import { createHealer } from '@/lib/editor/spots';
 import type { Adjustments, CameraSettings, Crop, Mask, Spot } from '@/lib/editor/types';
 import { cn } from '@/lib/utils';
@@ -65,6 +66,8 @@ interface EditorCanvasProps {
   openMask: Mask | undefined;
   /** Tints the area this mask covers. */
   shownMaskId: string | null;
+  /** Lights up the area of this mask once. */
+  litMaskId: string | null;
   brush: BrushHandlers | null;
   /** The line being drawn around an object, and whether the object is being looked for. */
   objectLine: { points: Point[]; isFinding: boolean } | null;
@@ -92,11 +95,24 @@ const CROP_PADDING = 28;
 /** Slower than this, retouching in full detail waits for a pause instead of holding up every move. */
 const SLOW_HEAL_MS = 40;
 const SLOW_HEAL_DELAY_MS = 200;
+const REST_MS = 150;
+/** How much of the light is spent getting brighter. The rest fades out. */
+const LIGHT_RISE = 0.2;
 
 /** Moving further than this, in pixels, drags the photo instead of picking a color. */
 const TAP_REACH = 8;
 
 const ignoreDrag = () => undefined;
+
+/** True while a value keeps changing, and false as soon as it rests. Doesn't wait for a finger to lift, because that can get lost. */
+const useIsMoving = (value: string): boolean => {
+  const [rested, setRested] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setRested(value), REST_MS);
+    return () => window.clearTimeout(timer);
+  }, [value]);
+  return value !== rested;
+};
 
 const clampShare = (value: number): number => Math.min(1, Math.max(0, value));
 
@@ -144,6 +160,35 @@ const getPhotoStyle = (
   };
 };
 
+/** Goes up fast and fades out slowly, or just stays on for people who want less movement. */
+const useLight = (litMaskId: string | null): LitMask | null => {
+  const [light, setLight] = useState(0);
+  useEffect(() => {
+    if (!litMaskId) {
+      return;
+    }
+    if (prefersLessMotion()) {
+      setLight(0.6);
+      return () => setLight(0);
+    }
+    const startedAt = performance.now();
+    let frame = 0;
+    const step = () => {
+      const share = Math.min(1, (performance.now() - startedAt) / MASK_LIGHT_MS);
+      setLight(share < LIGHT_RISE ? share / LIGHT_RISE : (1 - share) / (1 - LIGHT_RISE));
+      if (share < 1) {
+        frame = window.requestAnimationFrame(step);
+      }
+    };
+    step();
+    return () => {
+      window.cancelAnimationFrame(frame);
+      setLight(0);
+    };
+  }, [litMaskId]);
+  return useMemo(() => (litMaskId && light > 0 ? { id: litMaskId, light } : null), [litMaskId, light]);
+};
+
 const EditorCanvas = ({
   file,
   image,
@@ -155,6 +200,7 @@ const EditorCanvas = ({
   retouch,
   openMask,
   shownMaskId,
+  litMaskId,
   brush,
   objectLine,
   onPick,
@@ -205,6 +251,8 @@ const EditorCanvas = ({
   const isSpaceHeldRef = useRef(false);
 
   const [contextVersion, setContextVersion] = useState(0);
+  const lit = useLight(litMaskId);
+  const isEdgeMoving = useIsMoving(masks.map((mask) => (isPainted(mask) && mask.edge) || 0).join());
   const [container, setContainer] = useState<Size>({ width: 0, height: 0 });
   const [split, setSplit] = useState(0.5);
   const [full, setFull] = useState<EditorImage | null>(null);
@@ -316,21 +364,23 @@ const EditorCanvas = ({
     }
     // Drawn on its own first, so the compare line and the marks below don't get counted.
     rendererRef.current.setPatches(healer.update(spots));
-    rendererRef.current.render(adjustments, masks, { around, backdrop, glow, crop });
+    rendererRef.current.render(adjustments, masks, { isEdgeMoving, around, backdrop, glow, crop });
     $histogram.set(measureHistogram(canvas, crop));
-  }, [image, adjustments, masks, spots, healer, around, backdrop, glow, crop, contextVersion]);
+  }, [image, adjustments, masks, spots, healer, isEdgeMoving, around, backdrop, glow, crop, contextVersion]);
 
   useEffect(() => {
     rendererRef.current?.render(adjustments, masks, {
       split: originalShare > 0 ? getSplitLine(crop, photoSize, originalShare) : null,
       isMarkingLost,
       shownMaskId,
+      lit,
+      isEdgeMoving,
       around,
       backdrop,
       glow,
       crop: framedCrop,
     });
-  }, [image, adjustments, masks, spots, around, backdrop, glow, framedCrop, shownMaskId, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
+  }, [image, adjustments, masks, spots, around, backdrop, glow, framedCrop, shownMaskId, lit, isEdgeMoving, crop, originalShare, photoSize, isMarkingLost, contextVersion]);
 
   useEffect(() => {
     if (needsDetail) {
@@ -391,13 +441,15 @@ const EditorCanvas = ({
         },
         isMarkingLost,
         shownMaskId,
+        lit,
+        isEdgeMoving,
         around,
         backdrop,
         glow,
         crop,
       });
     }
-  }, [adjustments, masks, around, backdrop, glow, shownMaskId, crop, full, isMarkingLost, originalShare, photoSize]);
+  }, [adjustments, masks, around, backdrop, glow, shownMaskId, lit, isEdgeMoving, crop, full, isMarkingLost, originalShare, photoSize]);
 
   const drawDetail = useCallback(() => {
     if (fullHealer && detailRegionRef.current) {
