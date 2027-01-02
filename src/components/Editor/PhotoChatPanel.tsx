@@ -302,14 +302,6 @@ const PhotoChatPanel = ({ chat, draft, undoneId, hasKeyboard, canSavePreset, onD
                 aria-label={t('What should I change?')}
                 placeholder={t(isNew ? 'Warm summer evening' : phase === 'ready' ? 'Or something different' : 'Anything else?')}
                 onChange={(event) => onDraftChange({ ...draft, text: event.target.value })}
-                onKeyDown={(event) => {
-                  const isSending = event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing;
-                  // On a phone, Enter starts a new line and only the arrow sends.
-                  if (isSending && window.matchMedia('(pointer: fine)').matches) {
-                    event.preventDefault();
-                    send();
-                  }
-                }}
                 // 16px text stops iPhones from zooming the page in. Five lines, then it scrolls.
                 className="block max-h-[8.875rem] w-full resize-none rounded-md border border-slate-300 bg-transparent py-2.5 pl-3 pr-12 text-base leading-6 placeholder:text-slate-500 focus:border-slate-500 focus:outline-none dark:border-slate-700 dark:placeholder:text-slate-400 dark:focus:border-slate-400"
               />

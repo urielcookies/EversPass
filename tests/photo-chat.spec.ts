@@ -93,27 +93,23 @@ test('without a key, the editor has nothing about AI', async ({ page }) => {
   await expect(page.locator('[data-chat-status]')).toHaveCount(0);
 });
 
-test('Settings has nothing about AI until /settings?ai=1 was opened, and only when logged in', async ({ page, context }) => {
-  await page.goto('/settings?ai=1');
+test('Settings has the AI as a beta, only when logged in', async ({ page, context }) => {
+  await page.goto('/settings');
   await expect(page.getByRole('heading', { name: 'Editing' })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('everspass-ai-settings'))).toBe('1');
+  await page.waitForTimeout(800);
   await expect(page.locator('[data-ai-key]')).toHaveCount(0);
-  await page.evaluate(() => {
-    localStorage.clear();
-    document.cookie = '__client_uat=1; path=/';
-  });
   const other = await context.newPage();
   await logIn(other);
   await other.goto('/settings');
-  await expect(other.getByRole('heading', { name: 'Editing' })).toBeVisible();
-  await other.waitForTimeout(800);
-  await expect(other.locator('[data-ai-key]')).toHaveCount(0);
+  await expect(other.locator('[data-ai-key]').getByText('AI for photos')).toBeVisible();
+  await expect(other.locator('[data-ai-key]').getByText('Beta', { exact: true })).toBeVisible();
+  await expect(other.getByRole('textbox', { name: 'Your DeepSeek key' })).toBeVisible();
   await other.close();
 });
 
 test('a key is saved with one paste, shows only its end, and can be removed', async ({ page }) => {
   await logIn(page);
-  await page.goto('/settings?ai=1');
+  await page.goto('/settings');
   const field = page.getByRole('textbox', { name: 'Your DeepSeek key' });
   const paste = (text: string) => field.evaluate((element, pasted) => {
     const clipboardData = new DataTransfer();
@@ -179,11 +175,12 @@ test('from a request to the finished photo, and one Undo for everything', async 
 
 test('Cancel stops at once, while it looks and while it works', async ({ page }) => {
   const never = new Promise<void>(() => {});
-  await pretendToBeDeepSeek(page, [{ plan: PLAN }, { plan: PLAN }, { calls: [BRIGHTER] }, { calls: [WARMER] }], (index) => (index === 0 || index === 3 ? never : undefined));
+  const asked = await pretendToBeDeepSeek(page, [{ plan: PLAN }, { plan: PLAN }, { calls: [BRIGHTER] }, { calls: [WARMER] }], (index) => (index === 0 || index === 3 ? never : undefined));
   await openPhoto(page);
   await openChat(page);
   await ask(page, 'Brighter');
   await expectTitle(page, 'Looking at your photo');
+  await expect.poll(() => asked.length).toBe(1);
   await press(page, 'Cancel');
   await expectTitle(page, 'Stopped');
   await expect(getChat(page).getByText('Nothing was changed.')).toBeVisible();
@@ -273,20 +270,15 @@ test('the field grows up to five lines and keeps its text when the chat is close
   await expect(getField(page)).toHaveValue('1\n2\n3\n4\n5\n6\n7\n8');
 });
 
-test('Enter sends on a computer and starts a new line on a phone', async ({ page }) => {
+test('Enter starts a new line, and only the arrow sends', async ({ page }) => {
   const asked = await pretendToBeDeepSeek(page, [{ plan: PLAN }]);
   await openPhoto(page);
   await openChat(page);
   await page.keyboard.type('Brighter');
-  const hasMouse = await page.evaluate(() => matchMedia('(pointer: fine)').matches);
-  await page.keyboard.press(hasMouse ? 'Shift+Enter' : 'Enter');
+  await page.keyboard.press('Enter');
   await page.keyboard.type('please');
   await expect(getField(page)).toHaveValue('Brighter\nplease');
   expect(asked).toHaveLength(0);
-  if (hasMouse) {
-    await page.keyboard.press('Enter');
-    await expectTitle(page, 'My plan');
-  }
 });
 
 test('opening the chat leaves the photo in its place, and closing brings the tools back', async ({ page }) => {

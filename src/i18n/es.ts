@@ -2311,6 +2311,7 @@ export const es: Record<string, string> = {
   'Add a sample picture': 'Agregar una foto de ejemplo',
   'Remove the sample picture': 'Quitar la foto de ejemplo',
   'AI for photos': 'IA para fotos',
+  'Beta': 'Beta',
   'Write what should change. Small copies of your photo and your text then go to DeepSeek.': 'Escribe qué quieres cambiar. Entonces se envían a DeepSeek copias pequeñas de tu foto y tu texto.',
   'Your DeepSeek key': 'Tu clave de DeepSeek',
   'Key ending in {end}. Logging out removes it.': 'La clave termina en {end}. Se borra al cerrar sesión.',

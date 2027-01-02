@@ -2,7 +2,6 @@ import { atom } from 'nanostores';
 
 /** Also erased by Navbar.astro when someone logs out. */
 const KEY = 'everspass-ai-key';
-const ALLOWED_KEY = 'everspass-ai-settings';
 const LOOKS_RIGHT = /^sk-[\w-]{16,200}$/;
 /** Clerk leaves the time of the last login here, or 0 after logging out. */
 const LOGIN_COOKIE = /(?:^|;\s*)__client_uat(?:_[^=;]+)?=[1-9]/;
@@ -41,14 +40,6 @@ export const saveAiKey = (text: string): boolean => {
 export const forgetAiKey = (): void => {
   localStorage.removeItem(KEY);
   $aiKeyEnd.set(null);
-};
-
-/** Until everyone may see it, the row in Settings only shows on devices that opened /settings?ai=1 once. */
-export const $hasAiSettings = atom(read(ALLOWED_KEY) === '1');
-
-export const allowAiSettings = (): void => {
-  localStorage.setItem(ALLOWED_KEY, '1');
-  $hasAiSettings.set(true);
 };
 
 // Saved or erased in another tab. Without a name, everything was erased.

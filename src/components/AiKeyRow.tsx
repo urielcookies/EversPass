@@ -1,28 +1,21 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
+import { useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { useStore } from '@nanostores/react';
 import { usePageText } from '@/i18n/usePageText';
-import { $aiKeyEnd, $hasAiSettings, allowAiSettings, forgetAiKey, saveAiKey } from '@/lib/editor/ai/key';
+import { $aiKeyEnd, forgetAiKey, saveAiKey } from '@/lib/editor/ai/key';
 
 const LOGIN_COOKIE = /(?:^|;\s*)__client_uat(?:_[^=;]+)?=[1-9]/;
 const button =
   'flex h-11 shrink-0 items-center rounded-md border border-slate-300 px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800';
 
-/** The key for the AI in the photo editor. Not there on devices that never opened /settings?ai=1. */
+/** The key for the AI in the photo editor. Only there when logged in. */
 const AiKeyRow = () => {
   const { t } = usePageText();
-  const isAllowed = useStore($hasAiSettings);
   const keyEnd = useStore($aiKeyEnd);
   const fieldRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [note, setNote] = useState('');
 
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('ai') === '1') {
-      allowAiSettings();
-    }
-  }, []);
-
-  if (!isAllowed || !LOGIN_COOKIE.test(document.cookie)) {
+  if (!LOGIN_COOKIE.test(document.cookie)) {
     return null;
   }
 
@@ -54,7 +47,10 @@ const AiKeyRow = () => {
 
   return (
     <div data-ai-key className="border-t border-slate-200 py-5 dark:border-slate-800">
-      <p id="settings-ai" className="font-semibold text-slate-950 dark:text-white">{t('AI for photos')}</p>
+      <div className="flex items-center gap-2">
+        <p id="settings-ai" className="font-semibold text-slate-950 dark:text-white">{t('AI for photos')}</p>
+        <span className="rounded border border-slate-300 px-1.5 py-0.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300">{t('Beta')}</span>
+      </div>
       <p id="settings-ai-text" className="mt-1 text-sm text-slate-600 dark:text-slate-400">
         {t('Write what should change. Small copies of your photo and your text then go to DeepSeek.')}
       </p>
