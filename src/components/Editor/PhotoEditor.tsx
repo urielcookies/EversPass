@@ -76,7 +76,7 @@ import {
 } from '@/lib/editor/library';
 import { findObject } from '@/lib/editor/findObject';
 import { closeLine } from '@/lib/editor/objectCut';
-import { createMask, DEFAULT_BRUSH_SIZE, DEFAULT_SOFTNESS, hasMaskEffect, isPainted, MASK_LIGHT_MS } from '@/lib/editor/masks';
+import { createMask, DEFAULT_BRUSH_SIZE, DEFAULT_SOFTNESS, dropBlankMasks, hasMaskEffect, isBlankMask, isPainted, MASK_LIGHT_MS, MAX_MASKS } from '@/lib/editor/masks';
 import { readTakenAt } from '@/lib/editor/photoInfo';
 import { readPresets } from '@/lib/editor/importPresets';
 import { BASIC_PRESETS, FILM_PRESETS, type Preset } from '@/lib/editor/presets';
@@ -321,6 +321,12 @@ const PhotoEditor = () => {
   const [curveChannel, setCurveChannel] = useState<CurveChannel>('all');
   const [isPhoneCurveOpen, setIsPhoneCurveOpen] = useState(false);
   const [openMaskId, setOpenMaskId] = useState<string | null>(null);
+  /** Only becomes part of the photo once something is selected with it, so undo and saving never know about empty ones. */
+  const [draftMask, setDraftMask] = useState<Mask | null>(null);
+  const draftMaskRef = useRef(draftMask);
+  draftMaskRef.current = draftMask;
+  /** Just selected, and shown in the list for the first time. */
+  const [newMaskId, setNewMaskId] = useState<string | null>(null);
   const [isMaskAreaShown, setIsMaskAreaShown] = useState(false);
   const [brush, setBrush] = useState<BrushSettings>({ size: DEFAULT_BRUSH_SIZE, softness: DEFAULT_SOFTNESS, isErasing: false, isSelecting: false });
   const [isFindingObject, setIsFindingObject] = useState(false);
@@ -390,6 +396,13 @@ const PhotoEditor = () => {
   }, [stepNotice]);
   const { edits } = history;
   const { adjustments, camera, masks, spots } = edits;
+  /** The open one counts too, also while it is still empty or after its first step was undone. */
+  const shownMasks = useMemo(() => {
+    const isOpen = draftMask !== null && draftMask.id === openMaskId && masks.length < MAX_MASKS;
+    return isOpen && !masks.some(({ id }) => id === draftMask.id) ? [...masks, draftMask] : masks;
+  }, [draftMask, masks, openMaskId]);
+  // Coming back with redo isn't new
+  useEffect(() => setNewMaskId(null), [masks]);
   const { change: changeEdits } = history;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -666,13 +679,15 @@ const PhotoEditor = () => {
     saveTimerRef.current = window.setTimeout(() => void flushSave(), SAVE_DELAY_MS);
   }, [edits, flushSave, photo]);
 
-  const showPhoto = (next: OpenPhoto | null, nextEdits: Edits) => {
+  const showPhoto = (next: OpenPhoto | null, saved: Edits) => {
+    const nextEdits = next ? dropBlankMasks(saved, next.size) : saved;
     lastQueuedRef.current = nextEdits;
     setIsPhotoReady(next !== null);
     setIsEntering(next !== null && photo === null);
     setPhoto(next);
     setCropDraft(null);
     setOpenMaskId(null);
+    setDraftMask(null);
     setSelectedSpotId(null);
     setIsPickingGray(false);
     setAreVersionsShown(false);
@@ -1418,6 +1433,10 @@ const PhotoEditor = () => {
   }, [cropDraft, finishCropping, leave]);
 
   const chooseTool = (next: Tool) => {
+    if (next !== activeTool) {
+      setDraftMask(null);
+      setNewMaskId(null);
+    }
     setIsPhoneCurveOpen(false);
     setIsPickingGray(false);
     setNotice(null);
@@ -1579,21 +1598,38 @@ const PhotoEditor = () => {
   const changeMasks = (update: (current: Mask[]) => Mask[], group: string | null = null) =>
     changeEdits((current) => ({ ...current, masks: update(current.masks) }), group);
 
-  const changeMask = (mask: Mask, group: string | null = null) =>
-    changeMasks((current) => current.map((item) => (item.id === mask.id ? mask : item)), group);
+  const putMask = (current: Mask[], mask: Mask): Mask[] => {
+    if (current.some(({ id }) => id === mask.id)) {
+      return current.map((item) => (item.id === mask.id ? mask : item));
+    }
+    return current.length < MAX_MASKS ? [...current, mask] : current;
+  };
+
+  const removeMask = (id: string, group: string | null = null) => changeMasks((current) => current.filter((mask) => mask.id !== id), group);
+
+  const changeMask = (mask: Mask, group: string | null = null) => {
+    if (isBlankMask(mask) || isEqual(mask, draftMask)) {
+      setDraftMask(mask);
+      removeMask(mask.id, group);
+    } else {
+      changeMasks((current) => putMask(current, mask), group);
+    }
+  };
 
   const addMask = (kind: MaskKind) => {
     if (!photo) {
       return;
     }
     const mask = createMask(kind, createId(), edits.crop, photo.size);
-    changeMasks((current) => [...current, mask]);
+    setDraftMask(mask);
     setOpenMaskId(mask.id);
     setIsMaskAreaShown(false);
     setBrush((current) => ({ ...current, isErasing: false, isSelecting: kind === 'object' }));
   };
 
   const openMaskById = (id: string | null) => {
+    setNewMaskId(id === null && openMaskId === draftMask?.id && masks.some((mask) => mask.id === openMaskId) ? openMaskId : null);
+    setDraftMask(null);
     setOpenMaskId(id);
     setBrush((current) => ({ ...current, isSelecting: true }));
   };
@@ -1636,12 +1672,18 @@ const PhotoEditor = () => {
     }
   };
 
-  const addStroke = (added: BrushStroke) =>
-    changeMasks((current) =>
-      current.map((mask) =>
-        isPainted(mask) && mask.id === openMaskId ? { ...mask, strokes: [...mask.strokes, added] } : mask,
-      ),
-    );
+  const addStroke = (added: BrushStroke) => {
+    // Read now, because someone can leave before the update runs
+    const { current: draft } = draftMaskRef;
+    changeMasks((current) => {
+      const mask = [...current, ...(draft ? [draft] : [])].find(({ id }) => id === openMaskId);
+      if (!mask || !isPainted(mask)) {
+        return current;
+      }
+      const next = { ...mask, strokes: [...mask.strokes, added] };
+      return isBlankMask(next) ? current : putMask(current, next);
+    });
+  };
 
   const finishStroke = () => {
     const finished = strokeRef.current;
@@ -1813,7 +1855,7 @@ const PhotoEditor = () => {
   const isMasking = activeTool === 'Masks';
   const isRetouching = activeTool === 'Retouch';
   const isRetouchEditable = isRetouching && !isShowingOriginal && !isComparing;
-  const openMask = isMasking && !isShowingOriginal ? masks.find(({ id }) => id === openMaskId) : undefined;
+  const openMask = isMasking && !isShowingOriginal ? shownMasks.find(({ id }) => id === openMaskId) : undefined;
   const isMaskEditable = openMask !== undefined && !isComparing;
   const shownMaskId = isMaskEditable && (isMaskAreaShown || !hasMaskEffect(openMask)) ? openMask.id : null;
 
@@ -1898,11 +1940,11 @@ const PhotoEditor = () => {
       return flatEdits.masks;
     }
     return stroke && !isSelectingObject
-      ? masks.map((mask) =>
+      ? shownMasks.map((mask) =>
           isPainted(mask) && mask.id === openMaskId ? { ...mask, strokes: [...mask.strokes, stroke] } : mask,
         )
-      : masks;
-  }, [flatEdits, isSelectingObject, isShowingOriginal, masks, openMaskId, stroke]);
+      : shownMasks;
+  }, [flatEdits, isSelectingObject, isShowingOriginal, shownMasks, openMaskId, stroke]);
 
   const getBrushHandlers = (): BrushHandlers | null => {
     const shared = {
@@ -1972,10 +2014,14 @@ const PhotoEditor = () => {
   const canReset = hasOwnReset ? changedTools.includes(activeTool) : changedTools.length > 0;
 
   // The camera settings are switches of their own, and part of what the photo starts from.
-  const resetAll = () => changeEdits((current) => ({ ...DEFAULT_EDITS, camera: current.camera }));
+  const resetAll = () => {
+    setDraftMask(null);
+    changeEdits((current) => ({ ...DEFAULT_EDITS, camera: current.camera }));
+  };
 
   const resetTool = () => {
     if (isMasking) {
+      setDraftMask(null);
       changeMasks(() => []);
     } else if (isRetouching) {
       changeSpots(() => []);
@@ -2038,10 +2084,12 @@ const PhotoEditor = () => {
       setProjects((list) => list.map((project) => (project.id === id ? { ...project, ...changes } : project)));
       // Another photo may have been opened in the meantime.
       if (openRef.current?.id === id && next.versionId !== versionId) {
-        lastQueuedRef.current = next.edits;
+        const nextEdits = photo ? dropBlankMasks(next.edits, photo.size) : next.edits;
+        lastQueuedRef.current = nextEdits;
         setOpenMaskId(null);
+        setDraftMask(null);
         setSelectedSpotId(null);
-        history.reset(next.edits);
+        history.reset(nextEdits);
         setAreVersionsShown(false);
       }
     } catch {
@@ -2352,7 +2400,7 @@ const PhotoEditor = () => {
                 'shrink-0 overflow-y-auto overflow-x-hidden overscroll-contain lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block lg:border-l lg:border-slate-200 lg:px-5 lg:pb-6 lg:pt-3 lg:dark:border-slate-800',
                 activeTool === 'Photos' && 'max-lg:!hidden',
                 // One height for every tool, so the photo doesn't move when switching on phones.
-                !cropDraft && 'max-lg:flex max-lg:h-[8.75rem] max-lg:flex-col max-lg:justify-center',
+                !cropDraft && 'max-lg:flex max-lg:h-[9.5rem] max-lg:flex-col max-lg:justify-center',
               )}
             >
               {!cropDraft && (
@@ -2413,15 +2461,19 @@ const PhotoEditor = () => {
               )}
               {isMasking && (
                 <MaskPanel
-                  masks={masks}
-                  selected={masks.find(({ id }) => id === openMaskId)}
+                  masks={shownMasks}
+                  selected={shownMasks.find(({ id }) => id === openMaskId)}
+                  newId={newMaskId}
                   brush={brush}
                   isAreaShown={isMaskAreaShown}
                   isFinding={isFindingObject}
                   isLoading={isObjectLoading}
                   onAdd={addMask}
                   onSelect={openMaskById}
-                  onRemove={(id) => changeMasks((current) => current.filter((mask) => mask.id !== id))}
+                  onRemove={(id) => {
+                    setDraftMask((current) => (current?.id === id ? null : current));
+                    removeMask(id);
+                  }}
                   onChange={changeMask}
                   onBrushChange={changeBrush}
                   onAreaShownChange={setIsMaskAreaShown}
@@ -2463,7 +2515,7 @@ const PhotoEditor = () => {
             <div
               data-editor-strip
               className={cn(
-                'shrink-0 max-lg:h-[8.75rem] lg:col-start-1 lg:row-start-3 lg:block lg:min-w-0',
+                'shrink-0 max-lg:h-[9.5rem] lg:col-start-1 lg:row-start-3 lg:block lg:min-w-0',
                 activeTool !== 'Photos' && 'hidden',
               )}
             >

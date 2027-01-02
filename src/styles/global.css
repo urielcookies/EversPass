@@ -353,6 +353,15 @@ html:not([data-signed-in]) [data-when='signed-in'] {
   .heart-pop { animation-timing-function: step-end; }
 }
 
+/* A part that was just selected shows up in the list */
+@keyframes mask-new {
+  from { opacity: 0; transform: translateX(1.5rem); }
+  20%, 50% { opacity: 1; transform: none; background-color: theme('colors.sky.600'); border-color: theme('colors.sky.600'); color: white; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mask-new { animation: mask-new 1s ease-out; }
+}
+
 /* The logo's ghost while something loads */
 @keyframes logo-loader-in { from { opacity: 0; } }
 @keyframes logo-loader-float { to { transform: translateY(-10px); } }

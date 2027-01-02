@@ -1,4 +1,4 @@
-import { clamp, times } from 'lodash-es';
+import { clamp, isEqual, times } from 'lodash-es';
 import { getCropSize, getPhotoBounds, type Dimensions, type Point } from './crop';
 import {
   DEFAULT_MASK_ADJUSTMENTS,
@@ -6,6 +6,7 @@ import {
   type BrushMask,
   type BrushStroke,
   type Crop,
+  type Edits,
   type Mask,
   type MaskKind,
 } from './types';
@@ -90,6 +91,20 @@ export const createMask = (kind: MaskKind, id: string, crop: Crop, photo: Dimens
     radiusY: radius,
     softness: DEFAULT_SOFTNESS,
   };
+};
+
+/** Whether nothing was selected yet. Turned around, an empty one is the whole photo. */
+export const isBlankMask = (mask: Mask): boolean => {
+  if (mask.isInverted) {
+    return false;
+  }
+  return isPainted(mask) ? mask.strokes.every(({ isErasing }) => isErasing) : mask.kind === 'color' && mask.color === null;
+};
+
+/** Takes out masks that were added and then left alone. None of them change the photo. */
+export const dropBlankMasks = (edits: Edits, photo: Dimensions): Edits => {
+  const masks = edits.masks.filter((mask) => !isBlankMask(mask) && !isEqual(mask, createMask(mask.kind, mask.id, edits.crop, photo)));
+  return masks.length === edits.masks.length ? edits : { ...edits, masks };
 };
 
 const getRasterSize = ({ width, height }: Dimensions): Dimensions => {

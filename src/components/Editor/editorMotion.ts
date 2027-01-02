@@ -42,7 +42,7 @@ const EMPTY_EDITOR = `
   <div class="${EDITOR_LAYOUT}">
     <header class="h-14 shrink-0"></header>
     <div data-editor-area class="min-h-0 flex-1"></div>
-    <div data-editor-panel class="h-[8.75rem] shrink-0 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:h-auto"></div>
+    <div data-editor-panel class="h-[9.5rem] shrink-0 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:h-auto"></div>
     <div class="hidden h-[88px] lg:col-start-1 lg:row-start-3 lg:block"></div>
     <nav class="h-[65px] shrink-0 lg:col-start-3 lg:row-span-3 lg:row-start-1 lg:h-auto"></nav>
   </div>`;

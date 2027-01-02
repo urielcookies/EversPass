@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { pick } from 'lodash-es';
-import { Brush, ChevronLeft, Circle, Contrast, Eraser, Eye, Lasso, Pipette, SunMedium, Sunset, Trash2, type LucideIcon } from 'lucide-react';
+import { Brush, ChevronLeft, ChevronRight, Circle, Contrast, Eraser, Eye, Lasso, Pipette, SunMedium, Sunset, Trash2, type LucideIcon } from 'lucide-react';
 import { usePageText, type Translate } from '@/i18n/usePageText';
 import {
   DEFAULT_BRIGHTNESS,
@@ -23,7 +23,6 @@ import {
   type MaskKind,
   type SliderConfig,
 } from '@/lib/editor/types';
-import { Button } from '@/components/ui/button';
 import { useGlide } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { SettingPicker, useStepHandlers } from './AdjustmentPanel';
@@ -42,6 +41,8 @@ export interface BrushSettings {
 interface MaskPanelProps {
   masks: Mask[];
   selected: Mask | undefined;
+  /** Just selected, and lights up once in the list. */
+  newId: string | null;
   brush: BrushSettings;
   /** Whether the area is tinted even when the mask already changes the photo. */
   isAreaShown: boolean;
@@ -131,6 +132,7 @@ const ShapeSlider = ({ label, className, value, usual, min = 0, onChange }: Shap
 const MaskPanel = ({
   masks,
   selected,
+  newId,
   brush,
   isAreaShown,
   isFinding,
@@ -357,10 +359,17 @@ const MaskPanel = ({
         <div className="flex flex-col gap-3 px-4">
           {addButtons}
           {masks.length > 0 ? (
-            <ul aria-label={t('Masks')} className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+            <ul aria-label={t('Masks')} className="flex gap-2 overflow-x-auto [scrollbar-width:none]">
               {masks.map((mask) => (
                 <li key={mask.id} className="shrink-0">
-                  <button type="button" onClick={() => onSelect(mask.id)} className={cn(toggleClass, 'h-10')}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(mask.id)}
+                    className={cn(
+                      'flex h-10 items-center rounded-md border border-slate-400 px-3 text-sm font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 dark:border-slate-600 dark:text-slate-300',
+                      mask.id === newId && 'mask-new',
+                    )}
+                  >
                     {getName(masks, mask, t)}
                   </button>
                 </li>
@@ -374,25 +383,34 @@ const MaskPanel = ({
     }
     return (
       <>
-        <div className="flex h-8 items-center justify-between pl-1 pr-3">
+        <div className="flex h-11 items-center justify-between pl-1 pr-3">
           <button
             type="button"
             aria-label={t('All masks')}
             onClick={() => onSelect(null)}
-            className="flex h-8 items-center text-sm font-semibold text-slate-950 dark:text-white"
+            className="flex h-11 items-center text-sm font-semibold text-slate-950 dark:text-white"
           >
             <ChevronLeft className="h-5 w-5" />
             {getName(masks, selected, t)}
           </button>
           {isPhoneAreaOpen && isSelecting && selected.strokes.length > 0 ? (
-            <Button variant="primary-cta" className="h-8 px-4" onClick={() => setIsPhoneAreaOpen(false)}>
-              {t('Edit this part')}
-            </Button>
+            // Taller than it looks, so a thumb hits it. Darker than Download, which is the one that stands out.
+            <button
+              type="button"
+              aria-label={t('Edit this part')}
+              onClick={() => setIsPhoneAreaOpen(false)}
+              className="group flex h-11 translate-y-px items-center rounded-md focus-visible:outline-none"
+            >
+              <span className="flex h-8 items-center gap-0.5 rounded-md bg-sky-100 pl-3.5 pr-2 text-sm font-semibold text-sky-800 group-focus-visible:ring-2 group-focus-visible:ring-sky-500 group-active:bg-sky-200 dark:bg-sky-900 dark:text-sky-200 dark:group-active:bg-sky-800">
+                {t('Edit')}
+                <ChevronRight className="h-[18px] w-[18px]" />
+              </span>
+            </button>
           ) : (
             <button
               type="button"
               onClick={() => setIsPhoneAreaOpen(!isPhoneAreaOpen)}
-              className="h-8 px-2 text-sm font-semibold text-sky-700 dark:text-sky-300"
+              className="h-11 px-2 text-sm font-semibold text-sky-700 dark:text-sky-300"
             >
               {t(isPhoneAreaOpen ? 'Sliders' : 'Area')}
             </button>
@@ -400,14 +418,16 @@ const MaskPanel = ({
         </div>
         {isPhoneAreaOpen ? (
           <div className="px-3">
-            <div className="flex h-10 items-center overflow-x-auto [scrollbar-width:none] [&_button]:shrink-0 [&_button]:px-2">
-              {brushTools}
-              {areaTools}
+            <div className="flex h-10 items-center [&_button]:shrink-0 [&_button]:px-2 max-[359px]:[&_button]:px-1">
+              <div className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none]">
+                {brushTools}
+                {areaTools}
+              </div>
               <button
                 type="button"
                 aria-label={t('Delete {name}', { name: getName(masks, selected, t) })}
                 onClick={() => onRemove(selected.id)}
-                className={cn(toggleClass, 'ml-auto')}
+                className={toggleClass}
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -443,7 +463,7 @@ const MaskPanel = ({
           </p>
         )}
         {masks.length > 0 && (
-          <ul aria-label={t('Masks')} className="mt-4">
+          <ul aria-label={t('Masks')} className="mt-4 space-y-1.5">
             {masks.map((mask) => {
               const { icon: Icon } = KINDS[mask.kind];
               const isSelected = mask.id === selected?.id;
@@ -452,7 +472,7 @@ const MaskPanel = ({
                 <li
                   key={mask.id}
                   data-glide={mask.id}
-                  className={cn('flex items-center rounded-md', isSelected && 'bg-slate-100 dark:bg-slate-800')}
+                  className={cn('flex items-center rounded-md border border-slate-300 dark:border-slate-700', isSelected && 'bg-slate-100 dark:bg-slate-800')}
                 >
                   <button
                     type="button"
